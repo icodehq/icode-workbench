@@ -5,6 +5,29 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2026-11-29
+
+### Changed
+
+- Every confirmation and alert dialog now shares one frame. Focus is trapped
+  while a dialog is open and restored to its trigger when it closes; Escape
+  cancels; confirmations are announced as alert dialogs. Destructive
+  confirmations start focused on Cancel, and alerts no longer carry a second
+  close button beside Cancel.
+- The new-session, file, removal, sleep, branch and update dialogs share the
+  same buttons, so press feedback, hover and disabled states match. Long
+  translated labels wrap instead of overflowing the panel.
+- The bot, group, history and item dialogs use the same frame as well. Bot
+  settings tabs now behave as real tabs, including arrow-key navigation.
+- Archive and delete prompts use the app's own alert instead of the system
+  confirm, and a confirmation opened from a settings dialog closes only itself
+  on Escape. Caution prompts read amber; deletions stay red.
+
+### Fixed
+
+- A failed branch-list read in the new-session dialog offers Retry instead of a
+  dead-end message.
+
 ## [0.39.0] - 2026-11-28
 
 ### Changed

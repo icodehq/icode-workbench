@@ -7,6 +7,7 @@ import type {
 import type { Notice } from '../../state/workspace'
 import { callApi, errorNotice } from '../../lib/api'
 import { useT } from '../../i18n/use-i18n'
+import { useConfirm } from '../ui/ConfirmProvider'
 
 /** Recurring prompts a bot runs in its home chat, with a simple interval. */
 export default function BotAutomationsPane({
@@ -17,6 +18,7 @@ export default function BotAutomationsPane({
   notify: (notice: Notice) => void
 }): React.JSX.Element {
   const t = useT()
+  const confirm = useConfirm()
   const [automations, setAutomations] = useState<BotAutomationPayload[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
@@ -78,7 +80,15 @@ export default function BotAutomationsPane({
   }
 
   const remove = async (automation: BotAutomationPayload): Promise<void> => {
-    if (!window.confirm(t('automations.confirmDelete'))) return
+    if (
+      !(await confirm({
+        title: t('automations.confirmDelete'),
+        confirmLabel: t('automations.delete'),
+        tone: 'danger'
+      }))
+    ) {
+      return
+    }
     const result = await callApi(
       window.icode.bots.automations.remove({ id: automation.id })
     )
