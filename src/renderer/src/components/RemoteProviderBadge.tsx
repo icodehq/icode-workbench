@@ -1,4 +1,4 @@
-import { GitBranch, Github, Gitlab } from 'lucide-react'
+import { GitBranch } from 'lucide-react'
 import type { RemoteSummaryPayload } from '../../../shared/schemas/remotes'
 import { useT } from '../i18n/use-i18n'
 
@@ -7,7 +7,8 @@ type Props = { provider: RemoteSummaryPayload['provider'] }
 /** Provider recognition is cosmetic; an unknown host is still a usable remote. */
 export default function RemoteProviderBadge({ provider }: Props): React.JSX.Element {
   const t = useT()
-  const Icon = provider === 'github' ? Github : provider === 'gitlab' ? Gitlab : GitBranch
+  // lucide 1.x dropped brand marks; the label carries the provider name.
+  const Icon = GitBranch
   const label =
     provider === 'github'
       ? 'GitHub'
