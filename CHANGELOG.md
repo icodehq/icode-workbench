@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   labels that focus their control when clicked.
 - Keyboard focus on a field shows the app-wide focus ring again, and a field
   marked invalid reads as destructive without per-form styling.
+- Bot and group dialogs submit their primary action on Enter, like the
+  new-session form; the template filter keeps Enter for filtering.
 - Inline preparation and warning notes keep their text at full contrast.
 
 ## [0.40.0] - 2026-11-29

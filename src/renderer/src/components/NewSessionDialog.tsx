@@ -23,6 +23,7 @@ import { Field } from './ui/Field'
 import { Input } from './ui/Input'
 import { Select } from './ui/Select'
 import { InlineNotice } from './ui/InlineNotice'
+import { Form } from './ui/Form'
 
 type Props = {
   repos: RepositorySummary[]
@@ -156,7 +157,7 @@ export default function NewSessionDialog({
       onClose={onClose}
       panelClassName="overflow-hidden p-0"
     >
-      <form
+      <Form
         className="w-full"
         onSubmit={submit}
         data-testid="new-session-dialog"
@@ -352,7 +353,7 @@ export default function NewSessionDialog({
             </Button>
           </DialogFooter>
         </div>
-      </form>
+      </Form>
     </Dialog>
   )
 }
