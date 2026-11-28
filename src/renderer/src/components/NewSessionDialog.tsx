@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react'
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
 import type { AppError } from '../../../shared/domain/errors'
 import {
   harnessLabel,
@@ -17,6 +17,8 @@ import {
 import type { CreateSessionRequest } from '../state/use-workspace'
 import { useBranchRefs } from '../state/use-branch-refs'
 import { useT } from '../i18n/use-i18n'
+import Dialog, { DialogFooter, DialogHeader } from './ui/Dialog'
+import { Button } from './ui/Button'
 
 type Props = {
   repos: RepositorySummary[]
@@ -164,30 +166,20 @@ export default function NewSessionDialog({
         }`
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('newSession.title')}
+    <Dialog
+      label={t('newSession.title')}
+      onClose={onClose}
+      panelClassName="overflow-hidden p-0"
     >
       <form
-        className="icode-modal w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-2xl"
+        className="w-full"
         onSubmit={submit}
         data-testid="new-session-dialog"
         data-checkout={isDefaultCheckout ? 'default' : worktreeId !== null ? 'worktree' : 'new'}
         data-worktree-id={worktreeId ?? undefined}
       >
-        <div className="flex items-start justify-between border-b border-border px-5 py-4">
-          <h2 className="text-[15px] font-semibold">{t('newSession.title')}</h2>
-          <button
-            type="button"
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={onClose}
-            aria-label={t('common.close')}
-            data-testid="new-session-close"
-          >
-            <X size={14} />
-          </button>
+        <div className="border-b border-border px-5 py-4">
+          <DialogHeader title={t('newSession.title')} onClose={onClose} />
         </div>
 
         <div className="space-y-3 px-5 py-4">
@@ -309,7 +301,7 @@ export default function NewSessionDialog({
           ) : null}
 
           {harnessError !== null ? (
-            <p className="text-[10.5px] text-destructive">
+            <p className="text-[10.5px] text-destructive" role="alert">
               {t('newSession.detectionFailed', { message: harnessError.message })}{' '}
               <button
                 type="button"
@@ -349,33 +341,38 @@ export default function NewSessionDialog({
           ) : null}
 
           {createsWorktree && branchRefs.error !== null ? (
-            <p className="text-[10.5px] text-destructive">{t('newSession.branchRefsFailed')}</p>
+            <p className="text-[10.5px] text-destructive" role="alert">
+              {t('newSession.branchRefsFailed')}{' '}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => void branchRefs.reload()}
+              >
+                {t('newSession.retry')}
+              </button>
+            </p>
           ) : null}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
-          <button
-            type="button"
-            className="rounded-md border border-border h-9 px-3 text-[12px] hover:bg-muted"
-            onClick={onClose}
-            data-testid="new-session-cancel"
-          >
-            {t('newSession.cancel')}
-          </button>
-          <button
-            type="submit"
-            className="inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-[12.5px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-50"
-            disabled={
-              harness === null ||
-              repoId.length === 0 ||
-              (preparation !== null && !isDefaultCheckout)
-            }
-            data-testid="create-session-submit"
-          >
-            {t('newSession.start')}
-          </button>
+        <div className="border-t border-border px-5 py-3">
+          <DialogFooter className="mt-0">
+            <Button variant="outline" onClick={onClose} data-testid="new-session-cancel">
+              {t('newSession.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              disabled={
+                harness === null ||
+                repoId.length === 0 ||
+                (preparation !== null && !isDefaultCheckout)
+              }
+              data-testid="create-session-submit"
+            >
+              {t('newSession.start')}
+            </Button>
+          </DialogFooter>
         </div>
       </form>
-    </div>
+    </Dialog>
   )
 }
