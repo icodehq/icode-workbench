@@ -6,6 +6,7 @@ import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
 import Dialog, { DialogHeader } from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { useConfirm } from '../ui/ConfirmProvider'
 
 /** Rename a group and change its members or default replier. */
 export default function GroupSettingsDialog({
@@ -24,6 +25,7 @@ export default function GroupSettingsDialog({
   onClose: () => void
 }): React.JSX.Element {
   const t = useT()
+  const confirm = useConfirm()
   const [name, setName] = useState(group.name)
   const [selected, setSelected] = useState<string[]>(group.memberBotIds)
   const [defaultBotId, setDefaultBotId] = useState(
@@ -57,6 +59,34 @@ export default function GroupSettingsDialog({
     })
     setBusy(false)
     if (updated !== null) onClose()
+  }
+
+  const archive = async (): Promise<void> => {
+    if (
+      !(await confirm({
+        title: t('bots.archiveGroup'),
+        body: t('bots.archiveGroupConfirm', { name: group.name }),
+        confirmLabel: t('bots.archiveGroup'),
+        tone: 'warning'
+      }))
+    ) {
+      return
+    }
+    if (await onArchive()) onClose()
+  }
+
+  const remove = async (): Promise<void> => {
+    if (
+      !(await confirm({
+        title: t('bots.deleteGroup'),
+        body: t('bots.deleteGroupConfirm', { name: group.name }),
+        confirmLabel: t('bots.deleteGroup'),
+        tone: 'danger'
+      }))
+    ) {
+      return
+    }
+    if (await onDelete()) onClose()
   }
 
   return (
@@ -154,12 +184,7 @@ export default function GroupSettingsDialog({
           variant="ghost"
           size="sm"
           className="px-2 hover:bg-destructive/10 hover:text-destructive"
-          onClick={() => {
-            if (!window.confirm(t('bots.archiveGroupConfirm', { name: group.name }))) return
-            void onArchive().then((archived) => {
-              if (archived) onClose()
-            })
-          }}
+          onClick={() => void archive()}
           disabled={busy}
           data-testid="group-settings-archive"
         >
@@ -169,12 +194,7 @@ export default function GroupSettingsDialog({
           variant="ghost"
           size="sm"
           className="px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          onClick={() => {
-            if (!window.confirm(t('bots.deleteGroupConfirm', { name: group.name }))) return
-            void onDelete().then((deleted) => {
-              if (deleted) onClose()
-            })
-          }}
+          onClick={() => void remove()}
           disabled={busy}
           data-testid="group-settings-delete"
         >

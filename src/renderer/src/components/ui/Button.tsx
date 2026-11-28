@@ -21,6 +21,9 @@ const VARIANT = {
   /** The stop/discard treatment: red on its own weak fill, not a solid alarm. */
   'destructive-soft':
     'border border-destructive/50 bg-destructive/10 font-medium text-destructive hover:bg-destructive/20',
+  /** Caution that is not a deletion (archive, detach); amber, not the red alarm. */
+  warning:
+    'border border-signal-line bg-signal-weak font-medium text-signal hover:bg-signal/15',
   info: 'bg-info font-medium text-info-ink hover:bg-info/90',
   ghost: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 } as const

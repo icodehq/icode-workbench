@@ -85,8 +85,12 @@ export function ConfirmDialog({
   const bodyId = useId()
   const ConfirmIcon = confirm?.icon
   const hasFooter = cancel !== undefined || middle !== undefined || confirm !== undefined
-  const destructive =
-    confirm?.variant === 'destructive' || confirm?.variant === 'destructive-soft'
+  const hasBody = children !== undefined && children !== null && children !== false
+  // Caution and destruction both put the safe answer first.
+  const focusCancel =
+    confirm?.variant === 'destructive' ||
+    confirm?.variant === 'destructive-soft' ||
+    confirm?.variant === 'warning'
 
   return (
     <Dialog
@@ -97,10 +101,10 @@ export function ConfirmDialog({
       layerClassName={layerClassName}
       overlayData={overlayData}
       role="alertdialog"
-      describedBy={bodyId}
+      describedBy={hasBody ? bodyId : undefined}
     >
       <DialogHeader title={title} icon={icon} iconClassName={iconClassName} />
-      <div id={bodyId}>{children}</div>
+      {hasBody ? <div id={bodyId}>{children}</div> : null}
       {hasFooter ? (
         <DialogFooter>
           {cancel !== undefined ? (
@@ -109,7 +113,7 @@ export function ConfirmDialog({
               size={buttonSize}
               onClick={cancel.onClick ?? onClose}
               disabled={cancel.disabled}
-              autoFocus={cancel.autoFocus ?? destructive}
+              autoFocus={cancel.autoFocus ?? focusCancel}
               data-testid={cancel.testId}
             >
               {cancel.label ?? t('common.cancel')}

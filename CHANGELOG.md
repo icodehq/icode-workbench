@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The new-session, file, removal, sleep, branch and update dialogs share the
   same buttons, so press feedback, hover and disabled states match. Long
   translated labels wrap instead of overflowing the panel.
+- The bot, group, history and item dialogs use the same frame as well. Bot
+  settings tabs now behave as real tabs, including arrow-key navigation.
+- Archive and delete prompts use the app's own alert instead of the system
+  confirm, and a confirmation opened from a settings dialog closes only itself
+  on Escape. Caution prompts read amber; deletions stay red.
 
 ### Fixed
 

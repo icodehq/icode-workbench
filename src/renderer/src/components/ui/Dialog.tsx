@@ -8,6 +8,14 @@ import { Button } from './Button'
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/**
+ * Dialogs open on top of each other (a confirmation over a settings dialog).
+ * Only the newest one answers Escape; the one below keeps its own listener but
+ * yields, so one key press closes one layer.
+ */
+const openDialogs: number[] = []
+let nextDialogId = 0
+
 /** Panel widths shared by the dialogs; a dialog that needs another width owns it. */
 const SIZE = {
   sm: 'max-w-sm',
@@ -84,11 +92,26 @@ export default function Dialog({
   const returnFocus = useRef<HTMLElement | null>(
     document.activeElement instanceof HTMLElement ? document.activeElement : null
   )
+  const dialogId = useRef(0)
+  if (dialogId.current === 0) dialogId.current = ++nextDialogId
+
+  useEffect(() => {
+    const id = dialogId.current
+    openDialogs.push(id)
+    return () => {
+      const index = openDialogs.lastIndexOf(id)
+      if (index !== -1) openDialogs.splice(index, 1)
+    }
+  }, [])
 
   useEffect(() => {
     if (!closeOnEscape || onClose === undefined) return
+    const id = dialogId.current
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape') return
+      // A dialog opened above this one owns the key.
+      if (openDialogs.at(-1) !== id) return
+      onClose()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)

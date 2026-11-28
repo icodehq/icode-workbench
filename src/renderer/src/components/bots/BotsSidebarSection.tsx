@@ -44,6 +44,7 @@ import {
   matchBotsSearchText
 } from '../../lib/bots-search'
 import { useT, useTp } from '../../i18n/use-i18n'
+import { useConfirm } from '../ui/ConfirmProvider'
 import {
   arrangeBotsRows,
   countActiveBotsFilters,
@@ -170,6 +171,7 @@ export default function BotsSidebarSection({
 }): React.JSX.Element {
   const t = useT()
   const tp = useTp()
+  const confirm = useConfirm()
   const [open, setOpen] = useState(true)
   const [retrying, setRetrying] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -1123,12 +1125,19 @@ export default function BotsSidebarSection({
                     danger: true,
                     separatorBefore: true,
                     onSelect: () => {
-                      if (
-                        !window.confirm(t('bots.deleteGroupConfirm', { name: menuGroup.name }))
-                      ) {
-                        return
-                      }
-                      void state.deleteGroup(menuGroup.id)
+                      void (async () => {
+                        if (
+                          !(await confirm({
+                            title: t('bots.deleteGroup'),
+                            body: t('bots.deleteGroupConfirm', { name: menuGroup.name }),
+                            confirmLabel: t('bots.deleteGroup'),
+                            tone: 'danger'
+                          }))
+                        ) {
+                          return
+                        }
+                        await state.deleteGroup(menuGroup.id)
+                      })()
                     }
                   }
                 ]
@@ -1208,10 +1217,19 @@ export default function BotsSidebarSection({
                       danger: true,
                       separatorBefore: true,
                       onSelect: () => {
-                        if (!window.confirm(t('bots.archiveConfirm', { name: menuBot.name }))) {
-                          return
-                        }
-                        void state.archiveBot(menuBot.id)
+                        void (async () => {
+                          if (
+                            !(await confirm({
+                              title: t('bots.archive'),
+                              body: t('bots.archiveConfirm', { name: menuBot.name }),
+                              confirmLabel: t('bots.archive'),
+                              tone: 'warning'
+                            }))
+                          ) {
+                            return
+                          }
+                          await state.archiveBot(menuBot.id)
+                        })()
                       }
                     }
                   ]

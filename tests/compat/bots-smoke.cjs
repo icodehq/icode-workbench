@@ -887,6 +887,55 @@ async function main() {
       `Boolean(document.querySelector('[data-testid="bot-settings-dialog"]'))`,
       'bot settings dialog'
     )
+    // Archive asks in the app's own alert. Escape must close only the alert
+    // and leave the settings dialog underneath, and Cancel must do the same.
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="bot-settings-archive"]').click()`
+    )
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="confirm-dialog"]'))`,
+      'archive confirmation'
+    )
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27
+    })
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27
+    })
+    await waitFor(
+      `!document.querySelector('[data-testid="confirm-dialog"]')`,
+      'confirmation closed by Escape'
+    )
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="bot-settings-dialog"]'))`,
+      'settings kept under the confirmation'
+    )
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="bot-settings-archive"]').click()`
+    )
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="confirm-dialog"]'))`,
+      'archive confirmation reopened'
+    )
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="confirm-dialog-cancel"]').click()`
+    )
+    await waitFor(
+      `!document.querySelector('[data-testid="confirm-dialog"]')`,
+      'confirmation cancelled'
+    )
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="bot-settings-dialog"]'))`,
+      'settings kept after cancel'
+    )
     await cdp.evaluate(
       `document.querySelector('[data-testid="bot-settings-pause"]').click()`
     )

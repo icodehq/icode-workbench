@@ -4,6 +4,7 @@ import type { BotSkillPayload, BotSummaryPayload } from '../../../../shared/sche
 import type { Notice } from '../../state/workspace'
 import { callApi, errorNotice } from '../../lib/api'
 import { useT } from '../../i18n/use-i18n'
+import { useConfirm } from '../ui/ConfirmProvider'
 
 function starterSkill(folder: string): string {
   return [
@@ -28,6 +29,7 @@ export default function BotSkillsPane({
   notify: (notice: Notice) => void
 }): React.JSX.Element {
   const t = useT()
+  const confirm = useConfirm()
   const [skills, setSkills] = useState<BotSkillPayload[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -96,7 +98,15 @@ export default function BotSkillsPane({
   }
 
   const remove = async (folder: string): Promise<void> => {
-    if (!window.confirm(t('skills.confirmDelete'))) return
+    if (
+      !(await confirm({
+        title: t('skills.confirmDelete'),
+        confirmLabel: t('skills.delete'),
+        tone: 'danger'
+      }))
+    ) {
+      return
+    }
     const result = await callApi(window.icode.bots.skills.remove({ botId: bot.id, folder }))
     if (!result.ok) {
       notify(errorNotice(result.error))

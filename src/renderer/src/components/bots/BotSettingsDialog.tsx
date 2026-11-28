@@ -12,6 +12,7 @@ import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
 import Dialog from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { useConfirm } from '../ui/ConfirmProvider'
 
 const COLORS = ['#6f7bf7', '#5b8def', '#4fb286', '#d9a441', '#c96f6f', '#9b6fd6']
 
@@ -43,6 +44,7 @@ export default function BotSettingsDialog({
   const [busy, setBusy] = useState(false)
   const [paused, setPaused] = useState(bot.pausedAt !== null)
   const t = useT()
+  const confirm = useConfirm()
 
   useEffect(() => {
     let cancelled = false
@@ -104,6 +106,20 @@ export default function BotSettingsDialog({
     })
     setBusy(false)
     if (updated !== null) onClose()
+  }
+
+  const archive = async (): Promise<void> => {
+    if (
+      !(await confirm({
+        title: t('bots.archive'),
+        body: t('bots.archiveConfirm', { name: bot.name }),
+        confirmLabel: t('bots.archive'),
+        tone: 'warning'
+      }))
+    ) {
+      return
+    }
+    if (await state.archiveBot(bot.id)) onClose()
   }
 
   return (
@@ -436,12 +452,7 @@ export default function BotSettingsDialog({
             variant="ghost"
             size="sm"
             className="px-2 hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => {
-              if (!window.confirm(t('bots.archiveConfirm', { name: bot.name }))) return
-              void state.archiveBot(bot.id).then((archived) => {
-                if (archived) onClose()
-              })
-            }}
+            onClick={() => void archive()}
             disabled={busy}
             data-testid="bot-settings-archive"
           >

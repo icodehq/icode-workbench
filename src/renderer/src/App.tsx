@@ -22,6 +22,7 @@ import NoticeToast from './components/shell/NoticeToast'
 import SidebarStatus from './components/shell/SidebarStatus'
 import AppLayout from './layouts/AppLayout'
 import GlobalOverlays from './layouts/GlobalOverlays'
+import { ConfirmProvider } from './components/ui/ConfirmProvider'
 import UpdateBanner from './updates/UpdateBanner'
 import { bootstrapUpdates } from './updates/updates-store'
 import AppRoutes from './router/AppRoutes'
@@ -790,6 +791,7 @@ export default function App(): React.JSX.Element {
 
   return (
     <TerminalProvider sessions={state.sessions} host={terminalInteractionHost}>
+    <ConfirmProvider>
     <>
     <AppLayout
       focusActive={focusActive}
@@ -1086,6 +1088,7 @@ export default function App(): React.JSX.Element {
       />
     ) : null}
     </>
+    </ConfirmProvider>
     </TerminalProvider>
   )
 }
