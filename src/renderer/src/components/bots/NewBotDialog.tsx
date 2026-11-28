@@ -5,6 +5,10 @@ import type { AssistantTarget } from '../../../../shared/domain/assistant'
 import { useT } from '../../i18n/use-i18n'
 import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
+import { Input } from '../ui/Input'
+import { Select } from '../ui/Select'
+import { Textarea } from '../ui/Textarea'
 import {
   BOT_TEMPLATE_CATEGORIES,
   BOT_TEMPLATES,
@@ -219,58 +223,50 @@ export function NewBotDialog({
           </p>
         ) : null}
       </div>
-      <label className="mt-4 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newBot.name')}
-      </label>
-      <input
-        className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[12px] outline-none focus:border-line-strong"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        autoFocus
-        data-testid="new-bot-name"
-      />
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newBot.role')}
-      </label>
-      <input
-        className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[12px] outline-none focus:border-line-strong"
-        value={role}
-        onChange={(event) => setRole(event.target.value)}
-        data-testid="new-bot-role"
-      />
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newBot.harness')}
-      </label>
-      <select
-        className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[11px]"
-        value={harness}
-        onChange={(event) => setHarness(event.target.value as typeof harness)}
-        data-testid="new-bot-harness"
-      >
-        <option value="claude">Claude Code</option>
-        <option value="codex">Codex</option>
-        <option value="opencode">OpenCode</option>
-      </select>
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('assistant.settings.runOn')}
-      </label>
-      <select
-        className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[11px]"
-        value={targetValue}
-        onChange={(event) => setTargetValue(event.target.value)}
-        data-testid="new-bot-target"
-      >
-        <option value="auto">{t('assistant.settings.autoTarget')}</option>
-        <option value="local">{t('assistant.settings.localTarget')}</option>
-        {distros.map((distro) => (
-          <option key={distro.name} value={`wsl:${distro.name}`}>
-            {distro.name}
-          </option>
-        ))}
-      </select>
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+      <Field layout="stack" label={t('bots.newBot.name')} className="mt-4">
+        <Input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoFocus
+          data-testid="new-bot-name"
+        />
+      </Field>
+      <Field layout="stack" label={t('bots.newBot.role')} className="mt-3">
+        <Input
+          value={role}
+          onChange={(event) => setRole(event.target.value)}
+          data-testid="new-bot-role"
+        />
+      </Field>
+      <Field layout="stack" label={t('bots.newBot.harness')} className="mt-3">
+        <Select
+          value={harness}
+          onChange={(event) => setHarness(event.target.value as typeof harness)}
+          data-testid="new-bot-harness"
+        >
+          <option value="claude">Claude Code</option>
+          <option value="codex">Codex</option>
+          <option value="opencode">OpenCode</option>
+        </Select>
+      </Field>
+      <Field layout="stack" label={t('assistant.settings.runOn')} className="mt-3">
+        <Select
+          value={targetValue}
+          onChange={(event) => setTargetValue(event.target.value)}
+          data-testid="new-bot-target"
+        >
+          <option value="auto">{t('assistant.settings.autoTarget')}</option>
+          <option value="local">{t('assistant.settings.localTarget')}</option>
+          {distros.map((distro) => (
+            <option key={distro.name} value={`wsl:${distro.name}`}>
+              {distro.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
         {t('bot.settings.color')}
-      </label>
+      </span>
       <div className="mt-1 flex items-center gap-1.5">
         {COLORS.map((entry) => (
           <button
@@ -286,28 +282,26 @@ export function NewBotDialog({
           />
         ))}
       </div>
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bot.settings.instructions')}
-      </label>
-      <textarea
-        className="mt-1 h-20 w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-[11.5px] outline-none focus:border-line-strong"
-        value={instructions}
-        onChange={(event) => setInstructions(event.target.value)}
-        maxLength={4_000}
-        placeholder={t('bot.settings.instructionsPlaceholder')}
-        data-testid="new-bot-instructions"
-      />
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newBot.seedMemory')}
-      </label>
-      <textarea
-        className="mt-1 h-16 w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-[11.5px] outline-none focus:border-line-strong"
-        value={seedMemory}
-        onChange={(event) => setSeedMemory(event.target.value)}
-        maxLength={2_000}
-        placeholder={t('bots.newBot.seedMemoryPlaceholder')}
-        data-testid="new-bot-seed-memory"
-      />
+      <Field layout="stack" label={t('bot.settings.instructions')} className="mt-3">
+        <Textarea
+          className="h-20"
+          value={instructions}
+          onChange={(event) => setInstructions(event.target.value)}
+          maxLength={4_000}
+          placeholder={t('bot.settings.instructionsPlaceholder')}
+          data-testid="new-bot-instructions"
+        />
+      </Field>
+      <Field layout="stack" label={t('bots.newBot.seedMemory')} className="mt-3">
+        <Textarea
+          className="h-16"
+          value={seedMemory}
+          onChange={(event) => setSeedMemory(event.target.value)}
+          maxLength={2_000}
+          placeholder={t('bots.newBot.seedMemoryPlaceholder')}
+          data-testid="new-bot-seed-memory"
+        />
+      </Field>
       <DialogFooter className="mt-5">
         <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
           {t('common.cancel')}

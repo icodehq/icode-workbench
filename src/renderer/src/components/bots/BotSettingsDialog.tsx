@@ -12,6 +12,9 @@ import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
 import Dialog from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
+import { Input } from '../ui/Input'
+import { Textarea } from '../ui/Textarea'
 import { useConfirm } from '../ui/ConfirmProvider'
 
 const COLORS = ['#6f7bf7', '#5b8def', '#4fb286', '#d9a441', '#c96f6f', '#9b6fd6']
@@ -227,40 +230,35 @@ export default function BotSettingsDialog({
         {tab === 'identity' ? (
           <div>
             <p className="text-[11px] text-muted-foreground">{t('bot.settings.body')}</p>
-            <label className="mt-4 block text-[10px] uppercase tracking-wide text-muted-foreground">
-              {t('bot.settings.name')}
-            </label>
-            <input
-              className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[12px] outline-none focus:border-line-strong"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={40}
-              data-testid="bot-settings-name"
-            />
-            <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-              {t('bot.settings.role')}
-            </label>
-            <input
-              className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[12px] outline-none focus:border-line-strong"
-              value={role}
-              onChange={(event) => setRole(event.target.value)}
-              maxLength={80}
-              data-testid="bot-settings-role"
-            />
-            <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-              {t('bot.settings.instructions')}
-            </label>
-            <textarea
-              className="mt-1 h-32 w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-[11.5px] outline-none focus:border-line-strong"
-              value={instructions}
-              onChange={(event) => setInstructions(event.target.value)}
-              maxLength={4_000}
-              placeholder={t('bot.settings.instructionsPlaceholder')}
-              data-testid="bot-settings-instructions"
-            />
-            <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+            <Field layout="stack" label={t('bot.settings.name')} className="mt-4">
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={40}
+                data-testid="bot-settings-name"
+              />
+            </Field>
+            <Field layout="stack" label={t('bot.settings.role')} className="mt-3">
+              <Input
+                value={role}
+                onChange={(event) => setRole(event.target.value)}
+                maxLength={80}
+                data-testid="bot-settings-role"
+              />
+            </Field>
+            <Field layout="stack" label={t('bot.settings.instructions')} className="mt-3">
+              <Textarea
+                className="h-32"
+                value={instructions}
+                onChange={(event) => setInstructions(event.target.value)}
+                maxLength={4_000}
+                placeholder={t('bot.settings.instructionsPlaceholder')}
+                data-testid="bot-settings-instructions"
+              />
+            </Field>
+            <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
               {t('bot.settings.avatar')}
-            </label>
+            </span>
             <div className="mt-1 flex items-center gap-2">
               <AssistantAvatar
                 name={name || bot.name}
@@ -303,9 +301,9 @@ export default function BotSettingsDialog({
             <p className="mt-1 text-[9.5px] text-muted-foreground">
               {t('bot.settings.avatarHint')}
             </p>
-            <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+            <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
               {t('bot.settings.mascot')}
-            </label>
+            </span>
             <div className="mt-1 flex flex-wrap items-center gap-1">
               {['🦉','🤖','🐙','🦊','🐼','🦁','🐸','🐝'].map((glyph) => (
                 <button
@@ -321,9 +319,9 @@ export default function BotSettingsDialog({
                 </button>
               ))}
             </div>
-            <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+            <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
               {t('bot.settings.outfit')}
-            </label>
+            </span>
             <div className="mt-1 flex items-center gap-1.5">
               {[
                 ['none', '#9ca3af'],
@@ -352,9 +350,9 @@ export default function BotSettingsDialog({
                 />
               ))}
             </div>
-            <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+            <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
               {t('bot.settings.color')}
-            </label>
+            </span>
             <div className="mt-1 flex items-center gap-1.5">
               {COLORS.map((entry) => (
                 <button

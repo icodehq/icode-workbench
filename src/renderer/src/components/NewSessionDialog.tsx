@@ -19,6 +19,10 @@ import { useBranchRefs } from '../state/use-branch-refs'
 import { useT } from '../i18n/use-i18n'
 import Dialog, { DialogFooter, DialogHeader } from './ui/Dialog'
 import { Button } from './ui/Button'
+import { Field } from './ui/Field'
+import { Input } from './ui/Input'
+import { Select } from './ui/Select'
+import { InlineNotice } from './ui/InlineNotice'
 
 type Props = {
   repos: RepositorySummary[]
@@ -36,25 +40,6 @@ type Props = {
   onCreate: (input: CreateSessionRequest) => Promise<boolean>
   /** Re-detect for one repository's execution target (`repoId` omitted = this machine). */
   onRefreshHarnesses: (force: boolean, repoId?: string | null) => Promise<void>
-}
-
-const FIELD =
-  'w-full rounded-md border border-border bg-background px-2.5 py-2 text-[12px] outline-none focus:border-accent disabled:opacity-60'
-
-/** One label/control row; the label column is fixed so the controls align. */
-function Field({
-  label,
-  children
-}: {
-  label: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <label className="grid grid-cols-[6.5rem_1fr] items-center gap-3">
-      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
-      {children}
-    </label>
-  )
 }
 
 /**
@@ -184,8 +169,8 @@ export default function NewSessionDialog({
 
         <div className="space-y-3 px-5 py-4">
           <Field label={t('newSession.agent')}>
-            <select
-              className={FIELD}
+            <Select
+              size="md"
               value={harness ?? ''}
               onChange={(event) => setHarness(event.target.value as HarnessId)}
               disabled={launchOptions.length === 0}
@@ -210,14 +195,14 @@ export default function NewSessionDialog({
                     : harnessLabel(entry.harness)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
 
           {createsWorktree ? (
             <>
               <Field label={t('newSession.startFrom')}>
-                <select
-                  className={FIELD}
+                <Select
+                  size="md"
                   value={startFrom}
                   onChange={(event) => setStartFrom(event.target.value)}
                   disabled={branchRefs.loading}
@@ -241,12 +226,12 @@ export default function NewSessionDialog({
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </Select>
               </Field>
 
               <Field label={t('newSession.branchName')}>
-                <input
-                  className={FIELD}
+                <Input
+                  size="md"
                   value={branchName}
                   onChange={(event) => setBranchName(event.target.value)}
                   placeholder={t('newSession.branchNamePlaceholder')}
@@ -258,8 +243,8 @@ export default function NewSessionDialog({
           ) : null}
 
           <Field label={t('newSession.sessionName')}>
-            <input
-              className={FIELD}
+            <Input
+              size="md"
               value={title}
               maxLength={120}
               onChange={(event) => setTitle(event.target.value)}
@@ -270,24 +255,19 @@ export default function NewSessionDialog({
           </Field>
 
           {preparation !== null ? (
-            <div
-              className={`rounded-md border px-2.5 py-2 text-[10.5px] ${
-                preparation.kind === 'failed'
-                  ? 'border-destructive/40 bg-destructive/10 text-destructive'
-                  : 'border-signal-line bg-signal-weak text-signal'
-              }`}
-              data-testid="new-session-preparation"
+            <InlineNotice
+              tone={preparation.kind === 'failed' ? 'destructive' : 'signal'}
+              title={preparation.label}
+              testId="new-session-preparation"
+              className="text-[10.5px]"
             >
-              <span className="font-medium">{preparation.label}</span>
-              <span className="mt-0.5 block opacity-80">
-                {preparation.kind === 'failed'
-                  ? t('newSession.preparationFailed', {
-                      detail:
-                        preparation.detail ?? t('projects.preparation.failedDetail')
-                    })
-                  : t('newSession.preparationPreparing')}
-              </span>
-            </div>
+              {preparation.kind === 'failed'
+                ? t('newSession.preparationFailed', {
+                    detail:
+                      preparation.detail ?? t('projects.preparation.failedDetail')
+                  })
+                : t('newSession.preparationPreparing')}
+            </InlineNotice>
           ) : null}
 
           {isDefaultCheckout && harness !== null && isAgentHarness(harness) ? (

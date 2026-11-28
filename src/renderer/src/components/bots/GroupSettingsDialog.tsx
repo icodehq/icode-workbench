@@ -6,6 +6,9 @@ import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
 import Dialog, { DialogHeader } from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
+import { Input } from '../ui/Input'
+import { Select } from '../ui/Select'
 import { useConfirm } from '../ui/ConfirmProvider'
 
 /** Rename a group and change its members or default replier. */
@@ -98,20 +101,18 @@ export default function GroupSettingsDialog({
       panelClassName="p-5"
     >
       <DialogHeader title={t('bots.groupSettings.title')} />
-      <label className="mt-4 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newGroup.name')}
-      </label>
-      <input
-        className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[12px] outline-none focus:border-line-strong"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        maxLength={60}
-        autoFocus
-        data-testid="group-settings-name"
-      />
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+      <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
+        <Input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={60}
+          autoFocus
+          data-testid="group-settings-name"
+        />
+      </Field>
+      <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
         {t('bots.newGroup.members')}
-      </label>
+      </span>
       <div className="mt-1 max-h-44 space-y-0.5 overflow-y-auto rounded border border-border bg-background p-1">
         {bots.map((bot) => {
           const checked = selected.includes(bot.id)
@@ -148,10 +149,8 @@ export default function GroupSettingsDialog({
         })}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <label className="block text-[10px] uppercase tracking-wide text-muted-foreground">
-          {t('bots.newGroup.defaultBot')}
-          <select
-            className="mt-1 h-8 w-full rounded border border-border bg-background px-1.5 text-[11px] normal-case tracking-normal"
+        <Field layout="stack" label={t('bots.newGroup.defaultBot')}>
+          <Select
             value={defaultBotId}
             onChange={(event) => setDefaultBotId(event.target.value)}
             data-testid="group-settings-default-bot"
@@ -163,12 +162,10 @@ export default function GroupSettingsDialog({
                   {bot.name}
                 </option>
               ))}
-          </select>
-        </label>
-        <label className="block text-[10px] uppercase tracking-wide text-muted-foreground">
-          {t('bots.reply.label')}
-          <select
-            className="mt-1 h-8 w-full rounded border border-border bg-background px-1.5 text-[11px] normal-case tracking-normal"
+          </Select>
+        </Field>
+        <Field layout="stack" label={t('bots.reply.label')}>
+          <Select
             value={mode}
             onChange={(event) => setMode(event.target.value as GroupReplyMode['kind'])}
             data-testid="group-settings-reply-mode"
@@ -176,8 +173,8 @@ export default function GroupSettingsDialog({
             <option value="bot">{t('bots.reply.botShort')}</option>
             <option value="all">{t('bots.reply.all')}</option>
             <option value="mentions">{t('bots.reply.mentions')}</option>
-          </select>
-        </label>
+          </Select>
+        </Field>
       </div>
       <div className="mt-5 flex items-center justify-between gap-2">
         <Button

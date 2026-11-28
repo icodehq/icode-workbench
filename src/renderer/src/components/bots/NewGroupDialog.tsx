@@ -7,6 +7,10 @@ import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
 import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
+import { Input } from '../ui/Input'
+import { Select } from '../ui/Select'
+import { Textarea } from '../ui/Textarea'
 
 export function NewGroupDialog({
   state,
@@ -75,19 +79,17 @@ export function NewGroupDialog({
       panelClassName="p-5"
     >
       <DialogHeader title={t('bots.newGroup.title')} subtitle={t('bots.newGroup.body')} />
-      <label className="mt-4 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newGroup.name')}
-      </label>
-      <input
-        className="mt-1 h-8 w-full rounded border border-border bg-background px-2 text-[12px] outline-none focus:border-line-strong"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        autoFocus
-        data-testid="new-group-name"
-      />
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
+      <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
+        <Input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoFocus
+          data-testid="new-group-name"
+        />
+      </Field>
+      <span className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
         {t('bots.newGroup.members')}
-      </label>
+      </span>
       <div className="mt-1 max-h-40 space-y-0.5 overflow-y-auto rounded border border-border bg-background p-1">
         {bots.length === 0 ? (
           <p className="px-2 py-3 text-[11px] text-muted-foreground">
@@ -130,10 +132,8 @@ export function NewGroupDialog({
         )}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <label className="block text-[10px] uppercase tracking-wide text-muted-foreground">
-          {t('bots.newGroup.defaultBot')}
-          <select
-            className="mt-1 h-8 w-full rounded border border-border bg-background px-1.5 text-[11px] normal-case tracking-normal"
+        <Field layout="stack" label={t('bots.newGroup.defaultBot')}>
+          <Select
             value={defaultBotId}
             onChange={(event) => setDefaultBotId(event.target.value)}
             data-testid="new-group-default-bot"
@@ -145,12 +145,10 @@ export function NewGroupDialog({
                   {bot.name}
                 </option>
               ))}
-          </select>
-        </label>
-        <label className="block text-[10px] uppercase tracking-wide text-muted-foreground">
-          {t('bots.reply.label')}
-          <select
-            className="mt-1 h-8 w-full rounded border border-border bg-background px-1.5 text-[11px] normal-case tracking-normal"
+          </Select>
+        </Field>
+        <Field layout="stack" label={t('bots.reply.label')}>
+          <Select
             value={mode}
             onChange={(event) => setMode(event.target.value as GroupReplyMode['kind'])}
             data-testid="new-group-reply-mode"
@@ -158,20 +156,19 @@ export function NewGroupDialog({
             <option value="bot">{t('bots.reply.botShort')}</option>
             <option value="all">{t('bots.reply.all')}</option>
             <option value="mentions">{t('bots.reply.mentions')}</option>
-          </select>
-        </label>
+          </Select>
+        </Field>
       </div>
-      <label className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground">
-        {t('bots.newGroup.opening')}
-        <textarea
-          className="mt-1 h-16 w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-[11px] normal-case tracking-normal outline-none focus:border-line-strong"
+      <Field layout="stack" label={t('bots.newGroup.opening')} className="mt-3">
+        <Textarea
+          className="h-16"
           value={opening}
           onChange={(event) => setOpening(event.target.value)}
           maxLength={8_000}
           placeholder={t('bots.newGroup.openingPlaceholder')}
           data-testid="new-group-opening"
         />
-      </label>
+      </Field>
       <DialogFooter className="mt-5">
         <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
