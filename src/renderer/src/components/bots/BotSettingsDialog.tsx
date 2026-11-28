@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { BotSummaryPayload } from '../../../../shared/schemas/bots'
 import type { AssistantSettingsPayload } from '../../../../shared/schemas/assistant'
 import type { GroupSummaryPayload } from '../../../../shared/schemas/groups'
@@ -12,6 +12,7 @@ import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
 import Dialog from '../ui/Dialog'
 import { Button } from '../ui/Button'
+import { Form } from '../ui/Form'
 import { Field } from '../ui/Field'
 import { Input } from '../ui/Input'
 import { Textarea } from '../ui/Textarea'
@@ -48,6 +49,7 @@ export default function BotSettingsDialog({
   const [paused, setPaused] = useState(bot.pausedAt !== null)
   const t = useT()
   const confirm = useConfirm()
+  const identityFormId = useId()
 
   useEffect(() => {
     let cancelled = false
@@ -228,7 +230,13 @@ export default function BotSettingsDialog({
         aria-labelledby={`bot-settings-tab-${tab}`}
       >
         {tab === 'identity' ? (
-          <div>
+          <Form
+            id={identityFormId}
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submit()
+            }}
+          >
             <p className="text-[11px] text-muted-foreground">{t('bot.settings.body')}</p>
             <Field layout="stack" label={t('bot.settings.name')} className="mt-4">
               <Input
@@ -368,7 +376,7 @@ export default function BotSettingsDialog({
                 />
               ))}
             </div>
-          </div>
+          </Form>
         ) : tab === 'agent' ? (
           agentSettings === null ? (
             <p className="text-[11px] text-muted-foreground">{t('memory.loading')}</p>
@@ -463,7 +471,9 @@ export default function BotSettingsDialog({
           </Button>
           <Button
             size="sm"
-            onClick={() => void submit()}
+            type={tab === 'identity' ? 'submit' : 'button'}
+            form={tab === 'identity' ? identityFormId : undefined}
+            onClick={tab === 'identity' ? undefined : () => void submit()}
             disabled={busy || name.trim().length === 0}
             data-testid="bot-settings-save"
           >
