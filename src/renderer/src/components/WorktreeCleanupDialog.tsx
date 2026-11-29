@@ -1,7 +1,7 @@
 import { AlertTriangle, GitBranch, Loader2 } from 'lucide-react'
 import type { SessionCleanupPrompt } from '../state/workspace'
 import { useT } from '../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from './ui/Dialog'
+import Modal, { ModalFooter, ModalHeader } from './ui/Modal'
 import { Button } from './ui/Button'
 
 type Props = {
@@ -47,14 +47,14 @@ export default function WorktreeCleanupDialog({
   const recoverable = blocker?.kind === 'missing'
 
   return (
-    <Dialog
+    <Modal
       label={t('scm.cleanup.aria')}
       testId="worktree-cleanup-dialog"
       size="lg"
       onClose={onClose}
       overlayData={{ 'data-blocker': blocker?.kind ?? 'unknown' }}
     >
-      <DialogHeader
+      <ModalHeader
         title={blockerTitle(prompt, t)}
         icon={AlertTriangle}
         iconClassName="text-signal"
@@ -176,11 +176,11 @@ export default function WorktreeCleanupDialog({
         </div>
       ) : null}
 
-      <DialogFooter>
+      <ModalFooter>
         <Button variant="outline" onClick={onClose}>
           {t('scm.cleanup.keep')}
         </Button>
-      </DialogFooter>
-    </Dialog>
+      </ModalFooter>
+    </Modal>
   )
 }

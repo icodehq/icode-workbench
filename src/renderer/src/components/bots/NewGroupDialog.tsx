@@ -5,7 +5,7 @@ import type { GroupSummaryPayload } from '../../../../shared/schemas/groups'
 import type { BotsWorkspaceState } from '../../state/use-bots'
 import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
+import Modal, { ModalFooter, ModalHeader } from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -73,13 +73,13 @@ export function NewGroupDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       label={t('bots.newGroup.title')}
       onClose={onClose}
       closeOnBackdrop
       panelClassName="p-5"
     >
-      <DialogHeader title={t('bots.newGroup.title')} subtitle={t('bots.newGroup.body')} />
+      <ModalHeader title={t('bots.newGroup.title')} subtitle={t('bots.newGroup.body')} />
       <Form onSubmit={(event) => { event.preventDefault(); void create() }}>
         <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
           <Input
@@ -171,7 +171,7 @@ export function NewGroupDialog({
             data-testid="new-group-opening"
           />
         </Field>
-        <DialogFooter className="mt-5">
+        <ModalFooter className="mt-5">
           <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
@@ -191,9 +191,9 @@ export function NewGroupDialog({
               </>
             )}
           </Button>
-        </DialogFooter>
+        </ModalFooter>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }
 

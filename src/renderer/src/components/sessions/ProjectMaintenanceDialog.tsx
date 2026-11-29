@@ -5,7 +5,7 @@ import type {
   RepositorySummary
 } from '../../../../shared/schemas/ipc'
 import { useT, useTp } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
+import Modal, { ModalFooter, ModalHeader } from '../ui/Modal'
 import { Button } from '../ui/Button'
 
 type Props = {
@@ -34,13 +34,13 @@ export default function ProjectMaintenanceDialog({
   const repoBranches = branches.filter((branch) => branch.repoId === repo.id)
 
   return (
-    <Dialog
+    <Modal
       label={t('sidebar.maintenance')}
       testId="project-maintenance-dialog"
       size="lg"
       onClose={onClose}
     >
-      <DialogHeader
+      <ModalHeader
         eyebrow={t('sidebar.maintenance')}
         title={repo.displayName}
         onClose={onClose}
@@ -114,11 +114,11 @@ export default function ProjectMaintenanceDialog({
         </section>
       ) : null}
 
-      <DialogFooter>
+      <ModalFooter>
         <Button variant="outline" onClick={onClose}>
           {t('common.close')}
         </Button>
-      </DialogFooter>
-    </Dialog>
+      </ModalFooter>
+    </Modal>
   )
 }

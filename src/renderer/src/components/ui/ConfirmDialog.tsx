@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from './Dialog'
+import Modal, { ModalFooter, ModalHeader } from './Modal'
 import { Button } from './Button'
 
 type CancelAction = {
@@ -51,7 +51,7 @@ type ConfirmDialogProps = {
 
 /**
  * A dialog that must be answered: a confirmation, or an alert with a direction
- * to choose. It is an ARIA `alertdialog` — unlike the general Dialog — and the
+ * to choose. It is an ARIA `alertdialog` — unlike the general Modal — and the
  * message it describes is the whole body, so warnings and impact lines are
  * announced with the question.
  *
@@ -93,7 +93,7 @@ export function ConfirmDialog({
     confirm?.variant === 'warning'
 
   return (
-    <Dialog
+    <Modal
       label={label}
       testId={testId}
       onClose={onClose}
@@ -103,10 +103,10 @@ export function ConfirmDialog({
       role="alertdialog"
       describedBy={hasBody ? bodyId : undefined}
     >
-      <DialogHeader title={title} icon={icon} iconClassName={iconClassName} />
+      <ModalHeader title={title} icon={icon} iconClassName={iconClassName} />
       {hasBody ? <div id={bodyId}>{children}</div> : null}
       {hasFooter ? (
-        <DialogFooter>
+        <ModalFooter>
           {cancel !== undefined ? (
             <Button
               variant="outline"
@@ -134,8 +134,8 @@ export function ConfirmDialog({
               {confirm.label}
             </Button>
           ) : null}
-        </DialogFooter>
+        </ModalFooter>
       ) : null}
-    </Dialog>
+    </Modal>
   )
 }

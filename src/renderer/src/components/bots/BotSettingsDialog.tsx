@@ -10,7 +10,7 @@ import BotSkillsPane from './BotSkillsPane'
 import BotAutomationsPane from './BotAutomationsPane'
 import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
-import Dialog from '../ui/Dialog'
+import Modal from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { Form } from '../ui/Form'
 import { Field } from '../ui/Field'
@@ -128,7 +128,7 @@ export default function BotSettingsDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       label={t('bot.settings.title')}
       testId="bot-settings-dialog"
       size="2xl"
@@ -481,6 +481,6 @@ export default function BotSettingsDialog({
           </Button>
         </div>
       </div>
-    </Dialog>
+    </Modal>
   )
 }

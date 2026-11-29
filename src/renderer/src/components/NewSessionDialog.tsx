@@ -17,7 +17,7 @@ import {
 import type { CreateSessionRequest } from '../state/use-workspace'
 import { useBranchRefs } from '../state/use-branch-refs'
 import { useT } from '../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from './ui/Dialog'
+import Modal, { ModalFooter, ModalHeader } from './ui/Modal'
 import { Button } from './ui/Button'
 import { Field } from './ui/Field'
 import { Input } from './ui/Input'
@@ -152,7 +152,7 @@ export default function NewSessionDialog({
         }`
 
   return (
-    <Dialog
+    <Modal
       label={t('newSession.title')}
       onClose={onClose}
       panelClassName="overflow-hidden p-0"
@@ -165,7 +165,7 @@ export default function NewSessionDialog({
         data-worktree-id={worktreeId ?? undefined}
       >
         <div className="border-b border-border px-5 py-4">
-          <DialogHeader title={t('newSession.title')} onClose={onClose} />
+          <ModalHeader title={t('newSession.title')} onClose={onClose} />
         </div>
 
         <div className="space-y-3 px-5 py-4">
@@ -336,7 +336,7 @@ export default function NewSessionDialog({
         </div>
 
         <div className="border-t border-border px-5 py-3">
-          <DialogFooter className="mt-0">
+          <ModalFooter className="mt-0">
             <Button variant="outline" onClick={onClose} data-testid="new-session-cancel">
               {t('newSession.cancel')}
             </Button>
@@ -351,9 +351,9 @@ export default function NewSessionDialog({
             >
               {t('newSession.start')}
             </Button>
-          </DialogFooter>
+          </ModalFooter>
         </div>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }

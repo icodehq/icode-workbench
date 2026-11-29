@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { X, type LucideIcon } from 'lucide-react'
 import { useT } from '../../i18n/use-i18n'
 import { cn } from '../../lib/class-names'
@@ -16,6 +17,59 @@ const FOCUSABLE =
 const openDialogs: number[] = []
 let nextDialogId = 0
 
+/**
+ * Dialogs render outside the application root so their stacking order never
+ * depends on where the trigger sits, and so the root itself can be made inert
+ * while one is open. The shell supplies `#overlay-root`; tests and reloads
+ * without it get one on demand.
+ */
+function overlayRoot(): HTMLElement {
+  const existing = document.getElementById('overlay-root')
+  if (existing !== null) return existing
+  const root = document.createElement('div')
+  root.id = 'overlay-root'
+  document.body.appendChild(root)
+  return root
+}
+
+/**
+ * Page lock shared by every open dialog. The first one in hides the document
+ * scrollbar (compensating its width so the workspace does not jump) and makes
+ * the application root inert; the last one out restores both.
+ */
+let pageLocks = 0
+let savedBody: { overflow: string; paddingRight: string } | null = null
+let inertRoot: HTMLElement | null = null
+
+function lockPage(): void {
+  pageLocks += 1
+  if (pageLocks > 1) return
+  const body = document.body
+  savedBody = { overflow: body.style.overflow, paddingRight: body.style.paddingRight }
+  const gutter = window.innerWidth - document.documentElement.clientWidth
+  body.style.overflow = 'hidden'
+  if (gutter > 0) body.style.paddingRight = `${gutter}px`
+  const root = document.getElementById('root')
+  if (root !== null) {
+    root.inert = true
+    inertRoot = root
+  }
+}
+
+function unlockPage(): void {
+  pageLocks -= 1
+  if (pageLocks > 0) return
+  if (savedBody !== null) {
+    document.body.style.overflow = savedBody.overflow
+    document.body.style.paddingRight = savedBody.paddingRight
+    savedBody = null
+  }
+  if (inertRoot !== null) {
+    inertRoot.inert = false
+    inertRoot = null
+  }
+}
+
 /** Panel widths shared by the dialogs; a dialog that needs another width owns it. */
 const SIZE = {
   sm: 'max-w-sm',
@@ -25,7 +79,7 @@ const SIZE = {
   '2xl': 'max-w-2xl'
 } as const
 
-type DialogProps = {
+type ModalProps = {
   /** Accessible name; usually the visible title. */
   label: string
   testId?: string
@@ -71,7 +125,7 @@ type DialogProps = {
  * the caller, so a confirmation keeps its own copy and a form keeps its own
  * layout.
  */
-export default function Dialog({
+export default function Modal({
   label,
   testId,
   size = 'md',
@@ -84,7 +138,7 @@ export default function Dialog({
   role = 'dialog',
   describedBy,
   children
-}: DialogProps): React.JSX.Element {
+}: ModalProps): React.JSX.Element {
   const panel = useRef<HTMLDivElement>(null)
   const restoreTimer = useRef<number | null>(null)
   // autoFocus runs during commit, before layout effects, so the trigger has to
@@ -102,6 +156,11 @@ export default function Dialog({
       const index = openDialogs.lastIndexOf(id)
       if (index !== -1) openDialogs.splice(index, 1)
     }
+  }, [])
+
+  useLayoutEffect(() => {
+    lockPage()
+    return unlockPage
   }, [])
 
   useEffect(() => {
@@ -176,7 +235,7 @@ export default function Dialog({
     }
   }
 
-  return (
+  return createPortal(
     <div
       {...(overlayData as React.HTMLAttributes<HTMLDivElement> | undefined)}
       className={cn(
@@ -208,11 +267,12 @@ export default function Dialog({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    overlayRoot()
   )
 }
 
-type DialogHeaderProps = {
+type ModalHeaderProps = {
   title: React.ReactNode
   /** Small line above the title, for dialogs that name their scope there. */
   eyebrow?: React.ReactNode
@@ -224,14 +284,14 @@ type DialogHeaderProps = {
 }
 
 /** The icon-title-close row every dialog repeats at the top of its panel. */
-export function DialogHeader({
+export function ModalHeader({
   title,
   eyebrow,
   subtitle,
   icon: Icon,
   iconClassName = '',
   onClose
-}: DialogHeaderProps): React.JSX.Element {
+}: ModalHeaderProps): React.JSX.Element {
   const t = useT()
   return (
     <div className="flex items-start justify-between gap-3">
@@ -266,7 +326,7 @@ export function DialogHeader({
 }
 
 /** The right-aligned action row at the bottom of a dialog. */
-export function DialogFooter({
+export function ModalFooter({
   children,
   className
 }: {

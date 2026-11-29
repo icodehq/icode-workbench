@@ -3,7 +3,7 @@ import type { BotRecordPayload } from '../../../../shared/schemas/bots'
 import type { BotsWorkspaceState } from '../../state/use-bots'
 import type { AssistantTarget } from '../../../../shared/domain/assistant'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
+import Modal, { ModalFooter, ModalHeader } from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -136,7 +136,7 @@ export function NewBotDialog({
     }
   }
   return (
-    <Dialog
+    <Modal
       label={t('bots.newBot.title')}
       testId="new-bot-dialog"
       size="2xl"
@@ -144,7 +144,7 @@ export function NewBotDialog({
       closeOnBackdrop
       panelClassName="max-h-[90vh] overflow-y-auto p-5"
     >
-      <DialogHeader title={t('bots.newBot.title')} subtitle={t('bots.newBot.body')} />
+      <ModalHeader title={t('bots.newBot.title')} subtitle={t('bots.newBot.body')} />
       <Form onSubmit={(event) => { event.preventDefault(); void submit() }}>
         <div className="mt-4 rounded-md border border-border bg-muted/15 p-2">
           <div className="flex items-center gap-2 px-1">
@@ -308,7 +308,7 @@ export function NewBotDialog({
             data-testid="new-bot-seed-memory"
           />
         </Field>
-        <DialogFooter className="mt-5">
+        <ModalFooter className="mt-5">
           <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
@@ -320,9 +320,9 @@ export function NewBotDialog({
           >
             {busy ? t('bots.creating') : t('bots.newBot.add')}
           </Button>
-        </DialogFooter>
+        </ModalFooter>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }
 

@@ -5,6 +5,19 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] - 2026-11-29
+
+### Changed
+
+- Dialogs render above the whole window from their own overlay layer, so a
+  short pane, a scrolled list or a toolbar can no longer clip a dialog or
+  change where it stacks.
+- While a dialog is open the page behind it stops scrolling and its controls
+  become inert: clicks and Tab cannot reach the workspace, and assistive
+  technology reads only the dialog. Closing the last dialog restores both.
+- The shared dialog primitive is now named `Modal` (with `ModalHeader` and
+  `ModalFooter`), matching the Ant Design naming used in the design system.
+
 ## [0.41.0] - 2026-11-29
 
 ### Changed
