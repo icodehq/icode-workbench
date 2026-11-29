@@ -1120,6 +1120,17 @@ async function run() {
       'gated blocker is ready to accept',
       15000
     )
+    await waitFor(
+      `(() => {
+        const detail = document.querySelector('[data-testid="task-detail"]')
+        const panel = document.querySelector('[data-testid="task-review-panel"]')
+        if (!detail || !panel) return false
+        detail.scrollTop = 0
+        return panel.getBoundingClientRect().top - detail.getBoundingClientRect().top < 80
+      })()`,
+      'review decision is at the top of the task',
+      10000
+    )
     await click('[data-testid="task-review-accept"]')
     await waitForTaskStatus(gatedBlockerId, 'completed', 30000)
     await mergeTaskIntoChain(gatedBlockerId)

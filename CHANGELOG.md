@@ -5,6 +5,26 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] - 2026-11-29
+
+### Changed
+
+- Bot group rooms now have real pane management: close a split pane from its
+  header, create or close an empty pane from the picker, and use the pane menu
+  to split right/down, close the focused pane, or unsplit.
+- Room tabs and split dividers show drag handles. Dragging a room over a pane
+  previews where the new split will land; the divider is visibly resizable.
+- "Needs you" in a bot group sits under the group header instead of below the
+  room and composer. A task awaiting review shows its Review Decision first in
+  the task Overview; after a decision it returns to its history position.
+
+### Fixed
+
+- Closing the last room in a split pane collapses the pane, and a persisted
+  empty pane with no room to fill it is removed instead of leaving a blank half
+  of the group workspace.
+- Review actions are no longer below the evidence when a task needs a decision.
+
 ## [0.41.0] - 2026-11-29
 
 ### Changed

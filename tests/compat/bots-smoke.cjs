@@ -700,6 +700,7 @@ async function main() {
       `Boolean(document.querySelector('[data-testid="room-pane-empty"]'))`,
       'split picker'
     )
+    await screenshot('03b2-split-picker')
     await cdp.evaluate(
       `document.querySelector('[data-testid^="room-pick-"]').click()`
     )
@@ -722,6 +723,10 @@ async function main() {
     await waitFor(
       `document.querySelectorAll('[data-testid="room-tabs"] [role="tab"]').length <= 1`,
       'closed room tab'
+    )
+    await waitFor(
+      `document.querySelectorAll('[data-testid="session-split-divider"]').length === 0`,
+      'split collapsed with its last room'
     )
     await cdp.evaluate(
       `document.querySelector('[data-testid="bots-threads-menu"]').click()`
