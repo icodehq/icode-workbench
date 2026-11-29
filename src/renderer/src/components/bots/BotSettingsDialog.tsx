@@ -243,6 +243,7 @@ export default function BotSettingsDialog({
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 maxLength={40}
+                showCount
                 data-testid="bot-settings-name"
               />
             </Field>
@@ -251,6 +252,7 @@ export default function BotSettingsDialog({
                 value={role}
                 onChange={(event) => setRole(event.target.value)}
                 maxLength={80}
+                showCount
                 data-testid="bot-settings-role"
               />
             </Field>

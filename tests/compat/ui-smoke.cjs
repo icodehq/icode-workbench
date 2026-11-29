@@ -1,4 +1,5 @@
 'use strict'
+const { setSelectValue } = require('./lib/select-value.cjs')
 /**
  * Real-Electron acceptance smoke for Work 6.
  *
@@ -217,14 +218,7 @@ async function setInput(selector, value) {
 }
 
 async function setSelect(selector, value) {
-  const applied = await cdp.evaluate(`(() => {
-    const element = document.querySelector(${JSON.stringify(selector)});
-    if (!element || element.disabled) return false;
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(element, ${JSON.stringify(value)});
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-    return element.value === ${JSON.stringify(value)};
-  })()`)
-  assert(applied, `Could not select ${value} in ${selector}`)
+  await setSelectValue(cdp, waitFor, selector, value)
 }
 
 async function bodyText() {
@@ -931,18 +925,39 @@ async function main() {
     await click('[data-testid="empty-new-session"]')
     await waitForSelector('[data-testid="new-session-agent"]')
     await waitFor(
-      `document.querySelectorAll('[data-testid="new-session-agent"] option[data-harness-state]').length >= 1`,
+      `(() => {
+        const input = document.querySelector('[data-testid="new-session-agent"]');
+        return Boolean(input && !input.disabled);
+      })()`,
       'installed Harness detections',
       20000
     )
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="new-session-agent"]').click()`
+    )
+    await waitFor(
+      `document.querySelectorAll('[data-testid="new-session-agent-popup"] [data-harness-state]').length >= 1`,
+      'Harness option rows',
+      20000
+    )
     const states = await cdp.evaluate(
-      `Array.from(document.querySelectorAll('[data-testid="new-session-agent"] option[data-harness-state]')).map((element) => ({
-        harness: element.value,
+      `Array.from(document.querySelectorAll('[data-testid="new-session-agent-popup"] [data-harness-state]')).map((element) => ({
+        harness: element.getAttribute('data-value'),
         state: element.getAttribute('data-harness-state'),
-        selected: element.selected,
-        disabled: element.disabled,
+        selected: element.getAttribute('aria-selected') === 'true',
+        disabled: element.getAttribute('aria-disabled') === 'true',
         text: element.innerText
       }))`
+    )
+    // Let the floating surface finish its entrance before the screenshot.
+    await sleep(250)
+    await screenshot('03-harness-detection')
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="new-session-agent"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
+    )
+    await waitFor(
+      `!document.querySelector('[data-testid="new-session-agent-popup"]')`,
+      'closed Harness list'
     )
     const detections = await cdp.evaluate(`(async () => {
       const result = await window.icode.harness.list({ repoId: ${JSON.stringify(repoId)} });
@@ -963,7 +978,6 @@ async function main() {
         `Unavailable Harness ${entry.harness} is selectable`
       )
     }
-    await screenshot('03-harness-detection')
     return { states, detections }
   })
 
@@ -974,29 +988,62 @@ async function main() {
   await step('create a Shell session and interact with the real PTY', async () => {
     await setSelect('[data-testid="new-session-agent"]', 'shell')
     await setInput('[data-testid="session-title-input"]', firstTitle)
+    await cdp.evaluate(`document.querySelector('[data-testid="session-title-input"]').focus()`)
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="session-title-input"]')?.parentElement?.querySelector('button[aria-label]'))`,
+      'title clear button'
+    )
+    assert(
+      (
+        await cdp.evaluate(
+          `document.querySelector('[data-testid="session-title-input"]')?.parentElement?.innerText ?? ''`
+        )
+      ).includes('/ 120'),
+      'Input character counter is missing'
+    )
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="session-title-input"]').parentElement.querySelector('button[aria-label]').click()`
+    )
+    await waitFor(
+      `document.querySelector('[data-testid="session-title-input"]')?.value === ''`,
+      'cleared session title'
+    )
+    await setInput('[data-testid="session-title-input"]', firstTitle)
     await waitFor(
       `(() => {
-        const select = document.querySelector('[data-testid="new-session-start-from"]');
-        return Boolean(
-          select &&
-          !select.disabled &&
-          Array.from(select.options).some(
-            (option) => option.value === 'refs/remotes/origin/smoke/remote-base'
-          )
-        );
+        const input = document.querySelector('[data-testid="new-session-start-from"]');
+        return Boolean(input && !input.disabled);
       })()`,
+      'branch list loaded',
+      15000
+    )
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="new-session-start-from"]').click()`
+    )
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="new-session-start-from-popup"] [data-value="refs/remotes/origin/smoke/remote-base"]'))`,
       'remote Start-from option',
       15000
     )
     const remoteOption = await cdp.evaluate(`(() => {
-      const select = document.querySelector('[data-testid="new-session-start-from"]');
-      const option = select && Array.from(select.options).find(
-        (entry) => entry.value === 'refs/remotes/origin/smoke/remote-base'
-      );
-      return option ? { text: option.innerText, group: option.parentElement?.tagName ?? null } : null;
+      const option = document.querySelector('[data-testid="new-session-start-from-popup"] [data-value="refs/remotes/origin/smoke/remote-base"]');
+      return option
+        ? { text: option.innerText, group: option.closest('[role="group"]')?.getAttribute('aria-label') ?? null }
+        : null;
     })()`)
     assert(remoteOption, 'Remote branch is missing from Start from')
-    assert(remoteOption.group === 'OPTGROUP', 'Remote branch is not grouped')
+    assert(remoteOption.group !== null, 'Remote branch is not grouped')
+    await cdp.evaluate(`(() => {
+      const input = document.querySelector('[data-testid="new-session-start-from"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'origin/smoke/remote');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`)
+    await waitFor(
+      `document.querySelectorAll('[data-testid="new-session-start-from-popup"] [role="option"]').length === 1`,
+      'filtered Start-from list'
+    )
     await setSelect(
       '[data-testid="new-session-start-from"]',
       'refs/remotes/origin/smoke/remote-base'
@@ -2099,10 +2146,15 @@ async function main() {
       detections.every((entry) => entry.state !== 'available'),
       `Expected all Harnesses unavailable: ${JSON.stringify(detections.filter((entry) => entry.state === 'available'))}`
     )
-    const optionCount = await cdp.evaluate(
-      `document.querySelectorAll('[data-testid="new-session-agent"] option[data-harness-state]').length`
-    )
-    assert(optionCount === 0, 'Unavailable Harness options are selectable')
+    const agentState = await cdp.evaluate(`(() => {
+      const input = document.querySelector('[data-testid="new-session-agent"]');
+      return {
+        disabled: Boolean(input?.disabled),
+        popup: Boolean(document.querySelector('[data-testid="new-session-agent-popup"]'))
+      };
+    })()`)
+    assert(agentState.disabled, 'Unavailable Harness select is not disabled')
+    assert(!agentState.popup, 'Unavailable Harness options are selectable')
     const dialogText = await cdp.evaluate(
       `document.querySelector('[data-testid="new-session-dialog"]').innerText`
     )

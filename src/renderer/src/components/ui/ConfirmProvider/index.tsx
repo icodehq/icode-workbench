@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import { AlertTriangle, type LucideIcon } from 'lucide-react'
-import { useT } from '../../i18n/use-i18n'
-import { ConfirmDialog } from './ConfirmDialog'
+import { useT } from '../../../i18n/use-i18n'
+import { ConfirmDialog } from '../ConfirmDialog'
 
 export type ConfirmTone = 'default' | 'warning' | 'danger'
 

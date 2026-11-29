@@ -267,7 +267,7 @@ export function NewBotDialog({
         <Field layout="stack" label={t('bots.newBot.harness')} className="mt-3">
           <Select
             value={harness}
-            onChange={(event) => setHarness(event.target.value as typeof harness)}
+            onChange={(next) => setHarness(next as typeof harness)}
             data-testid="new-bot-harness"
           >
             <option value="claude">Claude Code</option>
@@ -278,7 +278,7 @@ export function NewBotDialog({
         <Field layout="stack" label={t('assistant.settings.runOn')} className="mt-3">
           <Select
             value={targetValue}
-            onChange={(event) => setTargetValue(event.target.value)}
+            onChange={setTargetValue}
             data-testid="new-bot-target"
           >
             <option value="auto">{t('assistant.settings.autoTarget')}</option>

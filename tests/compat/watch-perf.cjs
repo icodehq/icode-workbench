@@ -1,4 +1,5 @@
 'use strict'
+const { setSelectValue } = require('./lib/select-value.cjs')
 /**
  * File-watching acceptance probe.
  *
@@ -236,14 +237,7 @@ async function setInput(selector, value) {
 }
 
 async function setSelect(selector, value) {
-  const applied = await cdp.evaluate(`(() => {
-    const element = document.querySelector(${JSON.stringify(selector)});
-    if (!element || element.disabled) return false;
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(element, ${JSON.stringify(value)});
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-    return element.value === ${JSON.stringify(value)};
-  })()`)
-  assert(applied, `Could not select ${value} in ${selector}`)
+  await setSelectValue(cdp, waitFor, selector, value)
 }
 
 async function registerRepo() {

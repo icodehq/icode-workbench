@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, type LucideIcon } from 'lucide-react'
-import { useT } from '../../i18n/use-i18n'
-import { cn } from '../../lib/class-names'
-import { Button } from './Button'
+import { useT } from '../../../i18n/use-i18n'
+import { cn } from '../../../lib/class-names'
+import { Button } from '../Button'
+import { overlayRoot } from '../overlay-root'
 
 /** The tab stops a dialog may hold; disabled and non-rendered controls drop out. */
 const FOCUSABLE =
@@ -16,21 +17,6 @@ const FOCUSABLE =
  */
 const openDialogs: number[] = []
 let nextDialogId = 0
-
-/**
- * Dialogs render outside the application root so their stacking order never
- * depends on where the trigger sits, and so the root itself can be made inert
- * while one is open. The shell supplies `#overlay-root`; tests and reloads
- * without it get one on demand.
- */
-function overlayRoot(): HTMLElement {
-  const existing = document.getElementById('overlay-root')
-  if (existing !== null) return existing
-  const root = document.createElement('div')
-  root.id = 'overlay-root'
-  document.body.appendChild(root)
-  return root
-}
 
 /**
  * Page lock shared by every open dialog. The first one in hides the document

@@ -186,18 +186,20 @@ async function main() {
     )
     assert(
       (await cdp.evaluate(
-        `document.querySelector('[data-testid="new-bot-target"]')?.value`
+        `document.querySelector('[data-testid="new-bot-target"]')?.getAttribute('data-value')`
       )) === 'auto',
       'Expected the New Bot target to default to Auto'
     )
-    await cdp.evaluate(`(() => {
-      const select = document.querySelector('[data-testid="new-bot-target"]')
-      select.value = 'local'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-      return true
-    })()`)
+    await cdp.evaluate(`document.querySelector('[data-testid="new-bot-target"]').click()`)
     await waitFor(
-      `document.querySelector('[data-testid="new-bot-target"]')?.value === 'local'`,
+      `Boolean(document.querySelector('[data-testid="new-bot-target-popup"] [data-value="local"]'))`,
+      'New Bot target options'
+    )
+    await cdp.evaluate(
+      `document.querySelector('[data-testid="new-bot-target-popup"] [data-value="local"]').click()`
+    )
+    await waitFor(
+      `document.querySelector('[data-testid="new-bot-target"]')?.getAttribute('data-value') === 'local'`,
       'New Bot target selection'
     )
     assert(

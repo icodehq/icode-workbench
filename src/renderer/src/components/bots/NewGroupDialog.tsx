@@ -165,7 +165,7 @@ export function NewGroupDialog({
           <Field layout="stack" label={t('bots.newGroup.defaultBot')}>
             <Select
               value={defaultBotId}
-              onChange={(event) => setDefaultBotId(event.target.value)}
+              onChange={setDefaultBotId}
               data-testid="new-group-default-bot"
             >
               {bots
@@ -180,7 +180,7 @@ export function NewGroupDialog({
           <Field layout="stack" label={t('bots.reply.label')}>
             <Select
               value={mode}
-              onChange={(event) => setMode(event.target.value as GroupReplyMode['kind'])}
+              onChange={(next) => setMode(next as GroupReplyMode['kind'])}
               data-testid="new-group-reply-mode"
             >
               <option value="bot">{t('bots.reply.botShort')}</option>

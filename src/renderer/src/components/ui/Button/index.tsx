@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { cn } from '../../lib/class-names'
+import { cn } from '../../../lib/class-names'
 
 /**
  * The app's button variants, mapped to the iCode tokens rather than shadcn's

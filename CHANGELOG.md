@@ -5,6 +5,26 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.44.0] - 2026-11-29
+
+### Changed
+
+- Form selects are now app-owned comboboxes instead of the operating system's
+  menu: the opened list follows the app theme, draws above the window, and
+  shows group headings, disabled rows and a check on the selected option.
+- The new-session Harness and branch pickers are searchable, with arrow,
+  Home/End and Enter keyboard navigation, prefix type-ahead on the short lists,
+  and the ARIA combobox/listbox pattern. Escape closes only the list, not the
+  dialog that holds it.
+- Text fields now carry the Ant input shell: prefix/suffix slots, addons, a
+  hover clear button, and a character counter driven by `maxLength`
+  (`showCount`/`count`). `onPressEnter`, outlined/filled/borderless/underlined
+  variants and an error/warning status are available too, with
+  `Input.Password` and `Input.Search` on the same export. Capped fields
+  (session title, bot name and role, group name) show their limit.
+- Design-system components live one per directory under `components/ui/`
+  (`Button/index.tsx`, `Select/select-data.ts`, ...); imports are unchanged.
+
 ## [0.43.0] - 2026-11-29
 
 ### Changed
