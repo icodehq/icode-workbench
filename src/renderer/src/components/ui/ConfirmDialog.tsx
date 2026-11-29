@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { useT } from '../../i18n/use-i18n'
-import Modal, { ModalFooter, ModalHeader } from './Modal'
+import Modal from './Modal'
 import { Button } from './Button'
 
 type CancelAction = {
@@ -92,6 +92,38 @@ export function ConfirmDialog({
     confirm?.variant === 'destructive-soft' ||
     confirm?.variant === 'warning'
 
+  const footerContent = hasFooter ? (
+    <>
+      {cancel !== undefined ? (
+        <Button
+          variant="outline"
+          size={buttonSize}
+          onClick={cancel.onClick ?? onClose}
+          disabled={cancel.disabled}
+          autoFocus={cancel.autoFocus ?? focusCancel}
+          data-testid={cancel.testId}
+        >
+          {cancel.label ?? t('common.cancel')}
+        </Button>
+      ) : null}
+      {middle}
+      {confirm !== undefined ? (
+        <Button
+          variant={confirm.variant ?? 'default'}
+          size={buttonSize}
+          busy={confirm.busy}
+          disabled={confirm.disabled}
+          autoFocus={confirm.autoFocus}
+          onClick={confirm.onClick}
+          data-testid={confirm.testId}
+        >
+          {ConfirmIcon !== undefined ? <ConfirmIcon size={12} /> : null}
+          {confirm.label}
+        </Button>
+      ) : null}
+    </>
+  ) : null
+
   return (
     <Modal
       label={label}
@@ -102,40 +134,13 @@ export function ConfirmDialog({
       overlayData={overlayData}
       role="alertdialog"
       describedBy={hasBody ? bodyId : undefined}
+      title={title}
+      icon={icon}
+      iconClassName={iconClassName}
+      closable={false}
+      footer={footerContent}
     >
-      <ModalHeader title={title} icon={icon} iconClassName={iconClassName} />
       {hasBody ? <div id={bodyId}>{children}</div> : null}
-      {hasFooter ? (
-        <ModalFooter>
-          {cancel !== undefined ? (
-            <Button
-              variant="outline"
-              size={buttonSize}
-              onClick={cancel.onClick ?? onClose}
-              disabled={cancel.disabled}
-              autoFocus={cancel.autoFocus ?? focusCancel}
-              data-testid={cancel.testId}
-            >
-              {cancel.label ?? t('common.cancel')}
-            </Button>
-          ) : null}
-          {middle}
-          {confirm !== undefined ? (
-            <Button
-              variant={confirm.variant ?? 'default'}
-              size={buttonSize}
-              busy={confirm.busy}
-              disabled={confirm.disabled}
-              autoFocus={confirm.autoFocus}
-              onClick={confirm.onClick}
-              data-testid={confirm.testId}
-            >
-              {ConfirmIcon !== undefined ? <ConfirmIcon size={12} /> : null}
-              {confirm.label}
-            </Button>
-          ) : null}
-        </ModalFooter>
-      ) : null}
     </Modal>
   )
 }

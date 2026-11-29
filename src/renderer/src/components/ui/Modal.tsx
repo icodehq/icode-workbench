@@ -398,7 +398,12 @@ type ModalHeaderProps = {
   closeIcon?: React.ReactNode
 }
 
-/** The icon-title-close row every dialog repeats at the top of its panel. */
+/**
+ * The header row Modal renders for its `title` slot.
+ *
+ * Exported for the dialogs that place it inside their own band; a dialog that
+ * does not need a custom header passes `title` instead.
+ */
 export function ModalHeader({
   title,
   titleId,
@@ -442,7 +447,12 @@ export function ModalHeader({
   )
 }
 
-/** The right-aligned action row at the bottom of a dialog. */
+/**
+ * The action row Modal renders for its `footer` slot.
+ *
+ * Exported for footers that must sit inside a caller-owned form or band; a
+ * dialog that can keep its actions in the panel flow passes `footer` instead.
+ */
 export function ModalFooter({
   children,
   className

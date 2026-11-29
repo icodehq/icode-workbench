@@ -4,7 +4,7 @@ import type { GroupReplyMode } from '../../../../shared/domain/group'
 import type { GroupSummaryPayload, GroupUpdateInput } from '../../../../shared/schemas/groups'
 import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
-import Modal, { ModalHeader } from '../ui/Modal'
+import Modal from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -100,8 +100,9 @@ export default function GroupSettingsDialog({
       onClose={onClose}
       closeOnBackdrop
       panelClassName="p-5"
+      title={t('bots.groupSettings.title')}
+      closable={false}
     >
-      <ModalHeader title={t('bots.groupSettings.title')} />
       <Form onSubmit={(event) => { event.preventDefault(); void save() }}>
         <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
           <Input

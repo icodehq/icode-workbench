@@ -5,7 +5,7 @@ import type { GroupSummaryPayload } from '../../../../shared/schemas/groups'
 import type { BotsWorkspaceState } from '../../state/use-bots'
 import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
-import Modal, { ModalFooter, ModalHeader } from '../ui/Modal'
+import Modal, { ModalFooter } from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -78,8 +78,10 @@ export function NewGroupDialog({
       onClose={onClose}
       closeOnBackdrop
       panelClassName="p-5"
+      title={t('bots.newGroup.title')}
+      subtitle={t('bots.newGroup.body')}
+      closable={false}
     >
-      <ModalHeader title={t('bots.newGroup.title')} subtitle={t('bots.newGroup.body')} />
       <Form onSubmit={(event) => { event.preventDefault(); void create() }}>
         <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
           <Input

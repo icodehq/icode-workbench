@@ -3,7 +3,7 @@ import type { BotRecordPayload } from '../../../../shared/schemas/bots'
 import type { BotsWorkspaceState } from '../../state/use-bots'
 import type { AssistantTarget } from '../../../../shared/domain/assistant'
 import { useT } from '../../i18n/use-i18n'
-import Modal, { ModalFooter, ModalHeader } from '../ui/Modal'
+import Modal, { ModalFooter } from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -143,8 +143,10 @@ export function NewBotDialog({
       onClose={onClose}
       closeOnBackdrop
       panelClassName="max-h-[90vh] overflow-y-auto p-5"
+      title={t('bots.newBot.title')}
+      subtitle={t('bots.newBot.body')}
+      closable={false}
     >
-      <ModalHeader title={t('bots.newBot.title')} subtitle={t('bots.newBot.body')} />
       <Form onSubmit={(event) => { event.preventDefault(); void submit() }}>
         <div className="mt-4 rounded-md border border-border bg-muted/15 p-2">
           <div className="flex items-center gap-2 px-1">

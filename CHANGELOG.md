@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The modal accepts Ant-style slots: `title`, `closable`/`closeIcon`, and a
   `footer` that may be a node or a function over the default Cancel/OK row
   (`okText`, `cancelText`, `onOk`, `onCancel`, `confirmLoading`). The
-  project-maintenance and worktree-cleanup dialogs use them; richer headers
-  still compose `ModalHeader`.
+  maintenance, cleanup, confirmation, new-bot, new-group and group-settings
+  dialogs use them; only layouts that own their header/footer bands or keep
+  the footer inside a form still compose `ModalHeader`/`ModalFooter`.
 
 ## [0.41.0] - 2026-11-29
 
