@@ -544,7 +544,11 @@ export default function TaskOverview({
             </Card>
           ) : null}
 
-          <Card title={t('taskOverview.reviewDecision')}>
+          <div
+            className={task.canDecideReview ? 'order-first' : undefined}
+            data-testid="task-review-panel"
+          >
+            <Card title={t('taskOverview.reviewDecision')}>
             <p className="text-[11.5px] text-muted-foreground" data-testid="task-detail-review-state">
               {reviewState === 'changes_requested'
                 ? t('taskOverview.changesRequested')
@@ -676,6 +680,7 @@ export default function TaskOverview({
               </p>
             )}
           </Card>
+          </div>
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">

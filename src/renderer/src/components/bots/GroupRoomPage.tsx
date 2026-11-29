@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, Loader2, MessageSquare, Square, Users } from 'lucide-react'
+import { ArrowDown, Loader2, MessageSquare, Square, Users, X } from 'lucide-react'
 import type {
   GroupSummaryPayload,
   GroupThreadPayload,
@@ -79,7 +79,8 @@ export default function GroupRoomPage({
   onOpenTask,
   onTaskAction,
   onNewThread,
-  onOpenSettings
+  onOpenSettings,
+  onClosePane
 }: {
   group: GroupSummaryPayload
   thread: GroupThreadPayload
@@ -94,6 +95,8 @@ export default function GroupRoomPage({
   onTaskAction: (action: AssistantTaskAction, taskId: string) => void
   onNewThread: () => void
   onOpenSettings: () => void
+  /** Only set while this room is one leaf of a split. */
+  onClosePane?: () => void
 }): React.JSX.Element {
   const t = useT()
   const room = useGroupRoom(group.id, thread.id, notify, { visible, attended })
@@ -261,6 +264,18 @@ export default function GroupRoomPage({
             <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium">
               {roomLabel}
             </span>
+            {onClosePane !== undefined ? (
+              <button
+                type="button"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={onClosePane}
+                aria-label={t('session.closeSplitPane')}
+                title={t('session.closeSplitPane')}
+                data-testid="bots-room-pane-close"
+              >
+                <X size={11} />
+              </button>
+            ) : null}
           </header>
         ) : null}
         <div

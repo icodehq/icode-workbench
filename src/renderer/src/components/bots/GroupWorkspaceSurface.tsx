@@ -30,7 +30,9 @@ import {
   setRoomWorkspaceEmpty
 } from '../../state/room-workspace-empty'
 import {
+  findPane,
   findPaneForTabKey,
+  leafPaneIds,
   type SplitLeaf,
   type SplitSide
 } from '../../state/workspace-split'
@@ -301,17 +303,23 @@ export default function GroupWorkspaceSurface({
     state.selectThread(activeThreadId)
   }, [activeThreadId, group.id, state])
 
-  const createThread = useCallback(async (): Promise<GroupThreadPayload | null> => {
+  const createThread = useCallback(async (paneId?: string): Promise<GroupThreadPayload | null> => {
     if (creatingThread) return null
     setCreatingThread(true)
     const thread = await state.createThread(group.id)
     setCreatingThread(false)
-    if (thread !== null) openRoomInPane(thread)
+    if (thread !== null) openRoomInPane(thread, paneId)
     return thread
   }, [creatingThread, group.id, openRoomInPane, state])
 
   const closeTab = (key: string): void => {
+    const pane = findPaneForTabKey(splitRef.current.root, key)
     openFilesStore.closeTab(scopeKey, key)
+    // A split pane shows one room. Closing that room must collapse the pane
+    // rather than leave a leftover empty pane beside the remaining room.
+    if (pane !== null && splitRef.current.root.kind === 'split') {
+      splitRef.current.closePane(pane.paneId)
+    }
     if (openFilesStore.get(scopeKey).tabs.length === 0) {
       setRoomWorkspaceEmpty(scopeKey, true)
     }
@@ -319,11 +327,14 @@ export default function GroupWorkspaceSurface({
   const closeOthers = (keepKey: string): void => {
     for (const tab of tabs) {
       if (tab.key === keepKey || tab.pinned === true) continue
-      openFilesStore.closeTab(scopeKey, tab.key)
+      closeTab(tab.key)
     }
   }
   const closeAll = (): void => {
     openFilesStore.closeAll(scopeKey)
+    // The empty workspace will create one fresh pane when a room is opened.
+    // Drop the old split tree so no stale empty pane is restored with it.
+    splitRef.current.unsplit()
     if (openFilesStore.get(scopeKey).tabs.length === 0) {
       setRoomWorkspaceEmpty(scopeKey, true)
     }
@@ -333,9 +344,11 @@ export default function GroupWorkspaceSurface({
     if (thread !== null) openRoomInPane(thread)
     splitRef.current.splitWithTab(key, side)
   }
-  const splitPane = (): void => splitRef.current.splitPane('right')
+  const splitPane = (side: SplitSide = 'right'): void => splitRef.current.splitPane(side)
   const unsplit = (): void => splitRef.current.unsplit()
   const toggleZoom = (): void => splitRef.current.toggleZoom()
+  const closeFocusedPane = (): void =>
+    splitRef.current.closePane(splitRef.current.focusedPaneId)
   const closePane = (key: string): void => {
     const pane = findPaneForTabKey(splitRef.current.root, key)
     if (pane !== null) splitRef.current.closePane(pane.paneId)
@@ -356,6 +369,21 @@ export default function GroupWorkspaceSurface({
     (thread) =>
       !displayedRoomKeys.has(roomTabKey(group.id, thread.id, thread.isDefault))
   )
+
+  // An empty split pane is only useful while another room can fill it. A
+  // persisted layout can outlive its rooms (the thread was deleted, or its tab
+  // was closed); collapse those dead panes instead of leaving a blank half of
+  // the group chat.
+  useEffect(() => {
+    if (pickableThreads.length > 0) return
+    const root = splitRef.current.root
+    if (root.kind !== 'split') return
+    const empty = leafPaneIds(root).filter(
+      (paneId) => findPane(root, paneId)?.activeTabKey === null
+    )
+    for (const paneId of empty) splitRef.current.closePane(paneId)
+  }, [pickableThreads.length, split.root])
+
   const renderPicker = (leaf: SplitLeaf): React.JSX.Element => (
     <div
       className="flex h-full min-h-0 flex-col items-center justify-center gap-2 bg-background p-4"
@@ -388,6 +416,27 @@ export default function GroupWorkspaceSurface({
           ))}
         </div>
       ) : null}
+      <div className="mt-1 flex items-center gap-1.5">
+        <button
+          type="button"
+          className="inline-flex h-6 items-center gap-1 rounded border border-border bg-card px-2 text-[10.5px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          onClick={() => void createThread(leaf.paneId)}
+          disabled={creatingThread}
+          data-testid="room-pane-new-thread"
+        >
+          <Plus size={10} /> {t('bots.room.newThread')}
+        </button>
+        {split.root.kind === 'split' ? (
+          <button
+            type="button"
+            className="inline-flex h-6 items-center gap-1 rounded border border-border bg-card px-2 text-[10.5px] text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => splitRef.current.closePane(leaf.paneId)}
+            data-testid="room-pane-close"
+          >
+            <X size={10} /> {t('session.closeSplitPane')}
+          </button>
+        ) : null}
+      </div>
     </div>
   )
 
@@ -432,6 +481,11 @@ export default function GroupWorkspaceSurface({
         onTaskAction={onTaskAction}
         onNewThread={() => void createThread()}
         onOpenSettings={() => setSettingsOpen(true)}
+        onClosePane={
+          split.root.kind === 'split'
+            ? () => splitRef.current.closePane(leaf.paneId)
+            : undefined
+        }
       />
     )
   }
@@ -465,6 +519,14 @@ export default function GroupWorkspaceSurface({
           onUpdateGroup={state.updateGroup}
           onOpenSettings={() => setSettingsOpen(true)}
         />
+        <GroupNeedsDock
+          group={group}
+          notify={notify}
+          suppressed={itemsOpen}
+          onOpenTask={onOpenTask}
+          onOpenSession={onOpenSession}
+          onTaskAction={onTaskAction}
+        />
         {showTabStrip ? (
           <RoomTabStrip
             group={group}
@@ -489,7 +551,9 @@ export default function GroupWorkspaceSurface({
             onColor={(key, color) => openFilesStore.setRoomColor(scopeKey, key, color)}
             onReorder={(source, target) => openFilesStore.moveTab(scopeKey, source, target)}
             onSplitWithTab={splitWithTab}
-            onSplit={splitPane}
+            onSplit={() => splitPane('right')}
+            onSplitPane={splitPane}
+            onCloseFocusedPane={closeFocusedPane}
             onUnsplit={unsplit}
             onToggleZoom={toggleZoom}
             onNewThread={() => void createThread()}
@@ -521,11 +585,12 @@ export default function GroupWorkspaceSurface({
               node={split.root}
               renderLeaf={(leaf) => (
                 <div
-                  className={`flex h-full min-h-0 min-w-0 flex-1 ${
+                  className={`relative flex h-full min-h-0 min-w-0 flex-1 ${
                     dropPane?.paneId === leaf.paneId
                       ? 'ring-2 ring-inset ring-accent/60'
                       : ''
                   }`}
+                  onPointerDown={() => splitRef.current.focusPane(leaf.paneId)}
                   onDragOver={(event) => {
                     if (!Array.from(event.dataTransfer.types).includes('text/plain')) {
                       return
@@ -557,20 +622,30 @@ export default function GroupWorkspaceSurface({
                   data-testid={`room-pane-${leaf.paneId}`}
                 >
                   {renderPane(leaf)}
+                  {dropPane?.paneId === leaf.paneId ? (
+                    <div className="pointer-events-none absolute inset-0 z-20">
+                      <div
+                        className={`absolute bg-accent/10 ring-1 ring-inset ring-accent/50 ${
+                          dropPane.side === 'left'
+                            ? 'inset-y-0 left-0 w-1/2'
+                            : dropPane.side === 'right'
+                              ? 'inset-y-0 right-0 w-1/2'
+                              : dropPane.side === 'up'
+                                ? 'inset-x-0 top-0 h-1/2'
+                                : dropPane.side === 'down'
+                                  ? 'inset-x-0 bottom-0 h-1/2'
+                                  : 'inset-0'
+                        }`}
+                        data-testid="room-pane-drop-preview"
+                      />
+                    </div>
+                  ) : null}
                 </div>
               )}
               onResize={split.resize}
             />
           )}
         </div>
-        <GroupNeedsDock
-          group={group}
-          notify={notify}
-          suppressed={itemsOpen}
-          onOpenTask={onOpenTask}
-          onOpenSession={onOpenSession}
-          onTaskAction={onTaskAction}
-        />
       </div>
       {itemsOpen ? (
         <ItemsRail

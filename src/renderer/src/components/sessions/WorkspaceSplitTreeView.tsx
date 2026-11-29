@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from 'react'
+import { GripVertical } from 'lucide-react'
 import {
   SPLIT_MAX_RATIO,
   SPLIT_MIN_RATIO,
@@ -91,14 +92,15 @@ function WorkspaceSplitBranchView({
         role="separator"
         aria-orientation={horizontal ? 'vertical' : 'horizontal'}
         aria-label={t('session.resizeSplit')}
+        title={t('session.resizeSplit')}
         aria-valuenow={Math.round(ratio * 100)}
         aria-valuemin={Math.round(SPLIT_MIN_RATIO * 100)}
         aria-valuemax={Math.round(SPLIT_MAX_RATIO * 100)}
         tabIndex={0}
-        className={`relative shrink-0 bg-border/70 transition-colors after:absolute after:content-[''] hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none ${
+        className={`group relative shrink-0 bg-border/70 transition-colors after:absolute after:content-[''] hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none ${
           horizontal
-            ? 'w-[3px] cursor-col-resize after:inset-y-0 after:-inset-x-1'
-            : 'h-[3px] cursor-row-resize after:inset-x-0 after:-inset-y-1'
+            ? 'w-[3px] cursor-col-resize after:inset-y-0 after:-inset-x-2'
+            : 'h-[3px] cursor-row-resize after:inset-x-0 after:-inset-y-2'
         }`}
         data-testid="session-split-divider"
         data-branch-id={node.id}
@@ -110,7 +112,20 @@ function WorkspaceSplitBranchView({
           const current = lastValueRef.current ?? ratio
           onResize(node.id, current + (event.key === positiveKey ? 0.02 : -0.02))
         }}
-      />
+      >
+        <span
+          aria-hidden="true"
+          data-testid="session-split-grip"
+          className={`pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors group-hover:border-accent group-hover:text-accent group-focus-visible:border-accent group-focus-visible:text-accent ${
+            horizontal ? 'h-5 w-3.5' : 'h-3.5 w-5'
+          }`}
+        >
+          <GripVertical
+            size={10}
+            className={horizontal ? '' : 'rotate-90'}
+          />
+        </span>
+      </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <WorkspaceSplitTreeView node={node.second} renderLeaf={renderLeaf} onResize={onResize} />
       </div>

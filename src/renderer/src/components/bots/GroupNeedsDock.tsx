@@ -133,7 +133,7 @@ export default function GroupNeedsDock({
   }
   return (
     <div
-      className="max-h-[45vh] shrink-0 overflow-y-auto overscroll-contain border-t border-border bg-card/70 px-3 py-2"
+      className="max-h-[35vh] shrink-0 overflow-y-auto overscroll-contain border-b border-border bg-card/70 px-3 py-2"
       data-testid="group-needs-dock"
     >
       <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-signal">
