@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Columns2,
+  GripVertical,
   Loader2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
   Plus,
+  Rows2,
   Users,
   X
 } from 'lucide-react'
@@ -61,6 +64,8 @@ export default function RoomTabStrip({
   onReorder,
   onSplitWithTab,
   onSplit,
+  onSplitPane,
+  onCloseFocusedPane,
   onUnsplit,
   onToggleZoom,
   onNewThread
@@ -84,6 +89,8 @@ export default function RoomTabStrip({
   onReorder: (sourceKey: string, targetKey: string) => void
   onSplitWithTab: (key: string, side: SplitSide) => void
   onSplit: () => void
+  onSplitPane: (side: SplitSide) => void
+  onCloseFocusedPane: () => void
   onUnsplit: () => void
   onToggleZoom: () => void
   onNewThread: () => void
@@ -94,6 +101,7 @@ export default function RoomTabStrip({
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dropKey, setDropKey] = useState<string | null>(null)
   const [newAnchor, setNewAnchor] = useState<MenuAnchor | null>(null)
+  const [paneMenuAnchor, setPaneMenuAnchor] = useState<MenuAnchor | null>(null)
   const [renaming, setRenaming] = useState<{ key: string; draft: string } | null>(null)
   const [hover, setHover] = useState<{ key: string; left: number; top: number } | null>(
     null
@@ -439,6 +447,11 @@ export default function RoomTabStrip({
                 data-tab-key={tab.key}
                 data-testid={testId}
               >
+                <GripVertical
+                  size={10}
+                  className="shrink-0 cursor-grab text-muted-foreground/60 active:cursor-grabbing"
+                  aria-hidden="true"
+                />
                 {tab.color !== undefined ? (
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -541,6 +554,26 @@ export default function RoomTabStrip({
               {zoomed ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              setPaneMenuAnchor({
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom
+              })
+            }}
+            aria-label={t('session.actions')}
+            title={t('session.actions')}
+            aria-haspopup="menu"
+            aria-expanded={paneMenuAnchor !== null}
+            data-testid="room-tabs-panes-menu"
+          >
+            <MoreHorizontal size={12} />
+          </button>
         </div>
       </nav>
       {menu !== null && menuTab !== null ? (
@@ -576,6 +609,65 @@ export default function RoomTabStrip({
           testId="room-tabs-new-menu"
           width={260}
           onClose={() => setNewAnchor(null)}
+        />
+      ) : null}
+      {paneMenuAnchor !== null ? (
+        <ContextMenu
+          anchor={paneMenuAnchor}
+          align="end"
+          items={
+            splitActive
+              ? [
+                  {
+                    id: 'close-pane',
+                    label: t('session.closeSplitPane'),
+                    icon: <X size={11} />,
+                    testId: 'room-tabs-close-pane',
+                    onSelect: () => {
+                      setPaneMenuAnchor(null)
+                      onCloseFocusedPane()
+                    }
+                  },
+                  {
+                    id: 'unsplit',
+                    label: t('session.unsplit'),
+                    icon: <Columns2 size={11} />,
+                    testId: 'room-tabs-unsplit',
+                    onSelect: () => {
+                      setPaneMenuAnchor(null)
+                      onUnsplit()
+                    }
+                  }
+                ]
+              : [
+                  {
+                    id: 'split-right',
+                    label: t('session.splitRight'),
+                    icon: <Columns2 size={11} />,
+                    testId: 'room-tabs-split-right',
+                    disabled: tabs.length < 2,
+                    onSelect: () => {
+                      setPaneMenuAnchor(null)
+                      onSplitPane('right')
+                    }
+                  },
+                  {
+                    id: 'split-down',
+                    label: t('session.splitDown'),
+                    icon: <Rows2 size={11} />,
+                    testId: 'room-tabs-split-down',
+                    disabled: tabs.length < 2,
+                    onSelect: () => {
+                      setPaneMenuAnchor(null)
+                      onSplitPane('down')
+                    }
+                  }
+                ]
+          }
+          ariaLabel={t('session.actions')}
+          testId="room-tabs-panes"
+          width={200}
+          onClose={() => setPaneMenuAnchor(null)}
         />
       ) : null}
       {hover !== null
