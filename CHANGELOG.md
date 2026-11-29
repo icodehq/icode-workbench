@@ -15,14 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While a dialog is open the page behind it stops scrolling and its controls
   become inert: clicks and Tab cannot reach the workspace, and assistive
   technology reads only the dialog. Closing the last dialog restores both.
-- The shared dialog primitive is now named `Modal` (with `ModalHeader` and
-  `ModalFooter`), matching the Ant Design naming used in the design system.
-- The modal accepts Ant-style slots: `title`, `closable`/`closeIcon`, and a
-  `footer` that may be a node or a function over the default Cancel/OK row
-  (`okText`, `cancelText`, `onOk`, `onCancel`, `confirmLoading`). The
-  maintenance, cleanup, confirmation, new-bot, new-group and group-settings
-  dialogs use them; only layouts that own their header/footer bands or keep
-  the footer inside a form still compose `ModalHeader`/`ModalFooter`.
+- The shared dialog primitive is now named `Modal`, matching the Ant Design
+  naming used in the design system.
+- The modal accepts Ant-style slots: `title`, `closable`/`closeIcon`,
+  `headerClassName`, and a `footer` (a node, or a function over the default
+  Cancel/OK row) with `footerClassName`, `okText`, `cancelText`, `onOk`,
+  `onCancel` and `confirmLoading`. Every dialog uses the prop API now; the
+  header and footer rows are internal to `Modal`.
 
 ## [0.41.0] - 2026-11-29
 

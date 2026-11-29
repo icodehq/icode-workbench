@@ -98,6 +98,10 @@ type ModalBaseProps = {
    * that scrolls as a whole, or a form that owns its header and footer.
    */
   panelClassName?: string
+  /** Classes for the band around the header row, such as its border and padding. */
+  headerClassName?: string
+  /** Classes merged into the footer row, for bands or spacing. */
+  footerClassName?: string
   onClose?: () => void
   /**
    * Escape cancels. Parents without onClose (busy destructive work) keep the
@@ -172,6 +176,8 @@ export default function Modal({
   size = 'md',
   layerClassName = 'z-40',
   panelClassName = 'p-6',
+  headerClassName,
+  footerClassName,
   onClose,
   closeOnEscape = true,
   closeOnBackdrop = false,
@@ -321,15 +327,17 @@ export default function Modal({
   )
   const footerNode =
     footer === undefined ? (
-      onOk === undefined ? null : <ModalFooter>{defaultFooter}</ModalFooter>
+      onOk === undefined ? null : (
+        <ModalFooter className={footerClassName}>{defaultFooter}</ModalFooter>
+      )
     ) : footer === null || footer === false ? null : (
-      <ModalFooter>
+      <ModalFooter className={footerClassName}>
         {typeof footer === 'function'
           ? footer(defaultFooter, { OkBtn: okButton, CancelBtn: cancelButton })
           : footer}
       </ModalFooter>
     )
-  const headerNode =
+  const headerRow =
     title === undefined ? null : (
       <ModalHeader
         title={title}
@@ -341,6 +349,12 @@ export default function Modal({
         onClose={closable && onClose !== undefined ? onClose : undefined}
         closeIcon={closeIcon}
       />
+    )
+  const headerNode =
+    headerRow === null || headerClassName === undefined ? (
+      headerRow
+    ) : (
+      <div className={headerClassName}>{headerRow}</div>
     )
 
   return createPortal(
@@ -398,13 +412,8 @@ type ModalHeaderProps = {
   closeIcon?: React.ReactNode
 }
 
-/**
- * The header row Modal renders for its `title` slot.
- *
- * Exported for the dialogs that place it inside their own band; a dialog that
- * does not need a custom header passes `title` instead.
- */
-export function ModalHeader({
+/** The header row Modal renders for its `title` slot. */
+function ModalHeader({
   title,
   titleId,
   eyebrow,
@@ -447,13 +456,8 @@ export function ModalHeader({
   )
 }
 
-/**
- * The action row Modal renders for its `footer` slot.
- *
- * Exported for footers that must sit inside a caller-owned form or band; a
- * dialog that can keep its actions in the panel flow passes `footer` instead.
- */
-export function ModalFooter({
+/** The action row Modal renders for its `footer` slot. */
+function ModalFooter({
   children,
   className
 }: {
