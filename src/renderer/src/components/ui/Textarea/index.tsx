@@ -1,5 +1,5 @@
-import { cn } from '../../lib/class-names'
-import { CONTROL_BASE, type ControlSize } from './control'
+import { cn } from '../../../lib/class-names'
+import { CONTROL_BASE, type ControlSize } from '../control'
 
 const TEXTAREA_SIZE = {
   sm: 'min-h-16 px-2 py-1.5 text-[12px]',

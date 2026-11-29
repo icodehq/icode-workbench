@@ -1,8 +1,8 @@
 import { useId } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { useT } from '../../i18n/use-i18n'
-import Modal from './Modal'
-import { Button } from './Button'
+import { useT } from '../../../i18n/use-i18n'
+import Modal from '../Modal'
+import { Button } from '../Button'
 
 type CancelAction = {
   /** Defaults to the shared "Cancel" label. */

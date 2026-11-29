@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useId } from 'react'
-import { cn } from '../../lib/class-names'
+import { cn } from '../../../lib/class-names'
 
 type ControlProps = {
   id?: string

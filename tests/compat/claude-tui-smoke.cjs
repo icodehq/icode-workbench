@@ -1,4 +1,5 @@
 'use strict'
+const { setSelectValue } = require('./lib/select-value.cjs')
 /**
  * Work 7 — real Claude Code interactive TUI acceptance.
  *
@@ -263,14 +264,7 @@ async function setInput(selector, value) {
 }
 
 async function setSelect(selector, value) {
-  const applied = await cdp.evaluate(`(() => {
-    const element = document.querySelector(${JSON.stringify(selector)});
-    if (!element || element.disabled) return false;
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(element, ${JSON.stringify(value)});
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-    return element.value === ${JSON.stringify(value)};
-  })()`)
-  assert(applied, `Could not select ${value} in ${selector}`)
+  await setSelectValue(cdp, waitFor, selector, value)
 }
 
 async function bodyText() {
@@ -747,7 +741,10 @@ async function createSessionFromUi(title, harness) {
   await click('[data-testid="new-session-open"]')
   await waitForSelector('[data-testid="new-session-agent"]', 20000)
   await waitFor(
-    `Boolean(document.querySelector('[data-testid="new-session-agent"] option[value="${harness}"]'))`,
+    `(() => {
+      const input = document.querySelector('[data-testid="new-session-agent"]');
+      return Boolean(input && !input.disabled);
+    })()`,
     `${harness} option`,
     20000
   )
@@ -870,7 +867,10 @@ async function main() {
     await click('[data-testid="empty-new-session"]')
     await waitForSelector('[data-testid="new-session-agent"]', 30000)
     await waitFor(
-      `Boolean(document.querySelector('[data-testid="new-session-agent"] option[value="claude"]'))`,
+      `(() => {
+        const input = document.querySelector('[data-testid="new-session-agent"]');
+        return Boolean(input && !input.disabled);
+      })()`,
       'Claude Harness option',
       30000
     )

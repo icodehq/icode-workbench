@@ -193,8 +193,9 @@ export default function NewSessionDialog({
             <Select
               size="md"
               value={harness ?? ''}
-              onChange={(event) => setHarness(event.target.value as HarnessId)}
+              onChange={(next) => setHarness(next === '' ? null : (next as HarnessId))}
               disabled={launchOptions.length === 0}
+              showSearch
               data-testid="new-session-agent"
             >
               {launchOptions.length === 0 || harness === null ? (
@@ -225,8 +226,9 @@ export default function NewSessionDialog({
                 <Select
                   size="md"
                   value={startFrom}
-                  onChange={(event) => setStartFrom(event.target.value)}
+                  onChange={setStartFrom}
                   disabled={branchRefs.loading}
+                  showSearch
                   data-testid="new-session-start-from"
                 >
                   <option value="">
@@ -257,6 +259,7 @@ export default function NewSessionDialog({
                   onChange={(event) => setBranchName(event.target.value)}
                   placeholder={t('newSession.branchNamePlaceholder')}
                   spellCheck={false}
+                  allowClear
                   data-testid="new-session-branch-name"
                 />
               </Field>
@@ -268,6 +271,8 @@ export default function NewSessionDialog({
               size="md"
               value={title}
               maxLength={120}
+              showCount
+              allowClear
               onChange={(event) => setTitle(event.target.value)}
               placeholder={titlePlaceholder}
               autoFocus

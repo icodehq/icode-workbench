@@ -1,4 +1,4 @@
-import { cn } from '../../lib/class-names'
+import { cn } from '../../../lib/class-names'
 
 const TONE = {
   /** Caution, preparation and other non-blocking states. */

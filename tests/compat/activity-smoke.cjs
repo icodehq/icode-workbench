@@ -1,4 +1,5 @@
 'use strict'
+const { setSelectValue } = require('./lib/select-value.cjs')
 /**
  * Work 14 acceptance: Claude agent activity and attention through the real UI.
  *
@@ -179,14 +180,7 @@ async function setInput(selector, value) {
 }
 
 async function setSelect(selector, value) {
-  const ok = await cdp.evaluate(`(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el || el.disabled) return false;
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    return el.value === ${JSON.stringify(value)};
-  })()`)
-  assert(ok, `Could not select ${value} in ${selector}`)
+  await setSelectValue(cdp, waitFor, selector, value)
 }
 
 async function waitForNotice(needle, timeoutMs = 20000) {

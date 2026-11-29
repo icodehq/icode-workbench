@@ -639,6 +639,15 @@ select option {
   }
 }
 
+/* Materials stay legible when the user asks for less transparency or contrast. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .icode-floating-surface {
+    background: var(--icode-overlay);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /* Quick-diff line decorations in the Monaco glyph margin. */
 .icode-quick-diff-added {
   border-left: 3px solid var(--icode-add);

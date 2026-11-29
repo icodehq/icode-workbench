@@ -150,6 +150,7 @@ export default function GroupSettingsDialog({
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={60}
+            showCount
             autoFocus
             data-testid="group-settings-name"
           />
@@ -196,7 +197,7 @@ export default function GroupSettingsDialog({
           <Field layout="stack" label={t('bots.newGroup.defaultBot')}>
             <Select
               value={defaultBotId}
-              onChange={(event) => setDefaultBotId(event.target.value)}
+              onChange={setDefaultBotId}
               data-testid="group-settings-default-bot"
             >
               {bots
@@ -211,7 +212,7 @@ export default function GroupSettingsDialog({
           <Field layout="stack" label={t('bots.reply.label')}>
             <Select
               value={mode}
-              onChange={(event) => setMode(event.target.value as GroupReplyMode['kind'])}
+              onChange={(next) => setMode(next as GroupReplyMode['kind'])}
               data-testid="group-settings-reply-mode"
             >
               <option value="bot">{t('bots.reply.botShort')}</option>

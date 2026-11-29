@@ -1,4 +1,5 @@
 'use strict'
+const { setSelectValue } = require('./lib/select-value.cjs')
 /**
  * Real-Electron acceptance for the post-prototype gap slice.
  *
@@ -114,6 +115,13 @@ async function click(selector) {
   assert(clicked, `Could not click ${selector}`)
 }
 async function setValue(selector, value) {
+  const combobox = await cdp.evaluate(
+    `document.querySelector(${JSON.stringify(selector)})?.getAttribute('role') === 'combobox'`
+  )
+  if (combobox) {
+    await setSelectValue(cdp, waitFor, selector, value)
+    return
+  }
   const applied = await cdp.evaluate(`(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
     if (!element) return false;
