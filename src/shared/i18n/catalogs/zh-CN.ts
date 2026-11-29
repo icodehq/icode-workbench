@@ -4,6 +4,7 @@ export const zhCN = {
   'common.retry': "重试",
   'common.cancel': "取消",
   'common.close': "关闭",
+  'common.ok': "确定",
   'session.sleep.title': "休眠会话？",
   'session.sleep.body': "{title} 将停止其终端进程并释放 CPU 和内存。会话、工作树和分支会保留。",
   'session.sleep.scrollback': "终端回滚内容不会保留。",

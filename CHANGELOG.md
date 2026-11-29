@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   technology reads only the dialog. Closing the last dialog restores both.
 - The shared dialog primitive is now named `Modal` (with `ModalHeader` and
   `ModalFooter`), matching the Ant Design naming used in the design system.
+- The modal accepts Ant-style slots: `title`, `closable`/`closeIcon`, and a
+  `footer` that may be a node or a function over the default Cancel/OK row
+  (`okText`, `cancelText`, `onOk`, `onCancel`, `confirmLoading`). The
+  project-maintenance and worktree-cleanup dialogs use them; richer headers
+  still compose `ModalHeader`.
 
 ## [0.41.0] - 2026-11-29
 

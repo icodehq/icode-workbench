@@ -4,6 +4,7 @@ export const ko = {
   'common.retry': "재시도",
   'common.cancel': "취소",
   'common.close': "닫기",
+  'common.ok': "확인",
   'session.sleep.title': "세션을 대기 상태로 전환할까요?",
   'session.sleep.body': "{title}이(가) 터미널 프로세스를 중지하고 CPU와 메모리를 확보합니다. 세션, 워크트리 및 브랜치는 유지됩니다.",
   'session.sleep.scrollback': "터미널 스크롤백은 보존되지 않습니다.",

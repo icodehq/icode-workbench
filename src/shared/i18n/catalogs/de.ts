@@ -4,6 +4,7 @@ export const de = {
   'common.retry': "Wiederholen",
   'common.cancel': "Abbrechen",
   'common.close': "Schließen",
+  'common.ok': "OK",
   'session.sleep.title': "Sitzung in Ruhezustand versetzen?",
   'session.sleep.body': "{title} stoppt den Terminalprozess und gibt CPU und Speicher frei. Sitzung, Worktree und Branch bleiben erhalten.",
   'session.sleep.scrollback': "Der Terminal-Verlauf wird nicht aufbewahrt.",

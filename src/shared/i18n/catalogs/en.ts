@@ -6,6 +6,7 @@ export const en = {
   'common.retry': "Retry",
   'common.cancel': "Cancel",
   'common.close': "Close",
+  'common.ok': "OK",
   'session.sleep.title': "Sleep session?",
   'session.sleep.body': "{title} stops its terminal process and frees CPU and memory. The session, worktree and branch stay.",
   'session.sleep.scrollback': "Terminal scrollback is not preserved.",

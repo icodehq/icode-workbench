@@ -4,6 +4,7 @@ export const es = {
   'common.retry': "Reintentar",
   'common.cancel': "Cancelar",
   'common.close': "Cerrar",
+  'common.ok': "OK",
   'session.sleep.title': "¿Dormir la sesión?",
   'session.sleep.body': "{title} detiene su proceso de terminal y libera CPU y memoria. La sesión, el árbol de trabajo y la rama permanecen.",
   'session.sleep.scrollback': "El historial del terminal no se conserva.",
