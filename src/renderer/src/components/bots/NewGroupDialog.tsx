@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { GroupReplyMode } from '../../../../shared/domain/group'
 import type { GroupSummaryPayload } from '../../../../shared/schemas/groups'
 import type { BotsWorkspaceState } from '../../state/use-bots'
 import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
+import Modal from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -23,6 +23,7 @@ export function NewGroupDialog({
   onClose: () => void
 }): React.JSX.Element {
   const t = useT()
+  const formId = useId()
   const bots = state.bots
   const [name, setName] = useState('')
   const [selected, setSelected] = useState<string[]>(() => bots.map((bot) => bot.id))
@@ -73,14 +74,41 @@ export function NewGroupDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       label={t('bots.newGroup.title')}
       onClose={onClose}
       closeOnBackdrop
       panelClassName="p-5"
+      title={t('bots.newGroup.title')}
+      subtitle={t('bots.newGroup.body')}
+      closable={false}
+      footerClassName="mt-5"
+      footer={
+        <>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            busy={busy}
+            type="submit"
+            form={formId}
+            disabled={!canCreate}
+            data-testid="new-group-create"
+          >
+            {busy ? (
+              t('bots.newGroup.creating')
+            ) : (
+              <>
+                <Plus size={11} />
+                {t('bots.newGroup.create')}
+              </>
+            )}
+          </Button>
+        </>
+      }
     >
-      <DialogHeader title={t('bots.newGroup.title')} subtitle={t('bots.newGroup.body')} />
-      <Form onSubmit={(event) => { event.preventDefault(); void create() }}>
+      <Form id={formId} onSubmit={(event) => { event.preventDefault(); void create() }}>
         <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
           <Input
             value={name}
@@ -171,29 +199,8 @@ export function NewGroupDialog({
             data-testid="new-group-opening"
           />
         </Field>
-        <DialogFooter className="mt-5">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            size="sm"
-            busy={busy}
-            type="submit"
-            disabled={!canCreate}
-            data-testid="new-group-create"
-          >
-            {busy ? (
-              t('bots.newGroup.creating')
-            ) : (
-              <>
-                <Plus size={11} />
-                {t('bots.newGroup.create')}
-              </>
-            )}
-          </Button>
-        </DialogFooter>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }
 

@@ -3,7 +3,7 @@ import { MessageSquare, Search, X } from 'lucide-react'
 import type { GroupSummaryPayload } from '../../../../shared/schemas/groups'
 import { groupThreadLabel } from '../../../../shared/domain/group'
 import { useT } from '../../i18n/use-i18n'
-import Dialog from '../ui/Dialog'
+import Modal from '../ui/Modal'
 import { Button } from '../ui/Button'
 
 /** Every room a group has ever had, including rooms whose tabs were closed. */
@@ -44,7 +44,7 @@ export default function BotsHistoryDialog({
   }, [groups, normalized, t])
 
   return (
-    <Dialog
+    <Modal
       label={t('bots.history.title')}
       testId="bots-history-dialog"
       size="xl"
@@ -118,6 +118,6 @@ export default function BotsHistoryDialog({
           ))
         )}
       </div>
-    </Dialog>
+    </Modal>
   )
 }

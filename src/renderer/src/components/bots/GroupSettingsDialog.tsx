@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { BotSummaryPayload } from '../../../../shared/schemas/bots'
 import type { GroupReplyMode } from '../../../../shared/domain/group'
 import type { GroupSummaryPayload, GroupUpdateInput } from '../../../../shared/schemas/groups'
 import AssistantAvatar from '../AssistantAvatar'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogHeader } from '../ui/Dialog'
+import Modal from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -29,6 +29,7 @@ export default function GroupSettingsDialog({
   onClose: () => void
 }): React.JSX.Element {
   const t = useT()
+  const formId = useId()
   const confirm = useConfirm()
   const [name, setName] = useState(group.name)
   const [selected, setSelected] = useState<string[]>(group.memberBotIds)
@@ -94,15 +95,56 @@ export default function GroupSettingsDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       label={t('bots.groupSettings.title')}
       testId="group-settings-dialog"
       onClose={onClose}
       closeOnBackdrop
       panelClassName="p-5"
+      title={t('bots.groupSettings.title')}
+      closable={false}
+      footerClassName="mt-5 items-center justify-between"
+      footer={
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-2 hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => void archive()}
+            disabled={busy}
+            data-testid="group-settings-archive"
+          >
+            {t('bots.archiveGroup')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => void remove()}
+            disabled={busy}
+            data-testid="group-settings-delete"
+          >
+            {t('bots.deleteGroup')}
+          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              size="sm"
+              busy={busy}
+              type="submit"
+              form={formId}
+              disabled={!canSave}
+              data-testid="group-settings-save"
+            >
+              {t('bot.settings.save')}
+            </Button>
+          </div>
+        </>
+      }
     >
-      <DialogHeader title={t('bots.groupSettings.title')} />
-      <Form onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <Form id={formId} onSubmit={(event) => { event.preventDefault(); void save() }}>
         <Field layout="stack" label={t('bots.newGroup.name')} className="mt-4">
           <Input
             value={name}
@@ -178,43 +220,7 @@ export default function GroupSettingsDialog({
             </Select>
           </Field>
         </div>
-        <div className="mt-5 flex items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-2 hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => void archive()}
-            disabled={busy}
-            data-testid="group-settings-archive"
-          >
-            {t('bots.archiveGroup')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => void remove()}
-            disabled={busy}
-            data-testid="group-settings-delete"
-          >
-            {t('bots.deleteGroup')}
-          </Button>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              size="sm"
-              busy={busy}
-              type="submit"
-              disabled={!canSave}
-              data-testid="group-settings-save"
-            >
-              {t('bot.settings.save')}
-            </Button>
-          </div>
-        </div>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }

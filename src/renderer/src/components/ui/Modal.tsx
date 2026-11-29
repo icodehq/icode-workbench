@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { X, type LucideIcon } from 'lucide-react'
 import { useT } from '../../i18n/use-i18n'
 import { cn } from '../../lib/class-names'
@@ -16,6 +17,59 @@ const FOCUSABLE =
 const openDialogs: number[] = []
 let nextDialogId = 0
 
+/**
+ * Dialogs render outside the application root so their stacking order never
+ * depends on where the trigger sits, and so the root itself can be made inert
+ * while one is open. The shell supplies `#overlay-root`; tests and reloads
+ * without it get one on demand.
+ */
+function overlayRoot(): HTMLElement {
+  const existing = document.getElementById('overlay-root')
+  if (existing !== null) return existing
+  const root = document.createElement('div')
+  root.id = 'overlay-root'
+  document.body.appendChild(root)
+  return root
+}
+
+/**
+ * Page lock shared by every open dialog. The first one in hides the document
+ * scrollbar (compensating its width so the workspace does not jump) and makes
+ * the application root inert; the last one out restores both.
+ */
+let pageLocks = 0
+let savedBody: { overflow: string; paddingRight: string } | null = null
+let inertRoot: HTMLElement | null = null
+
+function lockPage(): void {
+  pageLocks += 1
+  if (pageLocks > 1) return
+  const body = document.body
+  savedBody = { overflow: body.style.overflow, paddingRight: body.style.paddingRight }
+  const gutter = window.innerWidth - document.documentElement.clientWidth
+  body.style.overflow = 'hidden'
+  if (gutter > 0) body.style.paddingRight = `${gutter}px`
+  const root = document.getElementById('root')
+  if (root !== null) {
+    root.inert = true
+    inertRoot = root
+  }
+}
+
+function unlockPage(): void {
+  pageLocks -= 1
+  if (pageLocks > 0) return
+  if (savedBody !== null) {
+    document.body.style.overflow = savedBody.overflow
+    document.body.style.paddingRight = savedBody.paddingRight
+    savedBody = null
+  }
+  if (inertRoot !== null) {
+    inertRoot.inert = false
+    inertRoot = null
+  }
+}
+
 /** Panel widths shared by the dialogs; a dialog that needs another width owns it. */
 const SIZE = {
   sm: 'max-w-sm',
@@ -25,9 +79,13 @@ const SIZE = {
   '2xl': 'max-w-2xl'
 } as const
 
-type DialogProps = {
-  /** Accessible name; usually the visible title. */
-  label: string
+/** The default Cancel/OK row, or the same buttons placed individually. */
+type FooterRender = (
+  originNode: React.ReactNode,
+  extra: { OkBtn: React.ReactNode; CancelBtn: React.ReactNode }
+) => React.ReactNode
+
+type ModalBaseProps = {
   testId?: string
   size?: keyof typeof SIZE
   /**
@@ -40,6 +98,10 @@ type DialogProps = {
    * that scrolls as a whole, or a form that owns its header and footer.
    */
   panelClassName?: string
+  /** Classes for the band around the header row, such as its border and padding. */
+  headerClassName?: string
+  /** Classes merged into the footer row, for bands or spacing. */
+  footerClassName?: string
   onClose?: () => void
   /**
    * Escape cancels. Parents without onClose (busy destructive work) keep the
@@ -60,31 +122,86 @@ type DialogProps = {
   role?: 'dialog' | 'alertdialog'
   /** Id of the element that carries the dialog's message. */
   describedBy?: string
+  /**
+   * Header slot. With a title the primitive renders the shared header row;
+   * a layout that needs more than this still composes `ModalHeader` itself.
+   */
+  eyebrow?: React.ReactNode
+  subtitle?: React.ReactNode
+  icon?: LucideIcon
+  iconClassName?: string
+  /** Whether the header offers the close button; defaults to true. */
+  closable?: boolean
+  /** Replaces the close glyph. */
+  closeIcon?: React.ReactNode
+  /**
+   * Footer slot: a node, or a function over the default Cancel/OK row. The
+   * default row renders when `onOk` is set; `null` removes the footer.
+   */
+  footer?: React.ReactNode | FooterRender
+  okText?: React.ReactNode
+  cancelText?: React.ReactNode
+  onOk?: () => void
+  onCancel?: () => void
+  /** Shows a spinner on the default OK button. */
+  confirmLoading?: boolean
+  okButtonProps?: Omit<React.ComponentProps<typeof Button>, 'children'>
+  cancelButtonProps?: Omit<React.ComponentProps<typeof Button>, 'children'>
   children: React.ReactNode
 }
+
+type ModalProps = ModalBaseProps &
+  (
+    /**
+     * A title names the dialog through `aria-labelledby`; an explicit label
+     * still wins when a caller needs a different accessible name.
+     */
+    | { title: React.ReactNode; label?: string }
+    | { title?: undefined; label: string }
+  )
 
 /**
  * The dialog frame shared by removal, cleanup and settings prompts.
  *
  * It owns only what every dialog repeats: the dimmed overlay, panel geometry,
- * the dialog role, Escape and optional backdrop dismissal. Content stays with
- * the caller, so a confirmation keeps its own copy and a form keeps its own
- * layout.
+ * the dialog role, Escape and optional backdrop dismissal. A `title` and
+ * `footer` render the shared header and action rows; content stays with the
+ * caller, so a confirmation keeps its own copy and a form keeps its own
+ * layout. A richer header composes `ModalHeader` as a child instead.
  */
-export default function Dialog({
+export default function Modal({
   label,
+  title,
   testId,
   size = 'md',
   layerClassName = 'z-40',
   panelClassName = 'p-6',
+  headerClassName,
+  footerClassName,
   onClose,
   closeOnEscape = true,
   closeOnBackdrop = false,
   overlayData,
   role = 'dialog',
   describedBy,
+  eyebrow,
+  subtitle,
+  icon,
+  iconClassName,
+  closable = true,
+  closeIcon,
+  footer,
+  okText,
+  cancelText,
+  onOk,
+  onCancel,
+  confirmLoading,
+  okButtonProps,
+  cancelButtonProps,
   children
-}: DialogProps): React.JSX.Element {
+}: ModalProps): React.JSX.Element {
+  const t = useT()
+  const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const restoreTimer = useRef<number | null>(null)
   // autoFocus runs during commit, before layout effects, so the trigger has to
@@ -102,6 +219,11 @@ export default function Dialog({
       const index = openDialogs.lastIndexOf(id)
       if (index !== -1) openDialogs.splice(index, 1)
     }
+  }, [])
+
+  useLayoutEffect(() => {
+    lockPage()
+    return unlockPage
   }, [])
 
   useEffect(() => {
@@ -176,7 +298,66 @@ export default function Dialog({
     }
   }
 
-  return (
+  const cancelAction = onCancel ?? onClose
+  const cancelButton = (
+    <Button
+      variant="outline"
+      {...cancelButtonProps}
+      onClick={cancelAction}
+      disabled={cancelButtonProps?.disabled ?? cancelAction === undefined}
+    >
+      {cancelText ?? t('common.cancel')}
+    </Button>
+  )
+  const okButton = (
+    <Button
+      {...okButtonProps}
+      busy={confirmLoading}
+      onClick={onOk}
+      disabled={okButtonProps?.disabled ?? onOk === undefined}
+    >
+      {okText ?? t('common.ok')}
+    </Button>
+  )
+  const defaultFooter = (
+    <>
+      {cancelButton}
+      {okButton}
+    </>
+  )
+  const footerNode =
+    footer === undefined ? (
+      onOk === undefined ? null : (
+        <ModalFooter className={footerClassName}>{defaultFooter}</ModalFooter>
+      )
+    ) : footer === null || footer === false ? null : (
+      <ModalFooter className={footerClassName}>
+        {typeof footer === 'function'
+          ? footer(defaultFooter, { OkBtn: okButton, CancelBtn: cancelButton })
+          : footer}
+      </ModalFooter>
+    )
+  const headerRow =
+    title === undefined ? null : (
+      <ModalHeader
+        title={title}
+        titleId={titleId}
+        eyebrow={eyebrow}
+        subtitle={subtitle}
+        icon={icon}
+        iconClassName={iconClassName}
+        onClose={closable && onClose !== undefined ? onClose : undefined}
+        closeIcon={closeIcon}
+      />
+    )
+  const headerNode =
+    headerRow === null || headerClassName === undefined ? (
+      headerRow
+    ) : (
+      <div className={headerClassName}>{headerRow}</div>
+    )
+
+  return createPortal(
     <div
       {...(overlayData as React.HTMLAttributes<HTMLDivElement> | undefined)}
       className={cn(
@@ -186,6 +367,7 @@ export default function Dialog({
       role={role}
       aria-modal="true"
       aria-label={label}
+      aria-labelledby={title !== undefined && label === undefined ? titleId : undefined}
       aria-describedby={describedBy}
       data-testid={testId}
       onMouseDown={
@@ -206,14 +388,19 @@ export default function Dialog({
           panelClassName
         )}
       >
+        {headerNode}
         {children}
+        {footerNode}
       </div>
-    </div>
+    </div>,
+    overlayRoot()
   )
 }
 
-type DialogHeaderProps = {
+type ModalHeaderProps = {
   title: React.ReactNode
+  /** Id for the title heading, so a dialog can be named by it. */
+  titleId?: string
   /** Small line above the title, for dialogs that name their scope there. */
   eyebrow?: React.ReactNode
   subtitle?: React.ReactNode
@@ -221,17 +408,21 @@ type DialogHeaderProps = {
   iconClassName?: string
   /** Shows the close affordance; omit when the dialog must be answered. */
   onClose?: () => void
+  /** Replaces the default close glyph. */
+  closeIcon?: React.ReactNode
 }
 
-/** The icon-title-close row every dialog repeats at the top of its panel. */
-export function DialogHeader({
+/** The header row Modal renders for its `title` slot. */
+function ModalHeader({
   title,
+  titleId,
   eyebrow,
   subtitle,
   icon: Icon,
   iconClassName = '',
-  onClose
-}: DialogHeaderProps): React.JSX.Element {
+  onClose,
+  closeIcon
+}: ModalHeaderProps): React.JSX.Element {
   const t = useT()
   return (
     <div className="flex items-start justify-between gap-3">
@@ -245,7 +436,7 @@ export function DialogHeader({
           {Icon !== undefined ? (
             <Icon size={15} className={cn('shrink-0', iconClassName)} />
           ) : null}
-          <h2 className="text-[16px] font-semibold">{title}</h2>
+          <h2 id={titleId} className="text-[16px] font-semibold">{title}</h2>
         </div>
         {subtitle !== undefined ? (
           <p className="mt-1 text-[11px] text-muted-foreground">{subtitle}</p>
@@ -258,15 +449,15 @@ export function DialogHeader({
           onClick={onClose}
           aria-label={t('common.close')}
         >
-          <X size={14} />
+          {closeIcon === undefined ? <X size={14} /> : closeIcon}
         </Button>
       ) : null}
     </div>
   )
 }
 
-/** The right-aligned action row at the bottom of a dialog. */
-export function DialogFooter({
+/** The action row Modal renders for its `footer` slot. */
+function ModalFooter({
   children,
   className
 }: {

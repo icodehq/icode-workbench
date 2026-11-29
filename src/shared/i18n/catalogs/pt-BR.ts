@@ -4,6 +4,7 @@ export const ptBR = {
   'common.retry': "Tentar novamente",
   'common.cancel': "Cancelar",
   'common.close': "Fechar",
+  'common.ok': "OK",
   'session.sleep.title': "Colocar a sessão em repouso?",
   'session.sleep.body': "{title} para seu processo de terminal e libera CPU e memória. A sessão, a árvore de trabalho e a branch permanecem.",
   'session.sleep.scrollback': "O histórico do terminal não é preservado.",

@@ -4,6 +4,7 @@ export const fr = {
   'common.retry': "Réessayer",
   'common.cancel': "Annuler",
   'common.close': "Fermer",
+  'common.ok': "OK",
   'session.sleep.title': "Mettre la session en veille ?",
   'session.sleep.body': "{title} arrête son processus de terminal et libère le CPU et la mémoire. La session, le worktree et la branche sont conservés.",
   'session.sleep.scrollback': "L’historique du terminal n’est pas conservé.",

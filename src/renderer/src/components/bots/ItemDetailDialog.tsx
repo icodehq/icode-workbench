@@ -6,7 +6,7 @@ import type { ItemStatus } from '../../../../shared/domain/item'
 import type { ItemsState } from '../../state/use-items'
 import type { Notice } from '../../state/workspace'
 import { useT } from '../../i18n/use-i18n'
-import Dialog from '../ui/Dialog'
+import Modal from '../ui/Modal'
 import { itemStatusTone } from './item-status'
 
 function authorLabel(
@@ -96,7 +96,7 @@ export default function ItemDetailDialog({
   const canOpenLink = (ref: string): boolean => /^https?:\/\//i.test(ref)
 
   return (
-    <Dialog
+    <Modal
       label={item.task.title}
       testId="item-detail-dialog"
       size="2xl"
@@ -485,6 +485,6 @@ export default function ItemDetailDialog({
           {t('common.close')}
         </button>
       </div>
-    </Dialog>
+    </Modal>
   )
 }

@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from './Dialog'
+import Modal from './Modal'
 import { Button } from './Button'
 
 type CancelAction = {
@@ -51,7 +51,7 @@ type ConfirmDialogProps = {
 
 /**
  * A dialog that must be answered: a confirmation, or an alert with a direction
- * to choose. It is an ARIA `alertdialog` — unlike the general Dialog — and the
+ * to choose. It is an ARIA `alertdialog` — unlike the general Modal — and the
  * message it describes is the whole body, so warnings and impact lines are
  * announced with the question.
  *
@@ -92,8 +92,40 @@ export function ConfirmDialog({
     confirm?.variant === 'destructive-soft' ||
     confirm?.variant === 'warning'
 
+  const footerContent = hasFooter ? (
+    <>
+      {cancel !== undefined ? (
+        <Button
+          variant="outline"
+          size={buttonSize}
+          onClick={cancel.onClick ?? onClose}
+          disabled={cancel.disabled}
+          autoFocus={cancel.autoFocus ?? focusCancel}
+          data-testid={cancel.testId}
+        >
+          {cancel.label ?? t('common.cancel')}
+        </Button>
+      ) : null}
+      {middle}
+      {confirm !== undefined ? (
+        <Button
+          variant={confirm.variant ?? 'default'}
+          size={buttonSize}
+          busy={confirm.busy}
+          disabled={confirm.disabled}
+          autoFocus={confirm.autoFocus}
+          onClick={confirm.onClick}
+          data-testid={confirm.testId}
+        >
+          {ConfirmIcon !== undefined ? <ConfirmIcon size={12} /> : null}
+          {confirm.label}
+        </Button>
+      ) : null}
+    </>
+  ) : null
+
   return (
-    <Dialog
+    <Modal
       label={label}
       testId={testId}
       onClose={onClose}
@@ -102,40 +134,13 @@ export function ConfirmDialog({
       overlayData={overlayData}
       role="alertdialog"
       describedBy={hasBody ? bodyId : undefined}
+      title={title}
+      icon={icon}
+      iconClassName={iconClassName}
+      closable={false}
+      footer={footerContent}
     >
-      <DialogHeader title={title} icon={icon} iconClassName={iconClassName} />
       {hasBody ? <div id={bodyId}>{children}</div> : null}
-      {hasFooter ? (
-        <DialogFooter>
-          {cancel !== undefined ? (
-            <Button
-              variant="outline"
-              size={buttonSize}
-              onClick={cancel.onClick ?? onClose}
-              disabled={cancel.disabled}
-              autoFocus={cancel.autoFocus ?? focusCancel}
-              data-testid={cancel.testId}
-            >
-              {cancel.label ?? t('common.cancel')}
-            </Button>
-          ) : null}
-          {middle}
-          {confirm !== undefined ? (
-            <Button
-              variant={confirm.variant ?? 'default'}
-              size={buttonSize}
-              busy={confirm.busy}
-              disabled={confirm.disabled}
-              autoFocus={confirm.autoFocus}
-              onClick={confirm.onClick}
-              data-testid={confirm.testId}
-            >
-              {ConfirmIcon !== undefined ? <ConfirmIcon size={12} /> : null}
-              {confirm.label}
-            </Button>
-          ) : null}
-        </DialogFooter>
-      ) : null}
-    </Dialog>
+    </Modal>
   )
 }

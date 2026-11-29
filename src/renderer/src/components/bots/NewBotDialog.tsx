@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { BotRecordPayload } from '../../../../shared/schemas/bots'
 import type { BotsWorkspaceState } from '../../state/use-bots'
 import type { AssistantTarget } from '../../../../shared/domain/assistant'
 import { useT } from '../../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from '../ui/Dialog'
+import Modal from '../ui/Modal'
 import { Form } from '../ui/Form'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
@@ -59,6 +59,7 @@ export function NewBotDialog({
   const [templateQuery, setTemplateQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const t = useT()
+  const formId = useId()
   useEffect(() => {
     let cancelled = false
     void window.icode.wsl
@@ -136,16 +137,35 @@ export function NewBotDialog({
     }
   }
   return (
-    <Dialog
+    <Modal
       label={t('bots.newBot.title')}
       testId="new-bot-dialog"
       size="2xl"
       onClose={onClose}
       closeOnBackdrop
       panelClassName="max-h-[90vh] overflow-y-auto p-5"
+      title={t('bots.newBot.title')}
+      subtitle={t('bots.newBot.body')}
+      closable={false}
+      footerClassName="mt-5"
+      footer={
+        <>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            type="submit"
+            form={formId}
+            disabled={busy || name.trim().length === 0}
+            data-testid="new-bot-create"
+          >
+            {busy ? t('bots.creating') : t('bots.newBot.add')}
+          </Button>
+        </>
+      }
     >
-      <DialogHeader title={t('bots.newBot.title')} subtitle={t('bots.newBot.body')} />
-      <Form onSubmit={(event) => { event.preventDefault(); void submit() }}>
+      <Form id={formId} onSubmit={(event) => { event.preventDefault(); void submit() }}>
         <div className="mt-4 rounded-md border border-border bg-muted/15 p-2">
           <div className="flex items-center gap-2 px-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -308,21 +328,8 @@ export function NewBotDialog({
             data-testid="new-bot-seed-memory"
           />
         </Field>
-        <DialogFooter className="mt-5">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            size="sm"
-            type="submit"
-            disabled={busy || name.trim().length === 0}
-            data-testid="new-bot-create"
-          >
-            {busy ? t('bots.creating') : t('bots.newBot.add')}
-          </Button>
-        </DialogFooter>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }
 

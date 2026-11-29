@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
 import type { AppError } from '../../../shared/domain/errors'
 import {
@@ -17,7 +17,7 @@ import {
 import type { CreateSessionRequest } from '../state/use-workspace'
 import { useBranchRefs } from '../state/use-branch-refs'
 import { useT } from '../i18n/use-i18n'
-import Dialog, { DialogFooter, DialogHeader } from './ui/Dialog'
+import Modal from './ui/Modal'
 import { Button } from './ui/Button'
 import { Field } from './ui/Field'
 import { Input } from './ui/Input'
@@ -63,6 +63,7 @@ export default function NewSessionDialog({
   onRefreshHarnesses
 }: Props): React.JSX.Element {
   const t = useT()
+  const formId = useId()
   const repoId = activeRepoId ?? repos[0]?.id ?? ''
   const selectedRepo = repos.find((repo) => repo.id === repoId) ?? null
   const repoTarget = selectedRepo?.target ?? null
@@ -152,22 +153,41 @@ export default function NewSessionDialog({
         }`
 
   return (
-    <Dialog
+    <Modal
       label={t('newSession.title')}
       onClose={onClose}
       panelClassName="overflow-hidden p-0"
+      title={t('newSession.title')}
+      headerClassName="border-b border-border px-5 py-4"
+      footerClassName="mt-0 border-t border-border px-5 py-3"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} data-testid="new-session-cancel">
+            {t('newSession.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={
+              harness === null ||
+              repoId.length === 0 ||
+              (preparation !== null && !isDefaultCheckout)
+            }
+            data-testid="create-session-submit"
+          >
+            {t('newSession.start')}
+          </Button>
+        </>
+      }
     >
       <Form
+        id={formId}
         className="w-full"
         onSubmit={submit}
         data-testid="new-session-dialog"
         data-checkout={isDefaultCheckout ? 'default' : worktreeId !== null ? 'worktree' : 'new'}
         data-worktree-id={worktreeId ?? undefined}
       >
-        <div className="border-b border-border px-5 py-4">
-          <DialogHeader title={t('newSession.title')} onClose={onClose} />
-        </div>
-
         <div className="space-y-3 px-5 py-4">
           <Field label={t('newSession.agent')}>
             <Select
@@ -334,26 +354,7 @@ export default function NewSessionDialog({
             </p>
           ) : null}
         </div>
-
-        <div className="border-t border-border px-5 py-3">
-          <DialogFooter className="mt-0">
-            <Button variant="outline" onClick={onClose} data-testid="new-session-cancel">
-              {t('newSession.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                harness === null ||
-                repoId.length === 0 ||
-                (preparation !== null && !isDefaultCheckout)
-              }
-              data-testid="create-session-submit"
-            >
-              {t('newSession.start')}
-            </Button>
-          </DialogFooter>
-        </div>
       </Form>
-    </Dialog>
+    </Modal>
   )
 }

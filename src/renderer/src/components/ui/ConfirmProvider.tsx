@@ -30,7 +30,7 @@ type Pending = {
  * without owning dialog state or falling back to `window.confirm`.
  *
  * The host renders above every other layer (`z-[80]`) and its ConfirmDialog is
- * pushed onto the Dialog escape stack, so a confirmation opened from inside a
+ * pushed onto the Modal escape stack, so a confirmation opened from inside a
  * settings dialog closes only itself.
  */
 export function ConfirmProvider({

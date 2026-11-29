@@ -4,6 +4,7 @@ export const ja = {
   'common.retry': "再試行",
   'common.cancel': "キャンセル",
   'common.close': "閉じる",
+  'common.ok': "OK",
   'session.sleep.title': "セッションをスリープしますか？",
   'session.sleep.body': "{title} はターミナルプロセスを停止し、CPU とメモリを解放します。セッション、ワークツリー、ブランチは残ります。",
   'session.sleep.scrollback': "ターミナルのスクロールバックは保持されません。",
