@@ -137,7 +137,8 @@ type Props = {
   /** Re-create a missing checkout from its retained branch. */
   onQueueTask: () => void
   onQueueTaskInRepo: (repoId: string) => void
-  onAddProject: () => void
+  /** Two explicit commands: open an existing folder or clone a repository. */
+  onAddProject: (mode: 'open' | 'clone') => void
   onOpenSchedules: () => void
   onOpenSettings: () => void
   onOpenSearch: () => void
@@ -271,6 +272,11 @@ export default function WorkspaceSidebar({
     group: WorktreeSessionGroup
   } | null>(null)
   const [newMenu, setNewMenu] = useState<{
+    anchor: MenuAnchor
+    returnFocus: HTMLElement | null
+    opener: HTMLElement | null
+  } | null>(null)
+  const [projectAddMenu, setProjectAddMenu] = useState<{
     anchor: MenuAnchor
     returnFocus: HTMLElement | null
     opener: HTMLElement | null
@@ -1886,9 +1892,17 @@ export default function WorkspaceSidebar({
               <button
                 type="button"
                 className={`inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground ${ICON_PRESS}`}
-                onClick={onAddProject}
+                onClick={(event) =>
+                  setProjectAddMenu({
+                    anchor: menuAnchor(event.currentTarget),
+                    returnFocus: event.currentTarget,
+                    opener: event.currentTarget
+                  })
+                }
                 aria-label={t('projects.addProject')}
                 title={t('projects.addProject')}
+                aria-haspopup="menu"
+                aria-expanded={projectAddMenu !== null}
                 data-testid="sidebar-add-project"
               >
                 <Plus size={11} />
@@ -1897,14 +1911,24 @@ export default function WorkspaceSidebar({
             {!projectsCollapsed ? (
               <div className="space-y-0.5" data-testid="sidebar-project-rows">
                 {repos.length === 0 ? (
-                  <button
-                    type="button"
-                    className={`w-full rounded-md px-2 py-2 text-left text-[12px] leading-relaxed text-muted-foreground hover:bg-hover hover:text-foreground ${ROW_PRESS}`}
-                    onClick={onAddProject}
-                    data-testid="sidebar-empty-add-project"
-                  >
-                    {t('projects.empty.title')}
-                  </button>
+                  <div className="space-y-0.5 py-0.5" data-testid="sidebar-empty-projects">
+                    <button
+                      type="button"
+                      className={`w-full rounded-md px-2 py-1.5 text-left text-[12px] leading-relaxed text-foreground hover:bg-hover ${ROW_PRESS}`}
+                      onClick={() => onAddProject('open')}
+                      data-testid="sidebar-empty-add-project"
+                    >
+                      {t('projects.openFolder')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`w-full rounded-md px-2 py-1.5 text-left text-[12px] leading-relaxed text-muted-foreground hover:bg-hover hover:text-foreground ${ROW_PRESS}`}
+                      onClick={() => onAddProject('clone')}
+                      data-testid="sidebar-empty-clone-project"
+                    >
+                      {t('projects.cloneRepository')}
+                    </button>
+                  </div>
                 ) : (
                   orderedRepos.map((repo) => projectRow(repo, false))
                 )}
@@ -1930,6 +1954,20 @@ export default function WorkspaceSidebar({
       </footer>
 
       <WorkspaceSidebarDialogs
+        projectAddMenu={
+          projectAddMenu === null
+            ? null
+            : {
+                items: menuItems.projectAdd(),
+                ariaLabel: t('projects.addProject'),
+                testId: 'project-add-menu',
+                width: 208,
+                anchor: projectAddMenu.anchor,
+                returnFocus: projectAddMenu.returnFocus,
+                opener: projectAddMenu.opener,
+                onClose: () => setProjectAddMenu(null)
+              }
+        }
         projectMenu={
           projectMenu === null
             ? null

@@ -5,6 +5,20 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.46.0] - 2026-11-30
+
+### Changed
+
+- Adding a project is now two explicit commands instead of one flow with a
+  mode switch: **Open folder…** opens an existing folder, and **Clone
+  repository…** clones a remote into a new folder. The New Work menu, the
+  Projects header, the empty Projects row, and the empty workspace all offer
+  both commands.
+- Each command opens the Add Project dialog already set to its task, so the
+  Open/Clone switch no longer appears when the entry point chose the mode.
+- The Projects header "+" opens a small menu with the two commands instead of
+  starting an unnamed add flow.
+
 ## [0.45.0] - 2026-11-30
 
 ### Changed

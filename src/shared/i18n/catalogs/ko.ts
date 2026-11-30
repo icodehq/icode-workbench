@@ -143,6 +143,8 @@ export const ko = {
   'projects.empty.title': "프로젝트 추가",
   'projects.empty.body': "iCode는 이 컴퓨터 또는 WSL 배포판의 격리된 워크트리에서 코딩 에이전트를 실행합니다. 기존 Git 체크아웃을 추가하거나 폴더를 한 번 초기화하여 사용할 수 있습니다.",
   'projects.addProject': "프로젝트 추가",
+  'projects.openFolder': "폴더 열기…",
+  'projects.cloneRepository': "리포지토리 클론…",
   'projects.allProjects': "모든 프로젝트",
   'projects.searchProjects': "프로젝트 검색",
   'projects.searchCount': "프로젝트 {count}개 검색",

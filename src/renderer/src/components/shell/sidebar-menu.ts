@@ -24,7 +24,12 @@ export type WorktreeMenuEntryId = 'new-session' | 'copy-path' | 'toggle' | 'remo
 /** The actions shared by the default checkout and a worktree row. */
 export type DefaultCheckoutMenuEntryId = 'new-session' | 'copy-path' | 'toggle'
 
-export type NewMenuEntryId = 'new-session' | 'queue-task' | 'add-project' | 'schedules'
+export type NewMenuEntryId =
+  | 'new-session'
+  | 'queue-task'
+  | 'open-project'
+  | 'clone-project'
+  | 'schedules'
 
 export type SidebarPreparation = {
   kind: 'preparing' | 'failed'
@@ -142,7 +147,10 @@ export function newMenuEntries(input: {
       ...(input.hostUnreachable ? { reason: input.hostUnreachableReason } : {})
     },
     { id: 'queue-task', separatorBefore: false, disabled: false },
-    { id: 'add-project', separatorBefore: true, disabled: false },
+    // Project work gets its own group: opening a folder and cloning a
+    // repository are two explicit tasks, not one "add" with a switch inside.
+    { id: 'open-project', separatorBefore: true, disabled: false },
+    { id: 'clone-project', separatorBefore: false, disabled: false },
     { id: 'schedules', separatorBefore: false, disabled: false }
   ]
 }

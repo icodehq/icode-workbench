@@ -268,6 +268,8 @@ async function openProjectSessions(repoId) {
 async function registerRepository(repoPath) {
   await waitForSelector('[data-testid="sidebar-add-project"]', 20000)
   await click('[data-testid="sidebar-add-project"]')
+  await waitForSelector('[data-testid="project-add-menu"]', 10000)
+  await click('[data-testid="open-project"]')
   await waitForSelector('[data-testid="add-repo-input"]', 10000)
   await setInput('[data-testid="add-repo-input"]', repoPath)
   await click('[data-testid="add-repo-submit"]')

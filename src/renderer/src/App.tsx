@@ -284,7 +284,8 @@ export default function App(): React.JSX.Element {
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [terminalFocus, setTerminalFocus] = useState(false)
-  const [addOpen, setAddOpen] = useState(false)
+  /** The Add Project dialog and the command that opened it, or null when closed. */
+  const [addDialog, setAddDialog] = useState<'open' | 'clone' | null>(null)
   const [quickOpenOpen, setQuickOpenOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -584,7 +585,7 @@ export default function App(): React.JSX.Element {
   const openQueueTask = useCallback(
     (repoId?: string, afterTaskId: string | null = null): void => {
       if (state.repos.length === 0) {
-        setAddOpen(true)
+        setAddDialog('open')
         return
       }
       const target =
@@ -607,7 +608,7 @@ export default function App(): React.JSX.Element {
       return
     }
     if (state.repos.length === 0) {
-      setAddOpen(true)
+      setAddDialog('open')
       return
     }
     // React can hand a click event to a handler typed as optional-argument;
@@ -697,7 +698,7 @@ export default function App(): React.JSX.Element {
       : null
 
   const pages: Record<Surface, ReactNode> = {
-    projects: <WorkspaceWelcome onAddRepository={() => setAddOpen(true)} />,
+    projects: <WorkspaceWelcome onAddProject={(mode) => setAddDialog(mode)} />,
     sessions: (
       <SessionsSurface
         repo={repo}
@@ -860,8 +861,8 @@ export default function App(): React.JSX.Element {
             openQueueTask(repoId)
             setSidebarOpen(false)
           }}
-          onAddProject={() => {
-            setAddOpen(true)
+          onAddProject={(mode) => {
+            setAddDialog(mode)
             setSidebarOpen(false)
           }}
           onOpenSchedules={() => {
@@ -985,10 +986,11 @@ export default function App(): React.JSX.Element {
                 }
               : null
           }
-          addRepository={
-            addOpen
+          addProject={
+            addDialog !== null
               ? {
-                  onClose: () => setAddOpen(false),
+                  initialMode: addDialog,
+                  onClose: () => setAddDialog(null),
                   onSubmit: addRepository,
                   onInitialize: initializeRepository,
                   platform: workspace.runtime?.platform ?? null

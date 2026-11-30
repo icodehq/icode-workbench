@@ -185,6 +185,10 @@ async function main() {
   let addReturnedMs = 0
   await step('add a non-Git folder without waiting for its first commit', async () => {
     const startedAt = Date.now()
+    assert(
+      await cdp.evaluate(`Boolean(document.querySelector('[data-testid="empty-clone-repo"]'))`),
+      'The empty workspace should offer both project commands'
+    )
     await click('[data-testid="empty-add-repo"]')
     await waitForSelector('[data-testid="add-repo-form"]')
     await setValue('[data-testid="add-repo-input"]', FOLDER)
@@ -265,7 +269,13 @@ async function main() {
 
   await step('offer child repositories when the selected folder is only a container', async () => {
     await click('[data-testid="sidebar-add-project"]')
+    await waitForSelector('[data-testid="project-add-menu"]', 10_000)
+    await click('[data-testid="open-project"]')
     await waitForSelector('[data-testid="add-repo-form"]')
+    assert(
+      await cdp.evaluate(`!document.querySelector('[data-testid="add-repo-mode-open"]')`),
+      'The open command should open a dialog without a mode switch'
+    )
     await setValue('[data-testid="add-repo-input"]', PARENT)
     await click('[data-testid="add-repo-submit"]')
     await waitForSelector('[data-testid="add-repo-adoption"]', 20_000)
@@ -292,8 +302,13 @@ async function main() {
 
   await step('clone a repository from a URL with progress', async () => {
     await click('[data-testid="sidebar-add-project"]')
+    await waitForSelector('[data-testid="project-add-menu"]', 10_000)
+    await click('[data-testid="clone-project"]')
     await waitForSelector('[data-testid="add-repo-form"]')
-    await click('[data-testid="add-repo-mode-clone"]')
+    assert(
+      await cdp.evaluate(`!document.querySelector('[data-testid="add-repo-mode-clone"]')`),
+      'The clone command should open a dialog without a mode switch'
+    )
     await setValue('[data-testid="add-repo-clone-url"]', CLONE_SOURCE)
     await setValue('[data-testid="add-repo-clone-parent"]', CLONE_PARENT)
     const suggestedName = await cdp.evaluate(

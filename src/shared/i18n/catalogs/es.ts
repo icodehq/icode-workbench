@@ -143,6 +143,8 @@ export const es = {
   'projects.empty.title': "Añadir un proyecto",
   'projects.empty.body': "iCode ejecuta agentes de programación en árboles de trabajo aislados en esta máquina o en una distro de WSL. Añade un checkout de Git existente o inicializa una carpeta una vez para poder usarla.",
   'projects.addProject': "Añadir proyecto",
+  'projects.openFolder': "Abrir carpeta…",
+  'projects.cloneRepository': "Clonar repositorio…",
   'projects.allProjects': "Todos los proyectos",
   'projects.searchProjects': "Buscar proyectos",
   'projects.searchCount': "Buscar en {count} proyectos",

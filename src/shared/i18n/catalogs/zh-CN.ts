@@ -141,6 +141,8 @@ export const zhCN = {
   'projects.empty.title': "添加项目",
   'projects.empty.body': "iCode 在本机或 WSL 发行版中的隔离工作树里运行编码代理。添加现有的 Git 检出，或初始化一个文件夹使其可用。",
   'projects.addProject': "添加项目",
+  'projects.openFolder': "打开文件夹…",
+  'projects.cloneRepository': "克隆仓库…",
   'projects.allProjects': "所有项目",
   'projects.searchProjects': "搜索项目",
   'projects.searchCount': "搜索 {count} 个项目",

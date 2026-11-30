@@ -143,6 +143,8 @@ export const ptBR = {
   'projects.empty.title': "Adicionar um projeto",
   'projects.empty.body': "O iCode executa agentes de programação em árvores de trabalho isoladas nesta máquina ou em uma distro WSL. Adicione um checkout Git existente ou inicialize uma pasta uma vez para torná-la utilizável.",
   'projects.addProject': "Adicionar projeto",
+  'projects.openFolder': "Abrir pasta…",
+  'projects.cloneRepository': "Clonar repositório…",
   'projects.allProjects': "Todos os projetos",
   'projects.searchProjects': "Pesquisar projetos",
   'projects.searchCount': "Pesquisar em {count} projetos",

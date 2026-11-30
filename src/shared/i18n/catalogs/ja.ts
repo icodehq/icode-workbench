@@ -143,6 +143,8 @@ export const ja = {
   'projects.empty.title': "プロジェクトを追加",
   'projects.empty.body': "iCode はこのマシンまたは WSL ディストリビューション内の分離されたワークツリーでコーディングエージェントを実行します。既存の Git チェックアウトを追加するか、フォルダーを一度初期化して使用可能にします。",
   'projects.addProject': "プロジェクトを追加",
+  'projects.openFolder': "フォルダーを開く…",
+  'projects.cloneRepository': "リポジトリをクローン…",
   'projects.allProjects': "すべてのプロジェクト",
   'projects.searchProjects': "プロジェクトを検索",
   'projects.searchCount': "{count} 件のプロジェクトを検索",

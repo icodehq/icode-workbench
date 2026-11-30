@@ -143,6 +143,8 @@ export const de = {
   'projects.empty.title': "Projekt hinzufügen",
   'projects.empty.body': "iCode führt Coding-Agenten in isolierten Worktrees auf diesem Rechner oder in einer WSL-Distribution aus. Füge einen vorhandenen Git-Checkout hinzu oder initialisiere einen Ordner einmal, damit er nutzbar wird.",
   'projects.addProject': "Projekt hinzufügen",
+  'projects.openFolder': "Ordner öffnen…",
+  'projects.cloneRepository': "Repository klonen…",
   'projects.allProjects': "Alle Projekte",
   'projects.searchProjects': "Projekte durchsuchen",
   'projects.searchCount': "{count} Projekte durchsuchen",
