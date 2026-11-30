@@ -147,4 +147,82 @@ describe('AssistantRunner', () => {
     })
     expect(store.findRun('run_1')).toMatchObject({ status: 'running', round: 1 })
   })
+
+  it('retries a timed-out harness once before giving up', async () => {
+    const root = makeTempRoot()
+    cleanups.push(() => root.cleanup())
+    const db = openTempDatabase(root)
+    cleanups.push(() => db.close())
+    const store = new AssistantStore(db)
+    const now = 1_000
+    const thread = store.insertThread({
+      id: 'thread_retry',
+      kind: 'main',
+      groupThreadId: null,
+      isHome: false,
+      harness: null,
+      botId: null,
+      title: 'Mira',
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: null,
+      lastReadSeq: 0,
+      activeRunId: null,
+      archivedAt: null
+    })
+    store.appendMessage({
+      id: 'msg_retry',
+      threadId: thread.id,
+      role: 'user',
+      kind: 'text',
+      body: 'Say done',
+      createdAt: now
+    })
+    store.createRun({
+      id: 'run_retry',
+      threadId: thread.id,
+      trigger: 'user',
+      harness: 'claude',
+      startedAt: now
+    })
+
+    const runOneShot = vi
+      .fn()
+      .mockResolvedValueOnce({ ...oneShot(''), timedOut: true })
+      .mockResolvedValueOnce(
+        oneShot(JSON.stringify({ reply: 'Done', actions: [] }))
+      )
+
+    const runner = new AssistantRunner({
+      store,
+      actionsFor: () => ({ execute: vi.fn() }) as never,
+      taskStore: { list: () => [], countAutoDispatchedSince: () => 0 } as never,
+      tasks: { maxConcurrent: () => 2 } as never,
+      repositories: { list: () => [] } as never,
+      sessions: { list: async () => ({ sessions: [], orphans: [] }) } as never,
+      settings: () => DEFAULT_ASSISTANT_SETTINGS,
+      detectHarness: async () => detection,
+      listWslDistros: async () => ({ status: 'ok', distros: [], defaultRegistrationId: null }),
+      readGuestHome: async () => null,
+      wslRunner: {} as never,
+      workspaceTrust: {
+        prepare: async () => ({ status: 'unsupported' }),
+        remove: async () => undefined
+      },
+      userDataDir: root.dir,
+      runOneShot,
+      now: () => now
+    })
+
+    const result = await runner.run({
+      threadId: thread.id,
+      runId: 'run_retry',
+      messageId: 'msg_retry',
+      startedAt: now,
+      text: 'Say done'
+    })
+
+    expect(runOneShot).toHaveBeenCalledTimes(2)
+    expect(result.messages[0]).toMatchObject({ body: 'Done' })
+  })
 })

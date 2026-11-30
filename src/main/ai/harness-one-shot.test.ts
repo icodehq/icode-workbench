@@ -129,6 +129,59 @@ describe('runLocalHarnessOneShot', () => {
     expect(cancelled.cancelled).toBe(true)
   })
 
+  it('keeps a productive harness alive past the idle window', async () => {
+    const script = `
+      let n = 0
+      const timer = setInterval(() => {
+        n += 1
+        process.stdout.write('tick ' + n + '\\n')
+        if (n === 8) clearInterval(timer)
+      }, 50)
+    `
+    const result = await runLocalHarnessOneShot({
+      detection: detection(script),
+      args: [],
+      prompt: 'x',
+      cwd: process.cwd(),
+      timeoutMs: 5_000,
+      idleTimeoutMs: 300,
+      absoluteTimeoutMs: null,
+      signal: new AbortController().signal
+    })
+    expect(result.timedOut).toBe(false)
+    expect(result.exitCode).toBe(0)
+  })
+
+  it('times out when an idle harness stops producing output', async () => {
+    const script = 'setTimeout(() => {}, 5000)'
+    const result = await runLocalHarnessOneShot({
+      detection: detection(script),
+      args: [],
+      prompt: 'x',
+      cwd: process.cwd(),
+      timeoutMs: 5_000,
+      idleTimeoutMs: 100,
+      absoluteTimeoutMs: null,
+      signal: new AbortController().signal
+    })
+    expect(result.timedOut).toBe(true)
+  })
+
+  it('enforces the absolute cap even while output continues', async () => {
+    const script = 'setInterval(() => process.stdout.write("x"), 50)'
+    const result = await runLocalHarnessOneShot({
+      detection: detection(script),
+      args: [],
+      prompt: 'x',
+      cwd: process.cwd(),
+      timeoutMs: 5_000,
+      idleTimeoutMs: 1_000,
+      absoluteTimeoutMs: 200,
+      signal: new AbortController().signal
+    })
+    expect(result.timedOut).toBe(true)
+  })
+
   it.skipIf(process.platform !== 'win32')(
     'kills the whole cmd shim tree so a timeout releases stdout promptly',
     async () => {

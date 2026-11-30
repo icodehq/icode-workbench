@@ -43,7 +43,19 @@ import {
 } from './assistant-conversation'
 import { parseAssistantHarnessOutput } from './assistant-harness'
 
-const TURN_TIMEOUT_MS = 120_000
+/**
+ * A bot turn is bounded by silence, not by wall-clock time. A long answer that
+ * keeps streaming is allowed to finish; only a process that stops producing
+ * output for this long is considered stuck.
+ */
+const TURN_IDLE_TIMEOUT_MS = 10 * 60_000
+
+/**
+ * Automated (proactive) turns still need a hard ceiling so a runaway harness
+ * cannot stream forever. User-initiated turns rely on the idle watchdog plus
+ * the user's Stop button instead of a total cap.
+ */
+const TURN_AUTOMATED_ABSOLUTE_TIMEOUT_MS = 45 * 60_000
 
 export type AssistantRunnerDeps = {
   store: AssistantStore
@@ -323,6 +335,8 @@ export class AssistantRunner implements AssistantRunnerLike {
     let calls = 0
     let round = 0
     const results: AssistantActionResult[] = []
+    const automated = this.deps.store.findRun(input.runId)?.trigger === 'proactive'
+    let timeoutRetried = false
 
     while (calls < ASSISTANT_LIMITS.maxHarnessCalls) {
       if (signal.aborted) throw new Error('Stopped.')
@@ -401,7 +415,9 @@ export class AssistantRunner implements AssistantRunnerLike {
         prompt,
         worktreePath: sandbox.cwd,
         target: sandbox.target,
-        timeoutMs: TURN_TIMEOUT_MS,
+        timeoutMs: TURN_AUTOMATED_ABSOLUTE_TIMEOUT_MS,
+        idleTimeoutMs: TURN_IDLE_TIMEOUT_MS,
+        absoluteTimeoutMs: automated ? TURN_AUTOMATED_ABSOLUTE_TIMEOUT_MS : null,
         signal,
         onStdoutChunk
       })
@@ -424,6 +440,14 @@ export class AssistantRunner implements AssistantRunnerLike {
       }
       if (output.cancelled) throw new Error('Stopped.')
       if (output.timedOut) {
+        // A silent harness gets one fresh process on a fresh connection before
+        // the turn fails. The killed process executed no actions, so retrying
+        // is side-effect free.
+        if (!timeoutRetried) {
+          timeoutRetried = true
+          calls -= 1
+          continue
+        }
         throw new Error(mainT('assistant.timeout'))
       }
       let parsedText: { ok: true; text: string } | { ok: false; error: string }
