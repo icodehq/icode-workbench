@@ -131,6 +131,9 @@ async function setValue(selector, value) {
 }
 async function screenshot(name) {
   if (!cdp) return
+  // Let the dialog's 140ms entrance and the fields' focus settle first, so the
+  // artifact shows the surface at rest rather than mid-fade.
+  await sleep(250)
   const path = join(ARTIFACT_DIR, `${name}.png`)
   await cdp.screenshot(path)
   RUN.artifacts.push(path)
@@ -331,6 +334,40 @@ async function main() {
       })()`,
       'the cloned repository to be registered',
       30_000
+    )
+  })
+
+  await step('remember the clone destination across dialogs', async () => {
+    await click('[data-testid="sidebar-add-project"]')
+    await waitForSelector('[data-testid="project-add-menu"]', 10_000)
+    await click('[data-testid="clone-project"]')
+    await waitForSelector('[data-testid="add-repo-form"]')
+    await waitForSelector('[data-testid="add-repo-clone-destination-edit"]', 20_000)
+    assert(
+      await cdp.evaluate(`!document.querySelector('[data-testid="add-repo-clone-parent"]')`),
+      'The destination fields should start collapsed when a folder is remembered'
+    )
+    // The name derives from the URL, so the summary fills in from the memory.
+    await setValue('[data-testid="add-repo-clone-url"]', CLONE_SOURCE)
+    await waitFor(
+      `document.querySelector('[data-testid="add-repo-clone-destination"]')?.innerText.includes('clone-parent') === true`,
+      'the remembered destination in the summary',
+      20_000
+    )
+    await click('[data-testid="add-repo-clone-destination-edit"]')
+    await waitForSelector('[data-testid="add-repo-clone-parent"]', 10_000)
+    const parentValue = await cdp.evaluate(
+      `document.querySelector('[data-testid="add-repo-clone-parent"]')?.value ?? ''`
+    )
+    assert(
+      parentValue.includes('clone-parent'),
+      `The remembered parent is missing from the field: ${parentValue}`
+    )
+    await click('[data-testid="add-repo-cancel"]')
+    await waitFor(
+      `!document.querySelector('[data-testid="add-repo-form"]')`,
+      'the clone dialog to close',
+      10_000
     )
   })
 
