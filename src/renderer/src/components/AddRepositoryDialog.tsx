@@ -71,6 +71,11 @@ type Props = {
   }) => Promise<AppError | null>
   /** Host platform; WSL is offered only on Windows. */
   platform: string | null
+  /**
+   * The task the caller already chose at its entry point. When set, the dialog
+   * opens in that mode and does not show the Open/Clone switch.
+   */
+  initialMode?: 'open' | 'clone'
 }
 
 type DistroState =
@@ -112,13 +117,14 @@ export default function AddRepositoryDialog({
   onClose,
   onSubmit,
   onInitialize,
-  platform
+  platform,
+  initialMode
 }: Props): React.JSX.Element {
   const t = useT()
   const locale = useLocale()
   const clonePhaseId = useId()
   const isWindows = (platform ?? detectedPlatform()) === 'win32'
-  const [mode, setMode] = useState<'open' | 'clone'>('open')
+  const [mode, setMode] = useState<'open' | 'clone'>(initialMode ?? 'open')
   const [choice, setChoice] = useState<Dirs>({ kind: 'local' })
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1049,19 +1055,21 @@ export default function AddRepositoryDialog({
           </button>
         </div>
 
-        <Segmented
-          className="mt-4"
-          block
-          size="sm"
-          options={[
-            { value: 'open', label: t('addRepo.mode.open'), testId: 'add-repo-mode-open' },
-            { value: 'clone', label: t('addRepo.mode.clone'), testId: 'add-repo-mode-clone' }
-          ]}
-          value={mode}
-          onChange={(next) => selectMode(next as 'open' | 'clone')}
-          disabled={busy || cloneBusy}
-          aria-label={t('addRepo.title')}
-        />
+        {initialMode === undefined ? (
+          <Segmented
+            className="mt-4"
+            block
+            size="sm"
+            options={[
+              { value: 'open', label: t('addRepo.mode.open'), testId: 'add-repo-mode-open' },
+              { value: 'clone', label: t('addRepo.mode.clone'), testId: 'add-repo-mode-clone' }
+            ]}
+            value={mode}
+            onChange={(next) => selectMode(next as 'open' | 'clone')}
+            disabled={busy || cloneBusy}
+            aria-label={t('addRepo.title')}
+          />
+        ) : null}
 
         <fieldset className="mt-4" disabled={busy || cloneBusy}>
           <legend className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">

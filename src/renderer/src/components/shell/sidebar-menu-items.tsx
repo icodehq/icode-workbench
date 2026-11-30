@@ -3,13 +3,14 @@ import {
   ArrowUp,
   ChevronRight,
   Copy,
+  FolderOpen,
   GitBranch,
+  GitFork,
   Info,
   ListPlus,
   Moon,
   Pin,
   Play,
-  Plus,
   RefreshCw,
   RotateCcw,
   Settings2,
@@ -62,7 +63,8 @@ export type SidebarMenuContext = {
   onRecoverWorktree: (sessionId: string) => void
   onNewSession: () => void
   onQueueTask: () => void
-  onAddProject: () => void
+  /** Two explicit commands: open an existing folder or clone a repository. */
+  onAddProject: (mode: 'open' | 'clone') => void
   onOpenSchedules: () => void
   onWakeSession: (sessionId: string) => void
   onResumeSession: (sessionId: string) => void
@@ -335,6 +337,28 @@ export function createSidebarMenuItems(context: SidebarMenuContext) {
     )
   }
 
+  /**
+   * Opening a folder and cloning a repository are separate tasks, so they are
+   * separate commands wherever the app offers them — the New Work menu and the
+   * Projects header. One builder keeps their labels and test ids identical.
+   */
+  const projectBuild: Record<'open-project' | 'clone-project', () => ContextMenuItem> = {
+    'open-project': () => ({
+      id: 'open-project',
+      label: t('projects.openFolder'),
+      icon: <FolderOpen size={12} />,
+      testId: 'open-project',
+      onSelect: () => context.onAddProject('open')
+    }),
+    'clone-project': () => ({
+      id: 'clone-project',
+      label: t('projects.cloneRepository'),
+      icon: <GitFork size={12} />,
+      testId: 'clone-project',
+      onSelect: () => context.onAddProject('clone')
+    })
+  }
+
   const newWork = (): ContextMenuItem[] => {
     const build: Record<NewMenuEntryId, () => ContextMenuItem> = {
       'new-session': () => ({
@@ -350,13 +374,7 @@ export function createSidebarMenuItems(context: SidebarMenuContext) {
         testId: 'queue-task-open',
         onSelect: context.onQueueTask
       }),
-      'add-project': () => ({
-        id: 'add-project',
-        label: t('projects.addProject'),
-        icon: <Plus size={12} />,
-        testId: 'add-project',
-        onSelect: context.onAddProject
-      }),
+      ...projectBuild,
       schedules: () => ({
         id: 'schedules',
         label: t('rail.schedules'),
@@ -372,6 +390,12 @@ export function createSidebarMenuItems(context: SidebarMenuContext) {
       build
     )
   }
+
+  /** The Projects header menu: the same two commands, without a plan. */
+  const projectAdd = (): ContextMenuItem[] => [
+    projectBuild['open-project'](),
+    projectBuild['clone-project']()
+  ]
 
   const session = (
     record: SessionSummary,
@@ -460,5 +484,5 @@ export function createSidebarMenuItems(context: SidebarMenuContext) {
       ? defaultCheckout(request.repo)
       : worktree({ repo: request.repo, group: request.group, reorder: request.reorder })
 
-  return { checkout, project, newWork, session }
+  return { checkout, project, projectAdd, newWork, session }
 }

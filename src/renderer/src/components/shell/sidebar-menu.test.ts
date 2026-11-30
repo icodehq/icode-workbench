@@ -200,8 +200,14 @@ describe('new-work menu plan', () => {
       hostUnreachable: false,
       hostUnreachableReason: 'Host unreachable'
     })
-    expect(ids(entries)).toEqual(['new-session', 'queue-task', 'add-project', 'schedules'])
-    expect(separators(entries)).toEqual(['add-project'])
+    expect(ids(entries)).toEqual([
+      'new-session',
+      'queue-task',
+      'open-project',
+      'clone-project',
+      'schedules'
+    ])
+    expect(separators(entries)).toEqual(['open-project'])
     expect(entries.every((entry) => !entry.disabled)).toBe(true)
   })
 

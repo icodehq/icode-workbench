@@ -19,7 +19,8 @@ type Props = {
   quickOpen: ComponentProps<typeof QuickOpen> | null
   /** Mounted only while the global history is open. */
   history: ComponentProps<typeof SessionHistoryDialog> | null
-  addRepository: ComponentProps<typeof AddRepositoryDialog> | null
+  /** Open folder or clone repository, with the entry point's chosen mode. */
+  addProject: ComponentProps<typeof AddRepositoryDialog> | null
   newSession: ComponentProps<typeof NewSessionDialog> | null
   sessionCleanup: ComponentProps<typeof WorktreeCleanupDialog> | null
   branchCleanup: ComponentProps<typeof BranchCleanupDialog> | null
@@ -37,7 +38,7 @@ export default function GlobalOverlays({
   palette,
   quickOpen,
   history,
-  addRepository,
+  addProject,
   newSession,
   sessionCleanup,
   branchCleanup,
@@ -53,7 +54,7 @@ export default function GlobalOverlays({
 
       {history !== null ? <SessionHistoryDialog {...history} /> : null}
 
-      {addRepository !== null ? <AddRepositoryDialog {...addRepository} /> : null}
+      {addProject !== null ? <AddRepositoryDialog {...addProject} /> : null}
 
       {newSession !== null ? <NewSessionDialog {...newSession} /> : null}
 

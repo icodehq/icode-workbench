@@ -10,6 +10,7 @@ import WorktreeRemoveConfirm from './WorktreeRemoveConfirm'
 
 type Props = {
   projectMenu: ComponentProps<typeof ContextMenu> | null
+  projectAddMenu: ComponentProps<typeof ContextMenu> | null
   checkoutMenu: ComponentProps<typeof ContextMenu> | null
   sessionMenu: ComponentProps<typeof ContextMenu> | null
   newMenu: ComponentProps<typeof ContextMenu> | null
@@ -25,6 +26,7 @@ type Props = {
 /** The sidebar's menus and dialogs, mounted in the same order as before. */
 export default function WorkspaceSidebarDialogs({
   projectMenu,
+  projectAddMenu,
   checkoutMenu,
   sessionMenu,
   newMenu,
@@ -39,6 +41,7 @@ export default function WorkspaceSidebarDialogs({
   return (
     <>
       {projectMenu !== null ? <ContextMenu {...projectMenu} /> : null}
+      {projectAddMenu !== null ? <ContextMenu {...projectAddMenu} /> : null}
       {checkoutMenu !== null ? <ContextMenu {...checkoutMenu} /> : null}
       {sessionMenu !== null ? <ContextMenu {...sessionMenu} /> : null}
       {newMenu !== null ? <ContextMenu {...newMenu} /> : null}
