@@ -65,15 +65,29 @@ function killHarnessTree(child: ChildProcessWithoutNullStreams): void {
 /** Receives decoded stdout text as it arrives; never used for final parsing. */
 export type OneShotChunkListener = (chunk: string) => void
 
+export type OneShotTimeoutOptions = {
+  timeoutMs: number
+  /**
+   * Kill after this much silence. Every stdout/stderr chunk restarts the
+   * clock, so a long but productive answer is never cut off. When omitted,
+   * `timeoutMs` keeps its old fixed-wall-clock meaning.
+   */
+  idleTimeoutMs?: number
+  /**
+   * Hard ceiling regardless of output. `null` means no ceiling; `undefined`
+   * keeps the legacy meaning (`timeoutMs` when no idle timeout is set).
+   */
+  absoluteTimeoutMs?: number | null
+}
+
 export type LocalOneShotOptions = {
   detection: Extract<HarnessDetectionResult, { state: 'available' }>
   args: readonly string[]
   prompt: string
   cwd: string
-  timeoutMs: number
   signal: AbortSignal
   onStdoutChunk?: OneShotChunkListener
-}
+} & OneShotTimeoutOptions
 
 export type OneShotRunOptions = {
   detection: Extract<HarnessDetectionResult, { state: 'available' }>
@@ -81,10 +95,9 @@ export type OneShotRunOptions = {
   prompt: string
   worktreePath: string
   target: ExecutionTarget
-  timeoutMs: number
   signal: AbortSignal
   onStdoutChunk?: OneShotChunkListener
-}
+} & OneShotTimeoutOptions
 
 export type OneShotResult = {
   stdout: string
@@ -109,6 +122,12 @@ export async function runHarnessOneShot(
       prompt: options.prompt,
       cwd: options.worktreePath,
       timeoutMs: options.timeoutMs,
+      ...(options.idleTimeoutMs === undefined
+        ? {}
+        : { idleTimeoutMs: options.idleTimeoutMs }),
+      ...(options.absoluteTimeoutMs === undefined
+        ? {}
+        : { absoluteTimeoutMs: options.absoluteTimeoutMs }),
       signal: options.signal,
       ...(options.onStdoutChunk === undefined
         ? {}
@@ -266,6 +285,8 @@ async function runGuestHarnessOneShotStreaming(
   let cancelled = false
   let settled = false
   let killTimer: NodeJS.Timeout | null = null
+  let idleTimer: NodeJS.Timeout | null = null
+  let absoluteTimer: NodeJS.Timeout | null = null
   const outDecoder = new StringDecoder('utf8')
   const errDecoder = new StringDecoder('utf8')
 
@@ -281,21 +302,6 @@ async function runGuestHarnessOneShotStreaming(
     }
     return current + chunk
   }
-
-  child.stdout.on('data', (chunk: Buffer) => {
-    const text = outDecoder.write(chunk)
-    if (text.length === 0) return
-    stdout = append(stdout, text)
-    options.onStdoutChunk?.(text)
-  })
-  child.stderr.on('data', (chunk: Buffer) => {
-    const text = errDecoder.write(chunk)
-    if (text.length > 0) stderr = append(stderr, text)
-  })
-  child.stdin.on('error', () => {
-    // A harness may exit before reading stdin; the close result is authoritative.
-  })
-  child.stdin.end(options.prompt)
 
   const kill = (): void => {
     if (settled) return
@@ -317,6 +323,39 @@ async function runGuestHarnessOneShotStreaming(
     }
   }
 
+  // Every chunk restarts the silence clock. A long answer is allowed to keep
+  // running; only a harness that stops producing output hits this timer.
+  const armIdle = (): void => {
+    const idleTimeoutMs = options.idleTimeoutMs
+    if (idleTimeoutMs === undefined || settled || timedOut || cancelled) {
+      return
+    }
+    if (idleTimer !== null) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      kill()
+    }, idleTimeoutMs)
+    idleTimer.unref?.()
+  }
+
+  child.stdout.on('data', (chunk: Buffer) => {
+    const text = outDecoder.write(chunk)
+    if (text.length === 0) return
+    stdout = append(stdout, text)
+    options.onStdoutChunk?.(text)
+    armIdle()
+  })
+  child.stderr.on('data', (chunk: Buffer) => {
+    const text = errDecoder.write(chunk)
+    if (text.length === 0) return
+    stderr = append(stderr, text)
+    armIdle()
+  })
+  child.stdin.on('error', () => {
+    // A harness may exit before reading stdin; the close result is authoritative.
+  })
+  child.stdin.end(options.prompt)
+
   const onAbort = (): void => {
     cancelled = true
     kill()
@@ -324,17 +363,29 @@ async function runGuestHarnessOneShotStreaming(
   if (options.signal.aborted) onAbort()
   else options.signal.addEventListener('abort', onAbort, { once: true })
 
-  const timer = setTimeout(() => {
-    timedOut = true
-    kill()
-  }, options.timeoutMs)
-  timer.unref?.()
+  if (!cancelled) {
+    if (options.idleTimeoutMs !== undefined) armIdle()
+    const absoluteTimeoutMs =
+      options.absoluteTimeoutMs !== undefined
+        ? options.absoluteTimeoutMs
+        : options.idleTimeoutMs === undefined
+          ? options.timeoutMs
+          : null
+    if (absoluteTimeoutMs !== null) {
+      absoluteTimer = setTimeout(() => {
+        timedOut = true
+        kill()
+      }, absoluteTimeoutMs)
+      absoluteTimer.unref?.()
+    }
+  }
 
   const exitCode = await new Promise<number | null>((resolve) => {
     const finish = (code: number | null): void => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      if (idleTimer !== null) clearTimeout(idleTimer)
+      if (absoluteTimer !== null) clearTimeout(absoluteTimer)
       if (killTimer !== null) clearTimeout(killTimer)
       options.signal.removeEventListener('abort', onAbort)
       resolve(code)
@@ -389,6 +440,8 @@ export async function runLocalHarnessOneShot(
   let cancelled = false
   let settled = false
   let killTimer: NodeJS.Timeout | null = null
+  let idleTimer: NodeJS.Timeout | null = null
+  let absoluteTimer: NodeJS.Timeout | null = null
   const outDecoder = new StringDecoder('utf8')
   const errDecoder = new StringDecoder('utf8')
 
@@ -404,23 +457,6 @@ export async function runLocalHarnessOneShot(
     }
     return current + chunk
   }
-
-  const onStdout = (chunk: Buffer): void => {
-    const text = outDecoder.write(chunk)
-    if (text.length === 0) return
-    stdout = append(stdout, text)
-    options.onStdoutChunk?.(text)
-  }
-  const onStderr = (chunk: Buffer): void => {
-    const text = errDecoder.write(chunk)
-    if (text.length > 0) stderr = append(stderr, text)
-  }
-  child.stdout.on('data', onStdout)
-  child.stderr.on('data', onStderr)
-  child.stdin.on('error', () => {
-    // A harness may exit before reading stdin; the close result is authoritative.
-  })
-  child.stdin.end(options.prompt)
 
   const kill = (): void => {
     if (settled) return
@@ -444,6 +480,41 @@ export async function runLocalHarnessOneShot(
     }
   }
 
+  // Every chunk restarts the silence clock. A long answer is allowed to keep
+  // running; only a harness that stops producing output hits this timer.
+  const armIdle = (): void => {
+    const idleTimeoutMs = options.idleTimeoutMs
+    if (idleTimeoutMs === undefined || settled || timedOut || cancelled) {
+      return
+    }
+    if (idleTimer !== null) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      kill()
+    }, idleTimeoutMs)
+    idleTimer.unref?.()
+  }
+
+  const onStdout = (chunk: Buffer): void => {
+    const text = outDecoder.write(chunk)
+    if (text.length === 0) return
+    stdout = append(stdout, text)
+    options.onStdoutChunk?.(text)
+    armIdle()
+  }
+  const onStderr = (chunk: Buffer): void => {
+    const text = errDecoder.write(chunk)
+    if (text.length === 0) return
+    stderr = append(stderr, text)
+    armIdle()
+  }
+  child.stdout.on('data', onStdout)
+  child.stderr.on('data', onStderr)
+  child.stdin.on('error', () => {
+    // A harness may exit before reading stdin; the close result is authoritative.
+  })
+  child.stdin.end(options.prompt)
+
   const onAbort = (): void => {
     cancelled = true
     kill()
@@ -451,17 +522,29 @@ export async function runLocalHarnessOneShot(
   if (options.signal.aborted) onAbort()
   else options.signal.addEventListener('abort', onAbort, { once: true })
 
-  const timer = setTimeout(() => {
-    timedOut = true
-    kill()
-  }, options.timeoutMs)
-  timer.unref?.()
+  if (!cancelled) {
+    if (options.idleTimeoutMs !== undefined) armIdle()
+    const absoluteTimeoutMs =
+      options.absoluteTimeoutMs !== undefined
+        ? options.absoluteTimeoutMs
+        : options.idleTimeoutMs === undefined
+          ? options.timeoutMs
+          : null
+    if (absoluteTimeoutMs !== null) {
+      absoluteTimer = setTimeout(() => {
+        timedOut = true
+        kill()
+      }, absoluteTimeoutMs)
+      absoluteTimer.unref?.()
+    }
+  }
 
   const result = await new Promise<LocalOneShotResult>((resolve) => {
     const finish = (exitCode: number | null): void => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      if (idleTimer !== null) clearTimeout(idleTimer)
+      if (absoluteTimer !== null) clearTimeout(absoluteTimer)
       if (killTimer !== null) clearTimeout(killTimer)
       options.signal.removeEventListener('abort', onAbort)
       resolve({ stdout, stderr, exitCode, timedOut, cancelled, outputOverflow })
