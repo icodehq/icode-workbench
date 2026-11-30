@@ -1,5 +1,7 @@
+import { useId } from 'react'
 import { AlertTriangle, Download, RotateCcw } from 'lucide-react'
 import type { MessageKey } from '../../../shared/i18n'
+import { Progress } from '../components/ui/Progress'
 import { useT } from '../i18n/use-i18n'
 import { updateBannerModel } from './update-view'
 import {
@@ -26,6 +28,7 @@ const TONE_CLASSES = {
 
 export default function UpdateBanner({ platform }: Props): React.JSX.Element | null {
   const t = useT()
+  const titleId = useId()
   const state = useUpdateState()
   const dismissedVersion = useDismissedUpdateVersion()
   const model = updateBannerModel(state, dismissedVersion, platform)
@@ -77,6 +80,7 @@ export default function UpdateBanner({ platform }: Props): React.JSX.Element | n
       )}
 
       <span
+        id={titleId}
         className="min-w-0 flex-1 truncate"
         title={state.error?.detail ?? errorText ?? undefined}
       >
@@ -85,18 +89,12 @@ export default function UpdateBanner({ platform }: Props): React.JSX.Element | n
       </span>
 
       {model.progressPercent !== null ? (
-        <span
-          className="h-1 w-24 overflow-hidden rounded bg-black/10"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(model.progressPercent)}
-        >
-          <span
-            className="block h-full bg-current transition-[width]"
-            style={{ width: `${model.progressPercent}%` }}
-          />
-        </span>
+        <Progress
+          className="h-1 w-24 bg-black/10"
+          classNames={{ track: 'bg-current' }}
+          value={model.progressPercent}
+          labelledBy={titleId}
+        />
       ) : null}
 
       {model.action !== null ? (

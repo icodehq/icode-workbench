@@ -14,6 +14,7 @@ import {
 } from '../../lib/start-from-refs'
 import { useBranchRefs } from '../../state/use-branch-refs'
 import { useT } from '../../i18n/use-i18n'
+import { Checkbox } from '../ui/Checkbox'
 
 type Props = {
   repo: RepositorySummary
@@ -416,16 +417,14 @@ export default function TaskComposerDialog({
               {t('tasks.composer.chainConflict')}
             </p>
           ) : null}
-          <label className="mt-2 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
-            <input
-              type="checkbox"
-              className="accent-accent"
-              checked={holdDependents}
-              onChange={(event) => setHoldDependents(event.target.checked)}
-              data-testid="task-hold-dependents"
-            />
+          <Checkbox
+            className="mt-2 text-[10.5px] text-muted-foreground"
+            checked={holdDependents}
+            onChange={(event) => setHoldDependents(event.target.checked)}
+            data-testid="task-hold-dependents"
+          >
             {t('tasks.composer.holdDependents')}
-          </label>
+          </Checkbox>
           {preparation !== null ? (
             <p className="mt-2 rounded border border-signal-line bg-signal-weak px-2 py-1.5 text-[10px] text-signal">
               {preparation.kind === 'failed'

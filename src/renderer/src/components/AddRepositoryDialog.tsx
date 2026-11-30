@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -42,6 +42,9 @@ import {
 } from '../../../shared/domain/remote-url'
 import { isValidCloneName, joinCloneDestination } from '../../../shared/domain/clone'
 import RemoteProviderBadge from './RemoteProviderBadge'
+import { Checkbox } from './ui/Checkbox'
+import { Progress } from './ui/Progress'
+import { Segmented } from './ui/Segmented'
 
 type Dirs = { kind: 'local' } | { kind: 'wsl'; distro: WslDistroSummary | null }
 
@@ -113,6 +116,7 @@ export default function AddRepositoryDialog({
 }: Props): React.JSX.Element {
   const t = useT()
   const locale = useLocale()
+  const clonePhaseId = useId()
   const isWindows = (platform ?? detectedPlatform()) === 'win32'
   const [mode, setMode] = useState<'open' | 'clone'>('open')
   const [choice, setChoice] = useState<Dirs>({ kind: 'local' })
@@ -1045,38 +1049,19 @@ export default function AddRepositoryDialog({
           </button>
         </div>
 
-        <div
-          className="mt-4 grid grid-cols-2 gap-1 rounded-md border border-border bg-muted/40 p-1"
-          role="tablist"
+        <Segmented
+          className="mt-4"
+          block
+          size="sm"
+          options={[
+            { value: 'open', label: t('addRepo.mode.open'), testId: 'add-repo-mode-open' },
+            { value: 'clone', label: t('addRepo.mode.clone'), testId: 'add-repo-mode-clone' }
+          ]}
+          value={mode}
+          onChange={(next) => selectMode(next as 'open' | 'clone')}
+          disabled={busy || cloneBusy}
           aria-label={t('addRepo.title')}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'open'}
-            className={`rounded px-2 py-1.5 text-[11px] font-medium ${
-              mode === 'open' ? 'bg-accent text-accent-ink' : 'text-muted-foreground hover:bg-muted'
-            } disabled:opacity-50`}
-            onClick={() => selectMode('open')}
-            disabled={busy || cloneBusy}
-            data-testid="add-repo-mode-open"
-          >
-            {t('addRepo.mode.open')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'clone'}
-            className={`rounded px-2 py-1.5 text-[11px] font-medium ${
-              mode === 'clone' ? 'bg-accent text-accent-ink' : 'text-muted-foreground hover:bg-muted'
-            } disabled:opacity-50`}
-            onClick={() => selectMode('clone')}
-            disabled={busy || cloneBusy}
-            data-testid="add-repo-mode-clone"
-          >
-            {t('addRepo.mode.clone')}
-          </button>
-        </div>
+        />
 
         <fieldset className="mt-4" disabled={busy || cloneBusy}>
           <legend className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -1697,21 +1682,16 @@ export default function AddRepositoryDialog({
                       <p className="mt-2">{t('addRepo.clone.ssh.keyExists')}</p>
                     ) : (
                       <div className="mt-2">
-                        <label className="flex items-start gap-2">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5"
-                            checked={sshConsent}
-                            onChange={(event) => setSshConsent(event.target.checked)}
-                            disabled={sshBusy}
-                            data-testid="add-repo-clone-ssh-consent"
-                          />
-                          <span>
-                            {t('addRepo.clone.ssh.generateConsent', {
-                              path: sshStatus.defaultKeyPath ?? ''
-                            })}
-                          </span>
-                        </label>
+                        <Checkbox
+                          checked={sshConsent}
+                          onChange={(event) => setSshConsent(event.target.checked)}
+                          disabled={sshBusy}
+                          data-testid="add-repo-clone-ssh-consent"
+                        >
+                          {t('addRepo.clone.ssh.generateConsent', {
+                            path: sshStatus.defaultKeyPath ?? ''
+                          })}
+                        </Checkbox>
                         <button
                           type="button"
                           className="mt-2 rounded-md border border-border px-2.5 py-1 text-[10.5px] hover:bg-muted disabled:opacity-50"
@@ -1764,17 +1744,15 @@ export default function AddRepositoryDialog({
                       <p className="mt-1 text-muted-foreground">
                         {t('addRepo.clone.ssh.fingerprintHelp')}
                       </p>
-                      <label className="mt-2 flex items-start gap-2">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5"
-                          checked={sshTrustConfirmed}
-                          onChange={(event) => setSshTrustConfirmed(event.target.checked)}
-                          disabled={sshBusy}
-                          data-testid="add-repo-clone-ssh-trust-confirm"
-                        />
-                        <span>{t('addRepo.clone.ssh.trustConfirm')}</span>
-                      </label>
+                      <Checkbox
+                        className="mt-2"
+                        checked={sshTrustConfirmed}
+                        onChange={(event) => setSshTrustConfirmed(event.target.checked)}
+                        disabled={sshBusy}
+                        data-testid="add-repo-clone-ssh-trust-confirm"
+                      >
+                        {t('addRepo.clone.ssh.trustConfirm')}
+                      </Checkbox>
                       <button
                         type="button"
                         className="mt-2 rounded-md border border-border px-2.5 py-1 text-[10.5px] hover:bg-muted disabled:opacity-50"
@@ -1959,17 +1937,15 @@ export default function AddRepositoryDialog({
                     ) : null}
                   </div>
                 ) : null}
-                <label className="mt-3 flex items-start gap-2 text-[10.5px] leading-relaxed text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5"
-                    checked={persistStoreConfirmed}
-                    onChange={(event) => setPersistStoreConfirmed(event.target.checked)}
-                    disabled={persistBusy}
-                    data-testid="add-repo-clone-persist-store-confirm"
-                  />
-                  <span>{t('addRepo.clone.persist.storeWarning')}</span>
-                </label>
+                <Checkbox
+                  className="mt-3 text-[10.5px] text-muted-foreground"
+                  checked={persistStoreConfirmed}
+                  onChange={(event) => setPersistStoreConfirmed(event.target.checked)}
+                  disabled={persistBusy}
+                  data-testid="add-repo-clone-persist-store-confirm"
+                >
+                  {t('addRepo.clone.persist.storeWarning')}
+                </Checkbox>
                 <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
                   {t('addRepo.clone.persist.useSshHint')}
                 </p>
@@ -2019,21 +1995,18 @@ export default function AddRepositoryDialog({
               >
                 <div className="flex items-center gap-2 text-[11px]">
                   <Loader2 size={12} className={cloneBusy ? 'animate-spin' : ''} />
-                  <span>
+                  <span id={clonePhaseId}>
                     {t(CLONE_PHASE_KEYS[cloneProgress.phase])}
                     {cloneProgress.percent !== null
                       ? ` · ${String(cloneProgress.percent)}%`
                       : '…'}
                   </span>
                 </div>
-                {cloneProgress.percent !== null ? (
-                  <div className="mt-1.5 h-1 overflow-hidden rounded bg-muted">
-                    <div
-                      className="h-full bg-accent transition-[width]"
-                      style={{ width: `${String(cloneProgress.percent)}%` }}
-                    />
-                  </div>
-                ) : null}
+                <Progress
+                  className="mt-1.5"
+                  value={cloneProgress.percent}
+                  labelledBy={clonePhaseId}
+                />
                 {cloneProgress.detail.length > 0 ? (
                   <p className="mt-1 break-all font-mono text-[9px] text-muted-foreground">
                     {cloneProgress.detail}

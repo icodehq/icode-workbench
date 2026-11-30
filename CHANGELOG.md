@@ -5,6 +5,25 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.45.0] - 2026-11-30
+
+### Changed
+
+- Checkboxes share one control across the app: a token-styled box over a native
+  input, so keyboard, forms and assistive technology keep the platform
+  checkbox while the box follows the app theme. It supports controlled and
+  uncontrolled use, a mixed/indeterminate state, and presses down slightly on
+  click. The task composer's "hold dependents" and the clone SSH/persist
+  consents use it.
+- Progress bars are a shared component with a determinate fill and a true
+  indeterminate state (`value={null}`): no percentage is announced and a
+  single accent segment travels across the rail, resting still when the user
+  asks for reduced motion. The update download banner and the clone progress
+  line use it.
+- The Add Project dialog's Open/Clone switch is now a segmented control: a
+  native radio group with a thumb that slides from the old option to the new
+  one, so the two modes read as one moving object.
+
 ## [0.44.1] - 2026-11-30
 
 ### Fixed
