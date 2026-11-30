@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import AddRepositoryDialog from '../components/AddRepositoryDialog'
+import AddProjectDialog from '../components/projects/AddProjectDialog'
 import AppCloseGuard from '../components/AppCloseGuard'
 import BranchCleanupDialog from '../components/BranchCleanupDialog'
 import CommandPalette from '../components/CommandPalette'
@@ -20,7 +20,7 @@ type Props = {
   /** Mounted only while the global history is open. */
   history: ComponentProps<typeof SessionHistoryDialog> | null
   /** Open folder or clone repository, with the entry point's chosen mode. */
-  addProject: ComponentProps<typeof AddRepositoryDialog> | null
+  addProject: ComponentProps<typeof AddProjectDialog> | null
   newSession: ComponentProps<typeof NewSessionDialog> | null
   sessionCleanup: ComponentProps<typeof WorktreeCleanupDialog> | null
   branchCleanup: ComponentProps<typeof BranchCleanupDialog> | null
@@ -54,7 +54,7 @@ export default function GlobalOverlays({
 
       {history !== null ? <SessionHistoryDialog {...history} /> : null}
 
-      {addProject !== null ? <AddRepositoryDialog {...addProject} /> : null}
+      {addProject !== null ? <AddProjectDialog {...addProject} /> : null}
 
       {newSession !== null ? <NewSessionDialog {...newSession} /> : null}
 

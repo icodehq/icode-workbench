@@ -5,46 +5,48 @@ import {
   Download,
   ExternalLink,
   FolderGit2,
-  FolderOpen,
-  HardDrive,
   Loader2,
-  RefreshCw,
-  Server,
-  X
+  RefreshCw
 } from 'lucide-react'
-import type { AppError } from '../../../shared/domain/errors'
-import type { ExecutionTarget } from '../../../shared/domain/repository'
+import type { AppError } from '../../../../shared/domain/errors'
+import type { ExecutionTarget } from '../../../../shared/domain/repository'
 import type {
   ProjectFolderInspection,
   WslDistroListPayload,
   WslDistroSummary
-} from '../../../shared/schemas/ipc'
+} from '../../../../shared/schemas/ipc'
 import {
   type CloneAuthPayload,
   type ClonePhasePayload,
   type CloneSshStatusPayload,
   type CloneSshTestPayload
-} from '../../../shared/schemas/remotes'
-import { callApi, isAbsolutePathLike } from '../lib/api'
-import { isAbsolutePathLike as isAbsolutePathLikeShared } from '../../../shared/domain/paths'
-import { detectedPlatform } from '../lib/platform'
-import { makeAppError } from '../../../shared/domain/errors'
-import { useLocale, useT } from '../i18n/use-i18n'
-import type { Translator } from '../i18n/i18n-store'
-import { localizeAppError } from '../../../shared/i18n'
-import type { MessageKey } from '../../../shared/i18n/messages'
+} from '../../../../shared/schemas/remotes'
+import { callApi, isAbsolutePathLike } from '../../lib/api'
+import { isAbsolutePathLike as isAbsolutePathLikeShared } from '../../../../shared/domain/paths'
+import { detectedPlatform } from '../../lib/platform'
+import { makeAppError } from '../../../../shared/domain/errors'
+import { useLocale, useT } from '../../i18n/use-i18n'
+import type { Translator } from '../../i18n/i18n-store'
+import { localizeAppError } from '../../../../shared/i18n'
+import type { MessageKey } from '../../../../shared/i18n/messages'
 import {
   containsRedactionPlaceholder,
   isCloneableRemoteInput,
   parseRemoteUrl,
   toHttpsRemoteUrl,
   toSshRemoteUrl
-} from '../../../shared/domain/remote-url'
-import { isValidCloneName, joinCloneDestination } from '../../../shared/domain/clone'
-import RemoteProviderBadge from './RemoteProviderBadge'
-import { Checkbox } from './ui/Checkbox'
-import { Progress } from './ui/Progress'
-import { Segmented } from './ui/Segmented'
+} from '../../../../shared/domain/remote-url'
+import { isValidCloneName, joinCloneDestination } from '../../../../shared/domain/clone'
+import RemoteProviderBadge from '../RemoteProviderBadge'
+import Modal from '../ui/Modal'
+import { Form } from '../ui/Form'
+import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
+import { Input } from '../ui/Input'
+import { Select } from '../ui/Select'
+import { InlineNotice } from '../ui/InlineNotice'
+import { Checkbox } from '../ui/Checkbox'
+import { Progress } from '../ui/Progress'
 
 type Dirs = { kind: 'local' } | { kind: 'wsl'; distro: WslDistroSummary | null }
 
@@ -113,7 +115,44 @@ function sshSettingsUrl(host: string | null | undefined): string | null {
   return null
 }
 
-export default function AddRepositoryDialog({
+/**
+ * The clone destination parent is UI state, so it is remembered in the
+ * renderer's localStorage — keyed by execution target, because a Windows path
+ * means nothing to a distro. Unreadable or invalid entries fall back to an
+ * empty field rather than blocking the form.
+ */
+const CLONE_PARENT_STORE = 'icode.addProject.cloneParent'
+
+function readRememberedCloneParent(targetKey: string): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const raw = window.localStorage.getItem(CLONE_PARENT_STORE)
+    if (raw === null) return ''
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed === null || typeof parsed !== 'object') return ''
+    const value = (parsed as Record<string, unknown>)[targetKey]
+    return typeof value === 'string' && isAbsolutePathLikeShared(value) ? value : ''
+  } catch {
+    return ''
+  }
+}
+
+function rememberCloneParent(targetKey: string, parent: string): void {
+  if (typeof window === 'undefined') return
+  const trimmed = parent.trim()
+  if (trimmed.length === 0) return
+  try {
+    const raw = window.localStorage.getItem(CLONE_PARENT_STORE)
+    const parsed: Record<string, unknown> =
+      raw === null ? {} : (JSON.parse(raw) as Record<string, unknown>)
+    parsed[targetKey] = trimmed
+    window.localStorage.setItem(CLONE_PARENT_STORE, JSON.stringify(parsed))
+  } catch {
+    // Remembering is a convenience; a blocked store must not fail the dialog.
+  }
+}
+
+export default function AddProjectDialog({
   onClose,
   onSubmit,
   onInitialize,
@@ -122,6 +161,7 @@ export default function AddRepositoryDialog({
 }: Props): React.JSX.Element {
   const t = useT()
   const locale = useLocale()
+  const formId = useId()
   const clonePhaseId = useId()
   const isWindows = (platform ?? detectedPlatform()) === 'win32'
   const [mode, setMode] = useState<'open' | 'clone'>(initialMode ?? 'open')
@@ -129,17 +169,7 @@ export default function AddRepositoryDialog({
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<AppError | null>(null)
-  /**
-   * Whether the folder was chosen with the picker or typed by hand.
-   *
-   * The distinction is shown to the user, not just remembered: a browsed path is
-   * one they can see and confirm, while a typed one is a claim the service still
-   * has to verify.
-   */
-  const [source, setSource] = useState<'none' | 'browse' | 'typed'>('none')
   const [picking, setPicking] = useState(false)
-  /** Manual entry is the fallback, never the default. */
-  const [manualEntry, setManualEntry] = useState(false)
   const [distros, setDistros] = useState<DistroState>({ phase: 'idle' })
   const [inspection, setInspection] = useState<ProjectFolderInspection | null>(null)
   const [identityName, setIdentityName] = useState('')
@@ -158,8 +188,12 @@ export default function AddRepositoryDialog({
    * shares only the execution target with the open flow.
    */
   const [cloneUrl, setCloneUrl] = useState('')
-  const [cloneParent, setCloneParent] = useState('')
+  const [cloneParent, setCloneParent] = useState(() => readRememberedCloneParent('local'))
   const [cloneParentFrom, setCloneParentFrom] = useState<string | null>(null)
+  /** With a remembered parent the destination reads as a summary; Change edits it. */
+  const [destinationEditing, setDestinationEditing] = useState(
+    () => readRememberedCloneParent('local').length === 0
+  )
   const [cloneName, setCloneName] = useState('')
   const [cloneNameEdited, setCloneNameEdited] = useState(false)
   const [clonePicking, setClonePicking] = useState(false)
@@ -177,7 +211,7 @@ export default function AddRepositoryDialog({
    * clone whose error says credentials can fix it; `authNotice` keeps the
    * original message so Back can show it again without re-running the clone.
    */
-  const [cloneAuthStep, setCloneAuthStep] = useState<'none' | 'choose' | 'https' | 'ssh'>('none')
+  const [cloneAuthStep, setCloneAuthStep] = useState<'none' | 'https' | 'ssh'>('none')
   const [authNotice, setAuthNotice] = useState<AppError | null>(null)
   const [authError, setAuthError] = useState<AppError | null>(null)
   const [authUsername, setAuthUsername] = useState('')
@@ -206,7 +240,7 @@ export default function AddRepositoryDialog({
   const activeCloneUrlRef = useRef<string>('')
   const cloneTargetRef = useRef<ExecutionTarget | null>(null)
   /** The event subscription is installed once, so it reads the step via a ref. */
-  const cloneAuthStepRef = useRef<'none' | 'choose' | 'https' | 'ssh'>('none')
+  const cloneAuthStepRef = useRef<'none' | 'https' | 'ssh'>('none')
   cloneAuthStepRef.current = cloneAuthStep
   /**
    * The event subscription is installed once; these refs keep the callbacks it
@@ -243,14 +277,16 @@ export default function AddRepositoryDialog({
       return
     }
     setPath('')
-    setSource('none')
     setError(null)
     setInspection(null)
     setPickedFrom(null)
     setIdentityName('')
     setIdentityEmail('')
     // The parent belongs to the previous environment; the URL and name do not.
-    setCloneParent('')
+    // Offer the folder remembered for the new environment instead.
+    const rememberedParent = readRememberedCloneParent(targetKey)
+    setCloneParent(rememberedParent)
+    setDestinationEditing(rememberedParent.length === 0)
     setCloneParentFrom(null)
     setCloneNotice(null)
     setCloneCleanupFailedPath(null)
@@ -330,7 +366,7 @@ export default function AddRepositoryDialog({
               (parsed.scheme === 'ssh' ? failedUrl : '')
           )
           setCloneNotice(null)
-          setCloneAuthStep('choose')
+          setCloneAuthStep('https')
           return
         }
         setCloneNotice(event.error)
@@ -373,7 +409,6 @@ export default function AddRepositoryDialog({
           )
           setMode('open')
           setPath(event.destination)
-          setSource('browse')
           setInspection(inspected.ok ? inspected.value : null)
           setPickedFrom(null)
           setIdentityName('')
@@ -590,17 +625,6 @@ export default function AddRepositoryDialog({
     onClose()
   }
 
-  const selectMode = (next: 'open' | 'clone'): void => {
-    if (busy || cloneBusy || persistRequestId !== null || mode === next) return
-    setMode(next)
-    setError(null)
-    setInspection(null)
-    setCloneNotice(null)
-    setCloneCleanupFailedPath(null)
-    setCloneProgress(null)
-    clearAuth()
-  }
-
   const browseCloneParent = async (): Promise<void> => {
     if (clonePicking || cloneBusy || busy || target === null) return
     setClonePicking(true)
@@ -629,6 +653,7 @@ export default function AddRepositoryDialog({
       }
       setCloneParent(result.value.path)
       setCloneParentFrom(result.value.translatedFrom ?? null)
+      rememberCloneParent(targetKey, result.value.path)
     } finally {
       setClonePicking(false)
     }
@@ -648,6 +673,7 @@ export default function AddRepositoryDialog({
       )
       return
     }
+    rememberCloneParent(targetKey, cloneParentTrimmed)
     const requestId = crypto.randomUUID()
     activeCloneRef.current = requestId
     activeCloneUrlRef.current = url
@@ -708,9 +734,9 @@ export default function AddRepositoryDialog({
     setAuthNotice(null)
   }
 
-  const backToChoose = (): void => {
+  const backToHttps = (): void => {
     if (cloneBusy || sshBusy) return
-    setCloneAuthStep('choose')
+    chooseHttps()
     setAuthError(null)
     setAuthUsername('')
     setAuthPassword('')
@@ -893,14 +919,11 @@ export default function AddRepositoryDialog({
          * though the refused pick had been accepted.
          */
         setPath('')
-        setSource('none')
         setInspection(null)
         setPickedFrom(null)
-        setManualEntry(true)
         return
       }
       setPath(result.value.path)
-      setSource('browse')
       setInspection(null)
       setPickedFrom(result.value.translatedFrom ?? null)
       setError(null)
@@ -991,7 +1014,6 @@ export default function AddRepositoryDialog({
   const chooseCandidate = async (candidatePath: string): Promise<void> => {
     if (inFlight.current || target === null) return
     setPath(candidatePath)
-    setSource('browse')
     setInspection(null)
     setPickedFrom(null)
     setError(null)
@@ -1022,102 +1044,100 @@ export default function AddRepositoryDialog({
     }
   }
 
+  const canClose = !busy && !cloneBusy && !persistBusy
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('addRepo.title')}
-    >
-      <form
-        className="icode-modal max-h-[calc(100vh-3rem)] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-card p-6 shadow-2xl"
-        onSubmit={(event) => void submit(event)}
-        data-testid="add-repo-form"
-      >
-        <div className="flex items-start justify-between">
-          <div>
-            <h2 className="text-[16px] font-semibold">{t('addRepo.title')}</h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-              {t('addRepo.subtitle')}
-            </p>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-              {t('addRepo.securityNote')}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-            onClick={closeDialog}
-            aria-label={t('common.close')}
-            disabled={busy || cloneBusy || persistBusy}
-          >
-            <X size={14} />
-          </button>
-        </div>
-
-        {initialMode === undefined ? (
-          <Segmented
-            className="mt-4"
-            block
-            size="sm"
-            options={[
-              { value: 'open', label: t('addRepo.mode.open'), testId: 'add-repo-mode-open' },
-              { value: 'clone', label: t('addRepo.mode.clone'), testId: 'add-repo-mode-clone' }
-            ]}
-            value={mode}
-            onChange={(next) => selectMode(next as 'open' | 'clone')}
-            disabled={busy || cloneBusy}
-            aria-label={t('addRepo.title')}
-          />
-        ) : null}
-
-        <fieldset className="mt-4" disabled={busy || cloneBusy}>
-          <legend className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t('addRepo.environment')}
-          </legend>
-          <div className="mt-1.5 grid grid-cols-2 gap-2" role="radiogroup" aria-label={t('addRepo.executionTarget')}>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={choice.kind === 'local'}
-              className={`flex items-start gap-2 rounded-md border px-3 py-2 text-left ${
-                choice.kind === 'local' ? 'border-accent/70 bg-accent/10' : 'border-border bg-background'
-              } disabled:opacity-50`}
-              onClick={selectLocal}
-              data-testid="target-local"
+    <Modal
+      title={mode === 'clone' ? t('addRepo.mode.clone') : t('addRepo.mode.open')}
+      subtitle={
+        <>
+          <span className="block">
+            {mode === 'clone' ? t('addRepo.clone.subtitle') : t('addRepo.subtitle')}
+          </span>
+          <span className="mt-1 block text-[10px]">{t('addRepo.securityNote')}</span>
+        </>
+      }
+      onClose={closeDialog}
+      closeOnEscape={canClose}
+      closable={canClose}
+      size="lg"
+      panelClassName="flex max-h-[calc(100vh-3rem)] flex-col overflow-hidden p-0"
+      headerClassName="border-b border-border px-5 py-4"
+      footerClassName="mt-0 border-t border-border px-5 py-3"
+      footer={
+        <>
+          {mode === 'clone' && cloneBusy ? (
+            <Button
+              variant="outline"
+              onClick={() => void cancelClone()}
+              busy={cloneCancelling}
+              data-testid="add-repo-clone-cancel"
             >
-              <HardDrive size={13} className="mt-0.5 shrink-0 text-muted-foreground" />
-              <span>
-                <span className="block text-[12.5px] font-medium">
-                  {t('addRepo.thisMachine')}
-                </span>
-                <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
-                  {isWindows ? t('addRepo.runWindows') : t('addRepo.runLocal')}
-                </span>
+              {cloneCancelling ? t('addRepo.clone.cancelling') : t('addRepo.clone.cancel')}
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            onClick={closeDialog}
+            disabled={busy || cloneBusy || persistBusy}
+            data-testid="add-repo-cancel"
+          >
+            {t('addRepo.cancel')}
+          </Button>
+          {cloneAuthStep === 'none' && persistRequestId === null ? (
+            <Button
+              type="submit"
+              form={formId}
+              busy={mode === 'clone' ? cloneBusy : busy}
+              disabled={mode === 'clone' ? !cloneReady : !canSubmit}
+              data-testid="add-repo-submit"
+            >
+              {mode === 'clone' ? (
+                cloneBusy ? (
+                  t('addRepo.clone.starting')
+                ) : (
+                  <>
+                    <Download size={12} />
+                    {t('addRepo.clone.start')}
+                  </>
+                )
+              ) : busy ? (
+                submitLabel
+              ) : (
+                <>
+                  <Check size={12} />
+                  {submitLabel}
+                </>
+              )}
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={(event) => void submit(event)} data-testid="add-repo-form">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          {isWindows ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="add-repo-target">
+              <span className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                {t('addRepo.runIn')}
               </span>
-            </button>
-            {isWindows ? (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={choice.kind === 'wsl'}
-                className={`flex items-start gap-2 rounded-md border px-3 py-2 text-left ${
-                  choice.kind === 'wsl' ? 'border-accent/70 bg-accent/10' : 'border-border bg-background'
-                } disabled:opacity-50`}
-                onClick={selectWsl}
-                data-testid="target-wsl"
-              >
-                <Server size={13} className="mt-0.5 shrink-0 text-muted-foreground" />
-                <span>
-                  <span className="block text-[12.5px] font-medium">{t('addRepo.wslDistro')}</span>
-                  <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
-                    {t('addRepo.wslHint')}
-                  </span>
-                </span>
-              </button>
-            ) : null}
-          </div>
-        </fieldset>
+              <div className="w-48">
+                <Select
+                  size="sm"
+                  value={choice.kind}
+                  onChange={(next) => {
+                    if (next === 'local') selectLocal()
+                    else selectWsl()
+                  }}
+                  disabled={busy || cloneBusy}
+                  aria-label={t('addRepo.executionTarget')}
+                  data-testid="add-repo-target-select"
+                >
+                  <option value="local">{t('addRepo.thisMachine')}</option>
+                  <option value="wsl">{t('addRepo.wslDistro')}</option>
+                </Select>
+              </div>
+            </div>
+          ) : null}
 
         {choice.kind === 'wsl' ? (
           <div className="mt-4" data-testid="wsl-distro-section">
@@ -1159,21 +1179,22 @@ export default function AddRepositoryDialog({
               </div>
             ) : (
               <>
-                <select
+                <Select
                   id="wsl-distro"
-                  className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2.5 text-[12.5px] outline-none focus:border-accent"
+                  className="mt-1.5"
+                  size="md"
                   value={choice.distro?.registrationId ?? ''}
-                  onChange={(event) => {
+                  onChange={(value) => {
                     const next =
                       distros.payload.distros.find(
-                        (entry) => entry.registrationId === event.target.value
+                        (entry) => entry.registrationId === value
                       ) ?? null
                     setChoice({ kind: 'wsl', distro: next })
                     setError(null)
                   }}
+                  placeholder={t('addRepo.chooseDistro')}
                   data-testid="wsl-distro-select"
                 >
-                  <option value="">{t('addRepo.chooseDistro')}</option>
                   {distros.payload.distros.map((distro) => (
                     <option key={distro.registrationId} value={distro.registrationId}>
                       {distro.name}
@@ -1183,7 +1204,7 @@ export default function AddRepositoryDialog({
                       {distro.running === false ? t('addRepo.notRunning') : ''}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {choice.distro !== null && choice.distro.running === null ? (
                   // Unknown is not "stopped": saying either would be a guess.
                   <p className="mt-1 text-[10.5px] text-muted-foreground">
@@ -1197,100 +1218,50 @@ export default function AddRepositoryDialog({
 
         {mode === 'open' ? (
           <>
-        <div className="mt-4">
-          <span className="block text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t('addRepo.projectFolder')}
-          </span>
-
-          {/* One primary action; typing is the fallback below. */}
-          <div className="mt-1.5 flex items-center gap-2">
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-2 text-[11px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-40"
+        <div className="mt-3" data-testid="add-repo-open">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="repo-path"
+              className="text-[10px] uppercase tracking-wide text-muted-foreground"
+            >
+              {t('addRepo.projectFolder')}
+            </label>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => void browse()}
+              busy={picking}
               disabled={busy || picking || target === null}
               data-testid="add-repo-browse"
             >
-              {picking ? <Loader2 size={12} className="animate-spin" /> : <FolderOpen size={12} />}
               {picking ? t('addRepo.choosing') : t('addRepo.browse')}
-            </button>
-            {source === 'browse' && path.length > 0 ? (
-              <button
-                type="button"
-                className="text-[10.5px] text-muted-foreground underline hover:text-foreground"
-                onClick={() => setManualEntry((open) => !open)}
-                data-testid="add-repo-edit-path"
-              >
-                {manualEntry ? t('addRepo.hidePath') : t('addRepo.editPath')}
-              </button>
-            ) : path.length === 0 ? (
-              <button
-                type="button"
-                className="text-[10.5px] text-muted-foreground underline hover:text-foreground"
-                onClick={() => setManualEntry((open) => !open)}
-                data-testid="add-repo-manual-toggle"
-              >
-                {manualEntry ? t('addRepo.hidePathEntry') : t('addRepo.enterPath')}
-              </button>
-            ) : null}
+            </Button>
           </div>
-
-          {path.length > 0 && source === 'browse' && !manualEntry ? (
-            <div
-              className="mt-1.5 flex items-start gap-2 rounded-md border border-border bg-background px-2.5 py-2"
-              data-testid="add-repo-selection"
-            >
-              <Check size={12} className="mt-0.5 shrink-0 text-add" />
-              <span className="min-w-0 flex-1">
-                <span className="block break-all font-mono text-[11px] text-foreground">
-                  {path}
-                </span>
-                {pickedFrom !== null && pickedFrom !== path ? (
-                  <span
-                    className="mt-1 block break-all font-mono text-[9.5px] text-muted-foreground"
-                    data-testid="add-repo-translated-from"
-                  >
-                    {t('addRepo.from', { path: pickedFrom })}
-                  </span>
-                ) : null}
-              </span>
-            </div>
-          ) : null}
-
-          {manualEntry || source !== 'browse' || path.length === 0 ? (
-            <>
-              <label className="sr-only" htmlFor="repo-path">
-                {choice.kind === 'local'
-                  ? t('addRepo.localPathAria')
-                  : t('addRepo.wslPathAria')}
-              </label>
-              <input
-                id="repo-path"
-                autoFocus={manualEntry}
-                className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2.5 font-mono text-[12.5px] outline-none focus:border-accent"
-                placeholder={
-                  choice.kind === 'local'
-                    ? isWindows
-                      ? t('addRepo.placeholderWindowsWin')
-                      : t('addRepo.placeholderWindowsUnix')
-                    : t('addRepo.placeholderWsl')
-                }
-                value={path}
-                onChange={(event) => {
-                  setPath(event.target.value)
-                  setSource('typed')
-                  setError(null)
-                  setInspection(null)
-                  setPickedFrom(null)
-                  setIdentityName('')
-                  setIdentityEmail('')
-                }}
-                spellCheck={false}
-                disabled={busy}
-                data-testid="add-repo-input"
-              />
-            </>
-          ) : null}
+          <Input
+            id="repo-path"
+            size="md"
+            rootClassName="mt-1.5"
+            className="font-mono"
+            placeholder={
+              choice.kind === 'local'
+                ? isWindows
+                  ? t('addRepo.placeholderWindowsWin')
+                  : t('addRepo.placeholderWindowsUnix')
+                : t('addRepo.placeholderWsl')
+            }
+            value={path}
+            onChange={(event) => {
+              setPath(event.target.value)
+              setError(null)
+              setInspection(null)
+              setPickedFrom(null)
+              setIdentityName('')
+              setIdentityEmail('')
+            }}
+            spellCheck={false}
+            disabled={busy}
+            data-testid="add-repo-input"
+          />
 
           <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
             {choice.kind === 'local' ? t('addRepo.localHelp') : t('addRepo.wslHelp')}
@@ -1299,7 +1270,6 @@ export default function AddRepositoryDialog({
             {t('addRepo.firstCommitHelp')}
           </p>
           {pickedFrom !== null &&
-          (source !== 'browse' || manualEntry) &&
           pickedFrom !== (inspection?.path ?? path) &&
           choice.kind === 'wsl' ? (
             <p
@@ -1379,21 +1349,19 @@ export default function AddRepositoryDialog({
                     <p className="text-[10.5px] text-muted-foreground">
                       {t('addRepo.identityHelp')}
                     </p>
-                    <label className="grid gap-1 text-[10.5px] text-muted-foreground">
-                      {t('addRepo.authorName')}
-                      <input
-                        className="rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] text-foreground outline-none focus:border-accent"
+                    <Field label={t('addRepo.authorName')} layout="stack">
+                      <Input
+                        size="sm"
                         value={identityName}
                         onChange={(event) => setIdentityName(event.target.value)}
                         disabled={busy}
                         autoComplete="name"
                         data-testid="add-repo-identity-name"
                       />
-                    </label>
-                    <label className="grid gap-1 text-[10.5px] text-muted-foreground">
-                      {t('addRepo.email')}
-                      <input
-                        className="rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] text-foreground outline-none focus:border-accent"
+                    </Field>
+                    <Field label={t('addRepo.email')} layout="stack">
+                      <Input
+                        size="sm"
                         value={identityEmail}
                         onChange={(event) => setIdentityEmail(event.target.value)}
                         disabled={busy}
@@ -1401,7 +1369,7 @@ export default function AddRepositoryDialog({
                         inputMode="email"
                         data-testid="add-repo-identity-email"
                       />
-                    </label>
+                    </Field>
                   </div>
                 ) : null}
               </>
@@ -1411,175 +1379,144 @@ export default function AddRepositoryDialog({
           </>
         ) : (
           <section className="mt-4" data-testid="add-repo-clone">
-            <label className="block text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+            <label
+              htmlFor="clone-url"
+              className="block text-[10px] uppercase tracking-wide text-muted-foreground"
+            >
               {t('addRepo.clone.url')}
-              <div className="mt-1.5 flex items-center gap-2">
-                <input
-                  className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-2.5 font-mono text-[12px] text-foreground outline-none focus:border-accent disabled:opacity-60"
-                  value={cloneUrl}
-                  onChange={(event) => {
-                    const next = event.target.value
-                    setCloneUrl(next)
-                    setCloneNotice(null)
-                    clearAuth()
-                    const parsed = parseRemoteUrl(next)
-                    if (!cloneNameEdited && parsed?.suggestedName !== null && parsed?.suggestedName !== undefined) {
-                      setCloneName(parsed.suggestedName)
-                    }
-                  }}
-                  placeholder={t('addRepo.clone.urlPlaceholder')}
-                  spellCheck={false}
-                  disabled={cloneBusy}
-                  data-testid="add-repo-clone-url"
-                />
-                {clonePreview !== null ? (
-                  <RemoteProviderBadge provider={clonePreview.provider} />
-                ) : null}
-                {clonePreview?.webUrl !== null && clonePreview?.webUrl !== undefined ? (
-                  <button
-                    type="button"
-                    className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    title={t('remotes.openInBrowser')}
-                    aria-label={t('remotes.openInBrowser')}
-                    onClick={() =>
-                      void window.icode.window.openExternal({ url: clonePreview.webUrl! })
-                    }
-                    data-testid="add-repo-clone-open-browser"
-                  >
-                    <ExternalLink size={12} />
-                  </button>
-                ) : null}
-              </div>
             </label>
+            <div className="mt-1.5 flex items-center gap-2">
+              <Input
+                id="clone-url"
+                size="md"
+                rootClassName="min-w-0 flex-1"
+                className="font-mono"
+                value={cloneUrl}
+                onChange={(event) => {
+                  const next = event.target.value
+                  setCloneUrl(next)
+                  setCloneNotice(null)
+                  clearAuth()
+                  const parsed = parseRemoteUrl(next)
+                  if (!cloneNameEdited && parsed?.suggestedName !== null && parsed?.suggestedName !== undefined) {
+                    setCloneName(parsed.suggestedName)
+                  }
+                }}
+                placeholder={t('addRepo.clone.urlPlaceholder')}
+                spellCheck={false}
+                disabled={cloneBusy}
+                data-testid="add-repo-clone-url"
+              />
+              {clonePreview !== null ? (
+                <RemoteProviderBadge provider={clonePreview.provider} />
+              ) : null}
+              {clonePreview?.webUrl !== null && clonePreview?.webUrl !== undefined ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title={t('remotes.openInBrowser')}
+                  aria-label={t('remotes.openInBrowser')}
+                  onClick={() =>
+                    void window.icode.window.openExternal({ url: clonePreview.webUrl! })
+                  }
+                  data-testid="add-repo-clone-open-browser"
+                >
+                  <ExternalLink size={12} />
+                </Button>
+              ) : null}
+            </div>
             {clonePreview?.hasCredentials === true ? (
               <p className="mt-1.5 text-[10px] text-signal">
                 {t('addRepo.clone.credentialsWarning')}
               </p>
             ) : null}
 
-            <div className="mt-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-                  {t('addRepo.clone.parent')}
-                </span>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                  onClick={() => void browseCloneParent()}
-                  disabled={cloneBusy || clonePicking || busy || target === null}
-                  data-testid="add-repo-clone-browse"
-                >
-                  {clonePicking ? (
-                    <Loader2 size={11} className="animate-spin" />
-                  ) : (
-                    <FolderOpen size={11} />
-                  )}
-                  {clonePicking ? t('addRepo.choosing') : t('addRepo.clone.browse')}
-                </button>
-              </div>
-              <input
-                className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2.5 font-mono text-[12px] text-foreground outline-none focus:border-accent disabled:opacity-60"
-                value={cloneParent}
-                onChange={(event) => {
-                  setCloneParent(event.target.value)
-                  setCloneParentFrom(null)
-                  setCloneNotice(null)
-                }}
-                placeholder={t('addRepo.clone.parentPlaceholder')}
-                spellCheck={false}
-                disabled={cloneBusy}
-                data-testid="add-repo-clone-parent"
-              />
-              {cloneParentFrom !== null && cloneParentFrom !== cloneParent ? (
-                <p className="mt-1 break-all font-mono text-[9.5px] text-muted-foreground">
-                  {t('addRepo.from', { path: cloneParentFrom })}
-                </p>
-              ) : null}
-            </div>
-
-            <label className="mt-3 block text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-              {t('addRepo.clone.name')}
-              <input
-                className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2.5 font-mono text-[12px] text-foreground outline-none focus:border-accent disabled:opacity-60"
-                value={cloneName}
-                onChange={(event) => {
-                  setCloneName(event.target.value)
-                  setCloneNameEdited(true)
-                  setCloneNotice(null)
-                }}
-                placeholder={t('addRepo.clone.namePlaceholder')}
-                spellCheck={false}
-                disabled={cloneBusy}
-                data-testid="add-repo-clone-name"
-              />
-            </label>
-
-            {cloneDestination !== null ? (
-              <p
-                className="mt-2 break-all font-mono text-[10px] text-muted-foreground"
-                data-testid="add-repo-clone-destination"
-              >
-                {t('addRepo.clone.destination', { path: cloneDestination })}
-              </p>
-            ) : null}
-
-            {cloneAuthStep === 'choose' ? (
-              <section
-                className="mt-3 rounded-md border border-signal-line bg-signal-weak/40 p-3"
-                data-testid="add-repo-clone-auth"
-              >
-                <p className="text-[12px] font-medium">{t('addRepo.clone.auth.title')}</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  {t('addRepo.clone.auth.chooseHint', {
-                    host: clonePreview?.host ?? cloneUrlTrimmed
-                  })}
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    className="rounded-md border border-border bg-background px-3 py-2 text-left hover:border-accent/60 disabled:opacity-50"
-                    onClick={chooseHttps}
-                    disabled={cloneBusy}
-                    data-testid="add-repo-clone-auth-https"
+            {destinationEditing ? (
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="clone-parent"
+                    className="text-[10px] uppercase tracking-wide text-muted-foreground"
                   >
-                    <span className="block text-[11.5px] font-medium">
-                      {t('addRepo.clone.auth.https')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-border bg-background px-3 py-2 text-left hover:border-accent/60 disabled:opacity-50"
-                    onClick={chooseSsh}
-                    disabled={cloneBusy}
-                    data-testid="add-repo-clone-auth-ssh"
+                    {t('addRepo.clone.parent')}
+                  </label>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void browseCloneParent()}
+                    busy={clonePicking}
+                    disabled={cloneBusy || clonePicking || busy || target === null}
+                    data-testid="add-repo-clone-browse"
                   >
-                    <span className="block text-[11.5px] font-medium">
-                      {t('addRepo.clone.auth.ssh')}
-                    </span>
-                  </button>
+                    {clonePicking ? t('addRepo.choosing') : t('addRepo.clone.browse')}
+                  </Button>
                 </div>
-                {authErrorLocalized !== null ? (
-                  <div
-                    className="mt-2 rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[10.5px] text-destructive"
-                    role="alert"
-                    data-testid="add-repo-clone-auth-error"
-                  >
-                    <span className="font-medium">{authErrorLocalized.message}</span>
-                  </div>
+                <Input
+                  id="clone-parent"
+                  size="md"
+                  rootClassName="mt-1.5"
+                  className="font-mono"
+                  value={cloneParent}
+                  onChange={(event) => {
+                    setCloneParent(event.target.value)
+                    setCloneParentFrom(null)
+                    setCloneNotice(null)
+                    rememberCloneParent(targetKey, event.target.value)
+                  }}
+                  placeholder={t('addRepo.clone.parentPlaceholder')}
+                  spellCheck={false}
+                  disabled={cloneBusy}
+                  data-testid="add-repo-clone-parent"
+                />
+                {cloneParentFrom !== null && cloneParentFrom !== cloneParent ? (
+                  <p className="mt-1 break-all font-mono text-[9.5px] text-muted-foreground">
+                    {t('addRepo.from', { path: cloneParentFrom })}
+                  </p>
                 ) : null}
-                <div className="mt-3 flex justify-end">
-                  <button
-                    type="button"
-                    className="h-8 rounded-md border border-border px-3 text-[11px] hover:bg-muted disabled:opacity-50"
-                    onClick={backFromAuth}
-                    disabled={cloneBusy}
-                    data-testid="add-repo-clone-auth-back"
-                  >
-                    {t('addRepo.clone.auth.back')}
-                  </button>
-                </div>
-              </section>
-            ) : null}
+                <label
+                  className="mt-3 block text-[10px] uppercase tracking-wide text-muted-foreground"
+                  htmlFor="clone-name"
+                >
+                  {t('addRepo.clone.name')}
+                </label>
+                <Input
+                  id="clone-name"
+                  size="md"
+                  rootClassName="mt-1.5"
+                  className="font-mono"
+                  value={cloneName}
+                  onChange={(event) => {
+                    setCloneName(event.target.value)
+                    setCloneNameEdited(true)
+                    setCloneNotice(null)
+                  }}
+                  placeholder={t('addRepo.clone.namePlaceholder')}
+                  spellCheck={false}
+                  disabled={cloneBusy}
+                  data-testid="add-repo-clone-name"
+                />
+              </div>
+            ) : (
+              <div className="mt-3 flex items-start justify-between gap-2" data-testid="add-repo-clone-destination">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">
+                    {t('addRepo.clone.destinationLabel')}
+                  </span>
+                  <span className="mt-0.5 block break-all font-mono text-[11px]">
+                    {cloneDestination ?? t('addRepo.clone.noDestination')}
+                  </span>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDestinationEditing(true)}
+                  disabled={cloneBusy}
+                  data-testid="add-repo-clone-destination-edit"
+                >
+                  {t('addRepo.clone.change')}
+                </Button>
+              </div>
+            )}
 
             {cloneAuthStep === 'ssh' ? (
               <section
@@ -1588,37 +1525,32 @@ export default function AddRepositoryDialog({
               >
                 <div className="flex items-center justify-between">
                   <p className="text-[12px] font-medium">{t('addRepo.clone.auth.ssh')}</p>
-                  <button
-                    type="button"
-                    className="text-[10.5px] text-muted-foreground underline hover:text-foreground disabled:opacity-50"
-                    onClick={backToChoose}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={backToHttps}
                     disabled={sshBusy || cloneBusy}
                     data-testid="add-repo-clone-auth-back"
                   >
                     {t('addRepo.clone.auth.back')}
-                  </button>
+                  </Button>
                 </div>
-                <label className="mt-2 block text-[10.5px] font-medium text-muted-foreground">
-                  {t('addRepo.clone.ssh.url')}
-                  <input
-                    className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] text-foreground outline-none focus:border-accent disabled:opacity-60"
+                <Field label={t('addRepo.clone.ssh.url')} layout="stack" className="mt-2">
+                  <Input
+                    size="sm"
+                    className="font-mono"
                     value={sshUrl}
                     onChange={(event) => {
                       setSshUrl(event.target.value)
                       setSshTest(null)
                       setSshError(null)
                     }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                        event.preventDefault()
-                        void testSsh()
-                      }
-                    }}
+                    onPressEnter={() => void testSsh()}
                     disabled={sshBusy || cloneBusy}
                     spellCheck={false}
                     data-testid="add-repo-clone-ssh-url"
                   />
-                </label>
+                </Field>
                 <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
                   {t('addRepo.clone.ssh.urlHelp')}
                 </p>
@@ -1717,18 +1649,14 @@ export default function AddRepositoryDialog({
                 ) : null}
 
                 {sshPanelError !== null ? (
-                  <div
-                    className="mt-2 rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[10.5px] text-destructive"
-                    role="alert"
-                    data-testid="add-repo-clone-ssh-error"
-                  >
-                    <span className="font-medium">{sshPanelError.message}</span>
-                    {sshPanelError.detail ? (
-                      <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
-                        {sshPanelError.detail}
-                      </span>
-                    ) : null}
-                  </div>
+                <InlineNotice tone="destructive" testId="add-repo-clone-ssh-error" className="mt-2">
+                  <span className="font-medium">{sshPanelError.message}</span>
+                  {sshPanelError.detail ? (
+                    <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
+                      {sshPanelError.detail}
+                    </span>
+                  ) : null}
+                </InlineNotice>
                 ) : null}
 
                 {sshTest !== null ? (
@@ -1782,27 +1710,27 @@ export default function AddRepositoryDialog({
                 ) : null}
 
                 <div className="mt-3 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    className="h-8 rounded-md border border-border px-3 text-[11px] hover:bg-muted disabled:opacity-50"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => void testSsh()}
-                    disabled={sshBusy || cloneBusy || sshUrl.trim().length === 0}
+                    busy={sshBusy}
+                    disabled={cloneBusy || sshUrl.trim().length === 0}
                     data-testid="add-repo-clone-ssh-test"
                   >
                     {sshBusy
                       ? t('addRepo.clone.ssh.testing')
                       : t('addRepo.clone.ssh.test')}
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-[11px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-50"
+                  </Button>
+                  <Button
+                    size="sm"
                     onClick={() => void cloneWithSsh()}
                     disabled={sshTest?.status !== 'ok' || sshBusy || cloneBusy}
                     data-testid="add-repo-clone-ssh-clone"
                   >
                     <Check size={11} />
                     {t('addRepo.clone.ssh.cloneWithSsh')}
-                  </button>
+                  </Button>
                 </div>
               </section>
             ) : null}
@@ -1812,55 +1740,59 @@ export default function AddRepositoryDialog({
                 className="mt-3 rounded-md border border-signal-line bg-signal-weak/40 p-3"
                 data-testid="add-repo-clone-auth"
               >
-                <p className="text-[12px] font-medium">{t('addRepo.clone.auth.title')}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12px] font-medium">{t('addRepo.clone.auth.title')}</p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={chooseSsh}
+                    disabled={cloneBusy}
+                    data-testid="add-repo-clone-auth-ssh-mode"
+                  >
+                    {t('addRepo.clone.auth.useSsh')}
+                  </Button>
+                </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                   {t('addRepo.clone.auth.subtitle', {
                     host: clonePreview?.host ?? cloneUrlTrimmed
                   })}
                 </p>
-                <label className="mt-3 grid gap-1 text-[10.5px] text-muted-foreground">
-                  {t('addRepo.clone.auth.username')}
-                  <input
-                    className="rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] text-foreground outline-none focus:border-accent disabled:opacity-60"
+                <Field label={t('addRepo.clone.auth.username')} layout="stack" className="mt-3">
+                  <Input
+                    size="sm"
+                    className="font-mono"
                     value={authUsername}
                     onChange={(event) => {
                       setAuthUsername(event.target.value)
                       setAuthError(null)
                     }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                        event.preventDefault()
-                        void submitAuth()
-                      }
-                    }}
+                    onPressEnter={() => void submitAuth()}
                     disabled={cloneBusy}
                     autoComplete="username"
                     spellCheck={false}
                     data-testid="add-repo-clone-auth-username"
                   />
-                </label>
-                <label className="mt-2 grid gap-1 text-[10.5px] text-muted-foreground">
-                  {t('addRepo.clone.auth.password')}
-                  <input
-                    type="password"
-                    className="rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] text-foreground outline-none focus:border-accent disabled:opacity-60"
+                </Field>
+                <Field
+                  label={t('addRepo.clone.auth.password')}
+                  layout="stack"
+                  className="mt-2"
+                >
+                  <Input.Password
+                    size="sm"
+                    className="font-mono"
                     value={authPassword}
                     onChange={(event) => {
                       setAuthPassword(event.target.value)
                       setAuthError(null)
                     }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                        event.preventDefault()
-                        void submitAuth()
-                      }
-                    }}
+                    onPressEnter={() => void submitAuth()}
                     disabled={cloneBusy}
                     autoComplete="current-password"
                     spellCheck={false}
                     data-testid="add-repo-clone-auth-password"
                   />
-                </label>
+                </Field>
                 <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
                   {t('addRepo.clone.auth.tokenHelp')}
                 </p>
@@ -1877,45 +1809,40 @@ export default function AddRepositoryDialog({
                   </button>
                 ) : null}
                 {authErrorLocalized !== null ? (
-                  <div
-                    className="mt-2 rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[10.5px] text-destructive"
-                    role="alert"
-                    data-testid="add-repo-clone-auth-error"
-                  >
-                    <span className="font-medium">{authErrorLocalized.message}</span>
-                    {authErrorLocalized.detail ? (
-                      <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
-                        {authErrorLocalized.detail}
-                      </span>
-                    ) : null}
-                  </div>
+                <InlineNotice tone="destructive" testId="add-repo-clone-auth-error" className="mt-2">
+                  <span className="font-medium">{authErrorLocalized.message}</span>
+                  {authErrorLocalized.detail ? (
+                    <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
+                      {authErrorLocalized.detail}
+                    </span>
+                  ) : null}
+                </InlineNotice>
                 ) : null}
                 <div className="mt-3 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    className="h-8 rounded-md border border-border px-3 text-[11px] hover:bg-muted disabled:opacity-50"
-                    onClick={backToChoose}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={backFromAuth}
                     disabled={cloneBusy}
                     data-testid="add-repo-clone-auth-back"
                   >
                     {t('addRepo.clone.auth.back')}
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-[11px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-50"
+                  </Button>
+                  <Button
+                    size="sm"
                     onClick={() => void submitAuth()}
-                    disabled={cloneBusy}
+                    busy={cloneBusy}
                     data-testid="add-repo-clone-auth-submit"
                   >
                     {cloneBusy ? (
-                      <Loader2 size={11} className="animate-spin" />
+                      t('addRepo.clone.auth.checking')
                     ) : (
-                      <Check size={11} />
+                      <>
+                        <Check size={11} />
+                        {t('addRepo.clone.auth.submit')}
+                      </>
                     )}
-                    {cloneBusy
-                      ? t('addRepo.clone.auth.checking')
-                      : t('addRepo.clone.auth.submit')}
-                  </button>
+                  </Button>
                 </div>
               </section>
             ) : null}
@@ -1932,18 +1859,14 @@ export default function AddRepositoryDialog({
                   {t('addRepo.clone.persist.body', { host: persistHost })}
                 </p>
                 {persistErrorLocalized !== null ? (
-                  <div
-                    className="mt-2 rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[10.5px] text-destructive"
-                    role="alert"
-                    data-testid="add-repo-clone-persist-error"
-                  >
-                    <span className="font-medium">{persistErrorLocalized.message}</span>
-                    {persistErrorLocalized.detail ? (
-                      <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
-                        {persistErrorLocalized.detail}
-                      </span>
-                    ) : null}
-                  </div>
+                <InlineNotice tone="destructive" testId="add-repo-clone-persist-error" className="mt-2">
+                  <span className="font-medium">{persistErrorLocalized.message}</span>
+                  {persistErrorLocalized.detail ? (
+                    <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
+                      {persistErrorLocalized.detail}
+                    </span>
+                  ) : null}
+                </InlineNotice>
                 ) : null}
                 <Checkbox
                   className="mt-3 text-[10.5px] text-muted-foreground"
@@ -1958,40 +1881,40 @@ export default function AddRepositoryDialog({
                   {t('addRepo.clone.persist.useSshHint')}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    className="h-8 rounded-md border border-border px-3 text-[11px] hover:bg-muted disabled:opacity-50"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => void choosePersist('ssh')}
                     disabled={persistBusy || toSshRemoteUrl(persistHttpsUrl) === null}
                     data-testid="add-repo-clone-persist-ssh"
                   >
                     {t('addRepo.clone.persist.useSsh')}
-                  </button>
-                  <button
-                    type="button"
-                    className="h-8 rounded-md border border-border px-3 text-[11px] hover:bg-muted disabled:opacity-50"
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => void choosePersist('skip')}
                     disabled={persistBusy}
                     data-testid="add-repo-clone-persist-skip"
                   >
                     {t('addRepo.clone.persist.skip')}
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-[11px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-50"
+                  </Button>
+                  <Button
+                    size="sm"
                     onClick={() => void choosePersist('store')}
-                    disabled={persistBusy || !persistStoreConfirmed}
+                    busy={persistBusy}
+                    disabled={!persistStoreConfirmed}
                     data-testid="add-repo-clone-persist-store"
                   >
                     {persistBusy ? (
-                      <Loader2 size={11} className="animate-spin" />
+                      t('addRepo.clone.persist.saving')
                     ) : (
-                      <Check size={11} />
+                      <>
+                        <Check size={11} />
+                        {t('addRepo.clone.persist.store')}
+                      </>
                     )}
-                    {persistBusy
-                      ? t('addRepo.clone.persist.saving')
-                      : t('addRepo.clone.persist.store')}
-                  </button>
+                  </Button>
                 </div>
               </section>
             ) : null}
@@ -2024,11 +1947,7 @@ export default function AddRepositoryDialog({
             ) : null}
 
             {cloneAuthStep === 'none' && cloneNoticeLocalized !== null ? (
-              <div
-                className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive"
-                role="alert"
-                data-testid="add-repo-clone-notice"
-              >
+              <InlineNotice tone="destructive" testId="add-repo-clone-notice" className="mt-3">
                 <span className="font-medium">{cloneNoticeLocalized.message}</span>
                 {cloneNoticeLocalized.detail ? (
                   <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
@@ -2040,76 +1959,24 @@ export default function AddRepositoryDialog({
                     {t('addRepo.clone.cleanupFailed', { path: cloneCleanupFailedPath })}
                   </span>
                 ) : null}
-              </div>
+              </InlineNotice>
             ) : null}
           </section>
         )}
 
         {error ? (
-          <div
-            className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive"
-            role="alert"
-            data-testid="add-repo-error"
-          >
+          <InlineNotice tone="destructive" testId="add-repo-error" className="mt-3">
             <span className="font-medium">{error.message}</span>
             {error.detail ? (
               <span className="mt-0.5 block break-all font-mono text-[9px] opacity-80">
                 {error.detail}
               </span>
             ) : null}
-          </div>
+          </InlineNotice>
         ) : null}
-
-        <div className="mt-5 flex items-center justify-end gap-2">
-          {mode === 'clone' && cloneBusy ? (
-            <button
-              type="button"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-[12px] hover:bg-muted disabled:opacity-50"
-              onClick={() => void cancelClone()}
-              disabled={cloneCancelling}
-              data-testid="add-repo-clone-cancel"
-            >
-              {cloneCancelling ? <Loader2 size={12} className="animate-spin" /> : null}
-              {cloneCancelling ? t('addRepo.clone.cancelling') : t('addRepo.clone.cancel')}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="rounded-md border border-border h-9 px-3 text-[12px] hover:bg-muted disabled:opacity-50"
-            onClick={closeDialog}
-            disabled={busy || cloneBusy || persistBusy}
-            data-testid="add-repo-cancel"
-          >
-            {t('addRepo.cancel')}
-          </button>
-          {cloneAuthStep === 'none' && persistRequestId === null ? (
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent h-9 px-3.5 text-[12.5px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-50"
-              disabled={mode === 'clone' ? !cloneReady : !canSubmit}
-              data-testid="add-repo-submit"
-            >
-              {mode === 'clone' ? (
-                cloneBusy ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Download size={12} />
-                )
-              ) : busy ? (
-                <Loader2 size={12} className="animate-spin" />
-              ) : (
-                <Check size={12} />
-              )}
-              {mode === 'clone'
-                ? cloneBusy
-                  ? t('addRepo.clone.starting')
-                  : t('addRepo.clone.start')
-                : submitLabel}
-            </button>
-          ) : null}
         </div>
-      </form>
-    </div>
+      </Form>
+    </Modal>
   )
 }
 
