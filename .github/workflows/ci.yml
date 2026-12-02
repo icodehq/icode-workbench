@@ -153,7 +153,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Configure Git for tests
         run: |
           git config --global user.name "iCode CI"
@@ -161,6 +161,8 @@ jobs:
           git config --global init.defaultBranch main
           git config --global core.autocrlf false
           git config --global protocol.file.allow always
+      - name: Module tidiness
+        run: go mod tidy -diff
       - name: Format check
         run: |
           files="$(gofmt -l .)"
@@ -174,7 +176,10 @@ jobs:
       - name: Cross-platform vet
         run: |
           GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+          GOOS=darwin GOARCH=amd64 go vet ./...
           GOOS=darwin GOARCH=arm64 go vet ./...
+          GOOS=linux GOARCH=arm64 go vet ./...
 
   go-windows:
     name: Go (Windows)
@@ -190,7 +195,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Configure Git for tests
         run: |
           git config --global user.name "iCode CI"
@@ -225,7 +230,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Configure Git for tests
         run: |
           git config --global user.name "iCode CI"

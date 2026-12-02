@@ -19,6 +19,9 @@ binaries on the same machine.
 - `internal/gitx` — the Git layer: `Repository` (shared git dir: refs, worktree
   registry, remotes) and `Worktree` (one checkout: status, changes, index,
   integration, history), built on `execx`.
+- `internal/ptyx` — the PTY runtime: `Process` (spawn/read/write/resize/tree
+  kill) and `Manager`/`Session` (scrollback, multi-client attach, input lease,
+  exit retention) on Unix PTYs and Windows ConPTY.
 
 ## gitx
 
@@ -34,10 +37,26 @@ binaries on the same machine.
 - Product policy (session baselines, merge records, managed worktree paths,
   worktree health state machines) belongs above gitx, in `icodelet` services.
 
+## ptyx
+
+- Callers are OS-agnostic: `Config.Argv[0]` may be a bare name or a path. ptyx
+  resolves PATH/PATHEXT, wraps Windows `.cmd`/`.bat` through ComSpec, and
+  defaults `TERM` on Unix. No shell is involved.
+- Raw PTY bytes, not a terminal emulator. A bounded byte ring backs reattach;
+  a snapshot that evicted data is marked truncated and starts at a UTF-8
+  boundary. Rendered snapshots are a later layer.
+- Sessions fan out to several attachments without blocking the PTY reader;
+  slow clients receive lag notices. One client holds the input lease.
+  Exited sessions remain attachable until removed.
+- `github.com/aymanbagabas/go-pty` is the only third-party dependency and is
+  imported only by `internal/ptyx/go_pty*.go`; replacing the PTY backend does
+  not touch the session layer.
+
 ## Requirements
 
-Go 1.26 or newer. The module is CGO-free and stdlib-only so every target
-cross-compiles.
+Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
+`execx` and `gitx` are stdlib-only; `ptyx` uses go-pty behind its adapter
+files.
 
 ## Commands
 

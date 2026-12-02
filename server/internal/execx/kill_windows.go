@@ -17,20 +17,25 @@ const secondTaskkillDelay = 2 * time.Second
 
 // terminateTree stops the child and its descendants. taskkill /T /F is the
 // primary mechanism; a direct Kill is the fallback when taskkill cannot run.
+//
+// The first taskkill runs synchronously. Callers may close a PTY console or
+// otherwise end the parent as soon as this returns; once the parent is gone
+// taskkill can no longer enumerate its descendants, so the tree kill must be
+// issued while the parent is still alive.
 func terminateTree(proc *os.Process, done <-chan struct{}) {
 	select {
 	case <-done:
 		return
 	default:
 	}
-	go runTaskkill(proc)
+	runTaskkill(proc)
 	time.AfterFunc(secondTaskkillDelay, func() {
 		select {
 		case <-done:
 			return
 		default:
 		}
-		go runTaskkill(proc)
+		runTaskkill(proc)
 	})
 }
 

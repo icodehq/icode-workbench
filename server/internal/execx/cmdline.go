@@ -10,6 +10,10 @@ import "strings"
 // through cmd.exe.
 const defaultWindowsPathExt = ".COM;.EXE;.BAT;.CMD"
 
+// IsCmdShim reports whether path is a .cmd/.bat shim, which CreateProcess
+// cannot start directly and must run through the command interpreter.
+func IsCmdShim(path string) bool { return isCmdShim(path) }
+
 // isCmdShim reports whether path is a batch shim, which CreateProcess cannot
 // start directly and must run through the command interpreter.
 func isCmdShim(path string) bool {
@@ -55,6 +59,15 @@ func windowsShimCommandLine(shim string, args []string) string {
 	return `/d /s /c "` + strings.Join(parts, " ") + `"`
 }
 
+// WindowsCommandLine builds the raw CreateProcess command line for a batch
+// shim: the interpreter token followed by the /d /s /c script. It is installed
+// verbatim through syscall.SysProcAttr.CmdLine, so the executable token must
+// be part of it. Exported for ptyx, which starts shims through go-pty's
+// SysProcAttr.CmdLine.
+func WindowsCommandLine(comspec, shim string, args []string) string {
+	return windowsCommandLine(comspec, shim, args)
+}
+
 // windowsCommandLine builds the raw CreateProcess command line for a batch
 // shim: the interpreter token followed by the /d /s /c script. It is installed
 // verbatim through syscall.SysProcAttr.CmdLine, so the executable token must
@@ -62,6 +75,12 @@ func windowsShimCommandLine(shim string, args []string) string {
 func windowsCommandLine(comspec, shim string, args []string) string {
 	return quoteWindowsArg(comspec) + " " + windowsShimCommandLine(shim, args)
 }
+
+// ComSpecFromEnv finds the command interpreter for batch shims: ComSpec, then
+// %SystemRoot%\System32\cmd.exe, then a bare cmd.exe. It never falls back to
+// PowerShell, which cannot run a .cmd shim as a child process. Exported for
+// ptyx's Windows shim path.
+func ComSpecFromEnv(env []string) string { return comspecFromEnv(env) }
 
 // comspecFromEnv finds the command interpreter for batch shims: ComSpec, then
 // %SystemRoot%\System32\cmd.exe, then a bare cmd.exe. It never falls back to
