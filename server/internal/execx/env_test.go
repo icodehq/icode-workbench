@@ -71,3 +71,22 @@ func TestLookupEnv(t *testing.T) {
 		t.Fatalf("empty value lookup = %q, %v; want %q, true", value, ok, "")
 	}
 }
+
+func TestApplyUnsetEnv(t *testing.T) {
+	got := applyUnsetEnv([]string{"A=1", "B=2", "A=3"}, []string{"A"}, false)
+	want := []string{"B=2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("applyUnsetEnv = %q, want %q", got, want)
+	}
+
+	got = applyUnsetEnv([]string{"Path=x", "B=2"}, []string{"PATH"}, true)
+	want = []string{"B=2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("case-insensitive applyUnsetEnv = %q, want %q", got, want)
+	}
+
+	env := []string{"A=1"}
+	if got := applyUnsetEnv(env, nil, false); !reflect.DeepEqual(got, env) {
+		t.Fatalf("nil unset list changed env: %q", got)
+	}
+}

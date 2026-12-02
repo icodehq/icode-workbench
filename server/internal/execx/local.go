@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -25,26 +27,92 @@ const (
 
 // Run executes one command. A non-zero exit is a Result with a nil error.
 func (l *Local) Run(ctx context.Context, req Request) (Result, error) {
-	started := time.Now()
 	if err := validateRequest(ctx, req); err != nil {
 		return Result{}, err
 	}
+	timeout, stdoutBudget, stderrBudget := l.defaults(req)
 
-	timeout := req.Timeout
-	if timeout == 0 {
-		timeout = l.defaultTimeout
-	}
-	stdoutBudget := req.StdoutBudget
-	if stdoutBudget == 0 {
-		stdoutBudget = l.defaultStdoutBudget
-	}
-	stderrBudget := req.StderrBudget
-	if stderrBudget == 0 {
-		stderrBudget = l.defaultStderrBudget
-	}
+	stdout := newStdoutCapture(stdoutBudget, nil)
+	stderr := newTailCapture(stderrBudget)
+	overflow := make(chan struct{})
+	var overflowOnce sync.Once
+	stdout.notify = func() { overflowOnce.Do(func() { close(overflow) }) }
 
+	ex, err := l.execute(ctx, req, timeout, stdout, stderr, overflow)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{
+		Stdout:     stdout.String(),
+		StderrTail: stderr.Tail(),
+		ExitCode:   ex.exitCode(),
+		Signal:     ex.signal(),
+		Duration:   ex.duration,
+	}
+	if stdout.Truncated() {
+		res.Truncated = true
+		res.TruncationReason = TruncationStdout
+	}
+	if verdictErr := ex.verdictError(); verdictErr != nil {
+		return res, verdictErr
+	}
+	if ex.waitErr != nil && !isExpectedWaitError(ex.waitErr) {
+		return res, &InternalError{Err: ex.waitErr}
+	}
+	return res, nil
+}
+
+// RunStream executes one command, delivering output to handlers as it arrives.
+//
+// Stdout and stderr handlers run synchronously and serially per stream; the two
+// streams may run concurrently. A handler must not block indefinitely and must
+// not retain p after returning. Returning an error stops the process tree and
+// is returned from RunStream; a panic is recovered, kills the tree, and returns
+// an *InternalError. Output budgets are ignored in stream mode; a bounded
+// stderr tail is still retained in the result for diagnostics.
+func (l *Local) RunStream(ctx context.Context, req Request, handlers StreamHandlers) (StreamResult, error) {
+	if err := validateRequest(ctx, req); err != nil {
+		return StreamResult{}, err
+	}
+	timeout, _, _ := l.defaults(req)
+
+	abort := make(chan struct{})
+	var abortOnce sync.Once
+	trigger := func() { abortOnce.Do(func() { close(abort) }) }
+	stdoutSink := &streamSink{handler: handlers.Stdout, abort: trigger}
+	stderrSink := &streamSink{handler: handlers.Stderr, abort: trigger}
+	stderrTail := newTailCapture(DefaultStderrBudget)
+
+	ex, err := l.execute(ctx, req, timeout, stdoutSink, io.MultiWriter(stderrTail, stderrSink), abort)
+	if err != nil {
+		return StreamResult{}, err
+	}
+	res := StreamResult{
+		ExitCode:   ex.exitCode(),
+		Signal:     ex.signal(),
+		Duration:   ex.duration,
+		StderrTail: stderrTail.Tail(),
+	}
+	if verdictErr := ex.verdictError(); verdictErr != nil {
+		return res, verdictErr
+	}
+	if handlerErr := stdoutSink.Err(); handlerErr != nil {
+		return res, handlerErr
+	}
+	if handlerErr := stderrSink.Err(); handlerErr != nil {
+		return res, handlerErr
+	}
+	if ex.waitErr != nil && !isExpectedWaitError(ex.waitErr) {
+		return res, &InternalError{Err: ex.waitErr}
+	}
+	return res, nil
+}
+
+// execute starts the command, wires the timers and termination paths, waits,
+// and returns the raw outcome. Callers convert it to Result or StreamResult.
+func (l *Local) execute(ctx context.Context, req Request, timeout time.Duration, stdoutW, stderrW io.Writer, abort <-chan struct{}) (execution, error) {
 	if err := ctx.Err(); err != nil {
-		return Result{}, contextError(err, timeout)
+		return execution{}, contextError(err, timeout)
 	}
 
 	base := l.baseEnv
@@ -52,10 +120,11 @@ func (l *Local) Run(ctx context.Context, req Request) (Result, error) {
 		base = os.Environ()
 	}
 	env := MergeEnv(base, req.Env)
+	env = applyUnsetEnv(env, req.UnsetEnv, runtime.GOOS == "windows")
 
 	resolved, err := resolveExecutable(req.Argv[0], req.Dir, env)
 	if err != nil {
-		return Result{}, &StartError{Path: req.Argv[0], Err: err}
+		return execution{}, &StartError{Path: req.Argv[0], Err: err}
 	}
 
 	cmd := newCommand(resolved, req.Argv, env, req.Dir)
@@ -63,18 +132,12 @@ func (l *Local) Run(ctx context.Context, req Request) (Result, error) {
 	if len(req.Stdin) > 0 {
 		cmd.Stdin = bytes.NewReader(req.Stdin)
 	}
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
 
-	overflowCh := make(chan struct{})
-	var overflowOnce sync.Once
-	stdout := newStdoutCapture(stdoutBudget, func() {
-		overflowOnce.Do(func() { close(overflowCh) })
-	})
-	stderr := newTailCapture(stderrBudget)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-
+	started := time.Now()
 	if err := cmd.Start(); err != nil {
-		return Result{}, &StartError{Path: resolved, Err: err}
+		return execution{}, &StartError{Path: resolved, Err: err}
 	}
 	proc := cmd.Process
 	done := make(chan struct{})
@@ -113,53 +176,132 @@ func (l *Local) Run(ctx context.Context, req Request) (Result, error) {
 		case <-stopWatches:
 		}
 	}()
-	go func() {
-		select {
-		case <-overflowCh:
-			terminate()
-		case <-stopWatches:
-		}
-	}()
+	if abort != nil {
+		go func() {
+			select {
+			case <-abort:
+				terminate()
+			case <-stopWatches:
+			}
+		}()
+	}
 
 	waitErr := cmd.Wait()
 	close(done)
 	timer.Stop()
 	close(stopWatches)
 
-	res := resultOf(stdout, stderr, cmd.ProcessState, time.Since(started))
-
 	verdictMu.Lock()
 	kind, cause := verdict, verdictCause
 	verdictMu.Unlock()
-	switch kind {
-	case verdictTimeout:
-		return res, &TimeoutError{Timeout: timeout, Cause: cause}
-	case verdictCanceled:
-		return res, &CanceledError{Cause: cause}
-	}
-	if waitErr != nil && !isExpectedWaitError(waitErr) {
-		return res, &InternalError{Err: waitErr}
-	}
-	return res, nil
+
+	return execution{
+		timeout:      timeout,
+		state:        cmd.ProcessState,
+		waitErr:      waitErr,
+		verdict:      kind,
+		verdictCause: cause,
+		duration:     time.Since(started),
+	}, nil
 }
 
-// resultOf assembles the Result from the captured output and process state.
-func resultOf(stdout *stdoutCapture, stderr *tailCapture, state *os.ProcessState, duration time.Duration) Result {
-	res := Result{
-		Stdout:     stdout.String(),
-		StderrTail: stderr.Tail(),
-		ExitCode:   -1,
-		Duration:   duration,
+func (l *Local) defaults(req Request) (timeout time.Duration, stdoutBudget, stderrBudget int64) {
+	timeout = req.Timeout
+	if timeout == 0 {
+		timeout = l.defaultTimeout
 	}
-	if state != nil {
-		res.ExitCode = state.ExitCode()
-		res.Signal = exitSignal(state)
+	stdoutBudget = req.StdoutBudget
+	if stdoutBudget == 0 {
+		stdoutBudget = l.defaultStdoutBudget
 	}
-	if stdout.Truncated() {
-		res.Truncated = true
-		res.TruncationReason = TruncationStdout
+	stderrBudget = req.StderrBudget
+	if stderrBudget == 0 {
+		stderrBudget = l.defaultStderrBudget
 	}
-	return res
+	return timeout, stdoutBudget, stderrBudget
+}
+
+// execution is the raw outcome of a started process.
+type execution struct {
+	timeout      time.Duration
+	state        *os.ProcessState
+	waitErr      error
+	verdict      int
+	verdictCause error
+	duration     time.Duration
+}
+
+func (e execution) exitCode() int {
+	if e.state == nil {
+		return -1
+	}
+	return e.state.ExitCode()
+}
+
+func (e execution) signal() os.Signal {
+	return exitSignal(e.state)
+}
+
+func (e execution) verdictError() error {
+	switch e.verdict {
+	case verdictTimeout:
+		return &TimeoutError{Timeout: e.timeout, Cause: e.verdictCause}
+	case verdictCanceled:
+		return &CanceledError{Cause: e.verdictCause}
+	}
+	return nil
+}
+
+// streamSink adapts a stream handler to an io.Writer.
+type streamSink struct {
+	mu      sync.Mutex
+	handler func([]byte) error
+	abort   func()
+	err     error
+}
+
+func (s *streamSink) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	if s.err != nil {
+		err := s.err
+		s.mu.Unlock()
+		return 0, err
+	}
+	handler := s.handler
+	s.mu.Unlock()
+
+	if handler == nil {
+		return len(p), nil
+	}
+	if err := invokeStreamHandler(handler, p); err != nil {
+		s.mu.Lock()
+		if s.err == nil {
+			s.err = err
+		}
+		s.mu.Unlock()
+		if s.abort != nil {
+			s.abort()
+		}
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (s *streamSink) Err() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+// invokeStreamHandler isolates a handler panic so a bad consumer can never take
+// down the host process.
+func invokeStreamHandler(handler func([]byte) error, p []byte) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = &InternalError{Err: fmt.Errorf("stream handler panic: %v", recovered)}
+		}
+	}()
+	return handler(p)
 }
 
 // isExpectedWaitError reports wait results that still leave a usable exit
@@ -220,6 +362,11 @@ func validateRequest(ctx context.Context, req Request) error {
 		}
 		if strings.IndexByte(value, 0) >= 0 {
 			return invalid(fmt.Sprintf("Env[%q]", key), "value must not contain NUL")
+		}
+	}
+	for i, name := range req.UnsetEnv {
+		if !validEnvKey(name) {
+			return invalid(fmt.Sprintf("UnsetEnv[%d]", i), "must be non-empty and must not contain '=' or NUL")
 		}
 	}
 	return nil

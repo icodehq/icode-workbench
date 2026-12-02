@@ -30,6 +30,9 @@ type Request struct {
 	Argv []string
 	// Env overrides individual variables on top of Options.BaseEnv.
 	Env map[string]string
+	// UnsetEnv removes variables from the merged environment. Names follow the
+	// same case rules as LookupEnv (case-insensitive on Windows).
+	UnsetEnv []string
 	// Stdin is fed to the child; nil means immediate EOF.
 	Stdin []byte
 	// Timeout bounds the run. Zero selects Options.DefaultTimeout; there is
@@ -76,6 +79,38 @@ type Result struct {
 // Runner executes commands.
 type Runner interface {
 	Run(ctx context.Context, req Request) (Result, error)
+}
+
+// StreamHandlers receives command output as it arrives from RunStream.
+//
+// Each handler runs synchronously and serially for its stream; stdout and
+// stderr handlers may run concurrently. A handler must not retain p after
+// returning. Returning an error stops the process tree and is returned from
+// RunStream; panics are recovered and reported as *InternalError.
+type StreamHandlers struct {
+	// Stdout is called with stdout chunks; nil discards the stream.
+	Stdout func(p []byte) error
+	// Stderr is called with stderr chunks; nil discards the stream.
+	Stderr func(p []byte) error
+}
+
+// StreamResult is the outcome of a streamed command. Captured stdout is not
+// retained; StderrTail holds the last DefaultStderrBudget bytes of stderr.
+type StreamResult struct {
+	// ExitCode is the exit status; -1 when terminated by a signal or unknown.
+	ExitCode int
+	// Signal is the signal that terminated the process, if any.
+	Signal os.Signal
+	// Duration is the wall-clock time spent in RunStream.
+	Duration time.Duration
+	// StderrTail is the bounded tail of stderr for diagnostics.
+	StderrTail string
+}
+
+// StreamRunner is an optional Runner extension. Runners that cannot stream
+// simply do not implement it.
+type StreamRunner interface {
+	RunStream(ctx context.Context, req Request, handlers StreamHandlers) (StreamResult, error)
 }
 
 // Options configures a Local runner.

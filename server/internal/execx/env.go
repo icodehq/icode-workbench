@@ -89,6 +89,32 @@ func envKeysEqual(a, b string, caseInsensitive bool) bool {
 	return a == b
 }
 
+// applyUnsetEnv removes the named variables from env. env must be a freshly
+// built slice (as returned by mergeEnv); it is filtered in place.
+func applyUnsetEnv(env []string, names []string, caseInsensitive bool) []string {
+	if len(names) == 0 {
+		return env
+	}
+	out := env[:0]
+	for _, entry := range env {
+		name, _, ok := strings.Cut(entry, "=")
+		if ok && envNameMatchesAny(name, names, caseInsensitive) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func envNameMatchesAny(name string, names []string, caseInsensitive bool) bool {
+	for _, want := range names {
+		if envKeysEqual(name, want, caseInsensitive) {
+			return true
+		}
+	}
+	return false
+}
+
 func validEnvKey(key string) bool {
 	return key != "" && strings.IndexByte(key, '=') < 0 && strings.IndexByte(key, 0) < 0
 }

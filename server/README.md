@@ -14,7 +14,25 @@ binaries on the same machine.
 ## Layout
 
 - `internal/execx` — command execution: bounded output capture, timeouts,
-  cancellation, and process-tree termination on Windows, macOS, and Linux.
+  cancellation, streaming, and process-tree termination on Windows, macOS, and
+  Linux.
+- `internal/gitx` — the Git layer: `Repository` (shared git dir: refs, worktree
+  registry, remotes) and `Worktree` (one checkout: status, changes, index,
+  integration, history), built on `execx`.
+
+## gitx
+
+- Real `git` binary, argv-only, never a shell. Paths are literal pathspecs and
+  credential-bearing URLs are redacted from errors and progress details.
+- Minimum Git 2.25; `worktree repair` additionally requires 2.30 and is
+  feature-gated.
+- Observe commands run concurrently; local mutations are serialized per
+  worktree; ref/registry mutations per repository with `update-ref` CAS;
+  network operations are long-running and stream progress.
+- Network operations reuse the host's configured Git credential helper / SSH
+  agent. Credential and SSH key management is intentionally not part of gitx.
+- Product policy (session baselines, merge records, managed worktree paths,
+  worktree health state machines) belongs above gitx, in `icodelet` services.
 
 ## Requirements
 

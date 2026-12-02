@@ -6,9 +6,11 @@ import (
 )
 
 // Fake is a Runner for tests. Requests are recorded; Handler decides the
-// result. A nil Handler returns a zero Result and no error.
+// result. RunStream is also implemented so streaming callers can be tested.
+// A nil handler returns a zero result and no error.
 type Fake struct {
-	Handler func(ctx context.Context, req Request) (Result, error)
+	Handler       func(ctx context.Context, req Request) (Result, error)
+	StreamHandler func(ctx context.Context, req Request, handlers StreamHandlers) (StreamResult, error)
 
 	mu       sync.Mutex
 	requests []Request
@@ -16,13 +18,26 @@ type Fake struct {
 
 // Run records req and delegates to Handler.
 func (f *Fake) Run(ctx context.Context, req Request) (Result, error) {
-	f.mu.Lock()
-	f.requests = append(f.requests, cloneRequest(req))
-	f.mu.Unlock()
+	f.record(req)
 	if f.Handler == nil {
 		return Result{}, nil
 	}
 	return f.Handler(ctx, req)
+}
+
+// RunStream records req and delegates to StreamHandler.
+func (f *Fake) RunStream(ctx context.Context, req Request, handlers StreamHandlers) (StreamResult, error) {
+	f.record(req)
+	if f.StreamHandler == nil {
+		return StreamResult{}, nil
+	}
+	return f.StreamHandler(ctx, req, handlers)
+}
+
+func (f *Fake) record(req Request) {
+	f.mu.Lock()
+	f.requests = append(f.requests, cloneRequest(req))
+	f.mu.Unlock()
 }
 
 // Requests returns a deep copy of every request Run has seen.

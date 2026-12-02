@@ -154,6 +154,13 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.mod
+      - name: Configure Git for tests
+        run: |
+          git config --global user.name "iCode CI"
+          git config --global user.email "ci@icode.invalid"
+          git config --global init.defaultBranch main
+          git config --global core.autocrlf false
+          git config --global protocol.file.allow always
       - name: Format check
         run: |
           files="$(gofmt -l .)"
@@ -184,6 +191,13 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.mod
+      - name: Configure Git for tests
+        run: |
+          git config --global user.name "iCode CI"
+          git config --global user.email "ci@icode.invalid"
+          git config --global init.defaultBranch main
+          git config --global core.autocrlf false
+          git config --global protocol.file.allow always
       - run: go vet ./...
       # No -race here: the race detector needs cgo and a C toolchain on
       # Windows; Linux and macOS CI run the race build.
@@ -212,6 +226,13 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.mod
+      - name: Configure Git for tests
+        run: |
+          git config --global user.name "iCode CI"
+          git config --global user.email "ci@icode.invalid"
+          git config --global init.defaultBranch main
+          git config --global core.autocrlf false
+          git config --global protocol.file.allow always
       - run: go vet ./...
       - run: go test -race ./...
 
