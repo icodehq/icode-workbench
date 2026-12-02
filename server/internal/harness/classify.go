@@ -58,26 +58,15 @@ func detectIncompatibility(stderr, stdout string) (string, bool) {
 	return "", false
 }
 
-func probeSubject(def Definition, probe string) string {
-	if def.UserShell {
-		return probe
-	}
-	return def.Label + " " + probe
-}
-
 // classifyProbe converts probe evidence into a Detection. The error is non-nil
 // only for caller cancellation/deadline; every probe outcome is a value.
-func classifyProbe(def Definition, evidence probeEvidence, launchArgv []string, parseVersion bool, ctxErr error) (Detection, error) {
+func classifyProbe(def Definition, evidence probeEvidence, launchArgv []string, ctxErr error) (Detection, error) {
 	if ctxErr != nil {
 		return Detection{}, ctxErr
 	}
 
 	det := Detection{ID: def.ID}
-	probe := "version probe"
-	if def.UserShell {
-		probe = "shell health check"
-	}
-	subject := probeSubject(def, probe)
+	subject := def.Label + " version probe"
 
 	if evidence.err != nil {
 		switch {
@@ -92,11 +81,7 @@ func classifyProbe(def Definition, evidence probeEvidence, launchArgv []string, 
 		case errors.Is(evidence.err, execx.ErrStart) && errors.Is(evidence.err, fs.ErrNotExist):
 			det.Status = Unavailable
 			det.Reason = ReasonNotFound
-			if def.UserShell {
-				det.Detail = "Shell executable not found"
-			} else {
-				det.Detail = "Executable not found on PATH"
-			}
+			det.Detail = "Executable not found on PATH"
 		case errors.Is(evidence.err, execx.ErrStart) && errors.Is(evidence.err, fs.ErrPermission):
 			det.Status = Unavailable
 			det.Reason = ReasonPermissionDenied
@@ -104,11 +89,11 @@ func classifyProbe(def Definition, evidence probeEvidence, launchArgv []string, 
 		case errors.Is(evidence.err, execx.ErrStart):
 			det.Status = DetectionFailed
 			det.Reason = ReasonSpawnError
-			det.Detail = fmt.Sprintf("Could not start the %s: %v", probe, evidence.err)
+			det.Detail = fmt.Sprintf("Could not start the version probe: %v", evidence.err)
 		default:
 			det.Status = DetectionFailed
 			det.Reason = ReasonSpawnError
-			det.Detail = fmt.Sprintf("Could not run the %s: %v", probe, evidence.err)
+			det.Detail = fmt.Sprintf("Could not run the version probe: %v", evidence.err)
 		}
 		return det, nil
 	}
@@ -123,9 +108,7 @@ func classifyProbe(def Definition, evidence probeEvidence, launchArgv []string, 
 	if evidence.exitCode == 0 {
 		det.Status = Available
 		det.Argv = append([]string(nil), launchArgv...)
-		if parseVersion {
-			det.Version = extractVersion(evidence.stdout, evidence.stderr)
-		}
+		det.Version = extractVersion(evidence.stdout, evidence.stderr)
 		return det, nil
 	}
 

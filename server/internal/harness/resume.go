@@ -9,9 +9,6 @@ import "strings"
 // returns true. Otherwise the harness cannot claim a resumed conversation and
 // ResumePlan returns nil, false.
 func (d Definition) ResumePlan(token string) ([]string, bool) {
-	if d.UserShell {
-		return nil, false
-	}
 	if token != "" && len(d.ResumeArgs) > 0 {
 		args := make([]string, len(d.ResumeArgs))
 		for i, arg := range d.ResumeArgs {

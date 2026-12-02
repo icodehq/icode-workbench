@@ -27,9 +27,9 @@ binaries on the same machine.
   ETags, atomic writes) and `Subscription` (visible-root watch with coalescing,
   overflow rescan, native + polling backends, `.gitignore` filtering).
 - `internal/harness` — the CLI-agent catalog and launch-time detection:
-  `Definition`/`Capabilities` (45 entries), `Detector` (PATH resolution,
-  bounded probes, tri-state classification), resume recipe expansion, and the
-  launch `Argv` handed to ptyx.
+  `Definition`/`Capabilities` (four first-class agents), `Detector` (PATH
+  resolution, bounded probes, tri-state classification), resume recipe
+  expansion, and the launch `Argv` handed to ptyx.
 
 ## gitx
 
@@ -88,9 +88,11 @@ binaries on the same machine.
 - Stateless by design: catalog and detection only. It does not own sessions,
   PTYs, provider env, prompt framing, hook installation, activity status, or
   detection caching.
-- The 45 definitions (44 agents + `shell`) are a hand port of the Electron
-  catalog, in picker order. Adding an agent is one table entry. Capabilities
-  are derived; the 21 managed-hook providers plus Claude declare `Hook`.
+- The first-class catalog is deliberately small: Claude Code, Codex, OpenCode,
+  and Pi. Other agents are custom definitions until promoted; adding one later
+  is a table entry. Capabilities: Claude has Hook/Program/Title, Codex has
+  Program/Title, OpenCode has the managed plugin, and Pi is resume-only.
+  Terminal/shell resolution belongs to the session layer, not harness.
 - Detection resolves the canonical name then aliases through execx's
   PATH/PATHEXT rules, checks `Requires`, and probes with a 10-second streamed
   call that keeps the first 8 KiB of each output stream. A noisy probe is not
@@ -98,8 +100,6 @@ binaries on the same machine.
 - `available` carries an `Argv` (resolved executable plus catalog launch args)
   that the session service passes to `ptyx.Spec.Argv`; Windows `.cmd` shims are
   handled by ptyx. `unavailable` is evidence; `detection_failed` is retryable.
-- POSIX shells are health-checked with `-c "exit 0"` (portable across sh/dash);
-  Windows shells are resolution-only. macOS shell panes get `-l` for parity.
 - `Environ()` returns the environment snapshot used for detection. Launch the
   command with the same base environment. Login-PATH capture for nvm/asdf is a
   future hostenv layer, not a harness feature.

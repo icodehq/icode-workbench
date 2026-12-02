@@ -30,18 +30,6 @@ func windowsEnv(t *testing.T, dir string) []string {
 	})
 }
 
-func withoutEnv(env []string, key string) []string {
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		name, _, ok := strings.Cut(entry, "=")
-		if ok && strings.EqualFold(name, key) {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
-}
-
 func newWindowsDetector(t *testing.T, env []string, timeout time.Duration) *Detector {
 	t.Helper()
 	runner, err := execx.NewLocal(execx.Options{BaseEnv: env})
@@ -134,24 +122,6 @@ func TestWindowsDetectRealMissing(t *testing.T) {
 	}
 	if det.Status != Unavailable || det.Reason != ReasonNotFound {
 		t.Fatalf("detection = %+v, want unavailable/not_found", det)
-	}
-}
-
-func TestWindowsShellDoesNotProbe(t *testing.T) {
-	dir := t.TempDir()
-	env := withoutEnv(windowsEnv(t, dir), "SHELL")
-	fake := fakeRunner(execx.StreamResult{}, nil, "", "")
-	detector := newDetector(env, t.TempDir(), "windows", execx.ResolveExecutable, fake, time.Second)
-
-	det, err := detector.Detect(context.Background(), shellDefinition)
-	if err != nil {
-		t.Fatalf("Detect: %v", err)
-	}
-	if det.Status != Available || len(det.Argv) != 1 {
-		t.Fatalf("detection = %+v, want available shell", det)
-	}
-	if len(fake.Requests()) != 0 {
-		t.Errorf("Windows shell must not probe: %+v", fake.Requests())
 	}
 }
 

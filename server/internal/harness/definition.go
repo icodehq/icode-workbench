@@ -17,11 +17,8 @@ type Definition struct {
 	Label string
 	Group string // primary, secondary, or terminal
 
-	// Executable is the canonical command name. UserShell selects the user's
-	// configured shell instead; exactly one of the two must be set. Shell
-	// definitions ignore Aliases, Requires, LaunchArgs, and resume recipes.
+	// Executable is the canonical command name.
 	Executable string
-	UserShell  bool
 
 	// Aliases are extra executable names tried after Executable.
 	Aliases []string
@@ -119,8 +116,8 @@ func validateDefinition(def Definition) error {
 	if def.ID == "" {
 		return errors.New("harness: definition has no ID")
 	}
-	if def.UserShell == (def.Executable != "") {
-		return fmt.Errorf("harness: definition %q must set exactly one of Executable or UserShell", def.ID)
+	if def.Executable == "" {
+		return fmt.Errorf("harness: definition %q has no Executable", def.ID)
 	}
 	for _, value := range definitionStrings(def) {
 		if strings.IndexByte(value, 0) >= 0 {

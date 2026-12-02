@@ -2,7 +2,7 @@
 // host. It is stateless: it never starts sessions, owns PTYs, installs hooks,
 // or tracks status.
 //
-// A Definition describes one launchable CLI agent or the user shell. Detection
+// A Definition describes one launchable CLI agent. Detection
 // resolves the executable on the current host, runs a bounded probe, and
 // classifies the result as available, unavailable, or detection_failed.
 // Available detections carry an Argv that the session service passes directly

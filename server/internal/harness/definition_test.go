@@ -5,7 +5,6 @@ import "testing"
 func TestValidateDefinition(t *testing.T) {
 	valid := []Definition{
 		{ID: "x", Label: "X", Executable: "x"},
-		{ID: "x", Label: "X", UserShell: true},
 	}
 	for _, def := range valid {
 		if err := validateDefinition(def); err != nil {
@@ -16,7 +15,6 @@ func TestValidateDefinition(t *testing.T) {
 	invalid := []Definition{
 		{},
 		{ID: "x"},
-		{ID: "x", Executable: "x", UserShell: true},
 		{ID: "x", Executable: "x", Aliases: []string{"a\x00b"}},
 		{ID: "x", Executable: "x", Requires: []string{"a\x00b"}},
 		{ID: "x", Executable: "x", LaunchArgs: []string{"a\x00b"}},

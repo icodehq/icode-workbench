@@ -30,7 +30,6 @@ func unixEnv(t *testing.T, scriptDir string) []string {
 	return []string{
 		"PATH=" + scriptDir + ":/bin:/usr/bin",
 		"HOME=" + t.TempDir(),
-		"SHELL=/bin/sh",
 	}
 }
 
@@ -252,28 +251,6 @@ echo 'fake-agent 5.6.7'
 	}
 	if det.Status != Available || det.Version != "5.6.7" {
 		t.Fatalf("detection = %+v, want available 5.6.7", det)
-	}
-}
-
-func TestDetectRealShell(t *testing.T) {
-	dir := t.TempDir()
-	detector := newUnixDetector(t, unixEnv(t, dir), 5*time.Second)
-	det, err := detector.Detect(context.Background(), shellDefinition)
-	if err != nil {
-		t.Fatalf("Detect: %v", err)
-	}
-	if det.Status != Available || len(det.Argv) == 0 {
-		t.Fatalf("detection = %+v, want available shell", det)
-	}
-	if det.Version != "" {
-		t.Errorf("Version = %q, want empty", det.Version)
-	}
-	want := []string{"/bin/sh"}
-	if runtime.GOOS == "darwin" {
-		want = append(want, "-l")
-	}
-	if !stringsEqual(det.Argv, want) {
-		t.Errorf("Argv = %v, want %v", det.Argv, want)
 	}
 }
 

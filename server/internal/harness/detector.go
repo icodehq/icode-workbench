@@ -80,9 +80,6 @@ func (d *Detector) Detect(ctx context.Context, def Definition) (Detection, error
 	if err := validateDefinition(def); err != nil {
 		return Detection{}, err
 	}
-	if def.UserShell {
-		return d.detectShell(ctx, def)
-	}
 	return d.detectExecutable(ctx, def)
 }
 
@@ -112,7 +109,7 @@ func (d *Detector) detectExecutable(ctx context.Context, def Definition) (Detect
 	launchArgv = append(launchArgv, def.LaunchArgs...)
 
 	evidence := d.runProbe(ctx, []string{resolved, "--version"})
-	return classifyProbe(def, evidence, launchArgv, true, ctx.Err())
+	return classifyProbe(def, evidence, launchArgv, ctx.Err())
 }
 
 func (d *Detector) resolveFirst(def Definition) (string, error) {

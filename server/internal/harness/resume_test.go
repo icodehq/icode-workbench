@@ -91,14 +91,3 @@ func TestResumePlanDoesNotAliasDefinition(t *testing.T) {
 		t.Errorf("FallbackArgs mutated through ResumePlan: %v", def.FallbackArgs)
 	}
 }
-
-func TestShellResumePlanIsEmpty(t *testing.T) {
-	shell, ok := Lookup("shell")
-	if !ok {
-		t.Fatal("shell not found")
-	}
-	args, resumes := shell.ResumePlan("abc")
-	if resumes || args != nil {
-		t.Errorf("shell ResumePlan = %v, %v; want nil, false", args, resumes)
-	}
-}

@@ -117,7 +117,7 @@ func TestClassifyProbe(t *testing.T) {
 	launch := []string{"/bin/fake", "--go"}
 
 	t.Run("caller cancellation is an error", func(t *testing.T) {
-		det, err := classifyProbe(def, probeEvidence{}, launch, true, context.Canceled)
+		det, err := classifyProbe(def, probeEvidence{}, launch, context.Canceled)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err = %v, want context.Canceled", err)
 		}
@@ -129,7 +129,6 @@ func TestClassifyProbe(t *testing.T) {
 	tests := []struct {
 		name         string
 		evidence     probeEvidence
-		parseVersion bool
 		wantStatus   Status
 		wantReason   string
 		wantIncompat string
@@ -172,38 +171,34 @@ func TestClassifyProbe(t *testing.T) {
 			wantStatus: DetectionFailed, wantReason: ReasonTerminatedBySignal,
 		},
 		{
-			name:         "available",
-			evidence:     probeEvidence{stdout: "fake 1.2.3", exitCode: 0},
-			parseVersion: true,
-			wantStatus:   Available,
-			wantVersion:  "1.2.3",
-			wantArgv:     []string{"/bin/fake", "--go"},
+			name:        "available",
+			evidence:    probeEvidence{stdout: "fake 1.2.3", exitCode: 0},
+			wantStatus:  Available,
+			wantVersion: "1.2.3",
+			wantArgv:    []string{"/bin/fake", "--go"},
 		},
 		{
-			name:         "available without version",
-			evidence:     probeEvidence{stdout: "fake 1.2.3", exitCode: 0},
-			parseVersion: false,
-			wantStatus:   Available,
-			wantArgv:     []string{"/bin/fake", "--go"},
+			name:       "available without version",
+			evidence:   probeEvidence{stdout: "fake", exitCode: 0},
+			wantStatus: Available,
+			wantArgv:   []string{"/bin/fake", "--go"},
 		},
 		{
-			name:         "incompatible",
-			evidence:     probeEvidence{stderr: "exec format error", exitCode: 1},
-			parseVersion: true,
-			wantStatus:   Unavailable, wantReason: ReasonIncompatibleInstallation,
+			name:       "incompatible",
+			evidence:   probeEvidence{stderr: "exec format error", exitCode: 1},
+			wantStatus: Unavailable, wantReason: ReasonIncompatibleInstallation,
 			wantIncompat: IncompatibilityUnsupportedPlatform,
 		},
 		{
-			name:         "ambiguous nonzero",
-			evidence:     probeEvidence{stderr: "boom", exitCode: 2},
-			parseVersion: true,
-			wantStatus:   DetectionFailed, wantReason: ReasonNonzeroExit,
+			name:       "ambiguous nonzero",
+			evidence:   probeEvidence{stderr: "boom", exitCode: 2},
+			wantStatus: DetectionFailed, wantReason: ReasonNonzeroExit,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			det, err := classifyProbe(def, tc.evidence, launch, tc.parseVersion, nil)
+			det, err := classifyProbe(def, tc.evidence, launch, nil)
 			if err != nil {
 				t.Fatalf("classifyProbe error: %v", err)
 			}
@@ -223,7 +218,7 @@ func TestClassifyProbe(t *testing.T) {
 func TestClassifyProbeCopiesLaunchArgv(t *testing.T) {
 	def := Definition{ID: "fake", Label: "Fake", Executable: "fake"}
 	launch := []string{"/bin/fake", "--go"}
-	det, err := classifyProbe(def, probeEvidence{exitCode: 0}, launch, true, nil)
+	det, err := classifyProbe(def, probeEvidence{exitCode: 0}, launch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
