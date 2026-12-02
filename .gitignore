@@ -25,3 +25,6 @@ artifacts/
 
 # Documentation (not versioned)
 docs/
+
+# Go host module build output. Never commit compiled binaries.
+server/**/bin/
