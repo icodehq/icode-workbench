@@ -22,6 +22,10 @@ binaries on the same machine.
 - `internal/ptyx` — the PTY runtime: `Process` (spawn/read/write/resize/tree
   kill) and `Manager`/`Session` (scrollback, multi-client attach, input lease,
   exit retention) on Unix PTYs and Windows ConPTY.
+- `internal/fsx` — the workspace filesystem block: `Engine`/`Workspace`
+  (containment with `os.Root`, list/read/stat/write/create/rename/copy/remove,
+  ETags, atomic writes) and `Subscription` (visible-root watch with coalescing,
+  overflow rescan, native + polling backends, `.gitignore` filtering).
 
 ## gitx
 
@@ -52,11 +56,34 @@ binaries on the same machine.
   imported only by `internal/ptyx/go_pty*.go`; replacing the PTY backend does
   not touch the session layer.
 
+## fsx
+
+- `icodelet` runs inside the target environment, so fsx is always the local
+  filesystem; there is no local/guest backend split. Session-to-worktree and
+  execution-target resolution stay in the service layer.
+- Every operation resolves through `os.Root`: workspace-relative slash paths,
+  no `..` or absolute escapes, and symlinks that leave the root are rejected.
+  List skips symlinks; Read/Stat follow contained ones; writes to symlinks are
+  refused.
+- Reads expose an opaque ETag (content hash for files within the read budget,
+  stat identity for large files/directories). Writes can require absence or a
+  matching ETag and stage beside the target before renaming.
+- One ignore matcher serves list filtering, `Ignored`, and watch pruning:
+  `.git` is always hidden; user patterns and an opt-in nested `.gitignore`
+  chain are supported; `node_modules` and friends are watch-skipped at any
+  depth but remain listable.
+- Watch is scoped to visible roots (checkout root, expanded directories,
+  open-file parents), shared across subscriptions, and emits coalesced
+  `ChangeBatch` wake-ups with `Rescan` on overflow. Auto uses inotify /
+  ReadDirectoryChangesW where reliable and polls on macOS (kqueue), network
+  mounts, and WSL cross-filesystem paths. Trash, search, batch naming rules,
+  copy-path, and multi-client fan-out are service-layer concerns.
+
 ## Requirements
 
 Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
 `execx` and `gitx` are stdlib-only; `ptyx` uses go-pty behind its adapter
-files.
+files, and `fsx` uses fsnotify behind `watch_native.go` (polling is built in).
 
 ## Commands
 
