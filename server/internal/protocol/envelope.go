@@ -14,9 +14,9 @@ import (
 
 const (
 	// Version is the host protocol version. It must match exactly.
-	Version = 1
+	Version = 2
 	// Subprotocol is negotiated on the host WSS connection.
-	Subprotocol = "icode-host.v1"
+	Subprotocol = "icode-host.v2"
 
 	// MaxFrameBytes is the largest WebSocket message accepted or sent.
 	MaxFrameBytes = 8 << 20
@@ -136,4 +136,6 @@ const (
 	StreamSessionActivity = "session.activity"
 	StreamSessionRemoved  = "session.removed"
 	StreamSessionLagged   = "session.lagged"
+
+	StreamHostEvent = "host.event"
 )

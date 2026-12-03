@@ -10,6 +10,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/execx"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 )
 
@@ -33,7 +34,7 @@ func (s *Service) detect(ctx context.Context, harnessID string) (harness.Definit
 }
 
 // providerScopeMaterializer adapts provider.Materializer to the session
-// ProviderFiles interface without changing the provider package's legacy
+// ProviderFiles interface without changing the provider package's
 // Materialize signature.
 type providerScopeMaterializer struct {
 	m *provider.Materializer
@@ -63,7 +64,7 @@ func (s *Service) resolveProvider(ctx context.Context, harnessID, providerID str
 	return cfg, plan, nil
 }
 
-func (s *Service) prepareEnv(def harness.Definition, rec record, spec provider.LaunchSpec) ([]string, error) {
+func (s *Service) prepareEnv(def harness.Definition, rec hostdata.Session, spec provider.LaunchSpec) ([]string, error) {
 	env := s.composeEnv(spec)
 	if def.SessionDirEnv == "" {
 		return env, nil

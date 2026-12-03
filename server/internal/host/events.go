@@ -2,9 +2,11 @@ package host
 
 import (
 	"context"
+	"sync"
 
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
+	"github.com/icodehq/icode-workbench/server/internal/workspace"
 )
 
 func (a *Agent) startSubscription(streamID string) error {
@@ -14,23 +16,56 @@ func (a *Agent) startSubscription(streamID string) error {
 		return protocol.Errorf(protocol.ErrInvalidRequest, "subscription already exists")
 	}
 	a.mu.Unlock()
-	subscription, err := a.backend.Subscribe(256)
+	sessionSub, err := a.backend.SubscribeSessions(256)
 	if err != nil {
-		return protocol.Errorf(protocol.ErrInternal, "session subscription is unavailable")
+		return protocol.Errorf(protocol.ErrInternal, "host events are unavailable")
+	}
+	if sessionSub == nil {
+		return protocol.Errorf(protocol.ErrInternal, "host events are unavailable")
+	}
+	workspaceSub, err := a.backend.SubscribeWorkspace(256)
+	if err != nil {
+		sessionSub.Close()
+		return protocol.Errorf(protocol.ErrInternal, "host events are unavailable")
+	}
+	conn := a.currentConn()
+	if conn == nil {
+		sessionSub.Close()
+		if workspaceSub != nil {
+			workspaceSub.Close()
+		}
+		return protocol.Errorf(protocol.ErrAPIOffline, "control connection is unavailable")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.addSubscription(streamID, cancel)
-	go a.runSessionEvents(ctx, streamID, subscription)
+	go a.runHostEvents(ctx, conn, streamID, sessionSub, workspaceSub)
 	return nil
 }
 
-func (a *Agent) runSessionEvents(ctx context.Context, streamID string, subscription *session.Subscription) {
-	defer subscription.Close()
+func (a *Agent) runHostEvents(ctx context.Context, conn *protocol.Conn, streamID string,
+	sessionSub *session.Subscription, workspaceSub *workspace.Subscription) {
 	defer a.removeSubscription(streamID)
-	conn := a.currentConn()
-	if conn == nil {
-		return
+	defer sessionSub.Close()
+	if workspaceSub != nil {
+		defer workspaceSub.Close()
 	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.runSessionEvents(ctx, conn, streamID, sessionSub)
+	}()
+	if workspaceSub != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.runWorkspaceEvents(ctx, conn, streamID, workspaceSub)
+		}()
+	}
+	wg.Wait()
+}
+
+func (a *Agent) runSessionEvents(ctx context.Context, conn *protocol.Conn, streamID string, subscription *session.Subscription) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -49,35 +84,68 @@ func (a *Agent) runSessionEvents(ctx context.Context, streamID string, subscript
 func (a *Agent) forwardSessionEvent(ctx context.Context, conn *protocol.Conn, streamID string, event session.Event) error {
 	switch event.Kind {
 	case session.EventRemoved:
-		return conn.SendStream(ctx, streamID, protocol.StreamSessionRemoved,
-			protocol.SessionRemovedEvent{SessionID: event.SessionID})
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventSessionRemoved, RemovedID: event.SessionID})
 	case session.EventLagged:
-		if err := conn.SendStream(ctx, streamID, protocol.StreamSessionLagged,
-			protocol.SessionLaggedEvent{Dropped: event.Dropped}); err != nil {
-			return err
-		}
-		sessions, err := a.backend.List(ctx)
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventLagged, Dropped: event.Dropped})
+	case session.EventStateChanged, session.EventActivityChanged:
+		snapshot, err := a.backend.Get(ctx, event.SessionID)
 		if err != nil {
 			return nil
 		}
-		for _, snapshot := range sessions {
-			if err := conn.SendStream(ctx, streamID, protocol.StreamSessionState, toWireSnapshot(snapshot)); err != nil {
-				return err
+		wire := toWireSession(snapshot)
+		kind := protocol.HostEventSessionChanged
+		if event.Kind == session.EventActivityChanged {
+			kind = protocol.HostEventSessionActivity
+		}
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: kind, Session: &wire})
+	default:
+		return nil
+	}
+}
+
+func (a *Agent) runWorkspaceEvents(ctx context.Context, conn *protocol.Conn, streamID string, subscription *workspace.Subscription) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event, ok := <-subscription.Events:
+			if !ok {
+				return
+			}
+			if err := a.forwardWorkspaceEvent(ctx, conn, streamID, event); err != nil {
+				return
 			}
 		}
-		return nil
-	case session.EventStateChanged:
-		snapshot, err := a.backend.Get(ctx, event.SessionID)
+	}
+}
+
+func (a *Agent) forwardWorkspaceEvent(ctx context.Context, conn *protocol.Conn, streamID string, event workspace.Event) error {
+	switch event.Kind {
+	case workspace.EventLagged:
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventLagged, Dropped: event.Dropped})
+	case workspace.EventRepoChanged:
+		repo, err := a.backend.Repository(ctx, event.RepoID)
 		if err != nil {
 			return nil
 		}
-		return conn.SendStream(ctx, streamID, protocol.StreamSessionState, toWireSnapshot(snapshot))
-	case session.EventActivityChanged:
-		snapshot, err := a.backend.Get(ctx, event.SessionID)
+		wire := toWireRepo(repo)
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventRepoChanged, Repo: &wire})
+	case workspace.EventWorktreeChanged:
+		worktree, err := a.backend.Worktree(ctx, event.WorktreeID)
 		if err != nil {
 			return nil
 		}
-		return conn.SendStream(ctx, streamID, protocol.StreamSessionActivity, toWireSnapshot(snapshot))
+		wire := toWireWorktree(worktree)
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventWorktreeChanged, Worktree: &wire})
+	case workspace.EventWorktreeRemoved:
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventWorktreeRemoved, RemovedID: event.RemovedID})
 	default:
 		return nil
 	}

@@ -49,7 +49,9 @@ func parseWorktreeList(output string) []WorktreeInfo {
 		case line == "detached":
 			current.Detached = true
 		case line == "locked":
-			current.Locked = ""
+			// Keep Locked non-empty even when Git omits a reason, so callers
+			// can distinguish a locked worktree from an unlocked one.
+			current.Locked = "locked"
 		case strings.HasPrefix(line, "locked "):
 			current.Locked = line[len("locked "):]
 		case line == "prunable":

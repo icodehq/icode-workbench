@@ -37,18 +37,26 @@ binaries on the same machine.
   OSC 7501/title observation from ptyx, loopback hook/plugin ingress, the
   app-owned Claude settings overlay, and the app-owned OpenCode TUI status
   plugin.
-- `internal/session` — the composition root for durable sessions: managed
-  worktree creation through gitx, provider/activity/ptyx launch composition,
-  SQLite persistence, restart reconciliation, lifecycle operations, terminal
-  attach, and event fan-out.
+- `internal/hostdata` — the host-local SQLite schema and typed stores for
+  repositories, worktrees, and sessions. It owns transactions, state CAS, and
+  cross-aggregate rules such as “a session requires a ready worktree” and “a
+  worktree with sessions cannot be removed”.
+- `internal/workspace` — repositories, branches, and worktrees: primary
+  checkout registration, managed worktree create/remove, availability and lock
+  inspection, and startup reconcile. It uses gitx and hostdata but never
+  imports session.
+- `internal/session` — the agent runtime: harness/provider/activity/ptyx launch
+  composition, durable session state, restart reconciliation, lifecycle
+  operations, terminal attach, and event fan-out. It uses a narrow
+  `WorktreeResolver` and never performs Git operations.
 - `internal/protocol` — the host control wire: JSON-RPC 2.0 envelopes, DTOs,
   bounded WebSocket client/server, streams, heartbeats, and reconnect
   primitives. It does not import runtime packages.
 - `internal/api` — `icode-api`: enrollment, host registry and grants, encrypted
   provider storage, client HTTP/WebSocket routes, and host-scoped forwarding.
-- `internal/host` — `icodelet`: identity/enrollment, session service assembly,
-  RPC handlers, terminal bridge, session subscriptions, and the remote provider
-  resolver.
+- `internal/host` — `icodelet`: identity/enrollment, hostdata/workspace/session
+  assembly, RPC handlers, terminal bridge, host event subscriptions, and the
+  remote provider resolver.
 - `internal/lockfile` — small cross-platform process lock used by both servers.
 - `cmd/icode-api`, `cmd/icodelet` — the two server binaries.
 
@@ -63,8 +71,9 @@ binaries on the same machine.
   network operations are long-running and stream progress.
 - Network operations reuse the host's configured Git credential helper / SSH
   agent. Credential and SSH key management is intentionally not part of gitx.
-- Product policy (session baselines, merge records, managed worktree paths,
-  worktree health state machines) belongs above gitx, in `icodelet` services.
+- Product policy (repository registration, primary checkout semantics, managed
+  worktree paths, worktree health state machines, session-to-worktree rules)
+  belongs above gitx, in `workspace`, `hostdata`, and `session`.
 
 ## ptyx
 
@@ -190,19 +199,59 @@ binaries on the same machine.
   settles to idle without a completed turn or unread attention. A failed
   compaction still reports failed.
 
+## hostdata
+
+- One `host.db` per host, schema version 1, `modernc.org/sqlite` and CGO-free.
+  Tables are `repositories`, `worktrees`, and `sessions`; there is no
+  `sessions.db` compatibility layer.
+- The primary checkout is a `worktrees` row with `kind=primary`; a repository
+  may have at most one. Managed worktrees are `kind=managed`. A worktree owns
+  its branch; a session stores only `worktree_id`, never repo/worktree paths.
+- Writes are serialized by one SQLite connection and exposed as typed stores
+  plus `WithTx`; `*sql.DB` is never exposed. Cross-aggregate rules run inside
+  transactions: session creation requires a `ready` worktree, and worktree
+  removal counts sessions before CASing to `removing`.
+- `sessions.worktree_id` uses `ON DELETE RESTRICT`, so a worktree cannot be
+  removed while sessions exist even if a caller bypasses the helper.
+- Paths are stored for display and a normalized `path_key` is used only for
+  uniqueness (absolute, symlink-resolved when possible, lowercase on Windows).
+  `user_version` newer than the binary is rejected.
+
+## workspace
+
+- `AddRepository` registers an existing non-bare primary checkout, rejects
+  linked worktrees, unborn repositories, and bare repositories, and records the
+  primary row and default branch atomically. It never mutates Git.
+- `AddWorktree` creates a managed checkout on a new branch from the repository
+  default branch (or an explicit base ref), inserts a `creating` row, creates
+  the Git worktree, verifies registration/HEAD, then CASes to `ready`.
+- `RemoveWorktree` refuses the primary checkout and worktrees with sessions,
+  restores state if Git removal fails, and handles missing paths by pruning.
+  Branch deletion is opt-in and only performed when the checkout HEAD still
+  matches the stored branch.
+- `Reconcile` runs at host startup: missing paths become `missing`, detached or
+  wrong-branch checkouts become `inconsistent`, interrupted `creating`/
+  `removing` rows are repaired or dropped, and unmanaged Git worktrees only
+  produce warnings (never adopted or pruned).
+- `ResolveForSession` is the narrow resolver injected into session. It requires
+  a ready row, a managed path for managed rows, and a checkout whose HEAD branch
+  matches the stored branch.
+
 ## session
 
-- A session is durable identity; an incarnation is one PTY launch. Persisted
-  `starting`/`live` is never authoritative after a host restart: active rows
-  become `unavailable`, no orphan process is adopted, and the managed worktree
-  survives for explicit Resume/Restart/Remove.
-- Create preflights the repository, harness, provider, base commit, branch, and
-  managed path; inserts a `starting` intent row; creates the worktree through
-  gitx; materializes provider files; prepares activity; spawns ptyx; then CASes
-  the row to `live`. No DB transaction spans Git, PTY, provider, or activity.
-- SQLite (`modernc.org/sqlite`, CGO-free) stores only session identity,
-  worktree metadata, observation, and the resume token. Provider configs,
-  launch env, and keys are never persisted.
+- A session is durable identity attached to a worktree; an incarnation is one
+  PTY launch. Persisted `starting`/`live` is never authoritative after a host
+  restart: active rows become `unavailable`, no orphan process is adopted, and
+  the worktree survives for explicit Resume/Restart/Remove.
+- Create asks the injected `WorktreeResolver` for a ready checkout, detects the
+  harness, resolves the provider, inserts a `starting` row through
+  `CreateSessionIfWorktreeReady`, materializes provider files, prepares
+  activity, spawns ptyx in the worktree path, then CASes the row to `live`. No
+  DB transaction spans Git, PTY, provider, or activity; session itself never
+  creates or removes worktrees.
+- The session table stores only worktree ID, title, harness, provider ID,
+  lifecycle state, incarnation, observation, and resume token. Provider
+  configs, launch env, and keys are never persisted.
 - Provider files are materialized per incarnation and cleaned up on exit,
   failure, relaunch, and Remove. `AgentSessionRoot` holds stable per-session
   harness conversation directories; Pi receives `--session-id` on Create,
@@ -212,11 +261,9 @@ binaries on the same machine.
   exit 0/requested stop is `exited`, while nonzero/read-error/kill-timeout is
   `failed`. Resume requires a stored token and token-based resume args (Claude
   and Pi in practice); Restart deliberately starts a fresh conversation.
-- Remove is destructive by design: it refuses live sessions, force-removes the
-  managed worktree even when dirty or unmerged, reports advisory discarded
-  counts, and optionally force-deletes the session branch. It still refuses
-  path/branch ownership mismatches, unregistered checkouts, and locked
-  worktrees.
+- Remove deletes only the session row and its runtime artifacts. It refuses
+  live sessions and leaves the worktree, branch, files, and Git state untouched;
+  worktree deletion is a separate workspace operation.
 - Terminal attachment hides ptyx types, carries the incarnation, and rejects
   stale writes/resizes. Activity transitions are de-multiplexed off the
   activity callback and fanned out through bounded subscriptions with lag
@@ -224,13 +271,16 @@ binaries on the same machine.
 
 ## protocol
 
-- One outbound WSS per host, JSON-RPC 2.0 envelopes with direction-prefixed IDs,
-  bounded frames (8 MiB), bounded control params (1 MiB), and base64 terminal
-  data. Both sides can issue requests; read loops dispatch responses and
-  requests concurrently so nested `provider.resolve` cannot deadlock.
-- Streams carry terminal snapshots/data and session events through
-  `stream.event` notifications. Slow consumers receive a lag notice; terminal
-  snapshots are chunked to stay inside the frame budget.
+- Version 2 (`icode-host.v2`). One outbound WSS per host, JSON-RPC 2.0
+  envelopes with direction-prefixed IDs, bounded frames (8 MiB), bounded
+  control params (1 MiB), and base64 terminal data. Both sides can issue
+  requests; read loops dispatch responses and requests concurrently so nested
+  `provider.resolve` cannot deadlock.
+- Streams carry terminal snapshots/data and host events through `stream.event`
+  notifications. Host events are `repo.changed`, `worktree.changed`,
+  `worktree.removed`, `session.changed`, `session.activity`,
+  `session.removed`, and `lagged`; slow consumers can resync with
+  `host.overview`.
 - A single writer goroutine per connection drains a bounded queue. Control
   responses are never dropped; terminal data may be lagged. Handler execution
   uses a bounded worker pool and returns `host_busy`/`api_busy` instead of
@@ -243,7 +293,7 @@ binaries on the same machine.
 
 - `icode-api` owns host enrollment and the host registry, provider configuration
   and encrypted keys, ws tickets, and host-scoped forwarding. It never stores
-  session records or session IDs.
+  repositories, worktrees, sessions, or session IDs.
 - Enrollment tokens are one-time, expire (default 10 minutes), and are stored
   only as hashes. Host tokens are hashed too; a new connection for the same host
   supersedes the old one. Revocation closes the live connection.
@@ -251,8 +301,10 @@ binaries on the same machine.
   model, auth style, key). Only ID, harness, name, and timestamps are plaintext.
   A `key_check` in `meta` detects a missing or wrong master key at startup.
   Metadata APIs never return keys or ciphertext.
-- Session routes live under `/v1/hosts/{hostId}/...`; there is no scheduler,
-  default host, or cross-host session listing. Host offline returns 503
+- Routes live under `/v1/hosts/{hostId}`: `overview`, `repos`, `worktrees`,
+  `branches`, `sessions`, and `harnesses`. `GET /overview` returns the
+  Repo → Worktree → Session tree in one host call. There is no scheduler,
+  default host, or central session copy; host offline returns 503
   `host_offline` and never stale session data.
 - Provider resolution is host-initiated and granted per in-flight
   create/probe/resume (5-minute, connection-scoped, rate-limited). Resume and
@@ -260,14 +312,19 @@ binaries on the same machine.
   stored centrally.
 - WebSocket clients use one-use 30-second tickets (`POST /v1/ws-tickets`) so
   browsers can connect without setting an Authorization header. HTTP uses the
-  admin bearer token. v1 is single-writer: a process lock prevents two API
+  admin bearer token. The API is single-writer: a process lock prevents two API
   instances against one data directory.
 
 ## host
 
-- `icodelet` owns `host.json` (0600), the session SQLite database, worktrees,
-  PTYs, activity ingress, and provider materialization. It connects outbound to
-  the API and never exposes a public inbound port.
+- `icodelet` owns `host.json` (0600), `host.db`, worktrees, PTYs, activity
+  ingress, and provider materialization. It opens hostdata, constructs
+  workspace and session as siblings, injects workspace as session's
+  `WorktreeResolver`, and closes the store last. It connects outbound to the
+  API and never exposes a public inbound port.
+- Startup migrates `host.db`, reconciles worktrees against Git/filesystem
+  state, recovers active sessions to `unavailable`, sweeps disposable provider
+  files, starts activity ingress, then connects to the API.
 - `host.json` and the data directory are validated for symlinks and loose Unix
   permissions. A process lock prevents two agents from sharing a data directory.
 - Provider configuration is resolved over the control connection for each
@@ -302,13 +359,14 @@ and a loopback address.
 ## Requirements
 
 Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
-`execx`, `gitx`, `harness`, `provider`, `activity`, and `protocol` are
-stdlib-only (`harness` depends on `execx`; provider and activity have no
-internal dependencies; protocol has no runtime dependencies). `ptyx` uses
-go-pty behind its adapter files, `fsx` uses fsnotify behind `watch_native.go`
-(polling is built in), `session` uses modernc's CGO-free SQLite driver, `api`
-uses modernc SQLite plus `github.com/coder/websocket`, and `host` uses the
-same websocket package plus `session`.
+`execx`, `gitx`, `harness`, `provider`, `activity`, `hostdata`, `workspace`,
+`session`, and `protocol` are stdlib-only plus their declared internal and
+SQLite dependencies (`hostdata` uses modernc's CGO-free SQLite driver;
+`workspace` depends on `hostdata` + `gitx`; `session` depends on `hostdata`,
+`harness`, `provider`, `activity`, and `ptyx`; `host` composes workspace and
+session). `ptyx` uses go-pty behind its adapter files, `fsx` uses fsnotify
+behind `watch_native.go` (polling is built in), `api` uses modernc SQLite plus
+`github.com/coder/websocket`, and `host` uses the same websocket package.
 
 ## Commands
 

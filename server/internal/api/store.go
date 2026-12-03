@@ -241,6 +241,11 @@ func (s *store) revokeHost(ctx context.Context, id string, now int64) error {
 	return err
 }
 
+func (s *store) updateHostName(ctx context.Context, id, name string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE hosts SET name = ? WHERE id = ?`, name, id)
+	return err
+}
+
 func (s *store) insertEnrollmentToken(ctx context.Context, token EnrollmentToken) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO enrollment_tokens
 (id, token_hash, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,

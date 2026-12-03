@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/icodehq/icode-workbench/server/internal/gitx"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
 
@@ -17,27 +17,31 @@ func (s *Service) Get(ctx context.Context, id string) (Snapshot, error) {
 	if ctx == nil {
 		return Snapshot{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
-	st, err := s.mustStore()
+	rec, err := s.get(ctx, id)
 	if err != nil {
-		return Snapshot{}, err
-	}
-	rec, err := st.get(ctx, id)
-	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
 		return Snapshot{}, err
 	}
 	return s.snapshot(rec), nil
 }
 
-// List returns all session snapshots ordered by ID.
-func (s *Service) List(ctx context.Context) ([]Snapshot, error) {
+// List returns sessions, optionally filtered to one worktree.
+func (s *Service) List(ctx context.Context, worktreeID string) ([]Snapshot, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
-	st, err := s.mustStore()
+	store, err := s.mustStore()
 	if err != nil {
 		return nil, err
 	}
-	records, err := st.list(ctx)
+	var records []hostdata.Session
+	if worktreeID == "" {
+		records, err = store.Sessions().ListAll(ctx)
+	} else {
+		records, err = store.Sessions().ListByWorktree(ctx, worktreeID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +52,34 @@ func (s *Service) List(ctx context.Context) ([]Snapshot, error) {
 	return out, nil
 }
 
+// Update changes a session's title.
+func (s *Service) Update(ctx context.Context, id, title string) (Snapshot, error) {
+	if ctx == nil {
+		return Snapshot{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return Snapshot{}, fmt.Errorf("%w: title is required", ErrInvalidRequest)
+	}
+	title = truncateTitle(title)
+	store, err := s.mustStore()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := store.Sessions().UpdateTitle(ctx, id, title, s.now()); err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	rec, err := store.Sessions().Get(ctx, id)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	s.publishState(rec)
+	return s.snapshot(rec), nil
+}
+
 // Stop terminates a live PTY while retaining its exited snapshot.
 func (s *Service) Stop(ctx context.Context, id string) (Snapshot, error) {
 	if ctx == nil {
@@ -56,12 +88,11 @@ func (s *Service) Stop(ctx context.Context, id string) (Snapshot, error) {
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
-	st, err := s.mustStore()
+	rec, err := s.get(ctx, id)
 	if err != nil {
-		return Snapshot{}, err
-	}
-	rec, err := st.get(ctx, id)
-	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
 		return Snapshot{}, err
 	}
 	if rec.State.Terminal() {
@@ -81,7 +112,11 @@ func (s *Service) Stop(ctx context.Context, id string) (Snapshot, error) {
 	termErr := rt.pty.Terminate()
 	status, _ := rt.pty.ExitStatus()
 	s.finalizeExit(id, rec.IncarnationID, status)
-	updated, getErr := st.get(ctx, id)
+	store, storeErr := s.mustStore()
+	if storeErr != nil {
+		return Snapshot{}, storeErr
+	}
+	updated, getErr := store.Sessions().Get(ctx, id)
 	if getErr != nil {
 		return Snapshot{}, getErr
 	}
@@ -105,12 +140,11 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
-	st, err := s.mustStore()
+	rec, err := s.get(ctx, id)
 	if err != nil {
-		return LaunchResult{}, err
-	}
-	rec, err := st.get(ctx, id)
-	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return LaunchResult{}, ErrSessionNotFound
+		}
 		return LaunchResult{}, err
 	}
 	if rec.State.Active() {
@@ -119,7 +153,8 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	if rt := s.runtimeFor(id); rt != nil && rt.pty != nil && rt.pty.State() == ptyx.StateRunning {
 		return LaunchResult{}, ErrStopIncomplete
 	}
-	if _, err := s.validateExistingWorktree(ctx, rec); err != nil {
+	target, err := s.resolveWorktree(ctx, rec)
+	if err != nil {
 		return LaunchResult{}, err
 	}
 	def, detection, err := s.detect(ctx, rec.Harness)
@@ -157,7 +192,11 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 		return LaunchResult{}, err
 	}
 	oldIncarnation := rec.IncarnationID
-	ok, err := st.markStartingWithToken(ctx, rec.ID, incarnationID, token, s.nowMillis())
+	store, err := s.mustStore()
+	if err != nil {
+		return LaunchResult{}, err
+	}
+	ok, err := store.Sessions().MarkStarting(ctx, rec.ID, incarnationID, token, s.now())
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -178,60 +217,37 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 		s.setRuntime(id, nil)
 	}
 	cols, rows := defaultDimensions(0, 0)
-	return s.launch(ctx, rec, def, detection, providerCfg, providerPlan, extra, cols, rows)
+	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, extra, cols, rows)
 }
 
-func (s *Service) validateExistingWorktree(ctx context.Context, rec record) (*gitx.Repository, error) {
-	if err := managedPath(s.opts.WorktreeRoot, rec.WorktreePath); err != nil {
-		return nil, err
+func (s *Service) resolveWorktree(ctx context.Context, rec hostdata.Session) (WorktreeTarget, error) {
+	if s.opts.Worktrees == nil {
+		return WorktreeTarget{}, fmt.Errorf("%w: worktree resolver is unavailable", ErrInvalidRequest)
 	}
-	if !samePath(rec.WorktreePath, managedWorktreePath(s.opts.WorktreeRoot, rec.RepoID, rec.WorktreeID)) {
-		return nil, fmt.Errorf("%w: stored path is not the managed session path", ErrWorktreeInconsistent)
-	}
-	if info, err := os.Stat(rec.WorktreePath); err != nil || !info.IsDir() {
-		if err == nil {
-			err = errors.New("not a directory")
-		}
-		return nil, fmt.Errorf("%w: %v", ErrWorktreeInconsistent, err)
-	}
-	repo, err := s.git.OpenRepository(ctx, rec.RepoPath)
+	target, err := s.opts.Worktrees.ResolveForSession(ctx, rec.WorktreeID)
 	if err != nil {
-		return nil, err
+		return WorktreeTarget{}, err
 	}
-	info, err := worktreeInfo(ctx, repo, rec.WorktreePath)
-	if err != nil {
-		return nil, err
+	if target.ID != rec.WorktreeID || target.Path == "" {
+		return WorktreeTarget{}, fmt.Errorf("%w: resolver returned a different worktree", ErrWorktreeInconsistent)
 	}
-	if info == nil {
-		return nil, fmt.Errorf("%w: worktree is not registered", ErrWorktreeInconsistent)
-	}
-	if info.Locked != "" {
-		return nil, fmt.Errorf("%w: %s", ErrWorktreeLocked, info.Locked)
-	}
-	head, err := worktreeHead(ctx, s.git, rec.WorktreePath)
-	if err != nil {
-		return nil, err
-	}
-	if rec.Branch != branchForSession(rec.ID) || head != rec.Branch {
-		return nil, fmt.Errorf("%w: worktree branch is %q, want %q", ErrWorktreeInconsistent, head, rec.Branch)
-	}
-	return repo, nil
+	return target, nil
 }
 
-// Remove force-deletes the managed worktree and then the session row.
-func (s *Service) Remove(ctx context.Context, id string, opts RemoveOptions) (RemoveResult, error) {
+// Remove deletes a terminal session and its runtime artifacts. It never
+// touches the worktree or branch.
+func (s *Service) Remove(ctx context.Context, id string) (RemoveResult, error) {
 	if ctx == nil {
 		return RemoveResult{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
-	st, err := s.mustStore()
+	rec, err := s.get(ctx, id)
 	if err != nil {
-		return RemoveResult{}, err
-	}
-	rec, err := st.get(ctx, id)
-	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return RemoveResult{}, ErrSessionNotFound
+		}
 		return RemoveResult{}, err
 	}
 	if rec.State.Active() {
@@ -243,59 +259,6 @@ func (s *Service) Remove(ctx context.Context, id string, opts RemoveOptions) (Re
 	if rec.Error != nil && rec.Error.Code == "kill_timeout" {
 		return RemoveResult{}, ErrStopIncomplete
 	}
-	if rec.Branch != branchForSession(rec.ID) {
-		return RemoveResult{}, fmt.Errorf("%w: branch is not the session branch", ErrWorktreeInconsistent)
-	}
-	if err := managedPath(s.opts.WorktreeRoot, rec.WorktreePath); err != nil {
-		return RemoveResult{}, err
-	}
-	if !samePath(rec.WorktreePath, managedWorktreePath(s.opts.WorktreeRoot, rec.RepoID, rec.WorktreeID)) {
-		return RemoveResult{}, fmt.Errorf("%w: stored path is not the managed session path", ErrWorktreeInconsistent)
-	}
-	repo, err := s.git.OpenRepository(ctx, rec.RepoPath)
-	if err != nil {
-		return RemoveResult{}, err
-	}
-	result := RemoveResult{SessionID: rec.ID, DiscardedFilesExact: true, DiscardedCommitsExact: true}
-	if _, statErr := os.Lstat(rec.WorktreePath); statErr == nil {
-		head, headErr := worktreeHead(ctx, s.git, rec.WorktreePath)
-		if headErr != nil {
-			return RemoveResult{}, headErr
-		}
-		if head != rec.Branch {
-			return RemoveResult{}, fmt.Errorf("%w: worktree branch is %q, want %q", ErrWorktreeInconsistent, head, rec.Branch)
-		}
-		result.DiscardedFiles, result.DiscardedFilesExact = worktreeStatus(ctx, s.git, rec.WorktreePath)
-		if opts.DeleteBranch {
-			result.DiscardedCommits, result.DiscardedCommitsExact = unmergedCommits(ctx, repo, rec.Branch)
-		}
-		removed, err := forceRemoveWorktree(ctx, repo, s.opts.WorktreeRoot, rec)
-		if err != nil {
-			return RemoveResult{}, err
-		}
-		result.WorktreeRemoved = removed
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return RemoveResult{}, statErr
-	} else {
-		_ = repo.PruneWorktrees(ctx)
-		result.DiscardedFilesExact = true
-	}
-	if opts.DeleteBranch {
-		_, refErr := repo.ResolveRef(ctx, "refs/heads/"+rec.Branch)
-		if errors.Is(refErr, gitx.ErrRefNotFound) {
-			result.BranchDeleted = false
-		} else if refErr != nil {
-			result.BranchRetained = true
-			result.BranchDeleteError = sanitizeError(refErr)
-		} else if err := repo.DeleteBranch(ctx, rec.Branch, true); err != nil {
-			result.BranchRetained = true
-			result.BranchDeleteError = sanitizeError(err)
-		} else {
-			result.BranchDeleted = true
-		}
-	} else {
-		result.BranchRetained = true
-	}
 	if rt := s.runtimeFor(id); rt != nil {
 		s.closePrepared(rt)
 		if rt.pty != nil {
@@ -304,12 +267,19 @@ func (s *Service) Remove(ctx context.Context, id string, opts RemoveOptions) (Re
 		s.setRuntime(id, nil)
 	}
 	s.activity.Remove(id)
-	if err := st.delete(ctx, id); err != nil {
-		return result, err
+	store, err := s.mustStore()
+	if err != nil {
+		return RemoveResult{}, err
+	}
+	if err := store.Sessions().Delete(ctx, rec.ID); err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return RemoveResult{}, ErrSessionNotFound
+		}
+		return RemoveResult{}, err
 	}
 	s.removeAgentSessionDir(rec.ID)
-	s.publishRemoved(id)
-	return result, nil
+	s.publishRemoved(rec.ID)
+	return RemoveResult{SessionID: rec.ID}, nil
 }
 
 func (s *Service) removeAgentSessionDir(sessionID string) {
@@ -337,14 +307,14 @@ func (s *Service) finalizeExit(sessionID, incarnationID string, status ptyx.Exit
 	if shutdown {
 		return
 	}
-	st, err := s.mustStore()
+	store, err := s.mustStore()
 	if err != nil {
 		return
 	}
 	rt := s.runtimeFor(sessionID)
 	requested := status.Requested || s.stopWasRequested(rt)
 	state := StateExited
-	serr := (*SessionError)(nil)
+	var serr *SessionError
 	if status.Err != nil {
 		state = StateFailed
 		code := "exit_error"
@@ -363,14 +333,15 @@ func (s *Service) finalizeExit(sessionID, incarnationID string, status ptyx.Exit
 		value := status.Code
 		code = &value
 	}
-	ok, err := st.markTerminal(context.Background(), sessionID, incarnationID, state, code, requested, serr, s.nowMillis())
+	ok, err := store.Sessions().MarkTerminal(context.Background(), sessionID, incarnationID,
+		state, code, requested, serr, s.now())
 	if err != nil || !ok {
 		return
 	}
 	if rt != nil && rt.incarnationID == incarnationID {
 		s.closePrepared(rt)
 	}
-	updated, err := st.get(context.Background(), sessionID)
+	updated, err := store.Sessions().Get(context.Background(), sessionID)
 	if err != nil {
 		return
 	}

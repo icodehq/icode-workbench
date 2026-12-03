@@ -45,8 +45,8 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	defer hc.UnregisterStream(streamID)
 
 	callCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	err = hc.Call(callCtx, protocol.MethodSessionSubscribe,
-		protocol.SessionSubscribeParams{StreamID: streamID}, nil)
+	err = hc.Call(callCtx, protocol.MethodHostSubscribe,
+		protocol.HostSubscribeParams{StreamID: streamID}, nil)
 	cancel()
 	if err != nil {
 		_, code, message := mapAPIError(err)

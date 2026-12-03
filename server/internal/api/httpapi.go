@@ -23,7 +23,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/host/connect", s.handleHostConnect)
 	s.mux.HandleFunc("GET /v1/hosts", s.admin(s.handleHosts))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}", s.admin(s.handleHost))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}", s.admin(s.handleHostPatch))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}", s.admin(s.handleHostRevoke))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/overview", s.admin(s.handleOverview))
 	s.mux.HandleFunc("GET /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokens))
 	s.mux.HandleFunc("POST /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokenCreate))
 	s.mux.HandleFunc("DELETE /v1/enrollment-tokens/{id}", s.admin(s.handleEnrollmentTokenDelete))
@@ -35,13 +37,26 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/providers/{id}", s.admin(s.handleProviderDelete))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/providers/{providerId}/probe", s.admin(s.handleProviderProbe))
 
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos", s.admin(s.handleRepos))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos", s.admin(s.handleRepoCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}", s.admin(s.handleRepoGet))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/repos/{repoId}", s.admin(s.handleRepoUpdate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/branches", s.admin(s.handleBranches))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.admin(s.handleWorktrees))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.admin(s.handleWorktreeCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}", s.admin(s.handleWorktreeGet))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/removalPreview", s.admin(s.handleWorktreePreview))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}", s.admin(s.handleWorktreeRemove))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions", s.admin(s.handleSessionCreate))
+
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.admin(s.handleSessions))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions", s.admin(s.handleSessionCreate))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionGet))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionUpdate))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.admin(s.handleSessionStop))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.admin(s.handleSessionResume))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.admin(s.handleSessionRestart))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionRemove))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/harnesses", s.admin(s.handleHarnesses))
 
 	s.mux.HandleFunc("POST /v1/ws-tickets", s.admin(s.handleWSTicket))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/events", s.handleEventsWS)
@@ -84,6 +99,22 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleHost(w http.ResponseWriter, r *http.Request) {
 	host, err := s.hosts.Get(r.Context(), r.PathValue("hostId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"host": host})
+}
+
+func (s *Server) handleHostPatch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	host, err := s.hosts.UpdateName(r.Context(), r.PathValue("hostId"), body.Name)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return
@@ -225,13 +256,192 @@ func (s *Server) hostConn(w http.ResponseWriter, r *http.Request) (*HostConn, bo
 	return conn, true
 }
 
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.WorkspaceOverview
+	if err := s.callHost(r.Context(), conn, protocol.MethodHostOverview, nil, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.RepoListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoList, nil, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleRepoCreate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.RepoAddParams
+	if err := decodeJSON(r, &params); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	var result protocol.RepoSnapshot
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoAdd, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repo": result})
+}
+
+func (s *Server) handleRepoGet(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.RepoSnapshot
+	params := protocol.RepoIDParams{RepoID: r.PathValue("repoId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoGet, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repo": result})
+}
+
+func (s *Server) handleRepoUpdate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	var result protocol.RepoSnapshot
+	params := protocol.RepoUpdateParams{RepoID: r.PathValue("repoId"), Name: body.Name}
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoUpdate, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repo": result})
+}
+
+func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.BranchListParams{RepoID: r.PathValue("repoId")}
+	var result protocol.BranchListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodBranchList, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleWorktrees(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.WorktreeListParams{RepoID: r.PathValue("repoId")}
+	var result protocol.WorktreeListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodWorktreeList, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleWorktreeCreate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Branch  string `json:"branch"`
+		BaseRef string `json:"baseRef"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+			return
+		}
+	}
+	params := protocol.WorktreeAddParams{
+		RepoID: r.PathValue("repoId"), Branch: body.Branch, BaseRef: body.BaseRef,
+	}
+	var result protocol.WorktreeSnapshot
+	if err := s.callHost(r.Context(), conn, protocol.MethodWorktreeAdd, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worktree": result})
+}
+
+func (s *Server) handleWorktreeGet(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.WorktreeSnapshot
+	params := protocol.WorktreeIDParams{WorktreeID: r.PathValue("worktreeId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodWorktreeGet, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worktree": result})
+}
+
+func (s *Server) handleWorktreePreview(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.WorktreeRemovalPreview
+	params := protocol.WorktreeIDParams{WorktreeID: r.PathValue("worktreeId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodWorktreePreviewRemoval, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	deleteBranch, _ := strconv.ParseBool(r.URL.Query().Get("deleteBranch"))
+	params := protocol.WorktreeRemoveParams{
+		WorktreeID: r.PathValue("worktreeId"), DeleteBranch: deleteBranch,
+	}
+	var result protocol.RemoveWorktreeResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodWorktreeRemove, params, &result, 180*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
 		return
 	}
+	params := protocol.SessionListParams{WorktreeID: r.URL.Query().Get("worktreeId")}
 	var result protocol.SessionListResult
-	if err := s.callHost(r.Context(), conn, protocol.MethodSessionList, nil, &result, 10*time.Second); err != nil {
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionList, params, &result, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
@@ -248,6 +458,7 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
+	params.WorktreeID = r.PathValue("worktreeId")
 	cfg, err := s.providers.Get(r.Context(), params.ProviderID)
 	if err != nil {
 		writeMappedError(w, r, err)
@@ -258,7 +469,7 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.Grant(params.ProviderID)
-	var result protocol.LaunchResult
+	var result protocol.SessionLaunchResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodSessionCreate, params, &result, 180*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
@@ -273,7 +484,28 @@ func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
 	}
 	var snapshot protocol.SessionSnapshot
 	params := protocol.SessionIDParams{SessionID: r.PathValue("sessionId")}
-	if err := s.callHost(r.Context(), conn, protocol.MethodSessionGet, params, &snapshot, 10*time.Second); err != nil {
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionGet, params, &snapshot, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": snapshot})
+}
+
+func (s *Server) handleSessionUpdate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Title string `json:"title"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionUpdateParams{SessionID: r.PathValue("sessionId"), Title: body.Title}
+	var snapshot protocol.SessionSnapshot
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionUpdate, params, &snapshot, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
@@ -302,12 +534,12 @@ func (s *Server) relaunch(w http.ResponseWriter, r *http.Request, method string)
 	sessionID := r.PathValue("sessionId")
 	var snapshot protocol.SessionSnapshot
 	if err := s.callHost(r.Context(), conn, protocol.MethodSessionGet,
-		protocol.SessionIDParams{SessionID: sessionID}, &snapshot, 10*time.Second); err != nil {
+		protocol.SessionIDParams{SessionID: sessionID}, &snapshot, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
 	conn.Grant(snapshot.ProviderID)
-	var result protocol.LaunchResult
+	var result protocol.SessionLaunchResult
 	if err := s.callHost(r.Context(), conn, method, protocol.SessionIDParams{SessionID: sessionID}, &result, 180*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
@@ -328,14 +560,26 @@ func (s *Server) handleSessionRemove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	deleteBranch, _ := strconv.ParseBool(r.URL.Query().Get("deleteBranch"))
-	params := protocol.SessionRemoveParams{SessionID: r.PathValue("sessionId"), DeleteBranch: deleteBranch}
-	var result protocol.RemoveResult
-	if err := s.callHost(r.Context(), conn, protocol.MethodSessionRemove, params, &result, 180*time.Second); err != nil {
+	params := protocol.SessionIDParams{SessionID: r.PathValue("sessionId")}
+	var result protocol.RemoveSessionResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionRemove, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
+func (s *Server) handleHarnesses(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.HarnessListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodHarnessList, nil, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleProviderProbe(w http.ResponseWriter, r *http.Request) {
@@ -467,15 +711,23 @@ func statusForCode(code string) int {
 		return http.StatusServiceUnavailable
 	case protocol.ErrRateLimited:
 		return http.StatusTooManyRequests
-	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound:
+	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
+		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound:
 		return http.StatusNotFound
 	case protocol.ErrSessionLive, protocol.ErrSessionStarting, protocol.ErrSessionNotLive,
-		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld:
+		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld,
+		protocol.ErrRepoExists, protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary,
+		protocol.ErrWorktreeLocked, protocol.ErrWorktreeNotReady, protocol.ErrWorktreeInconsistent,
+		protocol.ErrBranchExists:
 		return http.StatusConflict
-	case protocol.ErrProviderInvalid, protocol.ErrInvalidRequest, protocol.ErrUnsupportedVersion:
+	case protocol.ErrProviderInvalid, protocol.ErrInvalidRequest, protocol.ErrUnsupportedVersion,
+		protocol.ErrRepoEmpty, protocol.ErrRepoBare, protocol.ErrRepoDetached,
+		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound:
 		return http.StatusBadRequest
-	case protocol.ErrLaunchFailed:
+	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed:
 		return http.StatusUnprocessableEntity
+	case protocol.ErrRepoUnavailable:
+		return http.StatusServiceUnavailable
 	case protocol.ErrInternal:
 		return http.StatusInternalServerError
 	default:

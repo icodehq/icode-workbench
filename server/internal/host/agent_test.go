@@ -21,6 +21,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/api"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
+	"github.com/icodehq/icode-workbench/server/internal/workspace"
 )
 
 type fakeTerminal struct {
@@ -100,7 +101,41 @@ type fakeBackend struct {
 	created  session.CreateRequest
 }
 
-func (b *fakeBackend) List(context.Context) ([]session.Snapshot, error) {
+func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, error) {
+	return nil, nil
+}
+func (b *fakeBackend) Repository(context.Context, string) (workspace.Repository, error) {
+	return workspace.Repository{}, workspace.ErrRepoNotFound
+}
+func (b *fakeBackend) AddRepository(context.Context, workspace.AddRepositoryRequest) (workspace.Repository, error) {
+	return workspace.Repository{}, workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) UpdateRepository(context.Context, string, string) (workspace.Repository, error) {
+	return workspace.Repository{}, workspace.ErrRepoNotFound
+}
+func (b *fakeBackend) Branches(context.Context, string) ([]workspace.Branch, error) {
+	return nil, nil
+}
+func (b *fakeBackend) Worktrees(context.Context, string) ([]workspace.Worktree, error) {
+	return nil, nil
+}
+func (b *fakeBackend) Worktree(context.Context, string) (workspace.Worktree, error) {
+	return workspace.Worktree{}, workspace.ErrWorktreeNotFound
+}
+func (b *fakeBackend) AddWorktree(context.Context, workspace.AddWorktreeRequest) (workspace.Worktree, error) {
+	return workspace.Worktree{}, workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) PreviewRemoval(context.Context, string) (workspace.RemovalPreview, error) {
+	return workspace.RemovalPreview{}, workspace.ErrWorktreeNotFound
+}
+func (b *fakeBackend) RemoveWorktree(context.Context, string, bool) (workspace.RemoveWorktreeResult, error) {
+	return workspace.RemoveWorktreeResult{}, workspace.ErrWorktreeNotFound
+}
+func (b *fakeBackend) Harnesses(context.Context) ([]HarnessInfo, error) {
+	return nil, nil
+}
+
+func (b *fakeBackend) List(context.Context, string) ([]session.Snapshot, error) {
 	return []session.Snapshot{b.snapshot}, nil
 }
 func (b *fakeBackend) Get(context.Context, string) (session.Snapshot, error) {
@@ -111,6 +146,11 @@ func (b *fakeBackend) Create(_ context.Context, req session.CreateRequest) (sess
 	b.created = req
 	b.mu.Unlock()
 	return session.LaunchResult{Session: b.snapshot}, nil
+}
+func (b *fakeBackend) UpdateSession(_ context.Context, _ string, title string) (session.Snapshot, error) {
+	snapshot := b.snapshot
+	snapshot.Title = title
+	return snapshot, nil
 }
 func (b *fakeBackend) Stop(context.Context, string) (session.Snapshot, error) {
 	snapshot := b.snapshot
@@ -123,13 +163,16 @@ func (b *fakeBackend) Resume(context.Context, string) (session.LaunchResult, err
 func (b *fakeBackend) Restart(context.Context, string) (session.LaunchResult, error) {
 	return session.LaunchResult{Session: b.snapshot}, nil
 }
-func (b *fakeBackend) Remove(context.Context, string, session.RemoveOptions) (session.RemoveResult, error) {
-	return session.RemoveResult{SessionID: b.snapshot.ID, WorktreeRemoved: true}, nil
+func (b *fakeBackend) Remove(context.Context, string) (session.RemoveResult, error) {
+	return session.RemoveResult{SessionID: b.snapshot.ID}, nil
 }
 func (b *fakeBackend) Attach(context.Context, string, string) (TerminalAttachment, error) {
 	return b.terminal, nil
 }
-func (b *fakeBackend) Subscribe(int) (*session.Subscription, error) {
+func (b *fakeBackend) SubscribeSessions(int) (*session.Subscription, error) {
+	return nil, fmt.Errorf("not supported")
+}
+func (b *fakeBackend) SubscribeWorkspace(int) (*workspace.Subscription, error) {
 	return nil, fmt.Errorf("not supported")
 }
 
@@ -249,10 +292,9 @@ func TestAgentTerminalEndToEnd(t *testing.T) {
 	}
 	now := time.Now()
 	snapshot := session.Snapshot{
-		ID: "ses_test", RepoID: "repo_test", RepoPath: "/tmp/repo",
+		ID: "ses_test", WorktreeID: "wt_test", Title: "test",
 		ProviderID: providerResponse.Provider.ID, Harness: "claude",
-		Worktree: session.Worktree{ID: "wt_test", Path: "/tmp/worktree", Branch: "icode/ses_test", BaseOID: "abc"},
-		State:    session.StateLive, IncarnationID: "inc_test",
+		State: session.StateLive, IncarnationID: "inc_test",
 		CreatedAt: now, UpdatedAt: now,
 	}
 	terminal := newFakeTerminal()
@@ -271,8 +313,7 @@ func TestAgentTerminalEndToEnd(t *testing.T) {
 	go func() { runErr <- agent.Run(ctx) }()
 	waitOnline(t, server, identity.HostID)
 
-	status, body = adminPost(t, server, "/v1/hosts/"+identity.HostID+"/sessions", map[string]any{
-		"repositoryId": "repo_test", "repositoryPath": "/tmp/repo",
+	status, body = adminPost(t, server, "/v1/hosts/"+identity.HostID+"/worktrees/wt_test/sessions", map[string]any{
 		"harness": "claude", "providerId": providerResponse.Provider.ID,
 	})
 	if status != http.StatusOK {

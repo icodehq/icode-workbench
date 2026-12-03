@@ -6,58 +6,40 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 )
 
 // State is a session's durable lifecycle state.
-type State string
+type State = hostdata.SessionState
 
 const (
-	StateStarting    State = "starting"
-	StateLive        State = "live"
-	StateExited      State = "exited"
-	StateFailed      State = "failed"
-	StateUnavailable State = "unavailable"
+	StateStarting    State = hostdata.SessionStateStarting
+	StateLive        State = hostdata.SessionStateLive
+	StateExited      State = hostdata.SessionStateExited
+	StateFailed      State = hostdata.SessionStateFailed
+	StateUnavailable State = hostdata.SessionStateUnavailable
 )
 
-// Active reports whether a session may still own a live process.
-func (s State) Active() bool { return s == StateStarting || s == StateLive }
-
-// Terminal reports whether a session is in a non-active state.
-func (s State) Terminal() bool { return !s.Active() }
-
 // SessionError is a sanitized, durable or API-facing session error.
-type SessionError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
+type SessionError = hostdata.SessionError
 
-func (e *SessionError) Error() string {
-	if e == nil {
-		return ""
-	}
-	if e.Code == "" {
-		return e.Message
-	}
-	return e.Code + ": " + e.Message
-}
+// WorktreeTarget is the narrow reference the session runtime needs.
+type WorktreeTarget = hostdata.WorktreeTarget
 
-// Worktree is the managed checkout bound to one session.
-type Worktree struct {
-	ID      string `json:"id"`
-	Path    string `json:"path"`
-	Branch  string `json:"branch"`
-	BaseOID string `json:"baseOid"`
+// WorktreeResolver validates a worktree and returns its checkout path. It is
+// implemented by workspace and injected by the host.
+type WorktreeResolver interface {
+	ResolveForSession(ctx context.Context, worktreeID string) (WorktreeTarget, error)
 }
 
 // Snapshot is the API/UI view of a session.
 type Snapshot struct {
 	ID              string           `json:"id"`
-	RepoID          string           `json:"repoId"`
-	RepoPath        string           `json:"repoPath"`
-	ProviderID      string           `json:"providerId"`
+	WorktreeID      string           `json:"worktreeId"`
+	Title           string           `json:"title"`
 	Harness         string           `json:"harness"`
-	Worktree        Worktree         `json:"worktree"`
+	ProviderID      string           `json:"providerId"`
 	State           State            `json:"state"`
 	IncarnationID   string           `json:"incarnationId,omitempty"`
 	ExitCode        *int             `json:"exitCode"`
@@ -69,15 +51,14 @@ type Snapshot struct {
 	Activity        activity.Summary `json:"activity"`
 }
 
-// CreateRequest describes one new isolated session.
+// CreateRequest describes one session attached to an existing worktree.
 type CreateRequest struct {
-	RepositoryID   string
-	RepositoryPath string
-	Harness        string
-	ProviderID     string
-	StartFrom      string
-	Cols           uint16
-	Rows           uint16
+	WorktreeID string
+	Title      string
+	Harness    string
+	ProviderID string
+	Cols       uint16
+	Rows       uint16
 }
 
 // LaunchResult is returned by Create, Resume, and Restart.
@@ -86,25 +67,9 @@ type LaunchResult struct {
 	Warnings []string
 }
 
-// RemoveOptions controls the destructive session removal.
-type RemoveOptions struct {
-	// DeleteBranch force-deletes the session branch after the checkout is
-	// removed. The worktree itself is always force-removed.
-	DeleteBranch bool
-}
-
-// RemoveResult reports what was removed and what was discarded.
+// RemoveResult reports a removed session. The worktree is retained.
 type RemoveResult struct {
-	SessionID         string
-	WorktreeRemoved   bool
-	BranchDeleted     bool
-	BranchRetained    bool
-	BranchDeleteError *SessionError
-
-	DiscardedFiles        int
-	DiscardedFilesExact   bool
-	DiscardedCommits      int
-	DiscardedCommitsExact bool
+	SessionID string
 }
 
 // ProviderResolver resolves a runtime provider configuration by ID. The
@@ -134,14 +99,15 @@ type ProviderFiles interface {
 	Materialize(ctx context.Context, cfg provider.Config, plan *provider.Plan, scope string) (provider.Materialization, error)
 }
 
-// Options configures the session service.
+// Options configures the session service. Store and Worktrees are required;
+// the host opens both and closes Store after session.Close.
 type Options struct {
 	// DataDir is the app-owned session data directory. It must be absolute.
 	DataDir string
-	// DBPath defaults to <DataDir>/sessions.db.
-	DBPath string
-	// WorktreeRoot defaults to <DataDir>/worktrees.
-	WorktreeRoot string
+	// Store is the host database.
+	Store *hostdata.Store
+	// Worktrees resolves a worktree ID to its checkout.
+	Worktrees WorktreeResolver
 	// ProviderRoot defaults to <DataDir>/providers.
 	ProviderRoot string
 	// ActivityRoot defaults to <DataDir>/activity.

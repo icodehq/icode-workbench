@@ -19,11 +19,11 @@ func (a *Agent) attachTerminal(ctx context.Context, request protocol.TerminalAtt
 	}
 	snapshot, err := a.backend.Get(ctx, request.SessionID)
 	if err != nil {
-		return nil, sessionRPCError(err)
+		return nil, hostRPCError(err)
 	}
 	terminal, err := a.backend.Attach(ctx, request.SessionID, request.ClientID)
 	if err != nil {
-		return nil, sessionRPCError(err)
+		return nil, hostRPCError(err)
 	}
 	conn := a.currentConn()
 	if conn == nil {
@@ -59,12 +59,12 @@ func (a *Agent) leaseTerminal(request protocol.TerminalLeaseParams) (any, error)
 	switch request.Action {
 	case "acquire":
 		if err := bridge.terminal.AcquireInput(); err != nil {
-			return nil, sessionRPCError(err)
+			return nil, hostRPCError(err)
 		}
 		return protocol.TerminalLeaseResult{Acquired: true}, nil
 	case "takeover":
 		if err := bridge.terminal.TakeoverInput(); err != nil {
-			return nil, sessionRPCError(err)
+			return nil, hostRPCError(err)
 		}
 		return protocol.TerminalLeaseResult{Acquired: true}, nil
 	case "release":

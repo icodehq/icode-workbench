@@ -14,16 +14,15 @@ var (
 	ErrNotResumable         = errors.New("session: session is not resumable")
 	ErrNoResumeToken        = errors.New("session: no resume token")
 	ErrResumeDataMissing    = errors.New("session: resume data is missing")
+	ErrWorktreeNotFound     = errors.New("session: worktree not found")
+	ErrWorktreeNotReady     = errors.New("session: worktree is not ready")
 	ErrWorktreeInconsistent = errors.New("session: worktree is inconsistent")
-	ErrWorktreeLocked       = errors.New("session: worktree is locked")
-	ErrWorktreeRemove       = errors.New("session: worktree removal failed")
 	ErrStaleIncarnation     = errors.New("session: stale incarnation")
 	ErrSessionStarting      = errors.New("session: session is starting")
 	ErrSessionNotLive       = errors.New("session: session is not live")
 	ErrTerminalUnavailable  = errors.New("session: terminal is unavailable")
 	ErrProviderUnavailable  = errors.New("session: provider is unavailable")
 	ErrInvalidRequest       = errors.New("session: invalid request")
-	ErrSchemaNewer          = errors.New("session: database schema is newer")
 )
 
 // LaunchError reports a failed session launch after a durable intent exists.

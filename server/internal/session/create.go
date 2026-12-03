@@ -5,51 +5,41 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
 
 const (
-	stageWorktree = "worktree-create"
 	stageProvider = "provider-materialize"
 	stageActivity = "activity-prepare"
 	stageSpawn    = "spawn"
 )
 
+// Create launches a new session on an existing ready worktree. It performs no
+// Git operations; the worktree is owned by workspace.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, error) {
 	if ctx == nil {
 		return LaunchResult{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
-	st, err := s.mustStore()
+	store, err := s.mustStore()
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	if !filepath.IsAbs(req.RepositoryPath) {
-		return LaunchResult{}, fmt.Errorf("%w: RepositoryPath must be absolute", ErrInvalidRequest)
+	if req.WorktreeID == "" || req.Harness == "" || req.ProviderID == "" {
+		return LaunchResult{}, fmt.Errorf("%w: WorktreeID, Harness, and ProviderID are required", ErrInvalidRequest)
 	}
-	if !validRepoID(req.RepositoryID) {
-		return LaunchResult{}, fmt.Errorf("%w: invalid RepositoryID", ErrInvalidRequest)
-	}
-	if req.Harness == "" || req.ProviderID == "" {
-		return LaunchResult{}, fmt.Errorf("%w: Harness and ProviderID are required", ErrInvalidRequest)
-	}
-	repo, err := s.git.OpenRepository(ctx, req.RepositoryPath)
+	target, err := s.opts.Worktrees.ResolveForSession(ctx, req.WorktreeID)
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	if repo.Bare() {
-		return LaunchResult{}, fmt.Errorf("%w: bare repositories are not supported", ErrInvalidRequest)
-	}
-	baseRef := req.StartFrom
-	if baseRef == "" {
-		baseRef = "HEAD"
-	}
-	baseOID, err := repo.ResolveCommit(ctx, baseRef)
-	if err != nil {
-		return LaunchResult{}, err
+	if target.ID == "" || target.Path == "" || !filepath.IsAbs(target.Path) {
+		return LaunchResult{}, fmt.Errorf("%w: invalid worktree target", ErrInvalidRequest)
 	}
 	def, detection, err := s.detect(ctx, req.Harness)
 	if err != nil {
@@ -60,12 +50,12 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		return LaunchResult{}, err
 	}
 	sessionID := s.opts.NewID("ses_")
-	worktreeID := s.opts.NewID("wt_")
 	incarnationID := s.opts.NewID("inc_")
-	for prefix, value := range map[string]string{"ses_": sessionID, "wt_": worktreeID, "inc_": incarnationID} {
-		if err := validateGeneratedID(prefix, value); err != nil {
-			return LaunchResult{}, err
-		}
+	if err := validateGeneratedID("ses_", sessionID); err != nil {
+		return LaunchResult{}, err
+	}
+	if err := validateGeneratedID("inc_", incarnationID); err != nil {
+		return LaunchResult{}, err
 	}
 	var resumeToken string
 	var createArgs []string
@@ -79,33 +69,39 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 			return LaunchResult{}, err
 		}
 	}
-	branch := branchForSession(sessionID)
-	if err := branchAvailable(ctx, repo, branch); err != nil {
-		return LaunchResult{}, err
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = strings.TrimSpace(def.Label)
 	}
-	worktreePath := managedWorktreePath(s.opts.WorktreeRoot, req.RepositoryID, worktreeID)
-	if err := managedPath(s.opts.WorktreeRoot, worktreePath); err != nil {
-		return LaunchResult{}, err
+	if title == "" {
+		title = "Session"
 	}
-	now := s.nowMillis()
-	rec := record{
-		ID: sessionID, RepoID: req.RepositoryID, RepoPath: repo.Root(),
-		ProviderID: req.ProviderID, Harness: req.Harness,
-		WorktreeID: worktreeID, WorktreePath: worktreePath, Branch: branch,
-		BaseOID: baseOID, State: StateStarting, IncarnationID: incarnationID,
-		ResumeToken: resumeToken, CreatedAt: now, UpdatedAt: now,
+	title = truncateTitle(title)
+	now := s.now()
+	rec := hostdata.Session{
+		ID: sessionID, WorktreeID: target.ID, Title: title, Harness: req.Harness,
+		ProviderID: req.ProviderID, State: hostdata.SessionStateStarting,
+		IncarnationID: incarnationID, ResumeToken: resumeToken,
+		CreatedAt: now, UpdatedAt: now,
 	}
-	if err := st.insert(ctx, rec); err != nil {
-		return LaunchResult{}, err
-	}
-	if _, err := createWorktree(ctx, repo, s.opts.WorktreeRoot, req.RepositoryID, worktreeID, branch, baseOID); err != nil {
-		return s.failLaunch(ctx, rec, stageWorktree, err)
+	if err := store.WithTx(ctx, func(tx *hostdata.Tx) error {
+		_, err := tx.CreateSessionIfWorktreeReady(ctx, rec)
+		return err
+	}); err != nil {
+		switch {
+		case errors.Is(err, hostdata.ErrWorktreeNotReady):
+			return LaunchResult{}, fmt.Errorf("%w: %v", ErrWorktreeNotReady, err)
+		case errors.Is(err, hostdata.ErrNotFound):
+			return LaunchResult{}, ErrWorktreeNotFound
+		default:
+			return LaunchResult{}, err
+		}
 	}
 	cols, rows := defaultDimensions(req.Cols, req.Rows)
-	return s.launch(ctx, rec, def, detection, providerCfg, providerPlan, createArgs, cols, rows)
+	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, createArgs, cols, rows)
 }
 
-func (s *Service) launch(ctx context.Context, rec record, def harness.Definition, detection harness.Detection, providerCfg provider.Config, providerPlan *provider.Plan, extraArgs []string, cols, rows uint16) (LaunchResult, error) {
+func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath string, def harness.Definition, detection harness.Detection, providerCfg provider.Config, providerPlan *provider.Plan, extraArgs []string, cols, rows uint16) (LaunchResult, error) {
 	if s.providerFiles == nil {
 		return s.failLaunch(ctx, rec, stageProvider, fmt.Errorf("%w: no provider files", ErrProviderUnavailable))
 	}
@@ -134,7 +130,7 @@ func (s *Service) launch(ctx context.Context, rec record, def harness.Definition
 	}
 	argv := composeArgs(detection, providerSpec, extraArgs, prepared.Args)
 	ptySession, err := s.pty.Create(ptyx.Spec{
-		ID: rec.IncarnationID, Argv: argv, Dir: rec.WorktreePath,
+		ID: rec.IncarnationID, Argv: argv, Dir: worktreePath,
 		Env: prepared.Env, Cols: cols, Rows: rows, Observer: prepared.Observer,
 	})
 	if err != nil {
@@ -163,7 +159,7 @@ func (s *Service) launch(ctx context.Context, rec record, def harness.Definition
 		}
 		return s.failLaunch(ctx, rec, stageSpawn, err)
 	}
-	updated, err := mustGet(ctx, s, rec.ID)
+	updated, err := s.get(ctx, rec.ID)
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -172,31 +168,40 @@ func (s *Service) launch(ctx context.Context, rec record, def harness.Definition
 }
 
 func (s *Service) storeMarkLive(ctx context.Context, id, incarnationID string) (bool, error) {
-	st, err := s.mustStore()
+	store, err := s.mustStore()
 	if err != nil {
 		return false, err
 	}
-	return st.markLive(ctx, id, incarnationID, s.nowMillis())
+	return store.Sessions().MarkLive(ctx, id, incarnationID, s.now())
 }
 
-func (s *Service) failLaunch(ctx context.Context, rec record, stage string, cause error) (LaunchResult, error) {
+func (s *Service) failLaunch(ctx context.Context, rec hostdata.Session, stage string, cause error) (LaunchResult, error) {
 	serr := sanitizeError(cause)
-	st, err := s.mustStore()
+	store, err := s.mustStore()
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	_, _ = st.markTerminal(ctx, rec.ID, rec.IncarnationID, StateFailed, nil, false, serr, s.nowMillis())
-	updated, getErr := st.get(ctx, rec.ID)
+	_, _ = store.Sessions().MarkTerminal(ctx, rec.ID, rec.IncarnationID,
+		hostdata.SessionStateFailed, nil, false, serr, s.now())
+	updated, getErr := store.Sessions().Get(ctx, rec.ID)
 	if getErr == nil {
 		s.publishState(updated)
 	}
 	return LaunchResult{}, &LaunchError{SessionID: rec.ID, Stage: stage, Err: cause}
 }
 
-func mustGet(ctx context.Context, s *Service, id string) (record, error) {
-	st, err := s.mustStore()
+func (s *Service) get(ctx context.Context, id string) (hostdata.Session, error) {
+	store, err := s.mustStore()
 	if err != nil {
-		return record{}, err
+		return hostdata.Session{}, err
 	}
-	return st.get(ctx, id)
+	return store.Sessions().Get(ctx, id)
+}
+
+func truncateTitle(title string) string {
+	if utf8.RuneCountInString(title) <= 200 {
+		return title
+	}
+	runes := []rune(title)
+	return string(runes[:200])
 }

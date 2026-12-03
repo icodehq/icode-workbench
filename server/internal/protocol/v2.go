@@ -1,0 +1,243 @@
+package protocol
+
+import "time"
+
+// RepoSnapshot is a repository as seen by a client.
+type RepoSnapshot struct {
+	ID            string    `json:"id"`
+	Path          string    `json:"path"`
+	Name          string    `json:"name"`
+	DefaultBranch string    `json:"defaultBranch"`
+	Available     bool      `json:"available"`
+	Problem       string    `json:"problem,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// WorktreeSnapshot is one checkout under a repository.
+type WorktreeSnapshot struct {
+	ID          string    `json:"id"`
+	RepoID      string    `json:"repoId"`
+	Kind        string    `json:"kind"`
+	Path        string    `json:"path"`
+	Branch      string    `json:"branch"`
+	BaseRef     string    `json:"baseRef"`
+	BaseOID     string    `json:"baseOid"`
+	State       string    `json:"state"`
+	StateDetail string    `json:"stateDetail,omitempty"`
+	Locked      bool      `json:"locked"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// SessionSnapshot is one session. The worktree is referenced by ID; the host
+// overview nests sessions under their worktree.
+type SessionSnapshot struct {
+	ID              string          `json:"id"`
+	WorktreeID      string          `json:"worktreeId"`
+	Title           string          `json:"title"`
+	Harness         string          `json:"harness"`
+	ProviderID      string          `json:"providerId"`
+	State           string          `json:"state"`
+	IncarnationID   string          `json:"incarnationId,omitempty"`
+	ExitCode        *int            `json:"exitCode"`
+	ExitRequested   bool            `json:"exitRequested"`
+	Error           *SessionError   `json:"error"`
+	ResumeAvailable bool            `json:"resumeAvailable"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	UpdatedAt       time.Time       `json:"updatedAt"`
+	Activity        ActivitySummary `json:"activity"`
+}
+
+// SessionLaunchResult is returned by create/resume/restart.
+type SessionLaunchResult struct {
+	Session  SessionSnapshot `json:"session"`
+	Warnings []string        `json:"warnings"`
+}
+
+// SessionListResult is returned by session.list.
+type SessionListResult struct {
+	Sessions  []SessionSnapshot `json:"sessions"`
+	Truncated bool              `json:"truncated"`
+}
+
+// RemoveSessionResult reports a removed session. The worktree is retained.
+type RemoveSessionResult struct {
+	SessionID string `json:"sessionId"`
+}
+
+// RemoveWorktreeResult reports a removed checkout.
+type RemoveWorktreeResult struct {
+	WorktreeID        string `json:"worktreeId"`
+	BranchDeleted     bool   `json:"branchDeleted"`
+	BranchDeleteError string `json:"branchDeleteError,omitempty"`
+}
+
+// BranchSnapshot is one local branch.
+type BranchSnapshot struct {
+	Name     string `json:"name"`
+	FullName string `json:"fullName"`
+	OID      string `json:"oid"`
+	Head     bool   `json:"head"`
+	Local    bool   `json:"local"`
+}
+
+// HarnessCapabilities describes observable harness capabilities.
+type HarnessCapabilities struct {
+	Hook                   bool   `json:"hook"`
+	Program                bool   `json:"program"`
+	Title                  bool   `json:"title"`
+	Plugin                 bool   `json:"plugin"`
+	ResumeMode             string `json:"resumeMode"`
+	TerminalTaskCompletion bool   `json:"terminalTaskCompletion"`
+}
+
+// HarnessSnapshot is a detected harness. It deliberately excludes executable
+// paths and argv.
+type HarnessSnapshot struct {
+	ID           string              `json:"id"`
+	Label        string              `json:"label"`
+	Group        string              `json:"group"`
+	Status       string              `json:"status"`
+	Reason       string              `json:"reason,omitempty"`
+	Version      string              `json:"version,omitempty"`
+	Capabilities HarnessCapabilities `json:"capabilities"`
+}
+
+// HarnessListResult is returned by harness.list.
+type HarnessListResult struct {
+	Harnesses []HarnessSnapshot `json:"harnesses"`
+	Truncated bool              `json:"truncated"`
+}
+
+// RepoOverview is a repository with its worktrees.
+type RepoOverview struct {
+	Repo      RepoSnapshot       `json:"repo"`
+	Worktrees []WorktreeOverview `json:"worktrees"`
+}
+
+// WorktreeOverview is a worktree with its sessions.
+type WorktreeOverview struct {
+	Worktree WorktreeSnapshot  `json:"worktree"`
+	Sessions []SessionSnapshot `json:"sessions"`
+}
+
+// WorkspaceOverview is one host's Repo -> Worktree -> Session tree.
+type WorkspaceOverview struct {
+	GeneratedAt time.Time      `json:"generatedAt"`
+	Repos       []RepoOverview `json:"repos"`
+	Warnings    []string       `json:"warnings,omitempty"`
+}
+
+// Host event kinds.
+const (
+	HostEventRepoChanged     = "repo.changed"
+	HostEventWorktreeChanged = "worktree.changed"
+	HostEventWorktreeRemoved = "worktree.removed"
+	HostEventSessionChanged  = "session.changed"
+	HostEventSessionActivity = "session.activity"
+	HostEventSessionRemoved  = "session.removed"
+	HostEventLagged          = "lagged"
+)
+
+// HostEvent is a snapshot update from one host.
+type HostEvent struct {
+	Kind      string            `json:"kind"`
+	Repo      *RepoSnapshot     `json:"repo,omitempty"`
+	Worktree  *WorktreeSnapshot `json:"worktree,omitempty"`
+	Session   *SessionSnapshot  `json:"session,omitempty"`
+	RemovedID string            `json:"removedId,omitempty"`
+	Dropped   int64             `json:"dropped,omitempty"`
+}
+
+// Parameters for repository methods.
+type RepoIDParams struct {
+	RepoID string `json:"repoId"`
+}
+
+type RepoAddParams struct {
+	Path          string `json:"path"`
+	Name          string `json:"name,omitempty"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+}
+
+type RepoUpdateParams struct {
+	RepoID string `json:"repoId"`
+	Name   string `json:"name"`
+}
+
+// Params and results for worktree methods.
+type WorktreeListParams struct {
+	RepoID string `json:"repoId,omitempty"`
+}
+
+type WorktreeIDParams struct {
+	WorktreeID string `json:"worktreeId"`
+}
+
+type WorktreeAddParams struct {
+	RepoID  string `json:"repoId"`
+	Branch  string `json:"branch,omitempty"`
+	BaseRef string `json:"baseRef,omitempty"`
+}
+
+type WorktreeRemoveParams struct {
+	WorktreeID   string `json:"worktreeId"`
+	DeleteBranch bool   `json:"deleteBranch"`
+}
+
+// WorktreeRemovalPreview describes what removing a worktree would discard.
+type WorktreeRemovalPreview struct {
+	PathExists      bool   `json:"pathExists"`
+	DirtyFiles      int    `json:"dirtyFiles"`
+	DirtyExact      bool   `json:"dirtyExact"`
+	UnmergedCommits int    `json:"unmergedCommits"`
+	Branch          string `json:"branch"`
+	BranchExists    bool   `json:"branchExists"`
+}
+
+type BranchListParams struct {
+	RepoID string `json:"repoId"`
+}
+
+type RepoListResult struct {
+	Repositories []RepoSnapshot `json:"repositories"`
+}
+
+type WorktreeListResult struct {
+	Worktrees []WorktreeSnapshot `json:"worktrees"`
+	Truncated bool               `json:"truncated"`
+}
+
+type BranchListResult struct {
+	Branches  []BranchSnapshot `json:"branches"`
+	Truncated bool             `json:"truncated"`
+}
+
+// Session parameters for the host model.
+type SessionListParams struct {
+	WorktreeID string `json:"worktreeId,omitempty"`
+}
+
+type SessionCreateParams struct {
+	WorktreeID string `json:"worktreeId"`
+	Title      string `json:"title,omitempty"`
+	Harness    string `json:"harness"`
+	ProviderID string `json:"providerId"`
+	Cols       uint16 `json:"cols,omitempty"`
+	Rows       uint16 `json:"rows,omitempty"`
+}
+
+type SessionUpdateParams struct {
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title"`
+}
+
+// Host subscription methods.
+type HostSubscribeParams struct {
+	StreamID string `json:"streamId"`
+}
+
+type HostSubscribeResult struct {
+	Subscribed bool `json:"subscribed"`
+}

@@ -3,7 +3,9 @@ package host
 import (
 	"context"
 
+	"github.com/icodehq/icode-workbench/server/internal/harness"
 	"github.com/icodehq/icode-workbench/server/internal/session"
+	"github.com/icodehq/icode-workbench/server/internal/workspace"
 )
 
 // TerminalAttachment is the subset of session.Terminal the host agent uses.
@@ -23,26 +25,107 @@ type TerminalAttachment interface {
 	Close() error
 }
 
+// HarnessInfo is one catalog entry with its current detection.
+type HarnessInfo struct {
+	Definition harness.Definition
+	Detection  harness.Detection
+}
+
 // Backend is the host runtime interface used by RPC handlers. The production
-// implementation wraps *session.Service; tests can provide a fake.
+// implementation wraps session and workspace services; tests can provide a fake.
 type Backend interface {
-	List(ctx context.Context) ([]session.Snapshot, error)
+	Repositories(ctx context.Context) ([]workspace.Repository, error)
+	Repository(ctx context.Context, id string) (workspace.Repository, error)
+	AddRepository(ctx context.Context, req workspace.AddRepositoryRequest) (workspace.Repository, error)
+	UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error)
+	Branches(ctx context.Context, repoID string) ([]workspace.Branch, error)
+
+	Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error)
+	Worktree(ctx context.Context, id string) (workspace.Worktree, error)
+	AddWorktree(ctx context.Context, req workspace.AddWorktreeRequest) (workspace.Worktree, error)
+	PreviewRemoval(ctx context.Context, id string) (workspace.RemovalPreview, error)
+	RemoveWorktree(ctx context.Context, id string, deleteBranch bool) (workspace.RemoveWorktreeResult, error)
+	Harnesses(ctx context.Context) ([]HarnessInfo, error)
+
+	List(ctx context.Context, worktreeID string) ([]session.Snapshot, error)
 	Get(ctx context.Context, id string) (session.Snapshot, error)
 	Create(ctx context.Context, req session.CreateRequest) (session.LaunchResult, error)
+	UpdateSession(ctx context.Context, id, title string) (session.Snapshot, error)
 	Stop(ctx context.Context, id string) (session.Snapshot, error)
 	Resume(ctx context.Context, id string) (session.LaunchResult, error)
 	Restart(ctx context.Context, id string) (session.LaunchResult, error)
-	Remove(ctx context.Context, id string, opts session.RemoveOptions) (session.RemoveResult, error)
+	Remove(ctx context.Context, id string) (session.RemoveResult, error)
 	Attach(ctx context.Context, id, clientID string) (TerminalAttachment, error)
-	Subscribe(buffer int) (*session.Subscription, error)
+
+	SubscribeSessions(buffer int) (*session.Subscription, error)
+	SubscribeWorkspace(buffer int) (*workspace.Subscription, error)
 }
 
 type serviceBackend struct {
-	service *session.Service
+	service   *session.Service
+	workspace *workspace.Service
+	detector  session.HarnessDetector
 }
 
-func (b serviceBackend) List(ctx context.Context) ([]session.Snapshot, error) {
-	return b.service.List(ctx)
+func (b serviceBackend) Repositories(ctx context.Context) ([]workspace.Repository, error) {
+	return b.workspace.ListRepositories(ctx)
+}
+
+func (b serviceBackend) Repository(ctx context.Context, id string) (workspace.Repository, error) {
+	return b.workspace.GetRepository(ctx, id)
+}
+
+func (b serviceBackend) AddRepository(ctx context.Context, req workspace.AddRepositoryRequest) (workspace.Repository, error) {
+	return b.workspace.AddRepository(ctx, req)
+}
+
+func (b serviceBackend) UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error) {
+	return b.workspace.UpdateRepository(ctx, id, name)
+}
+
+func (b serviceBackend) Branches(ctx context.Context, repoID string) ([]workspace.Branch, error) {
+	return b.workspace.ListBranches(ctx, repoID)
+}
+
+func (b serviceBackend) Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error) {
+	return b.workspace.ListWorktrees(ctx, repoID)
+}
+
+func (b serviceBackend) Worktree(ctx context.Context, id string) (workspace.Worktree, error) {
+	return b.workspace.GetWorktree(ctx, id)
+}
+
+func (b serviceBackend) AddWorktree(ctx context.Context, req workspace.AddWorktreeRequest) (workspace.Worktree, error) {
+	return b.workspace.AddWorktree(ctx, req)
+}
+
+func (b serviceBackend) PreviewRemoval(ctx context.Context, id string) (workspace.RemovalPreview, error) {
+	return b.workspace.PreviewRemoval(ctx, id)
+}
+
+func (b serviceBackend) RemoveWorktree(ctx context.Context, id string, deleteBranch bool) (workspace.RemoveWorktreeResult, error) {
+	return b.workspace.RemoveWorktree(ctx, id, deleteBranch)
+}
+
+func (b serviceBackend) Harnesses(ctx context.Context) ([]HarnessInfo, error) {
+	definitions := harness.Definitions()
+	out := make([]HarnessInfo, 0, len(definitions))
+	for _, def := range definitions {
+		detection, err := b.detector.Detect(ctx, def)
+		if err != nil {
+			detection = harness.Detection{
+				ID: def.ID, Status: harness.DetectionFailed,
+				Reason: harness.ReasonSpawnError, Detail: err.Error(),
+			}
+		}
+		detection.ID = def.ID
+		out = append(out, HarnessInfo{Definition: def, Detection: detection})
+	}
+	return out, nil
+}
+
+func (b serviceBackend) List(ctx context.Context, worktreeID string) ([]session.Snapshot, error) {
+	return b.service.List(ctx, worktreeID)
 }
 
 func (b serviceBackend) Get(ctx context.Context, id string) (session.Snapshot, error) {
@@ -51,6 +134,10 @@ func (b serviceBackend) Get(ctx context.Context, id string) (session.Snapshot, e
 
 func (b serviceBackend) Create(ctx context.Context, req session.CreateRequest) (session.LaunchResult, error) {
 	return b.service.Create(ctx, req)
+}
+
+func (b serviceBackend) UpdateSession(ctx context.Context, id, title string) (session.Snapshot, error) {
+	return b.service.Update(ctx, id, title)
 }
 
 func (b serviceBackend) Stop(ctx context.Context, id string) (session.Snapshot, error) {
@@ -65,8 +152,8 @@ func (b serviceBackend) Restart(ctx context.Context, id string) (session.LaunchR
 	return b.service.Restart(ctx, id)
 }
 
-func (b serviceBackend) Remove(ctx context.Context, id string, opts session.RemoveOptions) (session.RemoveResult, error) {
-	return b.service.Remove(ctx, id, opts)
+func (b serviceBackend) Remove(ctx context.Context, id string) (session.RemoveResult, error) {
+	return b.service.Remove(ctx, id)
 }
 
 func (b serviceBackend) Attach(ctx context.Context, id, clientID string) (TerminalAttachment, error) {
@@ -77,6 +164,10 @@ func (b serviceBackend) Attach(ctx context.Context, id, clientID string) (Termin
 	return terminal, nil
 }
 
-func (b serviceBackend) Subscribe(buffer int) (*session.Subscription, error) {
+func (b serviceBackend) SubscribeSessions(buffer int) (*session.Subscription, error) {
 	return b.service.Subscribe(buffer)
+}
+
+func (b serviceBackend) SubscribeWorkspace(buffer int) (*workspace.Subscription, error) {
+	return b.workspace.Subscribe(buffer), nil
 }

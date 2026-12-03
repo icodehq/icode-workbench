@@ -77,14 +77,6 @@ type SessionError struct {
 	Message string `json:"message"`
 }
 
-// Worktree identifies one managed checkout.
-type Worktree struct {
-	ID      string `json:"id"`
-	Path    string `json:"path"`
-	Branch  string `json:"branch"`
-	BaseOID string `json:"baseOid"`
-}
-
 // ActivitySubagent is one child agent.
 type ActivitySubagent struct {
 	ID       string  `json:"id"`
@@ -108,90 +100,9 @@ type ActivitySummary struct {
 	Subagents     []ActivitySubagent `json:"subagents"`
 }
 
-// SessionSnapshot is the client/host view of one session.
-type SessionSnapshot struct {
-	ID              string          `json:"id"`
-	RepoID          string          `json:"repoId"`
-	RepoPath        string          `json:"repoPath"`
-	ProviderID      string          `json:"providerId"`
-	Harness         string          `json:"harness"`
-	Worktree        Worktree        `json:"worktree"`
-	State           string          `json:"state"`
-	IncarnationID   string          `json:"incarnationId,omitempty"`
-	ExitCode        *int            `json:"exitCode"`
-	ExitRequested   bool            `json:"exitRequested"`
-	Error           *SessionError   `json:"error"`
-	ResumeAvailable bool            `json:"resumeAvailable"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
-	Activity        ActivitySummary `json:"activity"`
-}
-
-// LaunchResult is returned by create/resume/restart.
-type LaunchResult struct {
-	Session  SessionSnapshot `json:"session"`
-	Warnings []string        `json:"warnings"`
-}
-
-// RemoveResult reports what a destructive removal discarded.
-type RemoveResult struct {
-	SessionID             string        `json:"sessionId"`
-	WorktreeRemoved       bool          `json:"worktreeRemoved"`
-	BranchDeleted         bool          `json:"branchDeleted"`
-	BranchRetained        bool          `json:"branchRetained"`
-	BranchDeleteError     *SessionError `json:"branchDeleteError"`
-	DiscardedFiles        int           `json:"discardedFiles"`
-	DiscardedFilesExact   bool          `json:"discardedFilesExact"`
-	DiscardedCommits      int           `json:"discardedCommits"`
-	DiscardedCommitsExact bool          `json:"discardedCommitsExact"`
-}
-
-// SessionListResult is returned by session.list.
-type SessionListResult struct {
-	Sessions  []SessionSnapshot `json:"sessions"`
-	Truncated bool              `json:"truncated"`
-}
-
-// SessionCreateParams describes one new session.
-type SessionCreateParams struct {
-	RepositoryID   string `json:"repositoryId"`
-	RepositoryPath string `json:"repositoryPath"`
-	Harness        string `json:"harness"`
-	ProviderID     string `json:"providerId"`
-	StartFrom      string `json:"startFrom,omitempty"`
-	Cols           uint16 `json:"cols,omitempty"`
-	Rows           uint16 `json:"rows,omitempty"`
-}
-
 // SessionIDParams identifies one session.
 type SessionIDParams struct {
 	SessionID string `json:"sessionId"`
-}
-
-// SessionRemoveParams controls destructive removal.
-type SessionRemoveParams struct {
-	SessionID    string `json:"sessionId"`
-	DeleteBranch bool   `json:"deleteBranch"`
-}
-
-// SessionSubscribeParams opens a session event stream.
-type SessionSubscribeParams struct {
-	StreamID string `json:"streamId"`
-}
-
-// SessionSubscribeResult acknowledges a subscription.
-type SessionSubscribeResult struct {
-	Subscribed bool `json:"subscribed"`
-}
-
-// SessionRemovedEvent identifies a removed session.
-type SessionRemovedEvent struct {
-	SessionID string `json:"sessionId"`
-}
-
-// SessionLaggedEvent reports dropped session events.
-type SessionLaggedEvent struct {
-	Dropped int64 `json:"dropped"`
 }
 
 // ProviderResolveParams asks the API for one provider configuration.

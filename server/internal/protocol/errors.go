@@ -29,8 +29,28 @@ const (
 	ErrRateLimited         = "rate_limited"
 	ErrStreamNotFound      = "stream_not_found"
 	ErrStreamCanceled      = "stream_canceled"
-	ErrInternal            = "internal"
-	ErrProtocol            = "protocol_error"
+
+	ErrRepoNotFound         = "repo_not_found"
+	ErrRepoExists           = "repo_exists"
+	ErrRepoUnavailable      = "repo_unavailable"
+	ErrRepoEmpty            = "repo_empty"
+	ErrRepoBare             = "repo_bare"
+	ErrRepoDetached         = "repo_detached"
+	ErrRepoNotPrimary       = "repo_not_primary"
+	ErrRepoNotGit           = "repo_not_git"
+	ErrWorktreeNotFound     = "worktree_not_found"
+	ErrWorktreePrimary      = "worktree_primary"
+	ErrWorktreeHasSessions  = "worktree_has_sessions"
+	ErrWorktreeNotReady     = "worktree_not_ready"
+	ErrWorktreeLocked       = "worktree_locked"
+	ErrWorktreeInconsistent = "worktree_inconsistent"
+	ErrWorktreeRemoveFailed = "worktree_remove_failed"
+	ErrBranchExists         = "branch_exists"
+	ErrBranchNotFound       = "branch_not_found"
+	ErrHarnessUnavailable   = "harness_unavailable"
+
+	ErrInternal = "internal"
+	ErrProtocol = "protocol_error"
 )
 
 // Connection and queue errors.

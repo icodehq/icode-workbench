@@ -1,0 +1,195 @@
+package hostdata
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store is the host-local SQLite database. It is safe for concurrent use, but
+// all writes are serialized by a single connection.
+type Store struct {
+	db *sql.DB
+}
+
+// Open opens (and if needed creates) a host database. The path must be
+// absolute. A database file that is a symlink is rejected.
+func Open(path string) (*Store, error) {
+	if path == "" || strings.IndexByte(path, 0) >= 0 || !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("%w: path must be an absolute path without NUL", ErrInvalidPath)
+	}
+	path = filepath.Clean(path)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%w: database file is a symlink", ErrInvalidPath)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+	for _, pragma := range []string{
+		"PRAGMA foreign_keys=ON",
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA synchronous=FULL",
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
+	store := &Store{db: db}
+	if err := store.migrate(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
+// Close releases the database connection.
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+// WithTx runs fn inside a transaction. fn must not retain the Tx after it
+// returns. Any error rolls the transaction back.
+func (s *Store) WithTx(ctx context.Context, fn func(*Tx) error) error {
+	if fn == nil {
+		return fmt.Errorf("hostdata: nil transaction function")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return mapSQLError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(&Tx{tx: tx}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return mapSQLError(err)
+	}
+	return nil
+}
+
+// Repositories returns the repository store backed by the database.
+func (s *Store) Repositories() RepoStore { return RepoStore{q: s.db} }
+
+// Worktrees returns the worktree store backed by the database.
+func (s *Store) Worktrees() WorktreeStore { return WorktreeStore{q: s.db} }
+
+// Sessions returns the session store backed by the database.
+func (s *Store) Sessions() SessionStore { return SessionStore{q: s.db} }
+
+func (s *Store) migrate() error {
+	var version int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > schemaVersion {
+		return fmt.Errorf("%w: found %d, supports %d", ErrSchemaNewer, version, schemaVersion)
+	}
+	if version == schemaVersion {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if version < 1 {
+		if _, err := tx.Exec(schemaV1); err != nil {
+			return mapSQLError(err)
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 1"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+type dbtx interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func epochMillis(t time.Time) int64 { return t.UnixMilli() }
+
+func timeFromMillis(value int64) time.Time { return time.UnixMilli(value).UTC() }
+
+func nullString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func nullInt(value *int) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func nullInt64(value *int64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func nullTime(value *time.Time) any {
+	if value == nil {
+		return nil
+	}
+	return value.UnixMilli()
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func errorCode(value *SessionError) any {
+	if value == nil {
+		return nil
+	}
+	return value.Code
+}
+
+func errorMessage(value *SessionError) any {
+	if value == nil {
+		return nil
+	}
+	return value.Message
+}

@@ -2,8 +2,10 @@ package session
 
 import (
 	"context"
+	"errors"
 	"sync"
 
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
 
@@ -41,8 +43,11 @@ func (s *Service) Attach(ctx context.Context, id, clientID string) (*Terminal, e
 	if err != nil {
 		return nil, err
 	}
-	rec, err := st.get(ctx, id)
+	rec, err := st.Sessions().Get(ctx, id)
 	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return nil, ErrSessionNotFound
+		}
 		return nil, err
 	}
 	switch {
@@ -166,7 +171,7 @@ func (t *Terminal) gate() error {
 	if err != nil {
 		return err
 	}
-	rec, err := st.get(context.Background(), t.sessionID)
+	rec, err := st.Sessions().Get(context.Background(), t.sessionID)
 	if err != nil {
 		return err
 	}

@@ -9,10 +9,8 @@ import (
 
 var (
 	sessionIDPattern      = regexp.MustCompile(`^ses_[0-9a-f]{32}$`)
-	worktreeIDPattern     = regexp.MustCompile(`^wt_[0-9a-f]{32}$`)
 	incarnationPattern    = regexp.MustCompile(`^inc_[0-9a-f]{32}$`)
 	conversationIDPattern = regexp.MustCompile(`^cnv_[0-9a-f]{32}$`)
-	repoIDPattern         = regexp.MustCompile(`^repo_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 )
 
 func defaultNewID(prefix string) string {
@@ -23,17 +21,11 @@ func defaultNewID(prefix string) string {
 	return prefix + hex.EncodeToString(raw[:])
 }
 
-func validRepoID(value string) bool { return repoIDPattern.MatchString(value) }
-
-func branchForSession(sessionID string) string { return "icode/" + sessionID }
-
 func validateGeneratedID(prefix, value string) error {
 	var pattern *regexp.Regexp
 	switch prefix {
 	case "ses_":
 		pattern = sessionIDPattern
-	case "wt_":
-		pattern = worktreeIDPattern
 	case "inc_":
 		pattern = incarnationPattern
 	case "cnv_":

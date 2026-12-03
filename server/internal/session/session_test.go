@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,9 +13,12 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
+
+var testNow = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
 type fakeProcess struct {
 	mu       sync.Mutex
@@ -80,12 +82,6 @@ func (p *fakeProcess) ExitStatus() ptyx.ExitStatus {
 
 func (p *fakeProcess) PID() int { return 4242 }
 
-func (p *fakeProcess) configWrites() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.writes.String()
-}
-
 type fakeSpawner struct {
 	mu      sync.Mutex
 	configs []ptyx.Config
@@ -137,47 +133,67 @@ func (r fakeResolver) Resolve(context.Context, string) (provider.Config, error) 
 	return r.cfg, nil
 }
 
-func gitRepo(t *testing.T) string {
-	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
-	dir := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "-q")
-	run("commit", "--allow-empty", "-q", "-m", "init")
-	return dir
+type fakeWorktreeResolver struct {
+	target hostdata.WorktreeTarget
+	err    error
 }
 
-func newTestService(t *testing.T, spawner *fakeSpawner) (*Service, string) {
+func (r fakeWorktreeResolver) ResolveForSession(_ context.Context, worktreeID string) (hostdata.WorktreeTarget, error) {
+	if r.err != nil {
+		return hostdata.WorktreeTarget{}, r.err
+	}
+	target := r.target
+	if target.ID == "" {
+		target.ID = worktreeID
+	}
+	return target, nil
+}
+
+type testEnv struct {
+	service *Service
+	store   *hostdata.Store
+	target  hostdata.WorktreeTarget
+	dataDir string
+	dbPath  string
+}
+
+func newTestEnv(t *testing.T, spawner *fakeSpawner, cfg provider.Config, detection harness.Detection, providerSpec provider.LaunchSpec) *testEnv {
 	t.Helper()
-	repo := gitRepo(t)
-	cfg := provider.Config{
-		ID: "prv_test", Harness: provider.Claude, Name: "test",
-		BaseURL: "https://example.invalid", Model: "mock",
-		APIKey: provider.NewSecret("sk-test-secret"),
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "host.db")
+	store, err := hostdata.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	opts := Options{
-		DataDir:          t.TempDir(),
+	t.Cleanup(func() { _ = store.Close() })
+
+	targetPath := t.TempDir()
+	repo := hostdata.Repository{
+		ID: "repo_test", Path: targetPath, PathKey: hostdata.PathKey(targetPath),
+		Name: "test", DefaultBranch: "main", CreatedAt: testNow, UpdatedAt: testNow,
+	}
+	primary := hostdata.Worktree{
+		ID: "wt_test", RepoID: repo.ID, Kind: hostdata.WorktreeKindPrimary,
+		Path: targetPath, PathKey: hostdata.PathKey(targetPath), Branch: "main",
+		BaseRef: "main", BaseOID: "0123456789abcdef0123456789abcdef01234567",
+		State: hostdata.WorktreeStateReady, CreatedAt: testNow, UpdatedAt: testNow,
+	}
+	if err := store.WithTx(context.Background(), func(tx *hostdata.Tx) error {
+		return tx.InsertRepoWithPrimary(context.Background(), repo, primary)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	target := hostdata.WorktreeTarget{ID: primary.ID, Path: targetPath}
+
+	service, err := New(Options{
+		DataDir:          dataDir,
+		Store:            store,
+		Worktrees:        fakeWorktreeResolver{target: target},
 		ProviderResolver: fakeResolver{cfg: cfg},
-		HarnessDetector: fakeDetector{detection: harness.Detection{
-			ID: "claude", Status: harness.Available, Version: "2.1.335",
-			Argv: []string{"fake-agent"},
-		}},
-		ProviderFiles: fakeProviderFiles{spec: provider.LaunchSpec{
-			Args: []string{"--fake-provider"},
-			Env:  provider.Env{"PROVIDER_MARKER": "provider-value"},
-		}},
-	}
-	service, err := New(opts)
+		HarnessDetector:  fakeDetector{detection: detection},
+		ProviderFiles:    fakeProviderFiles{spec: providerSpec},
+		Now:              func() time.Time { return testNow },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,13 +202,40 @@ func newTestService(t *testing.T, spawner *fakeSpawner) (*Service, string) {
 	if err := service.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return service, repo
+	return &testEnv{service: service, store: store, target: target, dataDir: dataDir, dbPath: dbPath}
 }
 
-func createTestSession(t *testing.T, service *Service, spawner *fakeSpawner, repo string) (Snapshot, *fakeProcess) {
+func newClaudeEnv(t *testing.T, spawner *fakeSpawner) *testEnv {
 	t.Helper()
-	result, err := service.Create(context.Background(), CreateRequest{
-		RepositoryID: "repo_test", RepositoryPath: repo, Harness: "claude", ProviderID: "prv_test",
+	return newTestEnv(t, spawner, provider.Config{
+		ID: "prv_test", Harness: provider.Claude, Name: "test",
+		BaseURL: "https://example.invalid", Model: "mock",
+		APIKey: provider.NewSecret("sk-test-secret"),
+	}, harness.Detection{
+		ID: "claude", Status: harness.Available, Version: "2.1.335",
+		Argv: []string{"fake-agent"},
+	}, provider.LaunchSpec{
+		Args: []string{"--fake-provider"},
+		Env:  provider.Env{"PROVIDER_MARKER": "provider-value"},
+	})
+}
+
+func newPiEnv(t *testing.T, spawner *fakeSpawner) *testEnv {
+	t.Helper()
+	return newTestEnv(t, spawner, provider.Config{
+		ID: "prv_pi", Harness: provider.Pi, Name: "pi-test",
+		BaseURL: "https://example.invalid", Model: "mock",
+		APIKey: provider.NewSecret("sk-pi-secret"),
+	}, harness.Detection{
+		ID: "pi", Status: harness.Available, Version: "1.1.0",
+		Argv: []string{"fake-pi"},
+	}, provider.LaunchSpec{})
+}
+
+func createTestSession(t *testing.T, env *testEnv, spawner *fakeSpawner) (Snapshot, *fakeProcess) {
+	t.Helper()
+	result, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -203,53 +246,94 @@ func createTestSession(t *testing.T, service *Service, spawner *fakeSpawner, rep
 
 func TestCreateStopRemove(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, proc := createTestSession(t, service, spawner, repo)
-	if snapshot.State != StateLive || snapshot.IncarnationID == "" {
+	env := newClaudeEnv(t, spawner)
+	snapshot, proc := createTestSession(t, env, spawner)
+	if snapshot.State != StateLive || snapshot.IncarnationID == "" || snapshot.WorktreeID != env.target.ID {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
-	if snapshot.Worktree.Branch != "icode/"+snapshot.ID {
-		t.Fatalf("branch = %q", snapshot.Worktree.Branch)
-	}
-	if _, err := os.Stat(snapshot.Worktree.Path); err != nil {
-		t.Fatalf("worktree missing: %v", err)
+	if _, err := os.Stat(env.target.Path); err != nil {
+		t.Fatalf("worktree path missing: %v", err)
 	}
 	if proc == nil {
 		t.Fatal("no fake process")
 	}
-	if _, err := service.Attach(context.Background(), snapshot.ID, "client"); err != nil {
+	if _, err := env.service.Attach(context.Background(), snapshot.ID, "client"); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
-	stopped, err := service.Stop(context.Background(), snapshot.ID)
+	stopped, err := env.service.Stop(context.Background(), snapshot.ID)
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if stopped.State != StateExited || !stopped.ExitRequested {
 		t.Fatalf("stopped = %+v", stopped)
 	}
-	result, err := service.Remove(context.Background(), snapshot.ID, RemoveOptions{DeleteBranch: true})
+	result, err := env.service.Remove(context.Background(), snapshot.ID)
 	if err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
-	if !result.WorktreeRemoved || !result.BranchDeleted {
+	if result.SessionID != snapshot.ID {
 		t.Fatalf("remove = %+v", result)
 	}
-	if _, err := os.Stat(snapshot.Worktree.Path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("worktree still exists: %v", err)
+	if _, err := os.Stat(env.target.Path); err != nil {
+		t.Fatalf("worktree path was removed: %v", err)
 	}
-	if _, err := service.Get(context.Background(), snapshot.ID); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := env.store.Worktrees().Get(context.Background(), env.target.ID); err != nil {
+		t.Fatalf("worktree row was removed: %v", err)
+	}
+	if _, err := env.service.Get(context.Background(), snapshot.ID); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("Get after remove = %v", err)
+	}
+}
+
+func TestCreateRequiresReadyWorktree(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	if err := env.store.Worktrees().UpdateState(context.Background(), env.target.ID,
+		hostdata.WorktreeStateMissing, "gone", testNow); err != nil {
+		t.Fatal(err)
+	}
+	_, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+	})
+	if !errors.Is(err, ErrWorktreeNotReady) {
+		t.Fatalf("Create = %v, want ErrWorktreeNotReady", err)
+	}
+}
+
+func TestMultipleSessionsPerWorktree(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	first, _ := createTestSession(t, env, spawner)
+	second, _ := createTestSession(t, env, spawner)
+	if first.ID == second.ID || first.WorktreeID != second.WorktreeID {
+		t.Fatalf("first = %+v, second = %+v", first, second)
+	}
+	list, err := env.service.List(context.Background(), env.target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("sessions = %d, want 2", len(list))
+	}
+	if _, err := env.service.Stop(context.Background(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Remove(context.Background(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Get(context.Background(), second.ID); err != nil {
+		t.Fatalf("second session removed with first: %v", err)
 	}
 }
 
 func TestNaturalExitClassification(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, proc := createTestSession(t, service, spawner, repo)
+	env := newClaudeEnv(t, spawner)
+	snapshot, proc := createTestSession(t, env, spawner)
 	proc.exit(0)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		got, err := service.Get(context.Background(), snapshot.ID)
+		got, err := env.service.Get(context.Background(), snapshot.ID)
 		if err == nil && got.State.Terminal() {
 			if got.State != StateExited || got.ExitRequested {
 				t.Fatalf("natural exit = %+v", got)
@@ -263,12 +347,12 @@ func TestNaturalExitClassification(t *testing.T) {
 
 func TestRestartCreatesNewIncarnation(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	if _, err := service.Stop(context.Background(), snapshot.ID); err != nil {
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	if _, err := env.service.Stop(context.Background(), snapshot.ID); err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Restart(context.Background(), snapshot.ID)
+	result, err := env.service.Restart(context.Background(), snapshot.ID)
 	if err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
@@ -283,21 +367,21 @@ func TestRestartCreatesNewIncarnation(t *testing.T) {
 
 func TestResumeRequiresToken(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	if _, err := service.Stop(context.Background(), snapshot.ID); err != nil {
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	if _, err := env.service.Stop(context.Background(), snapshot.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Resume(context.Background(), snapshot.ID); !errors.Is(err, ErrNoResumeToken) {
+	if _, err := env.service.Resume(context.Background(), snapshot.ID); !errors.Is(err, ErrNoResumeToken) {
 		t.Fatalf("Resume error = %v", err)
 	}
 }
 
 func TestProviderSecretNotPersisted(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	createTestSession(t, service, spawner, repo)
-	data, err := os.ReadFile(service.opts.DBPath)
+	env := newClaudeEnv(t, spawner)
+	createTestSession(t, env, spawner)
+	data, err := os.ReadFile(env.dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,10 +392,17 @@ func TestProviderSecretNotPersisted(t *testing.T) {
 
 func TestRestartReconcileUnavailable(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	_ = service.Close()
-	reopened, err := New(service.opts)
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	_ = env.service.Close()
+	reopened, err := New(Options{
+		DataDir: env.dataDir, Store: env.store,
+		Worktrees:        fakeWorktreeResolver{target: env.target},
+		ProviderResolver: fakeResolver{cfg: provider.Config{ID: "prv_test", Harness: provider.Claude}},
+		HarnessDetector:  fakeDetector{detection: harness.Detection{ID: "claude", Status: harness.Available, Argv: []string{"fake-agent"}}},
+		ProviderFiles:    fakeProviderFiles{},
+		Now:              func() time.Time { return testNow },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,8 +422,8 @@ func TestRestartReconcileUnavailable(t *testing.T) {
 
 func TestLaunchArgvAndEnv(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	createTestSession(t, service, spawner, repo)
+	env := newClaudeEnv(t, spawner)
+	createTestSession(t, env, spawner)
 	_, cfg := spawner.last()
 	if len(cfg.Argv) < 2 || cfg.Argv[0] != "fake-agent" || cfg.Argv[1] != "--fake-provider" {
 		t.Fatalf("argv = %v", cfg.Argv)
@@ -346,73 +437,47 @@ func TestLaunchArgvAndEnv(t *testing.T) {
 	if !found {
 		t.Fatalf("provider env missing: %v", cfg.Env)
 	}
+	if cfg.Dir != env.target.Path {
+		t.Fatalf("pty dir = %q, want %q", cfg.Dir, env.target.Path)
+	}
 }
 
 func TestRemoveRefusesLive(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	if _, err := service.Remove(context.Background(), snapshot.ID, RemoveOptions{}); !errors.Is(err, ErrLiveSession) {
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	if _, err := env.service.Remove(context.Background(), snapshot.ID); !errors.Is(err, ErrLiveSession) {
 		t.Fatalf("Remove live = %v", err)
 	}
 }
 
-func TestRemoveForceDirty(t *testing.T) {
+func TestRemoveLeavesWorktree(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	if err := os.WriteFile(filepath.Join(snapshot.Worktree.Path, "dirty.txt"), []byte("x"), 0o644); err != nil {
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	if err := os.WriteFile(filepath.Join(env.target.Path, "dirty.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Stop(context.Background(), snapshot.ID); err != nil {
+	if _, err := env.service.Stop(context.Background(), snapshot.ID); err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Remove(context.Background(), snapshot.ID, RemoveOptions{})
-	if err != nil {
+	if _, err := env.service.Remove(context.Background(), snapshot.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !result.WorktreeRemoved || !result.BranchRetained || result.DiscardedFiles < 1 {
-		t.Fatalf("remove = %+v", result)
-	}
-}
-
-func TestRemoveForceUnmergedBranch(t *testing.T) {
-	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	runGit(t, snapshot.Worktree.Path, "add", ".")
-	runGit(t, snapshot.Worktree.Path, "commit", "--allow-empty", "-q", "-m", "work")
-	if _, err := service.Stop(context.Background(), snapshot.ID); err != nil {
-		t.Fatal(err)
-	}
-	result, err := service.Remove(context.Background(), snapshot.ID, RemoveOptions{DeleteBranch: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.BranchDeleted || result.DiscardedCommits < 1 || !result.DiscardedCommitsExact {
-		t.Fatalf("remove = %+v", result)
-	}
-}
-
-func runGit(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
+	if _, err := os.Stat(filepath.Join(env.target.Path, "dirty.txt")); err != nil {
+		t.Fatalf("worktree content was removed: %v", err)
 	}
 }
 
 func TestAttachAfterStopAndStaleIncarnation(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	terminal, err := service.Attach(context.Background(), snapshot.ID, "client")
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	terminal, err := env.service.Attach(context.Background(), snapshot.ID, "client")
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := service.Stop(context.Background(), snapshot.ID)
+	stopped, err := env.service.Stop(context.Background(), snapshot.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,10 +486,10 @@ func TestAttachAfterStopAndStaleIncarnation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("terminal Done not closed")
 	}
-	if _, err := service.Attach(context.Background(), snapshot.ID, "after-stop"); err != nil {
+	if _, err := env.service.Attach(context.Background(), snapshot.ID, "after-stop"); err != nil {
 		t.Fatalf("Attach after Stop: %v", err)
 	}
-	if _, err := service.Restart(context.Background(), snapshot.ID); err != nil {
+	if _, err := env.service.Restart(context.Background(), snapshot.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := terminal.Write([]byte("x")); !errors.Is(err, ErrStaleIncarnation) {
@@ -436,7 +501,19 @@ func TestAttachAfterStopAndStaleIncarnation(t *testing.T) {
 }
 
 func TestCloseBeforeStart(t *testing.T) {
-	service, err := New(Options{DataDir: t.TempDir()})
+	dataDir := t.TempDir()
+	store, err := hostdata.Open(filepath.Join(dataDir, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	service, err := New(Options{
+		DataDir: dataDir, Store: store,
+		Worktrees:        fakeWorktreeResolver{},
+		ProviderResolver: fakeResolver{cfg: provider.Config{ID: "prv_test", Harness: provider.Claude}},
+		HarnessDetector:  fakeDetector{detection: harness.Detection{ID: "claude", Status: harness.Available, Argv: []string{"fake-agent"}}},
+		ProviderFiles:    fakeProviderFiles{},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,13 +527,13 @@ func TestCloseBeforeStart(t *testing.T) {
 
 func TestSubscribeReceivesState(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	subscription, err := service.Subscribe(16)
+	env := newClaudeEnv(t, spawner)
+	subscription, err := env.service.Subscribe(16)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer subscription.Close()
-	snapshot, _ := createTestSession(t, service, spawner, repo)
+	snapshot, _ := createTestSession(t, env, spawner)
 	deadline := time.After(2 * time.Second)
 	for {
 		select {
@@ -475,12 +552,12 @@ func TestSubscribeReceivesState(t *testing.T) {
 
 func TestNaturalFailureClassification(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, proc := createTestSession(t, service, spawner, repo)
+	env := newClaudeEnv(t, spawner)
+	snapshot, proc := createTestSession(t, env, spawner)
 	proc.exit(7)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		got, err := service.Get(context.Background(), snapshot.ID)
+		got, err := env.service.Get(context.Background(), snapshot.ID)
 		if err == nil && got.State.Terminal() {
 			if got.State != StateFailed || got.ExitCode == nil || *got.ExitCode != 7 {
 				t.Fatalf("failure = %+v", got)
@@ -494,15 +571,15 @@ func TestNaturalFailureClassification(t *testing.T) {
 
 func TestResumeUsesStoredToken(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newTestService(t, spawner)
-	snapshot, _ := createTestSession(t, service, spawner, repo)
-	if _, err := service.Stop(context.Background(), snapshot.ID); err != nil {
+	env := newClaudeEnv(t, spawner)
+	snapshot, _ := createTestSession(t, env, spawner)
+	if _, err := env.service.Stop(context.Background(), snapshot.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.store.setResumeToken(context.Background(), snapshot.ID, "resume-123", service.nowMillis()); err != nil {
+	if err := env.store.Sessions().SetResumeToken(context.Background(), snapshot.ID, "resume-123", env.service.now()); err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Resume(context.Background(), snapshot.ID)
+	result, err := env.service.Resume(context.Background(), snapshot.ID)
 	if err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
@@ -521,44 +598,16 @@ func TestResumeUsesStoredToken(t *testing.T) {
 	}
 }
 
-func newPiTestService(t *testing.T, spawner *fakeSpawner) (*Service, string) {
-	t.Helper()
-	repo := gitRepo(t)
-	cfg := provider.Config{
-		ID: "prv_pi", Harness: provider.Pi, Name: "pi-test",
-		BaseURL: "https://example.invalid", Model: "mock",
-		APIKey: provider.NewSecret("sk-pi-secret"),
-	}
-	service, err := New(Options{
-		DataDir:          t.TempDir(),
-		ProviderResolver: fakeResolver{cfg: cfg},
-		HarnessDetector: fakeDetector{detection: harness.Detection{
-			ID: "pi", Status: harness.Available, Version: "1.1.0",
-			Argv: []string{"fake-pi"},
-		}},
-		ProviderFiles: fakeProviderFiles{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	service.pty = ptyx.NewManager(ptyx.ManagerOptions{Spawner: spawner})
-	t.Cleanup(func() { _ = service.Close() })
-	if err := service.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	return service, repo
-}
-
 func TestPiSessionTokenAndDirectory(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newPiTestService(t, spawner)
-	result, err := service.Create(context.Background(), CreateRequest{
-		RepositoryID: "repo_pi", RepositoryPath: repo, Harness: "pi", ProviderID: "prv_pi",
+	env := newPiEnv(t, spawner)
+	result, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "pi", ProviderID: "prv_pi",
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	rec, err := service.store.get(context.Background(), result.Session.ID)
+	rec, err := env.store.Sessions().Get(context.Background(), result.Session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,7 +618,7 @@ func TestPiSessionTokenAndDirectory(t *testing.T) {
 	if !containsArgPair(cfg.Argv, "--session-id", rec.ResumeToken) {
 		t.Fatalf("create argv = %v", cfg.Argv)
 	}
-	dir := filepath.Join(service.opts.AgentSessionRoot, result.Session.ID, "pi")
+	dir := filepath.Join(env.service.opts.AgentSessionRoot, result.Session.ID, "pi")
 	if !containsEnv(cfg.Env, "PI_CODING_AGENT_SESSION_DIR="+dir) {
 		t.Fatalf("session dir env missing: %v", cfg.Env)
 	}
@@ -579,14 +628,14 @@ func TestPiSessionTokenAndDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "session.jsonl"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := service.Stop(context.Background(), result.Session.ID)
+	stopped, err := env.service.Stop(context.Background(), result.Session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !stopped.ResumeAvailable {
 		t.Fatal("Pi resume should be available after stop")
 	}
-	resumed, err := service.Resume(context.Background(), result.Session.ID)
+	resumed, err := env.service.Resume(context.Background(), result.Session.ID)
 	if err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
@@ -597,14 +646,14 @@ func TestPiSessionTokenAndDirectory(t *testing.T) {
 	if resumed.Session.IncarnationID == result.Session.IncarnationID {
 		t.Fatal("resume did not change incarnation")
 	}
-	if _, err := service.Stop(context.Background(), result.Session.ID); err != nil {
+	if _, err := env.service.Stop(context.Background(), result.Session.ID); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := service.Restart(context.Background(), result.Session.ID)
+	restarted, err := env.service.Restart(context.Background(), result.Session.ID)
 	if err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
-	updated, err := service.store.get(context.Background(), result.Session.ID)
+	updated, err := env.store.Sessions().Get(context.Background(), result.Session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,34 +667,34 @@ func TestPiSessionTokenAndDirectory(t *testing.T) {
 	if restarted.Session.IncarnationID == resumed.Session.IncarnationID {
 		t.Fatal("restart did not change incarnation")
 	}
-	if _, err := service.Stop(context.Background(), result.Session.ID); err != nil {
+	if _, err := env.service.Stop(context.Background(), result.Session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Remove(context.Background(), result.Session.ID, RemoveOptions{}); err != nil {
+	if _, err := env.service.Remove(context.Background(), result.Session.ID); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(service.opts.AgentSessionRoot, result.Session.ID)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(env.service.opts.AgentSessionRoot, result.Session.ID)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("agent session dir survived Remove: %v", err)
 	}
 }
 
 func TestPiResumeRequiresSessionData(t *testing.T) {
 	spawner := &fakeSpawner{}
-	service, repo := newPiTestService(t, spawner)
-	result, err := service.Create(context.Background(), CreateRequest{
-		RepositoryID: "repo_pi", RepositoryPath: repo, Harness: "pi", ProviderID: "prv_pi",
+	env := newPiEnv(t, spawner)
+	result, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "pi", ProviderID: "prv_pi",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := service.Stop(context.Background(), result.Session.ID)
+	stopped, err := env.service.Stop(context.Background(), result.Session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if stopped.ResumeAvailable {
 		t.Fatal("resume advertised without session data")
 	}
-	if _, err := service.Resume(context.Background(), result.Session.ID); !errors.Is(err, ErrResumeDataMissing) {
+	if _, err := env.service.Resume(context.Background(), result.Session.ID); !errors.Is(err, ErrResumeDataMissing) {
 		t.Fatalf("Resume = %v", err)
 	}
 }

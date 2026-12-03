@@ -175,6 +175,23 @@ func (r *hostRegistry) Revoke(ctx context.Context, id string) error {
 	return nil
 }
 
+func (r *hostRegistry) UpdateName(ctx context.Context, id, name string) (HostInfo, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 80 {
+		return HostInfo{}, fmt.Errorf("api: host name must be 1-80 bytes")
+	}
+	if _, err := r.st.hostByID(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return HostInfo{}, ErrNotFound
+		}
+		return HostInfo{}, err
+	}
+	if err := r.st.updateHostName(ctx, id, name); err != nil {
+		return HostInfo{}, err
+	}
+	return r.Get(ctx, id)
+}
+
 func (r *hostRegistry) MarkOnline(hostID string, conn *HostConn) *HostConn {
 	r.mu.Lock()
 	old := r.online[hostID]

@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/lockfile"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/session"
+	"github.com/icodehq/icode-workbench/server/internal/workspace"
 )
 
 // Options configures the host agent.
@@ -34,13 +36,15 @@ type Options struct {
 
 // Agent runs the host runtime and its outbound control connection.
 type Agent struct {
-	opts     Options
-	identity Identity
-	logger   *slog.Logger
-	backend  Backend
-	service  *session.Service
-	resolver *remoteResolver
-	lock     *lockfile.Lock
+	opts      Options
+	identity  Identity
+	logger    *slog.Logger
+	backend   Backend
+	store     *hostdata.Store
+	workspace *workspace.Service
+	service   *session.Service
+	resolver  *remoteResolver
+	lock      *lockfile.Lock
 
 	mu            sync.Mutex
 	conn          *protocol.Conn
@@ -122,8 +126,26 @@ func New(opts Options) (*Agent, error) {
 		closeLock()
 		return nil, err
 	}
+	store, err := hostdata.Open(filepath.Join(opts.DataDir, "host.db"))
+	if err != nil {
+		closeLock()
+		return nil, err
+	}
+	workspaceService, err := workspace.New(workspace.Options{
+		DataDir: opts.DataDir, Store: store,
+		Warnf: func(format string, args ...any) {
+			opts.Logger.Warn("workspace warning", "message", fmt.Sprintf(format, args...))
+		},
+	})
+	if err != nil {
+		_ = store.Close()
+		closeLock()
+		return nil, err
+	}
 	service, err := session.New(session.Options{
 		DataDir:          opts.DataDir,
+		Store:            store,
+		Worktrees:        workspaceService,
 		ProviderRoot:     filepath.Join(opts.DataDir, "providers"),
 		AgentSessionRoot: filepath.Join(opts.DataDir, "agent-sessions"),
 		ProviderResolver: agent.resolver,
@@ -134,11 +156,15 @@ func New(opts Options) (*Agent, error) {
 		},
 	})
 	if err != nil {
+		_ = workspaceService.Close()
+		_ = store.Close()
 		closeLock()
 		return nil, err
 	}
+	agent.store = store
+	agent.workspace = workspaceService
 	agent.service = service
-	agent.backend = serviceBackend{service: service}
+	agent.backend = serviceBackend{service: service, workspace: workspaceService, detector: detector}
 	return agent, nil
 }
 
@@ -148,6 +174,15 @@ func (a *Agent) Run(ctx context.Context) error {
 		return fmt.Errorf("host: nil context")
 	}
 	if a.service != nil {
+		if a.workspace != nil {
+			warnings, err := a.workspace.Reconcile(ctx)
+			if err != nil {
+				return err
+			}
+			for _, warning := range warnings {
+				a.logger.Warn("workspace reconcile", "message", warning)
+			}
+		}
 		if err := a.service.Start(ctx); err != nil {
 			return err
 		}
@@ -376,6 +411,16 @@ func (a *Agent) Close() error {
 	var err error
 	if a.service != nil {
 		err = a.service.Close()
+	}
+	if a.workspace != nil {
+		if closeErr := a.workspace.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if a.store != nil {
+		if closeErr := a.store.Close(); err == nil {
+			err = closeErr
+		}
 	}
 	if a.lock != nil {
 		if lockErr := a.lock.Close(); err == nil {

@@ -12,9 +12,8 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
-	"github.com/icodehq/icode-workbench/server/internal/execx"
-	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
@@ -37,14 +36,13 @@ type Service struct {
 
 	detector      HarnessDetector
 	providerFiles ProviderFiles
-	git           *gitx.Engine
 	pty           *ptyx.Manager
 	activity      *activity.Service
 	events        *eventHub
 
 	startMu  sync.Mutex
 	mu       sync.Mutex
-	store    *store
+	store    *hostdata.Store
 	started  bool
 	closed   bool
 	shutdown bool
@@ -59,19 +57,19 @@ type Service struct {
 	transitionsDropped atomic.Bool
 }
 
-// New validates options and constructs the service without opening the
-// database or spawning processes. Call Start before using session operations.
+// New validates options and constructs the service without spawning
+// processes. The host owns Store and closes it after session.Close.
 func New(opts Options) (*Service, error) {
 	if !filepath.IsAbs(opts.DataDir) || strings.IndexByte(opts.DataDir, 0) >= 0 {
 		return nil, fmt.Errorf("%w: DataDir must be an absolute path", ErrInvalidRequest)
 	}
+	if opts.Store == nil {
+		return nil, fmt.Errorf("%w: Store is required", ErrInvalidRequest)
+	}
+	if opts.Worktrees == nil {
+		return nil, fmt.Errorf("%w: Worktrees resolver is required", ErrInvalidRequest)
+	}
 	dataDir := filepath.Clean(opts.DataDir)
-	if opts.DBPath == "" {
-		opts.DBPath = filepath.Join(dataDir, "sessions.db")
-	}
-	if opts.WorktreeRoot == "" {
-		opts.WorktreeRoot = filepath.Join(dataDir, "worktrees")
-	}
 	if opts.ProviderRoot == "" {
 		opts.ProviderRoot = filepath.Join(dataDir, "providers")
 	}
@@ -82,7 +80,6 @@ func New(opts Options) (*Service, error) {
 		opts.AgentSessionRoot = filepath.Join(dataDir, "agent-sessions")
 	}
 	for name, value := range map[string]string{
-		"DBPath": opts.DBPath, "WorktreeRoot": opts.WorktreeRoot,
 		"ProviderRoot": opts.ProviderRoot, "ActivityRoot": opts.ActivityRoot,
 		"AgentSessionRoot": opts.AgentSessionRoot,
 	} {
@@ -90,6 +87,7 @@ func New(opts Options) (*Service, error) {
 			return nil, fmt.Errorf("%w: %s must be absolute", ErrInvalidRequest, name)
 		}
 	}
+	opts.DataDir = dataDir
 	if opts.MaxPTYSessions <= 0 {
 		opts.MaxPTYSessions = 128
 	}
@@ -118,21 +116,13 @@ func New(opts Options) (*Service, error) {
 		}
 		providerFiles = providerScopeMaterializer{m: materializer}
 	}
-	runner, err := execx.NewLocal(execx.Options{BaseEnv: detector.Environ()})
-	if err != nil {
-		return nil, err
-	}
-	gitEngine, err := gitx.New(runner, gitx.Options{})
-	if err != nil {
-		return nil, err
-	}
 	s := &Service{
 		opts:           opts,
 		detector:       detector,
 		providerFiles:  providerFiles,
-		git:            gitEngine,
 		pty:            ptyx.NewManager(ptyx.ManagerOptions{MaxSessions: opts.MaxPTYSessions}),
 		events:         newEventHub(),
+		store:          opts.Store,
 		runtimes:       make(map[string]*sessionRuntime),
 		locks:          make(map[string]*sync.Mutex),
 		transitions:    make(chan activity.Transition, 256),
@@ -161,8 +151,8 @@ func New(opts Options) (*Service, error) {
 	return s, nil
 }
 
-// Start opens and migrates the store, reconciles active rows, and starts the
-// activity ingress and event drainer.
+// Start recovers active rows, sweeps disposable provider files, and starts
+// activity ingress.
 func (s *Service) Start(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("%w: nil context", ErrInvalidRequest)
@@ -188,18 +178,9 @@ func (s *Service) Start(ctx context.Context) error {
 			s.addWarning("provider sweep unavailable: " + err.Error())
 		}
 	}
-	st, err := openStore(s.opts.DBPath)
-	if err != nil {
+	if _, err := s.store.Sessions().RecoverActive(ctx, s.now()); err != nil {
 		return err
 	}
-	if err := st.recoverActive(ctx, s.nowMillis()); err != nil {
-		_ = st.Close()
-		return err
-	}
-	s.mu.Lock()
-	s.store = st
-	s.mu.Unlock()
-
 	if err := s.activity.Start(ctx); err != nil {
 		s.addWarning("activity ingress unavailable: " + err.Error())
 	}
@@ -212,7 +193,7 @@ func (s *Service) Start(ctx context.Context) error {
 }
 
 // Close stops all live sessions, marks active rows unavailable, and closes the
-// service. It is idempotent.
+// service. It is idempotent. Store remains owned by the host.
 func (s *Service) Close() error {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
@@ -223,11 +204,10 @@ func (s *Service) Close() error {
 	}
 	s.closed = true
 	started := s.started
-	st := s.store
 	s.mu.Unlock()
 
-	if started && st != nil {
-		_ = st.recoverActive(context.Background(), s.nowMillis())
+	if started {
+		_, _ = s.store.Sessions().RecoverActive(context.Background(), s.now())
 	}
 	s.mu.Lock()
 	s.shutdown = true
@@ -243,9 +223,6 @@ func (s *Service) Close() error {
 		<-s.transitionDone
 	}
 	s.events.close()
-	if st != nil {
-		return st.Close()
-	}
 	return nil
 }
 
@@ -279,8 +256,7 @@ func (s *Service) addWarning(value string) {
 	}
 }
 
-func (s *Service) now() time.Time   { return s.opts.Now() }
-func (s *Service) nowMillis() int64 { return epochMillis(s.opts.Now()) }
+func (s *Service) now() time.Time { return s.opts.Now().UTC() }
 
 func (s *Service) lockFor(id string) *sync.Mutex {
 	s.mu.Lock()
@@ -293,7 +269,7 @@ func (s *Service) lockFor(id string) *sync.Mutex {
 	return lock
 }
 
-func (s *Service) mustStore() (*store, error) {
+func (s *Service) mustStore() (*hostdata.Store, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -321,7 +297,7 @@ func (s *Service) setRuntime(id string, rt *sessionRuntime) {
 	s.mu.Unlock()
 }
 
-func (s *Service) publishState(rec record) {
+func (s *Service) publishState(rec hostdata.Session) {
 	summary := s.activity.Get(rec.ID)
 	s.events.publish(Event{
 		Kind:          EventStateChanged,
@@ -339,36 +315,27 @@ func (s *Service) publishRemoved(sessionID string) {
 	s.events.publish(Event{Kind: EventRemoved, SessionID: sessionID, At: s.now()})
 }
 
-func (s *Service) currentIncarnation(id string) string {
-	rt := s.runtimeFor(id)
-	if rt == nil {
-		return ""
-	}
-	return rt.incarnationID
-}
-
-func (s *Service) snapshot(rec record) Snapshot {
+func (s *Service) snapshot(rec hostdata.Session) Snapshot {
 	activitySummary := s.activity.Get(rec.ID)
 	return Snapshot{
 		ID:              rec.ID,
-		RepoID:          rec.RepoID,
-		RepoPath:        rec.RepoPath,
-		ProviderID:      rec.ProviderID,
+		WorktreeID:      rec.WorktreeID,
+		Title:           rec.Title,
 		Harness:         rec.Harness,
-		Worktree:        Worktree{ID: rec.WorktreeID, Path: rec.WorktreePath, Branch: rec.Branch, BaseOID: rec.BaseOID},
+		ProviderID:      rec.ProviderID,
 		State:           rec.State,
 		IncarnationID:   rec.IncarnationID,
 		ExitCode:        cloneInt(rec.ExitCode),
 		ExitRequested:   rec.ExitRequested,
 		Error:           cloneError(rec.Error),
 		ResumeAvailable: s.resumeAvailable(rec),
-		CreatedAt:       timeFromMillis(rec.CreatedAt),
-		UpdatedAt:       timeFromMillis(rec.UpdatedAt),
+		CreatedAt:       rec.CreatedAt,
+		UpdatedAt:       rec.UpdatedAt,
 		Activity:        activitySummary,
 	}
 }
 
-func (s *Service) resumeAvailable(rec record) bool {
+func (s *Service) resumeAvailable(rec hostdata.Session) bool {
 	if rec.State.Active() || rec.ResumeToken == "" {
 		return false
 	}
@@ -382,7 +349,7 @@ func (s *Service) resumeAvailable(rec record) bool {
 	return true
 }
 
-func (s *Service) agentSessionDir(rec record) string {
+func (s *Service) agentSessionDir(rec hostdata.Session) string {
 	return filepath.Join(s.opts.AgentSessionRoot, rec.ID, rec.Harness)
 }
 
@@ -485,9 +452,9 @@ func (s *Service) persistResumeToken(sessionID string, rt *sessionRuntime, token
 	}
 	rt.resumeToken = token
 	rt.mu.Unlock()
-	st, err := s.mustStore()
+	store, err := s.mustStore()
 	if err == nil {
-		_ = st.setResumeToken(context.Background(), sessionID, token, s.nowMillis())
+		_ = store.Sessions().SetResumeToken(context.Background(), sessionID, token, s.now())
 	}
 }
 
