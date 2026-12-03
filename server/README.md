@@ -30,6 +30,9 @@ binaries on the same machine.
   `Definition`/`Capabilities` (four first-class agents), `Detector` (PATH
   resolution, bounded probes, tri-state classification), resume recipe
   expansion, and the launch `Argv` handed to ptyx.
+- `internal/provider` — model access for those four agents: `Config`/`Secret`/
+  `Metadata`, pure recipes for Claude Code, Codex, OpenCode, and Pi, Pi's stable
+  generated home, and the user-triggered connectivity probe.
 
 ## gitx
 
@@ -104,12 +107,37 @@ binaries on the same machine.
   command with the same base environment. Login-PATH capture for nvm/asdf is a
   future hostenv layer, not a harness feature.
 
+## provider
+
+- Model access only: no sessions, PTYs, prompt framing, hooks, or status. The
+  four recipes translate one provider config into Claude's env + `--model`,
+  Codex's `-c` overrides + key env, OpenCode's inline `OPENCODE_CONFIG_CONTENT`,
+  or Pi's `models.json` + `--provider icode --model`.
+- Credentials are settings-owned. `Config` carries an opaque `Secret`;
+  `Metadata` is the API/UI shape and never contains a key. The host settings
+  layer stores/decrypts ciphertext and constructs `Config` with `NewSecret`.
+  Provider does not persist keys, add a keychain dependency, or log/format/
+  marshal a key.
+- `Build` is pure and returns an opaque `Plan`; `Materialize` is the only writer
+  and returns the secret-bearing `LaunchSpec`. `LaunchSpec.Env` is sensitive:
+  never log or expose it. Pi is the only recipe that writes a key to disk,
+  because its CLI reads `models.json`; the file is 0600 inside a 0700
+  marker-owned home. On Windows these mode bits are advisory; user-profile ACL
+  inheritance governs access.
+- Pi's stable home copies `auth.json`/`settings.json`, links `extensions`, and
+  merges `providers.icode` into an existing JSONC `models.json` without dropping
+  other providers. `Remove` deletes only a marker-owned home.
+- The probe is user-triggered (Settings "Test"), never on launch: one minimal
+  request, 10-second timeout, no redirect following, 2 KiB body cap, sanitized
+  messages, and stable status codes for auth/model/proxy/network outcomes.
+
 ## Requirements
 
 Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
-`execx`, `gitx`, and `harness` are stdlib-only (`harness` depends on `execx`);
-`ptyx` uses go-pty behind its adapter files, and `fsx` uses fsnotify behind
-`watch_native.go` (polling is built in).
+`execx`, `gitx`, `harness`, and `provider` are stdlib-only (`harness` depends on
+`execx`; provider has no internal dependencies); `ptyx` uses go-pty behind its
+adapter files, and `fsx` uses fsnotify behind `watch_native.go` (polling is
+built in).
 
 ## Commands
 
