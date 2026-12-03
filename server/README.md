@@ -37,6 +37,10 @@ binaries on the same machine.
   OSC 7501/title observation from ptyx, loopback hook/plugin ingress, the
   app-owned Claude settings overlay, and the app-owned OpenCode TUI status
   plugin.
+- `internal/session` — the composition root for durable sessions: managed
+  worktree creation through gitx, provider/activity/ptyx launch composition,
+  SQLite persistence, restart reconciliation, lifecycle operations, terminal
+  attach, and event fan-out.
 
 ## gitx
 
@@ -173,13 +177,41 @@ binaries on the same machine.
   settles to idle without a completed turn or unread attention. A failed
   compaction still reports failed.
 
+## session
+
+- A session is durable identity; an incarnation is one PTY launch. Persisted
+  `starting`/`live` is never authoritative after a host restart: active rows
+  become `unavailable`, no orphan process is adopted, and the managed worktree
+  survives for explicit Resume/Restart/Remove.
+- Create preflights the repository, harness, provider, base commit, branch, and
+  managed path; inserts a `starting` intent row; creates the worktree through
+  gitx; materializes provider files; prepares activity; spawns ptyx; then CASes
+  the row to `live`. No DB transaction spans Git, PTY, provider, or activity.
+- SQLite (`modernc.org/sqlite`, CGO-free) stores only session identity,
+  worktree metadata, observation, and the resume token. Provider configs,
+  launch env, and keys are never persisted. State writes are incarnation-CAS.
+- Stop uses `ptyx.Session.Terminate`, retaining the exited scrollback; natural
+  exit 0/requested stop is `exited`, while nonzero/read-error/kill-timeout is
+  `failed`. Resume requires a stored token and token-based resume args (Claude
+  in practice); Restart deliberately starts a fresh conversation.
+- Remove is destructive by design: it refuses live sessions, force-removes the
+  managed worktree even when dirty or unmerged, reports advisory discarded
+  counts, and optionally force-deletes the session branch. It still refuses
+  path/branch ownership mismatches, unregistered checkouts, and locked
+  worktrees.
+- Terminal attachment hides ptyx types, carries the incarnation, and rejects
+  stale writes/resizes. Activity transitions are de-multiplexed off the
+  activity callback and fanned out through bounded subscriptions with lag
+  events.
+
 ## Requirements
 
 Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
 `execx`, `gitx`, `harness`, `provider`, and `activity` are stdlib-only
 (`harness` depends on `execx`; provider and activity have no internal
-dependencies); `ptyx` uses go-pty behind its adapter files, and `fsx` uses
-fsnotify behind `watch_native.go` (polling is built in).
+dependencies); `ptyx` uses go-pty behind its adapter files, `fsx` uses
+fsnotify behind `watch_native.go` (polling is built in), and `session` uses
+modernc's CGO-free SQLite driver.
 
 ## Commands
 
