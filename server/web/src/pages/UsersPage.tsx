@@ -1,11 +1,20 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from '../state/AuthProvider'
 import type { Role, User, UserStatus } from '../types/user'
-import { Alert } from '../components/ui'
-import { Button } from '../components/ui'
-import { Field } from '../components/ui'
+import { Alert, Button, Form, Input } from '../components/ui'
 import { ApiError } from '../api/client'
 import { createUser, listUsers, resetPassword, updateUser } from '../api/users'
+
+interface CreateValues {
+  name: string
+  username: string
+  password: string
+  role: Role
+}
+
+interface ResetValues {
+  password: string
+}
 
 export function UsersPage() {
   const { state } = useAuth()
@@ -15,12 +24,9 @@ export function UsersPage() {
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
-  const [name, setName] = useState('')
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [role, setRole] = useState<Role>('member')
+  const [createForm] = Form.useForm<CreateValues>()
   const [resetFor, setResetFor] = useState<User | null>(null)
-  const [resetValue, setResetValue] = useState('')
+  const [resetForm] = Form.useForm<ResetValues>()
   const [busy, setBusy] = useState(false)
 
   async function load() {
@@ -44,22 +50,19 @@ export function UsersPage() {
     setUsers((current) => current.map((user) => (user.id === updated.id ? updated : user)))
   }
 
-  async function onCreate(event: FormEvent) {
-    event.preventDefault()
+  async function onCreate(values: CreateValues) {
     setError(null)
     setMessage(null)
-    if (password.length < 12) {
-      setError('Temporary password must be at least 12 characters.')
-      return
-    }
     setBusy(true)
     try {
-      const user = await createUser({ name: name.trim(), username: username.trim(), password, role })
+      const user = await createUser({
+        name: values.name.trim(),
+        username: values.username.trim(),
+        password: values.password,
+        role: values.role,
+      })
       setUsers((current) => [...current, user])
-      setName('')
-      setUsername('')
-      setPassword('')
-      setRole('member')
+      createForm.resetFields()
       setShowCreate(false)
       setMessage(`Created ${user.username}. Share the temporary password securely.`)
     } catch (cause) {
@@ -96,23 +99,18 @@ export function UsersPage() {
     }
   }
 
-  async function onReset(event: FormEvent) {
-    event.preventDefault()
+  async function onReset(values: ResetValues) {
     if (!resetFor) {
       return
     }
     setError(null)
     setMessage(null)
-    if (resetValue.length < 12) {
-      setError('Temporary password must be at least 12 characters.')
-      return
-    }
     setBusy(true)
     try {
-      const user = await resetPassword(resetFor.id, resetValue)
+      const user = await resetPassword(resetFor.id, values.password)
       applyUser(user)
       setResetFor(null)
-      setResetValue('')
+      resetForm.resetFields()
       setMessage(`Reset the password for ${user.username}.`)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Unable to reset password.')
@@ -134,67 +132,93 @@ export function UsersPage() {
       </header>
 
       {showCreate ? (
-        <form className="grid gap-4 rounded-lg border border-line bg-panel p-5 sm:grid-cols-2" onSubmit={onCreate}>
-          <Field label="Name" name="name" value={name} onChange={(event) => setName(event.target.value)} />
-          <Field
-            label="Username"
-            name="username"
-            autoComplete="off"
-            spellCheck={false}
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            hint="3-32 characters: letters, digits, dots, underscores, or dashes."
-          />
-          <Field
-            label="Temporary password"
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            hint="At least 12 characters; changed on first login."
-          />
-          <label className="block space-y-1.5">
-            <span className="block text-sm font-medium">Role</span>
-            <select
-              className="h-10 w-full rounded-md border border-line bg-panel px-3 text-sm text-ink"
-              value={role}
-              onChange={(event) => setRole(event.target.value as Role)}
+        <Form<CreateValues>
+          form={createForm}
+          layout="vertical"
+          requiredMark={false}
+          initialValues={{ role: 'member' }}
+          className="rounded-lg border border-line bg-panel p-5"
+          onFinish={onCreate}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Form.Item
+              name="name"
+              label="Name"
+              rules={[{ required: true, message: 'Enter a name.' }]}
             >
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
-          <div className="sm:col-span-2">
-            <Button type="submit" disabled={busy}>
+              <Input autoComplete="name" />
+            </Form.Item>
+            <Form.Item
+              name="username"
+              label="Username"
+              rules={[
+                { required: true, message: 'Enter a username.' },
+                {
+                  pattern: /^[a-z0-9][a-z0-9._-]{2,31}$/i,
+                  message: 'Use 3-32 letters, digits, dots, underscores, or dashes.',
+                },
+              ]}
+              extra="3-32 characters: letters, digits, dots, underscores, or dashes."
+            >
+              <Input autoComplete="off" spellCheck={false} />
+            </Form.Item>
+            <Form.Item
+              name="password"
+              label="Temporary password"
+              rules={[
+                { required: true, message: 'Enter a temporary password.' },
+                { min: 12, message: 'Temporary password must be at least 12 characters.' },
+              ]}
+              extra="At least 12 characters; changed on first login."
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item name="role" label="Role">
+              <select className="h-11 w-full rounded-md border border-line bg-canvas px-2.5 text-[16px] text-ink outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:ring-2 focus:ring-accent/25 sm:h-[38px] sm:text-[12px]">
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </Form.Item>
+          </div>
+          <div>
+            <Button type="primary" htmlType="submit" loading={busy}>
               {busy ? 'Creating…' : 'Create user'}
             </Button>
           </div>
-        </form>
+        </Form>
       ) : null}
 
       {resetFor ? (
-        <form className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-panel p-5" onSubmit={onReset}>
-          <div className="min-w-64 flex-1">
-            <Field
+        <Form<ResetValues>
+          form={resetForm}
+          layout="vertical"
+          requiredMark={false}
+          className="rounded-lg border border-line bg-panel p-5"
+          onFinish={onReset}
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <Form.Item
+              name="password"
               label={`New temporary password for ${resetFor.username}`}
-              type="password"
-              name="resetPassword"
-              autoComplete="new-password"
-              value={resetValue}
-              onChange={(event) => setResetValue(event.target.value)}
-              hint="At least 12 characters; the user must change it on next login."
-            />
+              className="min-w-64 flex-1"
+              rules={[
+                { required: true, message: 'Enter a temporary password.' },
+                { min: 12, message: 'Temporary password must be at least 12 characters.' },
+              ]}
+              extra="At least 12 characters; the user must change it on next login."
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" loading={busy}>Reset password</Button>
+            <Button htmlType="button" onClick={() => { setResetFor(null); resetForm.resetFields() }}>
+              Cancel
+            </Button>
           </div>
-          <Button type="submit" disabled={busy}>Reset password</Button>
-          <Button variant="secondary" onClick={() => { setResetFor(null); setResetValue('') }}>
-            Cancel
-          </Button>
-        </form>
+        </Form>
       ) : null}
 
-      {error ? <Alert tone="error">{error}</Alert> : null}
-      {message ? <Alert tone="success">{message}</Alert> : null}
+      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {message ? <Alert type="success" showIcon message={message} /> : null}
 
       <div className="overflow-x-auto rounded-lg border border-line bg-panel">
         <table className="w-full min-w-[720px] border-collapse text-left text-sm">
@@ -252,14 +276,14 @@ export function UsersPage() {
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => void onRename(user)}>
+                    <Button type="text" size="small" onClick={() => void onRename(user)}>
                       Rename
                     </Button>
                     {user.id !== currentUser?.id ? (
                       <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => { setResetFor(user); setResetValue('') }}
+                        type="text"
+                        size="small"
+                        onClick={() => { setResetFor(user) }}
                       >
                         Reset password
                       </Button>

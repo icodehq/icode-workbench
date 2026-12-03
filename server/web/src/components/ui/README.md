@@ -1,13 +1,24 @@
 # iCode UI primitives
 
-`components/ui` is the internal component library. It contains only generic
-primitives: no auth, workbench, API, or route knowledge.
+Internal UI layer. The API and implementation patterns follow Ant Design, but
+the components are implemented in this package without an `antd` dependency.
+
+Components stay generic: no auth, workbench, API, or route knowledge. They
+consume the iCode tokens in `styles/global.css`.
+
+Current components:
+
+- `Button` — visual `type`, `htmlType`, size, loading, icon, block, danger
+- `Input` — `Input` and `Input.Password`, size, status, prefix/suffix, allowClear
+- `Form` / `Form.Item` — values, required rules, validation, `useForm`
+- `Alert` — type, message/description, icon, action, close
+- `Badge` — Ant Design status mode: success/processing/warning/error/default
+- `Tree` — controlled treeData, expandedKeys, selectedKeys, loadData, keyboard navigation
+- `Tabs` — controlled/uncontrolled line tabs with keyboard navigation
 
 Rules:
 
-- Components consume design tokens; no hard-coded colors or spacing.
-- Native semantics first: buttons are `<button>`, labels wrap inputs, errors use
-  `aria-describedby` / `aria-invalid`.
-- `className` extends, never replaces, the component contract.
-- Every component owns a test file and documents its API, states, and non-goals.
-- A component is added only when a real screen needs it.
+- Follow Ant Design naming and semantics first; do not invent a parallel API.
+- Native semantics: buttons, labels, inputs, native validation boundaries.
+- Errors connect through `aria-describedby` / `aria-invalid`.
+- Every component owns a test file and an API note.

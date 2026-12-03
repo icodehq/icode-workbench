@@ -1,38 +1,29 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useAuth } from '../state/AuthProvider'
-import { Alert } from '../components/ui'
-import { Button } from '../components/ui'
-import { Field } from '../components/ui'
+import { Alert, Button, Form, Input } from '../components/ui'
 import { ApiError } from '../api/client'
+
+interface PasswordValues {
+  currentPassword: string
+  newPassword: string
+  confirm: string
+}
 
 export function AccountPage() {
   const { state, changePassword, logout } = useAuth()
   const user = state.phase === 'ready' ? state.user : null
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
+  const [form] = Form.useForm<PasswordValues>()
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function onFinish(values: PasswordValues) {
     setError(null)
     setMessage(null)
-    if (newPassword.length < 12) {
-      setError('Password must be at least 12 characters.')
-      return
-    }
-    if (newPassword !== confirm) {
-      setError('Passwords do not match.')
-      return
-    }
     setBusy(true)
     try {
-      await changePassword(currentPassword, newPassword)
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirm('')
+      await changePassword(values.currentPassword, values.newPassword)
+      form.resetFields()
       setMessage('Password updated.')
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Password change failed.')
@@ -73,47 +64,59 @@ export function AccountPage() {
         </dl>
       </div>
 
-      <form className="space-y-4 rounded-lg border border-line bg-panel p-5" onSubmit={onSubmit}>
+      <Form<PasswordValues>
+        form={form}
+        layout="vertical"
+        requiredMark={false}
+        className="rounded-lg border border-line bg-panel p-5"
+        onFinish={onFinish}
+      >
         <div>
           <h2 className="text-lg font-medium">Change password</h2>
           <p className="mt-1 text-sm text-muted">Changing your password signs out other sessions.</p>
         </div>
-        <Field
-          label="Current password"
-          type="password"
+        <Form.Item
           name="currentPassword"
-          autoComplete="current-password"
-          value={currentPassword}
-          onChange={(event) => setCurrentPassword(event.target.value)}
-        />
-        <Field
-          label="New password"
-          type="password"
+          label="Current password"
+          rules={[{ required: true, message: 'Enter your current password.' }]}
+        >
+          <Input.Password autoComplete="current-password" />
+        </Form.Item>
+        <Form.Item
           name="newPassword"
-          autoComplete="new-password"
-          value={newPassword}
-          onChange={(event) => setNewPassword(event.target.value)}
-          hint="At least 12 characters."
-        />
-        <Field
-          label="Confirm new password"
-          type="password"
+          label="New password"
+          rules={[
+            { required: true, message: 'Enter a new password.' },
+            { min: 12, message: 'Password must be at least 12 characters.' },
+          ]}
+          extra="At least 12 characters."
+        >
+          <Input.Password autoComplete="new-password" />
+        </Form.Item>
+        <Form.Item
           name="confirm"
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-        />
-        {error ? <Alert tone="error">{error}</Alert> : null}
-        {message ? <Alert tone="success">{message}</Alert> : null}
+          label="Confirm new password"
+          rules={[
+            { required: true, message: 'Confirm the new password.' },
+            {
+              validator: (value, values) =>
+                value === values.newPassword ? undefined : 'Passwords do not match.',
+            },
+          ]}
+        >
+          <Input.Password autoComplete="new-password" />
+        </Form.Item>
+        {error ? <Alert type="error" showIcon message={error} /> : null}
+        {message ? <Alert type="success" showIcon message={message} /> : null}
         <div className="flex justify-between gap-3">
-          <Button variant="secondary" onClick={() => void logout()}>
+          <Button htmlType="button" onClick={() => void logout()}>
             Sign out
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="primary" htmlType="submit" loading={busy}>
             {busy ? 'Saving…' : 'Update password'}
           </Button>
         </div>
-      </form>
+      </Form>
     </section>
   )
 }

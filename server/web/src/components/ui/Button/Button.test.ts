@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { Button } from './Button'
 
 describe('Button', () => {
-  it('renders variant, size and block classes', () => {
+  it('renders type, size and block classes', () => {
     const html = renderToStaticMarkup(
-      createElement(Button, { variant: 'secondary', size: 'sm', block: true }, 'Cancel'),
+      createElement(Button, { type: 'default', size: 'small', block: true }, 'Cancel'),
     )
     expect(html).toContain('Cancel')
-    expect(html).toContain('h-9')
+    expect(html).toContain('h-8')
     expect(html).toContain('border-line')
     expect(html).toContain('w-full')
     expect(html).toContain('type="button"')

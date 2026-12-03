@@ -1,28 +1,22 @@
 # Alert
 
-Inline feedback for errors, warnings, success, and neutral information.
+Ant Design-style inline feedback.
 
 ## API
 
-| Prop | Type | Notes |
-| --- | --- | --- |
-| `tone` | `error \| warning \| success \| info` | Semantic color and icon |
-| `title` | `ReactNode` | Optional heading |
-| `description` | `ReactNode` | Optional detail |
-| `children` | `ReactNode` | Used when title/description are absent |
-| `showIcon` | `boolean` | Defaults to `true` |
-| `closable` | `boolean` | Shows a dismiss button |
-| `closeLabel` | `string` | Accessible close label |
-| `onClose` | `() => void` | Called when dismissed |
-| `className` | `string` | Wrapper class |
+| Prop | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `type` | `success \| info \| warning \| error` | `info` | Semantic color and icon |
+| `message` | `ReactNode` | — | Main message |
+| `description` | `ReactNode` | — | Optional detail |
+| `children` | `ReactNode` | — | Used when message/description are absent |
+| `showIcon` | `boolean` | `true` | Shows the type icon |
+| `closable` | `boolean` | `false` | Shows a close control |
+| `closeLabel` | `string` | `Dismiss` | Accessible close label |
+| `action` | `ReactNode` | — | Trailing action |
+| `onClose` | `() => void` | — | Called on dismiss |
 
 ## Accessibility
 
 `error` and `warning` use `role="alert"`; `success` and `info` use
 `role="status"`. The close control is a native button with an accessible name.
-The component disappears only when the user closes it.
-
-## Non-goals
-
-No toast queue, portal, or animation orchestration. Those belong in a separate
-notification layer.

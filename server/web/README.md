@@ -18,3 +18,13 @@ Set `ICODE_API_URL` to change the dev proxy target (default
 `http://127.0.0.1:8787`). Authentication uses the same-origin `icode_auth`
 cookie and the `icode_csrf` / `X-CSRF-Token` pair; the admin token is only sent
 once by the setup form and is never stored.
+
+## UI layer
+
+`src/components/ui` follows Ant Design's component APIs and implementation
+patterns for `Button`, `Input`, `Form`, and `Alert`, but does not import the
+`antd` package. `Form.Item` owns label/help/error association and field
+validation; `Input.Password` is exposed as `Input.Password`.
+
+Page-level composition lives in `src/pages`; auth-specific layout and decoration
+live in `src/components/auth`.

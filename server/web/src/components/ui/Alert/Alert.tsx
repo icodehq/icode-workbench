@@ -1,20 +1,21 @@
 import { useState, type ReactNode } from 'react'
 
-export type AlertTone = 'error' | 'info' | 'success' | 'warning'
+export type AlertType = 'success' | 'info' | 'warning' | 'error'
 
 export interface AlertProps {
-  tone?: AlertTone
-  title?: ReactNode
+  type?: AlertType
+  message?: ReactNode
   description?: ReactNode
   children?: ReactNode
   showIcon?: boolean
   closable?: boolean
   closeLabel?: string
+  action?: ReactNode
   onClose?: () => void
   className?: string
 }
 
-const tones: Record<AlertTone, { box: string; icon: ReactNode }> = {
+const types: Record<AlertType, { box: string; icon: ReactNode }> = {
   error: {
     box: 'border-danger/40 bg-danger/10 text-danger',
     icon: <path d="M12 8v5M12 16.5h.01M10.3 3.8 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z" />,
@@ -33,7 +34,7 @@ const tones: Record<AlertTone, { box: string; icon: ReactNode }> = {
   },
 }
 
-function AlertIcon({ tone }: { tone: AlertTone }) {
+function AlertIcon({ type }: { type: AlertType }) {
   return (
     <svg
       className="mt-0.5 h-3.5 w-3.5 shrink-0"
@@ -45,29 +46,30 @@ function AlertIcon({ tone }: { tone: AlertTone }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {tones[tone].icon}
+      {types[type].icon}
     </svg>
   )
 }
 
 export function Alert({
-  tone = 'info',
-  title,
+  type = 'info',
+  message,
   description,
   children,
   showIcon = true,
   closable = false,
   closeLabel = 'Dismiss',
+  action,
   onClose,
   className = '',
 }: AlertProps) {
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
 
-  const body = title || description ? (
+  const body = message || description ? (
     <div className="min-w-0">
-      {title ? <div className="font-medium">{title}</div> : null}
-      {description ? <div className={title ? 'mt-0.5 opacity-90' : ''}>{description}</div> : null}
+      {message ? <div className="font-medium">{message}</div> : null}
+      {description ? <div className={message ? 'mt-0.5 opacity-90' : ''}>{description}</div> : null}
     </div>
   ) : (
     <div className="min-w-0">{children}</div>
@@ -75,11 +77,12 @@ export function Alert({
 
   return (
     <div
-      role={tone === 'error' || tone === 'warning' ? 'alert' : 'status'}
-      className={`alert-enter flex items-start gap-2 rounded-md border px-2.5 py-2 text-[10.5px] leading-relaxed ${tones[tone].box} ${className}`}
+      role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
+      className={`alert-enter flex items-start gap-2 rounded-md border px-2.5 py-2 text-[10.5px] leading-relaxed ${types[type].box} ${className}`}
     >
-      {showIcon ? <AlertIcon tone={tone} /> : null}
+      {showIcon ? <AlertIcon type={type} /> : null}
       {body}
+      {action ? <div className="ml-auto shrink-0">{action}</div> : null}
       {closable ? (
         <button
           type="button"

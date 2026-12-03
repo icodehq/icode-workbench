@@ -32,6 +32,8 @@
   --color-success: #3fb950;
   --shadow-card: 0 24px 60px rgba(0, 0, 0, 0.28);
   --shadow-panel: -24px 0 64px rgba(0, 0, 0, 0.14);
+  --shadow-sidebar: 1px 0 0 rgba(255, 255, 255, 0.03), 12px 0 32px rgba(0, 0, 0, 0.1);
+  --shadow-workbench: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 28px -12px rgba(0, 0, 0, 0.5);
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius-md: 5px;
@@ -100,6 +102,8 @@ button:disabled {
     --color-success: #2a7230;
     --shadow-card: 0 24px 60px rgba(31, 35, 40, 0.12);
     --shadow-panel: -24px 0 64px rgba(31, 35, 40, 0.08);
+    --shadow-sidebar: 1px 0 0 rgba(255, 255, 255, 0.9), 12px 0 32px rgba(31, 35, 40, 0.06);
+    --shadow-workbench: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(31, 35, 40, 0.06), 0 12px 28px -12px rgba(31, 35, 40, 0.14);
   }
 }
 
@@ -165,5 +169,21 @@ button:disabled {
   .auth-preview {
     background: var(--color-panel);
     border-color: var(--color-line-strong);
+  }
+}
+
+
+.workbench-sidebar {
+  box-shadow: var(--shadow-sidebar);
+}
+
+.workbench-panel {
+  box-shadow: var(--shadow-workbench);
+}
+
+@media (max-width: 767px) {
+  .workbench-sidebar,
+  .workbench-panel {
+    box-shadow: none;
   }
 }

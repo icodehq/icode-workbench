@@ -1,24 +1,24 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { AuthLayout } from '../components/auth/AuthLayout'
-import { Alert } from '../components/ui'
-import { Button } from '../components/ui'
-import { Field } from '../components/ui'
+import { Alert, Button, Form, Input } from '../components/ui'
 import { useAuth } from '../state/AuthProvider'
 import { ApiError } from '../api/client'
 
+interface LoginValues {
+  username: string
+  password: string
+}
+
 export function LoginPage() {
   const { login } = useAuth()
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function onFinish(values: LoginValues) {
     setError(null)
     setBusy(true)
     try {
-      await login(username.trim(), password)
+      await login(values.username.trim(), values.password)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Login failed.')
     } finally {
@@ -28,28 +28,26 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Sign in" subtitle="Use your iCode account.">
-      <form className="space-y-4" onSubmit={onSubmit}>
-        <Field
-          label="Username"
+      <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={onFinish}>
+        <Form.Item
           name="username"
-          autoComplete="username"
-          spellCheck={false}
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-        <Field
-          label="Password"
-          type="password"
+          label="Username"
+          rules={[{ required: true, message: 'Enter your username.' }]}
+        >
+          <Input autoComplete="username" spellCheck={false} />
+        </Form.Item>
+        <Form.Item
           name="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        {error ? <Alert tone="error">{error}</Alert> : null}
-        <Button type="submit" block loading={busy}>
+          label="Password"
+          rules={[{ required: true, message: 'Enter your password.' }]}
+        >
+          <Input.Password autoComplete="current-password" />
+        </Form.Item>
+        {error ? <Alert type="error" showIcon message={error} /> : null}
+        <Button type="primary" htmlType="submit" block loading={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </Button>
-      </form>
+      </Form>
     </AuthLayout>
   )
 }

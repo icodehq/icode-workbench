@@ -16,9 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sessions; organizations and per-user resource ownership are intentionally
   out of scope.
 - The first independent Web client slice under `server/web` (React/Vite/
-  Tailwind) with setup, login, forced password change, an authenticated shell,
-  Settings → Users, and Account. The built bundle can be embedded into
-  `icode-api` with the `webdist` build tag.
+  Tailwind) with setup, login, forced password change, an authenticated
+  workbench shell, a Host tree backed by `GET /v1/hosts`, Host detail,
+  Settings → Users, and Account. Its Button, Input, Form, Alert, Badge, Tree,
+  and Tabs primitives follow Ant Design's APIs and behavior without taking an
+  `antd` dependency. The built bundle can be embedded into `icode-api` with
+  the `webdist` build tag.
 
 ## [0.46.0] - 2026-11-30
 

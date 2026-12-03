@@ -1,39 +1,32 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { AuthLayout } from '../components/auth/AuthLayout'
-import { Alert } from '../components/ui'
-import { Button } from '../components/ui'
-import { Field } from '../components/ui'
+import { Alert, Button, Form, Input } from '../components/ui'
 import { useAuth } from '../state/AuthProvider'
 import { ApiError } from '../api/client'
 
+interface SetupValues {
+  adminToken: string
+  name: string
+  username: string
+  password: string
+  confirm: string
+}
+
 export function SetupPage() {
   const { setup } = useAuth()
-  const [adminToken, setAdminToken] = useState('')
-  const [name, setName] = useState('')
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function onFinish(values: SetupValues) {
     setError(null)
-    if (!adminToken.trim()) {
-      setError('Enter the admin token from the icode-api data directory.')
-      return
-    }
-    if (password.length < 12) {
-      setError('Password must be at least 12 characters.')
-      return
-    }
-    if (password !== confirm) {
-      setError('Passwords do not match.')
-      return
-    }
     setBusy(true)
     try {
-      await setup({ adminToken: adminToken.trim(), name: name.trim(), username: username.trim(), password })
+      await setup({
+        adminToken: values.adminToken.trim(),
+        name: values.name.trim(),
+        username: values.username.trim(),
+        password: values.password,
+      })
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Setup failed.')
     } finally {
@@ -43,55 +36,65 @@ export function SetupPage() {
 
   return (
     <AuthLayout title="Set up iCode" subtitle="Create the first administrator for this instance.">
-      <form className="space-y-4" onSubmit={onSubmit}>
-        <Field
-          label="Admin token"
-          type="password"
+      <Form<SetupValues> layout="vertical" requiredMark={false} onFinish={onFinish}>
+        <Form.Item
           name="adminToken"
-          autoComplete="off"
-          spellCheck={false}
-          value={adminToken}
-          onChange={(event) => setAdminToken(event.target.value)}
-          hint="Located in admin.token in the icode-api data directory."
-        />
-        <Field
-          label="Name"
+          label="Admin token"
+          rules={[{ required: true, message: 'Enter the admin token.' }]}
+          extra="Located in admin.token in the icode-api data directory."
+        >
+          <Input.Password autoComplete="off" spellCheck={false} />
+        </Form.Item>
+        <Form.Item
           name="name"
-          autoComplete="name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <Field
-          label="Username"
+          label="Name"
+          rules={[{ required: true, message: 'Enter a name.' }]}
+        >
+          <Input autoComplete="name" />
+        </Form.Item>
+        <Form.Item
           name="username"
-          autoComplete="username"
-          spellCheck={false}
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-          hint="3-32 characters: letters, digits, dots, underscores, or dashes."
-        />
-        <Field
-          label="Password"
-          type="password"
+          label="Username"
+          rules={[
+            { required: true, message: 'Enter a username.' },
+            {
+              pattern: /^[a-z0-9][a-z0-9._-]{2,31}$/i,
+              message: 'Use 3-32 letters, digits, dots, underscores, or dashes.',
+            },
+          ]}
+          extra="3-32 characters: letters, digits, dots, underscores, or dashes."
+        >
+          <Input autoComplete="username" spellCheck={false} />
+        </Form.Item>
+        <Form.Item
           name="password"
-          autoComplete="new-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          hint="At least 12 characters."
-        />
-        <Field
-          label="Confirm password"
-          type="password"
+          label="Password"
+          rules={[
+            { required: true, message: 'Enter a password.' },
+            { min: 12, message: 'Password must be at least 12 characters.' },
+          ]}
+          extra="At least 12 characters."
+        >
+          <Input.Password autoComplete="new-password" />
+        </Form.Item>
+        <Form.Item
           name="confirm"
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-        />
-        {error ? <Alert tone="error">{error}</Alert> : null}
-        <Button type="submit" block loading={busy}>
+          label="Confirm password"
+          rules={[
+            { required: true, message: 'Confirm the password.' },
+            {
+              validator: (value, values) =>
+                value === values.password ? undefined : 'Passwords do not match.',
+            },
+          ]}
+        >
+          <Input.Password autoComplete="new-password" />
+        </Form.Item>
+        {error ? <Alert type="error" showIcon message={error} /> : null}
+        <Button type="primary" htmlType="submit" block loading={busy}>
           {busy ? 'Setting up…' : 'Create administrator'}
         </Button>
-      </form>
+      </Form>
     </AuthLayout>
   )
 }

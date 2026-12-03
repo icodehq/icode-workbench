@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { AdeIntro } from './AdeIntro'
-import { Brand } from './Brand'
+import { Brand } from '../Brand'
 
 interface AuthLayoutProps {
   title: string

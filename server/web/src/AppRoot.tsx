@@ -20,7 +20,7 @@ export function App() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="w-full max-w-md space-y-4">
-          <Alert tone="error">{bootError}</Alert>
+          <Alert type="error" showIcon message={bootError} />
           <Button onClick={() => void refresh()}>Retry</Button>
         </div>
       </main>

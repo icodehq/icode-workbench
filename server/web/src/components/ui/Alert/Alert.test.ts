@@ -5,13 +5,13 @@ import { Alert } from './Alert'
 
 describe('Alert', () => {
   it('uses alert semantics for errors and status for success', () => {
-    expect(renderToStaticMarkup(createElement(Alert, { tone: 'error', title: 'Failure' }))).toContain('role="alert"')
-    expect(renderToStaticMarkup(createElement(Alert, { tone: 'success', title: 'Saved' }))).toContain('role="status"')
+    expect(renderToStaticMarkup(createElement(Alert, { type: 'error', message: 'Failure' }))).toContain('role="alert"')
+    expect(renderToStaticMarkup(createElement(Alert, { type: 'success', message: 'Saved' }))).toContain('role="status"')
   })
 
-  it('renders title, description and a close button', () => {
+  it('renders message, description and a close button', () => {
     const html = renderToStaticMarkup(
-      createElement(Alert, { tone: 'warning', title: 'Careful', description: 'Check the branch', closable: true }),
+      createElement(Alert, { type: 'warning', message: 'Careful', description: 'Check the branch', closable: true }),
     )
     expect(html).toContain('Careful')
     expect(html).toContain('Check the branch')
