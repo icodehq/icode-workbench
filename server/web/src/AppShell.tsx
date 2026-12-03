@@ -3,10 +3,12 @@ import { useAuth } from './state/AuthProvider'
 import { Badge, Button, Tabs } from './components/ui'
 import { Brand } from './components/Brand'
 import { HostTree } from './components/workbench/HostTree'
+import { Detail } from './components/workbench/Detail'
+import { RepoDetail } from './components/workbench/RepoDetail'
+import { selectionKey, type WorkbenchSelection } from './components/workbench/tree-model'
 import { ServerIcon } from './components/workbench/icons'
 import { AccountPage } from './pages/AccountPage'
 import { UsersPage } from './pages/UsersPage'
-import type { Host } from './types/host'
 
 type AppView = 'sessions' | 'settings'
 type SettingsView = 'account' | 'users'
@@ -15,7 +17,7 @@ export function AppShell() {
   const { state, logout } = useAuth()
   const [view, setView] = useState<AppView>('sessions')
   const [settingsView, setSettingsView] = useState<SettingsView>('account')
-  const [selectedHost, setSelectedHost] = useState<Host | null>(null)
+  const [selection, setSelection] = useState<WorkbenchSelection | null>(null)
 
   if (state.phase !== 'ready') {
     return null
@@ -25,6 +27,7 @@ export function AppShell() {
     { key: 'account', label: 'Account' },
     ...(user.role === 'admin' ? [{ key: 'users', label: 'Users' }] : []),
   ]
+  const selectedKey = selection ? selectionKey(selection) : null
 
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-canvas text-ink md:h-screen md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1 md:overflow-hidden">
@@ -34,7 +37,7 @@ export function AppShell() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          <HostTree selectedHostId={selectedHost?.id ?? null} onSelectHost={setSelectedHost} />
+          <HostTree selectedKey={selectedKey} onSelect={setSelection} />
         </div>
 
         <div className="space-y-3 border-t border-line p-3">
@@ -61,7 +64,7 @@ export function AppShell() {
         />
 
         {view === 'sessions' ? (
-          <SessionPanel host={selectedHost} />
+          <WorkbenchPanel selection={selection} />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
             <Tabs
@@ -81,23 +84,33 @@ export function AppShell() {
   )
 }
 
-function SessionPanel({ host }: { host: Host | null }) {
-  if (!host) {
+function WorkbenchPanel({ selection }: { selection: WorkbenchSelection | null }) {
+  if (!selection) {
     return (
       <section className="auth-enter flex min-h-0 flex-1 items-center justify-center p-8">
         <div className="max-w-sm space-y-3 text-center">
           <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
             <ServerIcon />
           </span>
-          <h1 className="text-balance text-lg font-semibold tracking-tight">Select a host</h1>
-          <p className="text-pretty text-[11px] leading-relaxed text-muted">Choose a host from the sidebar to inspect its workspace.</p>
+          <h1 className="text-balance text-lg font-semibold tracking-tight">Select a host or repository</h1>
+          <p className="text-pretty text-[11px] leading-relaxed text-muted">
+            Expand a host to see its repositories.
+          </p>
         </div>
       </section>
     )
   }
 
+  if (selection.kind === 'repo') {
+    return <RepoDetail key={selectionKey(selection)} host={selection.host} repo={selection.repo} />
+  }
+
+  const host = selection.host
   return (
-    <section key={host.id} className="auth-enter min-h-0 flex-1 overflow-y-auto p-6 md:p-10">
+    <section
+      key={selectionKey(selection)}
+      className="auth-enter min-h-0 flex-1 overflow-y-auto p-6 md:p-10"
+    >
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight">{host.name}</h1>
@@ -111,14 +124,5 @@ function SessionPanel({ host }: { host: Host | null }) {
         <Detail label="Last seen" value={host.lastSeenAt ? new Date(host.lastSeenAt).toLocaleString() : 'Never'} />
       </dl>
     </section>
-  )
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[10px] uppercase tracking-[0.08em] text-muted">{label}</dt>
-      <dd className="mt-1 text-sm text-ink">{value}</dd>
-    </div>
   )
 }

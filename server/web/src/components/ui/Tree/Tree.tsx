@@ -65,8 +65,17 @@ function DefaultSwitcher({ expanded, isLeaf, loading }: { expanded: boolean; isL
     )
   }
   return (
-    <svg className="h-3 w-3 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {expanded ? <path d="m6 9 6 6 6-6" /> : <path d="m9 6 6 6-6 6" />}
+    <svg
+      className={`h-3 w-3 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m9 6 6 6-6 6" />
     </svg>
   )
 }
@@ -93,6 +102,7 @@ export function Tree({
   const [internalSelected, setInternalSelected] = useState<Key[]>(defaultSelectedKeys)
   const [focusedKey, setFocusedKey] = useState<Key | undefined>(undefined)
   const [loadingKeys, setLoadingKeys] = useState<Set<Key>>(() => new Set())
+  const [loadedKeys, setLoadedKeys] = useState<Set<Key>>(() => new Set())
   const refs = useRef(new Map<Key, HTMLDivElement>())
 
   const expanded = expandedKeys ?? internalExpanded
@@ -118,15 +128,29 @@ export function Tree({
     if (expandedKeys === undefined) setInternalExpanded(nextKeys)
     onExpand?.(nextKeys, { expanded: nextExpanded, node })
 
-    if (nextExpanded && loadData && !node.children?.length && !loadingKeys.has(node.key)) {
+    if (
+      nextExpanded &&
+      loadData &&
+      !node.children?.length &&
+      !loadedKeys.has(node.key) &&
+      !loadingKeys.has(node.key)
+    ) {
       setLoadingKeys((current) => new Set(current).add(node.key))
-      void loadData(node).finally(() => {
-        setLoadingKeys((current) => {
-          const next = new Set(current)
-          next.delete(node.key)
-          return next
+      void loadData(node)
+        .then(() => {
+          setLoadedKeys((current) => new Set(current).add(node.key))
         })
-      })
+        .catch(() => {
+          // The parent owns the error state. Leaving the key unloaded lets the
+          // next expand retry the request.
+        })
+        .finally(() => {
+          setLoadingKeys((current) => {
+            const next = new Set(current)
+            next.delete(node.key)
+            return next
+          })
+        })
     }
   }
 
@@ -201,7 +225,7 @@ export function Tree({
             aria-selected={node.selectable === false ? undefined : isSelected}
             aria-disabled={isDisabled || undefined}
             tabIndex={activeKey === node.key ? 0 : -1}
-            className={`flex min-h-10 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${blockNode ? 'w-full' : ''}`}
+            className={`flex min-h-11 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${blockNode ? 'w-full' : ''}`}
             style={{ paddingLeft: 8 + level * 14 }}
             onClick={() => selectNode(node)}
             onFocus={() => setFocusedKey(node.key)}
@@ -210,7 +234,7 @@ export function Tree({
             <span
               role="button"
               aria-hidden="true"
-              className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+              className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center after:absolute after:-inset-2 after:content-[''] sm:after:-inset-1"
               onClick={(event) => {
                 event.stopPropagation()
                 toggleExpand(node, isLeaf)
@@ -220,7 +244,11 @@ export function Tree({
                 ? switcherIcon({ expanded: isExpanded, isLeaf, loading })
                 : <DefaultSwitcher expanded={isExpanded} isLeaf={isLeaf} loading={loading} />}
             </span>
-            {showIcon && node.icon ? <span className="inline-flex shrink-0 items-center text-muted">{node.icon}</span> : null}
+            {showIcon && node.icon ? (
+              <span className={`inline-flex shrink-0 items-center transition-colors ${isSelected ? 'text-accent' : 'text-muted'}`}>
+                {node.icon}
+              </span>
+            ) : null}
             <span className="min-w-0 flex-1 truncate">
               {titleRender ? titleRender(node) : node.title}
             </span>

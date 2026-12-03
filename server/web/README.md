@@ -22,9 +22,15 @@ once by the setup form and is never stored.
 ## UI layer
 
 `src/components/ui` follows Ant Design's component APIs and implementation
-patterns for `Button`, `Input`, `Form`, and `Alert`, but does not import the
-`antd` package. `Form.Item` owns label/help/error association and field
-validation; `Input.Password` is exposed as `Input.Password`.
+patterns for `Button`, `Input`, `Form`, `Alert`, `Badge`, `Tree`, and `Tabs`,
+but does not import the `antd` package. `Form.Item` owns label/help/error
+association and field validation; `Input.Password` is exposed as
+`Input.Password`.
 
 Page-level composition lives in `src/pages`; auth-specific layout and decoration
 live in `src/components/auth`.
+
+The workbench tree expands a Host to its repositories through
+`GET /v1/hosts/{hostId}/repos`. A repo row shows its default branch first and
+the repository name second; selecting a repo opens Repo detail. Worktrees and
+sessions are later slices.

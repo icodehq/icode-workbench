@@ -31,8 +31,10 @@ move, Left/Right collapse/expand or move to parent/child, Home/End jump, and
 Enter/Space select. Clicking the switcher expands without selecting; clicking
 the row selects.
 
-To add children asynchronously, return the children from `loadData` and update
-the `treeData`/`expandedKeys` passed by the parent. The tree shows a spinner
+To add children asynchronously, update the `treeData` passed by the parent;
+`loadData` returns `Promise<void>`. It runs once per node after a successful
+load, including when the node resolves to no children. A rejected load leaves
+the node retryable, without an unhandled rejection. The tree shows a spinner
 while the promise is pending.
 
 ## Non-goals

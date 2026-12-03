@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Tabs primitives follow Ant Design's APIs and behavior without taking an
   `antd` dependency. The built bundle can be embedded into `icode-api` with
   the `webdist` build tag.
+- The Web workbench Host tree now expands into repositories. Repos load
+  lazily from `GET /v1/hosts/{hostId}/repos`, show their default branch as the
+  primary label, and open a Repo detail view. Host and repo load failures are
+  retryable.
 
 ## [0.46.0] - 2026-11-30
 
