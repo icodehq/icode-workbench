@@ -40,11 +40,11 @@
 //
 // A process's Done channel closes when the child is reaped. The session then
 // drains the final output, closes the PTY, and stays attachable in StateExited
-// until Manager.Remove or Manager.Close. Session.Close kills the process tree
-// (SIGTERM then SIGKILL on Unix, taskkill /T /F on Windows), waits a bounded
-// time, and marks the session closed. A direct Process user must read until
-// EOF (or call Close) to release the PTY descriptors; the session does this
-// itself.
+// until Manager.Remove or Manager.Close. Session.Terminate kills the process
+// tree but keeps the exited session and its scrollback attachable; Session.Close
+// performs the same termination and then marks the session closed. A direct
+// Process user must read until EOF (or call Close) to release the PTY
+// descriptors; the session does this itself.
 //
 // # Containers
 //

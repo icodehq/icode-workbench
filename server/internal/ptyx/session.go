@@ -151,6 +151,10 @@ type Session struct {
 	closeDone chan struct{}
 	closeErr  error
 
+	terminateOnce sync.Once
+	terminateDone chan struct{}
+	terminateErr  error
+
 	writeMu sync.Mutex
 }
 
@@ -169,6 +173,8 @@ func newSession(id string, proc Process, cols, rows uint16, scrollbackBytes, que
 		done:       make(chan struct{}),
 		readerDone: make(chan struct{}),
 		closeDone:  make(chan struct{}),
+
+		terminateDone: make(chan struct{}),
 	}
 	s.drain, _ = proc.(drainable)
 	go s.readLoop()
@@ -370,8 +376,44 @@ func (s *Session) Resize(cols, rows uint16) error {
 	return nil
 }
 
+// Terminate kills the child if it is still live, waits for it to be reaped, and
+// leaves the session in StateExited. Scrollback and attachments remain
+// available; a subsequent Close marks the session closed. It is idempotent.
+func (s *Session) Terminate() error {
+	s.terminateOnce.Do(func() {
+		s.terminateErr = s.doTerminate()
+		close(s.terminateDone)
+	})
+	<-s.terminateDone
+	return s.terminateErr
+}
+
+func (s *Session) doTerminate() error {
+	s.mu.Lock()
+	if s.state == StateClosed || s.state == StateExited {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closing = true
+	s.mu.Unlock()
+
+	err := s.proc.Close()
+	if errors.Is(err, ErrKillTimeout) {
+		s.finish(ExitStatus{Code: -1, Requested: true, Err: err})
+		return err
+	}
+	select {
+	case <-s.done:
+	case <-time.After(killTimeout):
+		err = errors.Join(err, ErrKillTimeout)
+		s.finish(ExitStatus{Code: -1, Requested: true, Err: ErrKillTimeout})
+	}
+	return err
+}
+
 // Close kills the child if it is still live, waits for it to be reaped, and
-// marks the session closed. It is idempotent.
+// marks the session closed. It is idempotent. Use Terminate to stop the child
+// while retaining the exited session for snapshot attachment.
 func (s *Session) Close() error {
 	s.closeOnce.Do(func() {
 		s.closeErr = s.doClose()
@@ -382,28 +424,11 @@ func (s *Session) Close() error {
 }
 
 func (s *Session) doClose() error {
+	err := s.Terminate()
 	s.mu.Lock()
-	if s.state == StateClosed {
-		s.mu.Unlock()
-		return nil
+	if s.state == StateExited {
+		s.state = StateClosed
 	}
-	s.closing = true
-	s.mu.Unlock()
-
-	err := s.proc.Close()
-	if errors.Is(err, ErrKillTimeout) {
-		s.finish(ExitStatus{Code: -1, Requested: true, Err: err})
-	} else {
-		select {
-		case <-s.done:
-		case <-time.After(killTimeout):
-			s.finish(ExitStatus{Code: -1, Requested: true, Err: ErrKillTimeout})
-			err = errors.Join(err, ErrKillTimeout)
-		}
-	}
-
-	s.mu.Lock()
-	s.state = StateClosed
 	for sub := range s.subs {
 		sub.closeLocked()
 		delete(s.subs, sub)
