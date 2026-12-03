@@ -159,6 +159,21 @@ func (s *Service) ingestTerminal(event TerminalEvent) string {
 		event.State == TerminalIdle && e.sawWorking {
 		event.State = TerminalDone
 	}
+	// Pi reports manual context compaction as working -> done too, but it is
+	// not a user turn. Treat the settling done as idle so it does not create a
+	// completed outcome or unread attention.
+	if event.Source == SourceProgram && e.harness == "pi" {
+		switch {
+		case event.State == TerminalWorking && event.Compacting:
+			e.compacting = true
+		case event.State == TerminalDone && e.compacting:
+			event.State = TerminalIdle
+			e.compacting = false
+			e.sawWorking = false
+		case event.State == TerminalIdle || event.State == TerminalError:
+			e.compacting = false
+		}
+	}
 
 	next := applyTerminal(previous, event, now)
 	if sameActivity(previous, next) {

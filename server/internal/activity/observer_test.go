@@ -4,13 +4,18 @@ import "testing"
 
 func observerService(t *testing.T, caps Capabilities) (*Service, *Observer) {
 	t.Helper()
+	return observerServiceFor(t, "claude", caps)
+}
+
+func observerServiceFor(t *testing.T, harnessID string, caps Capabilities) (*Service, *Observer) {
+	t.Helper()
 	service, err := New(Options{Root: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = service.Close() })
 	prepared, err := service.Prepare(Spec{
-		SessionID: "ses_observer", IncarnationID: "inc_1", Harness: "claude",
+		SessionID: "ses_observer", IncarnationID: "inc_1", Harness: harnessID,
 		Capabilities: caps,
 	})
 	if err != nil {
@@ -37,6 +42,19 @@ func TestObserverProgramAndProbe(t *testing.T) {
 	got = service.Get("ses_observer")
 	if got.State != StateIdle || got.Outcome == nil || *got.Outcome != OutcomeCompleted {
 		t.Fatalf("done = %+v", got)
+	}
+}
+
+func TestObserverPiCompaction(t *testing.T) {
+	service, observer := observerServiceFor(t, "pi", Capabilities{Program: true})
+	observer.Observe([]byte("\x1b]7501;state=working:app=pi\x1b\\"))
+	observer.Observe([]byte("\x1b]7501;state=working:app=pi:msg=Q29tcGFjdGluZyBjb250ZXh0\x1b\\"))
+	if got := service.Get("ses_observer"); got.State != StateWorking || got.Outcome != nil {
+		t.Fatalf("compaction working = %+v", got)
+	}
+	observer.Observe([]byte("\x1b]7501;state=done:app=pi\x1b\\"))
+	if got := service.Get("ses_observer"); got.State != StateIdle || got.Outcome != nil || got.Unread {
+		t.Fatalf("compaction settle = %+v", got)
 	}
 }
 

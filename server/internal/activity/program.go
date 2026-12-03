@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"encoding/base64"
 	"regexp"
 	"strings"
 )
@@ -13,8 +14,9 @@ const ProgramStatusOSC = 7501
 const ProgramStatusQueryReply = "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\"
 
 const (
-	programBodyMax = 4096
-	programAppMax  = 64
+	programBodyMax    = 4096
+	programAppMax     = 64
+	programMessageMax = 512
 )
 
 // ProgramReport is one root OSC 7501 report.
@@ -22,6 +24,9 @@ type ProgramReport struct {
 	State ProgramState
 	Kind  *ProgramKind
 	App   *string
+	// Compacting is true only for Pi's exact manual-compaction status message.
+	// Dashboard consumers must not treat that working→done sequence as a turn.
+	Compacting bool
 }
 
 // ProgramState is an OSC 7501 state before mapping blocked→waiting.
@@ -68,6 +73,7 @@ func ParseProgramStatusBody(body string) (query bool, report ProgramReport, ok b
 	var state ProgramState
 	var kind *ProgramKind
 	var app *string
+	compacting := false
 	child := false
 	for _, pair := range strings.Split(body, ":") {
 		equals := strings.IndexByte(pair, '=')
@@ -95,12 +101,30 @@ func ParseProgramStatusBody(body string) (query bool, report ProgramReport, ok b
 				copied := value
 				app = &copied
 			}
+		case "msg":
+			compacting = isCompactingMessage(value)
 		}
 	}
 	if child || state == "" {
 		return false, ProgramReport{}, false
 	}
-	return false, ProgramReport{State: state, Kind: kind, App: app}, true
+	return false, ProgramReport{State: state, Kind: kind, App: app, Compacting: compacting}, true
+}
+
+// isCompactingMessage decodes only Pi's fixed manual-compaction status message.
+// The message itself is discarded; activity never retains or logs it.
+func isCompactingMessage(value string) bool {
+	if value == "" || len(value) > programMessageMax {
+		return false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(value)
+	}
+	if err != nil {
+		return false
+	}
+	return string(decoded) == "Compacting context"
 }
 
 var (

@@ -213,8 +213,11 @@ type TerminalEvent struct {
 	Kind          *ProgramKind
 	App           *string
 	Title         *string
-	Message       *string
-	Seq           uint64
+	// Compacting marks Pi's manual context compaction, which reports
+	// working→done without being a user turn.
+	Compacting bool
+	Message    *string
+	Seq        uint64
 }
 
 // PluginSubagent is one child in an OpenCode snapshot.

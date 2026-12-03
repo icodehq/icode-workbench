@@ -18,5 +18,6 @@
 // Privacy rules: raw payloads, tool inputs, transcript paths, and provider
 // secrets are never logged or persisted. The OpenCode TUI plugin may post
 // bounded prompt/message previews; those stay in memory and are exposed only
-// through Summary.
+// through Summary. Pi's compaction status message is decoded only to recognize
+// its fixed marker; the message itself is discarded.
 package activity

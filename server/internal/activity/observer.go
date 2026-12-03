@@ -56,6 +56,9 @@ func (o *Observer) Observe(chunk []byte) [][]byte {
 			if parsed.app != nil {
 				signature += "|" + *parsed.app
 			}
+			if parsed.compacting {
+				signature += "|compacting"
+			}
 			if signature == o.lastProgramSig {
 				continue
 			}
@@ -69,6 +72,7 @@ func (o *Observer) Observe(chunk []byte) [][]byte {
 				State:         parsed.state,
 				Kind:          parsed.kind,
 				App:           parsed.app,
+				Compacting:    parsed.compacting,
 				Seq:           o.seq,
 			})
 		case SourceTitle:

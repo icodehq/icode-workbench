@@ -7,11 +7,12 @@ const parserPendingMax = 8192
 // parsedEvent is provider-neutral in-band evidence. The observer adds session
 // identity and capability gating.
 type parsedEvent struct {
-	source Source
-	state  TerminalState
-	kind   *ProgramKind
-	app    *string
-	title  *string
+	source     Source
+	state      TerminalState
+	kind       *ProgramKind
+	app        *string
+	title      *string
+	compacting bool
 }
 
 // terminalParser is a streaming OSC scanner. It never rewrites PTY bytes; it
@@ -115,9 +116,10 @@ func programParsedEvent(report ProgramReport) parsedEvent {
 		state = TerminalWaiting
 	}
 	return parsedEvent{
-		source: SourceProgram,
-		state:  state,
-		kind:   report.Kind,
-		app:    report.App,
+		source:     SourceProgram,
+		state:      state,
+		kind:       report.Kind,
+		app:        report.App,
+		compacting: report.Compacting,
 	}
 }

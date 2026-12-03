@@ -386,6 +386,46 @@ func TestStaleStopPrompt(t *testing.T) {
 	}
 }
 
+func TestPiCompactionDoesNotCompleteTurn(t *testing.T) {
+	service := newService(t, Options{})
+	prepared, err := service.Prepare(Spec{
+		SessionID: "ses_pi_compact", IncarnationID: "inc_1", Harness: "pi",
+		Capabilities: Capabilities{Program: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	ingest := func(state TerminalState, compacting bool) string {
+		return service.ingestTerminal(TerminalEvent{
+			SessionID: "ses_pi_compact", Harness: "pi", IncarnationID: "inc_1",
+			Source: SourceProgram, State: state, Compacting: compacting,
+		})
+	}
+
+	ingest(TerminalWorking, false)
+	ingest(TerminalDone, false)
+	if got := service.Get("ses_pi_compact"); got.State != StateIdle || got.Outcome == nil || *got.Outcome != OutcomeCompleted {
+		t.Fatalf("normal turn = %+v", got)
+	}
+
+	ingest(TerminalWorking, true)
+	if got := service.Get("ses_pi_compact"); got.State != StateWorking {
+		t.Fatalf("compaction working = %+v", got)
+	}
+	ingest(TerminalDone, false)
+	final := service.Get("ses_pi_compact")
+	if final.State != StateIdle || final.Outcome != nil || final.Unread {
+		t.Fatalf("compaction settle = %+v", final)
+	}
+
+	ingest(TerminalWorking, false)
+	ingest(TerminalDone, false)
+	if got := service.Get("ses_pi_compact"); got.State != StateIdle || got.Outcome == nil || *got.Outcome != OutcomeCompleted {
+		t.Fatalf("turn after compaction = %+v", got)
+	}
+}
+
 func TestCodexIdleCompletesTurn(t *testing.T) {
 	service := newService(t, Options{})
 	prepared, err := service.Prepare(Spec{

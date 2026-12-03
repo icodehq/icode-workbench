@@ -12,8 +12,16 @@ func TestParseProgramStatusBody(t *testing.T) {
 		t.Fatalf("report = %+v ok=%v", report, ok)
 	}
 	_, report, ok = ParseProgramStatusBody("state=done:msg=eA==:title=dGl0bGU=")
-	if !ok || report.State != ProgramDone {
+	if !ok || report.State != ProgramDone || report.Compacting {
 		t.Fatalf("done = %+v", report)
+	}
+	_, report, ok = ParseProgramStatusBody("state=working:app=pi:msg=Q29tcGFjdGluZyBjb250ZXh0")
+	if !ok || report.State != ProgramWorking || !report.Compacting || report.App == nil || *report.App != "pi" {
+		t.Fatalf("compacting = %+v", report)
+	}
+	_, report, ok = ParseProgramStatusBody("state=working:app=pi:msg=Q29tcGFjdGluZyBjb250ZXh0cw==")
+	if !ok || report.Compacting {
+		t.Fatalf("non-compacting message accepted = %+v", report)
 	}
 	if _, _, ok := ParseProgramStatusBody("id=agent-1:state=working:app=claude-code"); ok {
 		t.Fatal("child record accepted")

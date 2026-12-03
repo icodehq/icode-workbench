@@ -41,6 +41,7 @@ type entry struct {
 	lastSentAt    int64
 	lastHookAt    int64
 	sawWorking    bool
+	compacting    bool
 	seen          map[string]struct{}
 }
 
@@ -183,6 +184,7 @@ func (s *Service) Prepare(spec Spec) (Prepared, error) {
 		e.lastSentAt = 0
 		e.lastHookAt = 0
 		e.sawWorking = false
+		e.compacting = false
 		e.seen = make(map[string]struct{})
 	}
 	e.incarnationID = spec.IncarnationID
@@ -272,6 +274,7 @@ func (s *Service) BindIncarnation(sessionID, incarnationID string) {
 	e.lastSentAt = 0
 	e.lastHookAt = 0
 	e.sawWorking = false
+	e.compacting = false
 	e.seen = make(map[string]struct{})
 	s.revokeSessionTokensLocked(sessionID)
 	s.mu.Unlock()

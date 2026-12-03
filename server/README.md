@@ -168,9 +168,10 @@ binaries on the same machine.
   tolerate OSC 7501. Replies bypass the human input lease but serialize on the
   PTY write lock.
 - Version gates: Claude HTTP hooks 2.1.63+, Claude OSC 2.1.295+, Codex OSC
-  0.163+ (Codex completes a turn on working→idle), Pi 1.1+. Pi manual
-  `/compact` can look like a completed idle turn; that edge is documented, not
-  hidden.
+  0.163+ (Codex completes a turn on working→idle), Pi 1.1+. Pi manual `/compact`
+  reports working→done; activity recognizes its fixed compaction status and
+  settles to idle without a completed turn or unread attention. A failed
+  compaction still reports failed.
 
 ## Requirements
 
