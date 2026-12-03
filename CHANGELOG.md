@@ -23,19 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `antd` dependency. The built bundle can be embedded into `icode-api` with
   the `webdist` build tag.
 - The Web workbench Host tree now expands into repositories. Repos load
-  lazily from `GET /v1/hosts/{hostId}/repos`, show their default branch as the
-  primary label, and open a Repo detail view. Host and repo load failures are
-  retryable.
+  lazily from `GET /v1/hosts/{hostId}/repos` and show their default branch as
+  the primary label. Host and repo load failures are retryable.
 - Repositories in the Web workbench now expand into their worktrees. Worktrees
   load lazily from `GET /v1/hosts/{hostId}/repos/{repoId}/worktrees`; rows show
-  the branch, a Primary marker, and non-ready states, and open a Worktree detail
-  view. Empty, missing-primary, truncated, and retryable error states are
-  covered.
+  the branch, a Primary marker, and non-ready states. Empty, missing-primary,
+  truncated, and retryable error states are covered.
 - Worktrees in the Web workbench now expand into sessions. Sessions load
   lazily from `GET /v1/hosts/{hostId}/sessions?worktreeId=...`; rows show the
-  title and lifecycle state and open a Session detail view. Empty, truncated,
-  and retryable error states are covered; terminal attachment remains a later
-  slice.
+  title and lifecycle state. Empty, truncated, and retryable error states are
+  covered; terminal attachment remains a later slice.
+- Removed the interim Web `Sessions | Settings` tab row and the metadata detail
+  pages. The tree now acts only as navigation, the center is reserved for
+  workspace tabs, and Settings opens from the sidebar footer.
 
 ## [0.46.0] - 2026-11-30
 

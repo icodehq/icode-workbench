@@ -32,11 +32,13 @@ live in `src/components/auth`.
 
 The workbench tree expands a Host to its repositories through
 `GET /v1/hosts/{hostId}/repos`. A repo row shows its default branch first and
-the repository name second; selecting a repo opens Repo detail. Repos expand
-again into their worktrees through
+the repository name second. Repos expand into their worktrees through
 `GET /v1/hosts/{hostId}/repos/{repoId}/worktrees`; worktree rows show the
-branch, a compact Primary marker, and any non-ready state. Selecting a
-worktree opens Worktree detail. Worktrees expand once more into sessions
-through `GET /v1/hosts/{hostId}/sessions?worktreeId={worktreeId}`; session rows
-show the title and lifecycle state and open Session detail. The terminal is a
-later slice.
+branch, a compact Primary marker, and any non-ready state. Worktrees expand
+once more into sessions through
+`GET /v1/hosts/{hostId}/sessions?worktreeId={worktreeId}`; session rows show
+the title and lifecycle state.
+
+The tree is navigation. The center is reserved for workspace tabs; until those
+land it shows an empty state. Settings opens from the sidebar footer, not from
+a global tab. The terminal and file viewer are later slices.

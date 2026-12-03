@@ -59,7 +59,7 @@ export function Tabs({ items, activeKey, defaultActiveKey, onChange, ariaLabel, 
               aria-controls={`${id}-panel-${item.key}`}
               tabIndex={isActive ? 0 : -1}
               disabled={item.disabled}
-              className={`inline-flex h-11 items-center border-b-2 px-3 text-[11px] transition-colors active:bg-panel-raised/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-55 sm:h-10 ${isActive ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}
+              className={`inline-flex h-11 items-center border-b-2 px-3 text-[12px] transition-colors active:bg-panel-raised/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-55 sm:h-10 ${isActive ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}
               onClick={() => select(item.key)}
               onKeyDown={(event) => moveFocus(event, index)}
             >

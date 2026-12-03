@@ -29,9 +29,9 @@ export function WorktreeIcon() {
   )
 }
 
-export function SessionIcon() {
+export function SessionIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
-    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="m7 9 3 3-3 3M13 15h4" />
     </svg>

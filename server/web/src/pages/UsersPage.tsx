@@ -120,12 +120,9 @@ export function UsersPage() {
   }
 
   return (
-    <section className="mx-auto max-w-5xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
-          <p className="text-sm text-muted">All users share this instance&apos;s hosts and repositories.</p>
-        </div>
+    <section className="max-w-5xl space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-sm text-muted">All users share this instance&apos;s hosts and repositories.</p>
         <Button onClick={() => setShowCreate((value) => !value)}>
           {showCreate ? 'Cancel' : 'Add user'}
         </Button>

@@ -10,7 +10,7 @@ interface PasswordValues {
 }
 
 export function AccountPage() {
-  const { state, changePassword, logout } = useAuth()
+  const { state, changePassword } = useAuth()
   const user = state.phase === 'ready' ? state.user : null
   const [form] = Form.useForm<PasswordValues>()
   const [error, setError] = useState<string | null>(null)
@@ -37,12 +37,7 @@ export function AccountPage() {
   }
 
   return (
-    <section className="mx-auto max-w-2xl space-y-8">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Account</h1>
-        <p className="text-sm text-muted">Your identity on this iCode instance.</p>
-      </header>
-
+    <section className="max-w-2xl space-y-8">
       <div className="rounded-lg border border-line bg-panel p-5">
         <dl className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -108,10 +103,7 @@ export function AccountPage() {
         </Form.Item>
         {error ? <Alert type="error" showIcon message={error} /> : null}
         {message ? <Alert type="success" showIcon message={message} /> : null}
-        <div className="flex justify-between gap-3">
-          <Button htmlType="button" onClick={() => void logout()}>
-            Sign out
-          </Button>
+        <div className="flex justify-end">
           <Button type="primary" htmlType="submit" loading={busy}>
             {busy ? 'Saving…' : 'Update password'}
           </Button>
