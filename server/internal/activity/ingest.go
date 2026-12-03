@@ -80,6 +80,7 @@ func (s *Service) ingestHook(event HookEvent) string {
 	}
 	transition := Transition{
 		SessionID:        event.SessionID,
+		IncarnationID:    e.incarnationID,
 		Previous:         previous.summary(),
 		Next:             next.summary(),
 		HarnessSessionID: value(next.ClaudeSessionID),
@@ -189,6 +190,7 @@ func (s *Service) ingestTerminal(event TerminalEvent) string {
 	}
 	transition := Transition{
 		SessionID:        event.SessionID,
+		IncarnationID:    e.incarnationID,
 		Previous:         previous.summary(),
 		Next:             next.summary(),
 		HarnessSessionID: value(next.ClaudeSessionID),
@@ -252,6 +254,7 @@ func (s *Service) ingestPlugin(event PluginEvent) string {
 	e.activity = next
 	transition := Transition{
 		SessionID:        event.SessionID,
+		IncarnationID:    e.incarnationID,
 		Previous:         previous.summary(),
 		Next:             next.summary(),
 		HarnessSessionID: value(next.ClaudeSessionID),

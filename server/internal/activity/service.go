@@ -328,6 +328,7 @@ func (s *Service) ClearUnread(sessionID string) bool {
 	e.activity = next
 	transition := Transition{
 		SessionID:        sessionID,
+		IncarnationID:    e.incarnationID,
 		Previous:         previous.summary(),
 		Next:             next.summary(),
 		HarnessSessionID: value(next.ClaudeSessionID),
@@ -363,6 +364,7 @@ func (s *Service) InvalidatePluginActivity() {
 		e.activity = unknownActivity(now)
 		transitions = append(transitions, Transition{
 			SessionID:        sessionID,
+			IncarnationID:    e.incarnationID,
 			Previous:         previous.summary(),
 			Next:             e.activity.summary(),
 			HarnessSessionID: value(e.activity.ClaudeSessionID),

@@ -129,6 +129,7 @@ type Summary struct {
 // Transition is emitted after an accepted state change.
 type Transition struct {
 	SessionID        string
+	IncarnationID    string
 	Previous         Summary
 	Next             Summary
 	HarnessSessionID string
