@@ -49,9 +49,11 @@ finished:
 	if !strings.Contains(out.String(), "session-marker") {
 		t.Fatalf("output = %q, want session-marker", out.String())
 	}
+	// Events and Done both close during finish; their close order is not
+	// guaranteed, so wait for Done instead of assuming it is already closed.
 	select {
 	case <-attachment.Done:
-	default:
+	case <-time.After(time.Second):
 		t.Fatal("Done is not closed")
 	}
 	status, ok := session.ExitStatus()
