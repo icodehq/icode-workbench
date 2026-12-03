@@ -15,23 +15,23 @@ importers:
         specifier: 2.6.0
         version: 2.6.0
       '@xterm/addon-fit':
-        specifier: 0.12.0-beta.335
-        version: 0.12.0-beta.335(@xterm/xterm@6.1.0-beta.339)
+        specifier: 0.12.0-beta.336
+        version: 0.12.0-beta.336(@xterm/xterm@6.1.0-beta.340)
       '@xterm/addon-search':
-        specifier: 0.17.0-beta.333
-        version: 0.17.0-beta.333(@xterm/xterm@6.1.0-beta.339)
+        specifier: 0.17.0-beta.334
+        version: 0.17.0-beta.334(@xterm/xterm@6.1.0-beta.340)
       '@xterm/addon-serialize':
-        specifier: 0.15.0-beta.333
-        version: 0.15.0-beta.333(@xterm/xterm@6.1.0-beta.339)
+        specifier: 0.15.0-beta.334
+        version: 0.15.0-beta.334(@xterm/xterm@6.1.0-beta.340)
       '@xterm/addon-unicode11':
-        specifier: 0.10.0-beta.333
-        version: 0.10.0-beta.333(@xterm/xterm@6.1.0-beta.339)
+        specifier: 0.10.0-beta.334
+        version: 0.10.0-beta.334(@xterm/xterm@6.1.0-beta.340)
       '@xterm/headless':
-        specifier: 6.1.0-beta.337
-        version: 6.1.0-beta.337
+        specifier: 6.1.0-beta.338
+        version: 6.1.0-beta.338
       '@xterm/xterm':
-        specifier: 6.1.0-beta.339
-        version: 6.1.0-beta.339
+        specifier: 6.1.0-beta.340
+        version: 6.1.0-beta.340
       builder-util-runtime:
         specifier: 9.7.0
         version: 9.7.0(supports-color@7.2.0)
@@ -48,8 +48,8 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
       lucide-react:
-        specifier: 1.80.0
-        version: 1.80.0(@types/react@19.3.3)(react@19.3.1)
+        specifier: 1.84.0
+        version: 1.84.0(@types/react@19.3.3)(react@19.3.1)
       monaco-editor:
         specifier: 0.58.0
         version: 0.58.0
@@ -821,31 +821,31 @@ packages:
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
     engines: {node: '>=10.0.0'}
 
-  '@xterm/addon-fit@0.12.0-beta.335':
-    resolution: {integrity: sha512-9Vq68k+fqqybegkIx9CTojoEbf7DmsflWGd58wt5Po1gWEt6KgxCR64LsNK+b3rDJTYzfMb5qspa2cGJd455VQ==}
+  '@xterm/addon-fit@0.12.0-beta.336':
+    resolution: {integrity: sha512-GaP1onQgAR6DD7vSqg6Yv+RgPpWNweu0nAgjV2/iNCfxSK77K7McV4Z6K1g9NBl2WO5Y8LcHm4Ei9WAni44qXg==}
     peerDependencies:
-      '@xterm/xterm': ^6.1.0-beta.339
+      '@xterm/xterm': ^6.1.0-beta.340
 
-  '@xterm/addon-search@0.17.0-beta.333':
-    resolution: {integrity: sha512-EW+S89LLjnHHl0K22F1GwHjTfGgmdwn3Q7nxsq6zJKIPgQPo7h2JUGMjUYV6w1jx7W0bPlb94/msy98mqJwwAg==}
+  '@xterm/addon-search@0.17.0-beta.334':
+    resolution: {integrity: sha512-EWfEkYY5Dx7/NxPkjsd/11s81TXgdnPa2fSpDmI9dEzqrk3OTdNqFArmDlunmKs6WSsawwjGpacxfkihDfRvTA==}
     peerDependencies:
-      '@xterm/xterm': ^6.1.0-beta.339
+      '@xterm/xterm': ^6.1.0-beta.340
 
-  '@xterm/addon-serialize@0.15.0-beta.333':
-    resolution: {integrity: sha512-3k+4F86+D2wheKWoIreltkxA4HF9+zG/ZERyMnOcleQdNb8Sftr13CepXwtM5+W0K9hCtEY0AWG8VUazIFqi0g==}
+  '@xterm/addon-serialize@0.15.0-beta.334':
+    resolution: {integrity: sha512-3h9JG/MS4WljK8dDK7C/sQPDCq4SpYL2qVTYxm20Bd1NwFDFrRrgRVe7NGORrvA2miJh4nDI2gNzN1qXrAj3tw==}
     peerDependencies:
-      '@xterm/xterm': ^6.1.0-beta.339
+      '@xterm/xterm': ^6.1.0-beta.340
 
-  '@xterm/addon-unicode11@0.10.0-beta.333':
-    resolution: {integrity: sha512-gpTMOtyK0o5gFxQC1p9eErP7txDEZ9HJSAMqnFyi3y2kadb8bwzqGHq/OugT0kzihitjtNP7qnlV/HUTu7Fyog==}
+  '@xterm/addon-unicode11@0.10.0-beta.334':
+    resolution: {integrity: sha512-fTuRLTlQkjLWQ/csZCgC5W+W8HmfT12bg+6oiQySTyPLmfqVWd0I1I9WIYcB24YKAsY6CjfBExPz/VSwe1OTaw==}
     peerDependencies:
-      '@xterm/xterm': ^6.1.0-beta.339
+      '@xterm/xterm': ^6.1.0-beta.340
 
-  '@xterm/headless@6.1.0-beta.337':
-    resolution: {integrity: sha512-Z0SxXeuGa6dc3g2ilX6pHclL4X2ramBj27DsPjgHJ6JcWKR5mA+HRTcKMJUN0KVh6mc0KSyYygMdf/ks4AImqQ==}
+  '@xterm/headless@6.1.0-beta.338':
+    resolution: {integrity: sha512-zw+xYbky9x5RGgSk6iY19RoWUS8syJUogFPZaYWUQU9gAnLgQgzbbbszSrEG+RzyG6O3kVFZcfBUbn3cccRvtg==}
 
-  '@xterm/xterm@6.1.0-beta.339':
-    resolution: {integrity: sha512-qOwEyAmL4zpcI35I8AszEQLW+y1j5fMLV5bgvud8zhI1aUE5sbu2llLsPqQj7uilwUdkHZnKCHZQK6J8hRQxdQ==}
+  '@xterm/xterm@6.1.0-beta.340':
+    resolution: {integrity: sha512-lZcQAUI/CRT5MktEUmmEOo+MIDSEJjuHB2FxNNyJocr9jX114w2r5NL+xgTmCUmXE3YvzC79OnXOvBkLfVs8Gw==}
 
   abbrev@4.0.0:
     resolution: {integrity: sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA==}
@@ -1634,8 +1634,8 @@ packages:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
 
-  lucide-react@1.80.0:
-    resolution: {integrity: sha512-f9cQkUMFp2ZrOek9FucpRqQVI67gT09clXcHs3yCvdhJnsK4RW4og/rqoC0YAHd6FV/GPkeiIR3Rdxr2pPRwHA==}
+  lucide-react@1.84.0:
+    resolution: {integrity: sha512-kTIK/SVxMHW/d7hpjgleufRON3s6iWOvv7w9C8AeGQDYM4tDyWp58xltDHzlh7+x2uydNevrr7FgiAv0/dynLA==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -2856,25 +2856,25 @@ snapshots:
 
   '@xmldom/xmldom@0.8.15': {}
 
-  '@xterm/addon-fit@0.12.0-beta.335(@xterm/xterm@6.1.0-beta.339)':
+  '@xterm/addon-fit@0.12.0-beta.336(@xterm/xterm@6.1.0-beta.340)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.339
+      '@xterm/xterm': 6.1.0-beta.340
 
-  '@xterm/addon-search@0.17.0-beta.333(@xterm/xterm@6.1.0-beta.339)':
+  '@xterm/addon-search@0.17.0-beta.334(@xterm/xterm@6.1.0-beta.340)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.339
+      '@xterm/xterm': 6.1.0-beta.340
 
-  '@xterm/addon-serialize@0.15.0-beta.333(@xterm/xterm@6.1.0-beta.339)':
+  '@xterm/addon-serialize@0.15.0-beta.334(@xterm/xterm@6.1.0-beta.340)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.339
+      '@xterm/xterm': 6.1.0-beta.340
 
-  '@xterm/addon-unicode11@0.10.0-beta.333(@xterm/xterm@6.1.0-beta.339)':
+  '@xterm/addon-unicode11@0.10.0-beta.334(@xterm/xterm@6.1.0-beta.340)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.339
+      '@xterm/xterm': 6.1.0-beta.340
 
-  '@xterm/headless@6.1.0-beta.337': {}
+  '@xterm/headless@6.1.0-beta.338': {}
 
-  '@xterm/xterm@6.1.0-beta.339': {}
+  '@xterm/xterm@6.1.0-beta.340': {}
 
   abbrev@4.0.0: {}
 
@@ -3733,7 +3733,7 @@ snapshots:
     dependencies:
       yallist: 4.0.0
 
-  lucide-react@1.80.0(@types/react@19.3.3)(react@19.3.1):
+  lucide-react@1.84.0(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
