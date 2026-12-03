@@ -31,6 +31,11 @@
 // final once it does. Output is never allowed to block the PTY reader; a slow
 // client receives EventLagged notices for dropped bytes instead.
 //
+// Spec.Observer is an optional lossless tap on the read path. It sees each raw
+// chunk before the ring and subscribers, may return small control replies, and
+// never changes the bytes clients receive. Replies bypass the input lease but
+// serialize with client writes.
+//
 // # Lifetime
 //
 // A process's Done channel closes when the child is reaped. The session then

@@ -24,6 +24,21 @@ type Spec struct {
 	Cols            uint16
 	Rows            uint16
 	ScrollbackBytes int
+	// Observer, when set, sees every raw read chunk before it is written to the
+	// ring or fanned out to attachments. The chunk is read-only and valid only
+	// for the call. Returned replies are written to the PTY input side without
+	// taking the human input lease; they are intended for small terminal control
+	// replies such as an OSC capability probe.
+	Observer OutputObserver
+}
+
+// OutputObserver observes raw PTY output and may return control replies.
+//
+// The chunk must not be retained or mutated. Replies are serialized with client
+// writes but do not require AcquireInput. Observers run on the PTY reader
+// goroutine and must not block; a panic is recovered and treated as no replies.
+type OutputObserver interface {
+	Observe(chunk []byte) [][]byte
 }
 
 // State is a session's lifecycle state.
@@ -108,10 +123,11 @@ type drainable interface {
 // Session is a PTY child plus its scrollback and subscribers. It is safe for
 // concurrent use. The manager owns its lifetime; clients attach and detach.
 type Session struct {
-	id    string
-	pid   int
-	proc  Process
-	drain drainable
+	id       string
+	pid      int
+	proc     Process
+	drain    drainable
+	observer OutputObserver
 
 	ring  *scrollback
 	queue int
@@ -138,11 +154,12 @@ type Session struct {
 	writeMu sync.Mutex
 }
 
-func newSession(id string, proc Process, cols, rows uint16, scrollbackBytes, queue int) *Session {
+func newSession(id string, proc Process, cols, rows uint16, scrollbackBytes, queue int, observer OutputObserver) *Session {
 	s := &Session{
 		id:         id,
 		pid:        proc.PID(),
 		proc:       proc,
+		observer:   observer,
 		ring:       newScrollback(scrollbackBytes),
 		queue:      queue,
 		state:      StateRunning,
@@ -402,7 +419,11 @@ func (s *Session) readLoop() {
 	for {
 		n, err := s.proc.Read(buf)
 		if n > 0 {
-			s.publish(buf[:n])
+			chunk := buf[:n]
+			if replies := s.observe(chunk); len(replies) > 0 {
+				s.writeControl(replies)
+			}
+			s.publish(chunk)
 		}
 		if err == nil {
 			continue
@@ -459,6 +480,42 @@ func (s *Session) monitor() {
 		_ = s.drain.closeIO()
 	}
 	s.finish(s.proc.ExitStatus())
+}
+
+// observe runs the optional observer, recovering a panic so a broken observer
+// cannot take down the reader.
+func (s *Session) observe(chunk []byte) (replies [][]byte) {
+	if s.observer == nil {
+		return nil
+	}
+	defer func() {
+		if recover() != nil {
+			replies = nil
+		}
+	}()
+	return s.observer.Observe(chunk)
+}
+
+// writeControl writes observer replies without requiring the input lease. It
+// takes writeMu first, matching Write's lock order, and never holds mu while
+// writing to the process.
+func (s *Session) writeControl(replies [][]byte) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.mu.Lock()
+	running := s.state == StateRunning
+	s.mu.Unlock()
+	if !running {
+		return
+	}
+	for _, reply := range replies {
+		if len(reply) == 0 {
+			continue
+		}
+		if _, err := s.proc.Write(reply); err != nil {
+			return
+		}
+	}
 }
 
 func (s *Session) publish(p []byte) {

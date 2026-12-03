@@ -92,7 +92,7 @@ func (m *Manager) Create(spec Spec) (*Session, error) {
 		m.mu.Unlock()
 		return nil, err
 	}
-	session := newSession(spec.ID, proc, cfg.Cols, cfg.Rows, scrollback, m.opts.SubscriberQueue)
+	session := newSession(spec.ID, proc, cfg.Cols, cfg.Rows, scrollback, m.opts.SubscriberQueue, spec.Observer)
 	if victim != nil {
 		delete(m.sessions, victim.id)
 	}

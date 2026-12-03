@@ -137,7 +137,7 @@ func TestCatalogCapabilityOverrides(t *testing.T) {
 	}
 
 	pi, _ := Lookup("pi")
-	if pi.Capabilities.Hook || pi.Capabilities.Program || pi.Capabilities.Title ||
+	if pi.Capabilities.Hook || !pi.Capabilities.Program || pi.Capabilities.Title ||
 		pi.Capabilities.Plugin || pi.Capabilities.TerminalTaskCompletion ||
 		pi.Capabilities.ResumeMode != resumeToken {
 		t.Errorf("pi capabilities = %+v", pi.Capabilities)

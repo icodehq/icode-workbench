@@ -33,6 +33,10 @@ binaries on the same machine.
 - `internal/provider` — model access for those four agents: `Config`/`Secret`/
   `Metadata`, pure recipes for Claude Code, Codex, OpenCode, and Pi, Pi's stable
   generated home, and the user-triggered connectivity probe.
+- `internal/activity` — advisory per-session agent state and attention:
+  OSC 7501/title observation from ptyx, loopback hook/plugin ingress, the
+  app-owned Claude settings overlay, and the app-owned OpenCode TUI status
+  plugin.
 
 ## gitx
 
@@ -94,8 +98,9 @@ binaries on the same machine.
 - The first-class catalog is deliberately small: Claude Code, Codex, OpenCode,
   and Pi. Other agents are custom definitions until promoted; adding one later
   is a table entry. Capabilities: Claude has Hook/Program/Title, Codex has
-  Program/Title, OpenCode has the managed plugin, and Pi is resume-only.
-  Terminal/shell resolution belongs to the session layer, not harness.
+  Program/Title, OpenCode has the managed plugin, and Pi has native OSC 7501
+  program status (Pi 1.1.0+). Terminal/shell resolution belongs to the session
+  layer, not harness.
 - Detection resolves the canonical name then aliases through execx's
   PATH/PATHEXT rules, checks `Requires`, and probes with a 10-second streamed
   call that keeps the first 8 KiB of each output stream. A noisy probe is not
@@ -131,13 +136,49 @@ binaries on the same machine.
   request, 10-second timeout, no redirect following, 2 KiB body cap, sanitized
   messages, and stable status codes for auth/model/proxy/network outcomes.
 
+## activity
+
+- Advisory only: `unknown`/`idle`/`working`/`waiting`, `completed`/`failed`,
+  unread attention, and OpenCode child snapshots. Activity never owns a PTY,
+  session, process, or permission decision; a host restart resets it to
+  `unknown`. State is in-memory and is never persisted.
+- Sources: Claude's app-owned `--settings` HTTP hooks (observation only;
+  `PermissionRequest` returns 204 so Claude falls back to its terminal prompt),
+  native OSC 7501 from Claude/Codex/Pi, terminal-title correction, and the
+  app-owned OpenCode TUI plugin. Pi only needs `PI_PROGRAM_STATUS=1` (Pi
+  1.1.0+); there is no Pi extension.
+- `Spec` carries harness capabilities from the session service. `Prepare`
+  returns launch args/env and an `Observer`; the session service passes the
+  observer to `ptyx.Spec.Observer`. `Prepared.Env` is sensitive because it may
+  carry the provider's `OPENCODE_CONFIG_CONTENT`; never log it.
+- Ingress is one loopback-only HTTP server (`127.0.0.1:0`) with a per-session
+  token. Claude hooks and the OpenCode TUI plugin post bounded events; raw payloads,
+  tool inputs, transcript paths, and provider secrets are never logged. The
+  service must run in the same environment as the PTY; a split host needs an
+  authenticated relay rather than exposing this listener.
+- Claude/OpenCode assets live under the host-supplied activity root. No user
+  settings, repository files, `~/.config/opencode`, or `tui.json` under the
+  user's config directory are modified. OpenCode loads the app-owned TUI plugin
+  through `OPENCODE_TUI_CONFIG`; the provider's `OPENCODE_CONFIG_CONTENT` is
+  passed through unchanged. The TUI plugin requires the full TUI (`--mini`
+  skips TUI plugins); OpenCode server plugins are not used because their loader
+  can stall `opencode run`.
+- `ptyx` observers see raw bytes before scrollback/fan-out and may return small
+  control replies (the OSC 7501 probe). Output is not stripped; clients already
+  tolerate OSC 7501. Replies bypass the human input lease but serialize on the
+  PTY write lock.
+- Version gates: Claude HTTP hooks 2.1.63+, Claude OSC 2.1.295+, Codex OSC
+  0.163+ (Codex completes a turn on working→idle), Pi 1.1+. Pi manual
+  `/compact` can look like a completed idle turn; that edge is documented, not
+  hidden.
+
 ## Requirements
 
 Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
-`execx`, `gitx`, `harness`, and `provider` are stdlib-only (`harness` depends on
-`execx`; provider has no internal dependencies); `ptyx` uses go-pty behind its
-adapter files, and `fsx` uses fsnotify behind `watch_native.go` (polling is
-built in).
+`execx`, `gitx`, `harness`, `provider`, and `activity` are stdlib-only
+(`harness` depends on `execx`; provider and activity have no internal
+dependencies); `ptyx` uses go-pty behind its adapter files, and `fsx` uses
+fsnotify behind `watch_native.go` (polling is built in).
 
 ## Commands
 

@@ -68,6 +68,8 @@ func applyCapabilityOverrides(def *Definition) {
 		def.Capabilities.TerminalTaskCompletion = true
 	case "opencode":
 		def.Capabilities.Plugin = true
+	case "pi":
+		def.Capabilities.Program = true
 	}
 }
 
