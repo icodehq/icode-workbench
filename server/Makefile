@@ -1,10 +1,28 @@
 GO ?= go
+PNPM ?= pnpm
 
-.PHONY: build test test-race vet fmt-check check
+.PHONY: build build-web test test-race vet fmt-check check web-install web-build web-test web-typecheck
 
-# Build both server binaries.
+# Build both server binaries (placeholder Web UI unless webdist assets exist).
 build:
 	$(GO) build ./cmd/...
+
+# Install and build the independent Web client into internal/webui/dist.
+web-install:
+	cd web && $(PNPM) install --ignore-workspace --frozen-lockfile
+
+web-build: web-install
+	cd web && $(PNPM) --ignore-workspace build
+
+web-typecheck: web-install
+	cd web && $(PNPM) --ignore-workspace typecheck
+
+web-test: web-install
+	cd web && $(PNPM) --ignore-workspace test
+
+# Build the binaries with the Web bundle embedded.
+build-web: web-build
+	$(GO) build -tags webdist ./cmd/...
 
 # Unit and integration tests for the host module.
 test:

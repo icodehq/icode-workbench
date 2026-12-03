@@ -13,6 +13,7 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
+	"github.com/icodehq/icode-workbench/server/internal/webui"
 )
 
 const maxRequestBody = 1 << 20
@@ -21,50 +22,70 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/health", s.handleHealth)
 	s.mux.HandleFunc("POST /v1/hosts/enroll", s.handleEnroll)
 	s.mux.HandleFunc("GET /v1/host/connect", s.handleHostConnect)
-	s.mux.HandleFunc("GET /v1/hosts", s.admin(s.handleHosts))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}", s.admin(s.handleHost))
+
+	s.mux.HandleFunc("GET /v1/auth/status", s.handleAuthStatus)
+	s.mux.HandleFunc("POST /v1/auth/setup", s.handleAuthSetup)
+	s.mux.HandleFunc("POST /v1/auth/login", s.handleAuthLogin)
+	s.mux.HandleFunc("POST /v1/auth/logout", s.handleAuthLogout)
+	s.mux.HandleFunc("GET /v1/auth/me", s.webSession(s.handleAuthMe))
+	s.mux.HandleFunc("PATCH /v1/auth/password", s.webSession(s.handleAuthPassword))
+
+	s.mux.HandleFunc("GET /v1/hosts", s.user(s.handleHosts))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}", s.user(s.handleHost))
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}", s.admin(s.handleHostPatch))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}", s.admin(s.handleHostRevoke))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/overview", s.admin(s.handleOverview))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/overview", s.user(s.handleOverview))
 	s.mux.HandleFunc("GET /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokens))
 	s.mux.HandleFunc("POST /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokenCreate))
 	s.mux.HandleFunc("DELETE /v1/enrollment-tokens/{id}", s.admin(s.handleEnrollmentTokenDelete))
 
-	s.mux.HandleFunc("GET /v1/providers", s.admin(s.handleProviders))
+	s.mux.HandleFunc("GET /v1/providers", s.user(s.handleProviders))
 	s.mux.HandleFunc("POST /v1/providers", s.admin(s.handleProviderCreate))
-	s.mux.HandleFunc("GET /v1/providers/{id}", s.admin(s.handleProvider))
+	s.mux.HandleFunc("GET /v1/providers/{id}", s.user(s.handleProvider))
 	s.mux.HandleFunc("PATCH /v1/providers/{id}", s.admin(s.handleProviderPatch))
 	s.mux.HandleFunc("DELETE /v1/providers/{id}", s.admin(s.handleProviderDelete))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/providers/{providerId}/probe", s.admin(s.handleProviderProbe))
 
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos", s.admin(s.handleRepos))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos", s.admin(s.handleRepoCreate))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}", s.admin(s.handleRepoGet))
-	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/repos/{repoId}", s.admin(s.handleRepoUpdate))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/branches", s.admin(s.handleBranches))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.admin(s.handleWorktrees))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.admin(s.handleWorktreeCreate))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}", s.admin(s.handleWorktreeGet))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/removalPreview", s.admin(s.handleWorktreePreview))
-	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}", s.admin(s.handleWorktreeRemove))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions", s.admin(s.handleSessionCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos", s.user(s.handleRepos))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos", s.user(s.handleRepoCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}", s.user(s.handleRepoGet))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/repos/{repoId}", s.user(s.handleRepoUpdate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/branches", s.user(s.handleBranches))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktrees))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktreeCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeGet))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/removalPreview", s.user(s.handleWorktreePreview))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeRemove))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions", s.user(s.handleSessionCreate))
 
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.admin(s.handleSessions))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionGet))
-	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionUpdate))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.admin(s.handleSessionStop))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.admin(s.handleSessionResume))
-	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.admin(s.handleSessionRestart))
-	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionRemove))
-	s.mux.HandleFunc("GET /v1/hosts/{hostId}/harnesses", s.admin(s.handleHarnesses))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.user(s.handleSessions))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionGet))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionUpdate))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.user(s.handleSessionStop))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.user(s.handleSessionResume))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.user(s.handleSessionRestart))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionRemove))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/harnesses", s.user(s.handleHarnesses))
 
-	s.mux.HandleFunc("POST /v1/ws-tickets", s.admin(s.handleWSTicket))
+	s.mux.HandleFunc("GET /v1/users", s.admin(s.handleUsers))
+	s.mux.HandleFunc("POST /v1/users", s.admin(s.handleUserCreate))
+	s.mux.HandleFunc("PATCH /v1/users/{id}", s.admin(s.handleUserPatch))
+	s.mux.HandleFunc("POST /v1/users/{id}/reset-password", s.admin(s.handleUserResetPassword))
+
+	s.mux.HandleFunc("POST /v1/ws-tickets", s.user(s.handleWSTicket))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/events", s.handleEventsWS)
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/terminal", s.handleTerminalWS)
+	s.mux.HandleFunc("/v1", s.handleAPINotFound)
+	s.mux.HandleFunc("/v1/", s.handleAPINotFound)
+	s.mux.Handle("/", webui.Handler())
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": protocol.Version})
+}
+
+func (s *Server) handleAPINotFound(w http.ResponseWriter, r *http.Request) {
+	writeAPIError(w, r, http.StatusNotFound, "not_found", "not found")
 }
 
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
@@ -686,6 +707,26 @@ func mapAPIError(err error) (int, string, string) {
 	if errors.Is(err, ErrInvalidEnrollment) {
 		return http.StatusUnauthorized, protocol.ErrUnauthorized, "invalid enrollment token"
 	}
+	switch {
+	case errors.Is(err, ErrInvalidCredentials):
+		return http.StatusUnauthorized, protocol.ErrInvalidCredentials, "invalid credentials"
+	case errors.Is(err, ErrAccountDisabled):
+		return http.StatusForbidden, protocol.ErrAccountDisabled, "account is disabled"
+	case errors.Is(err, ErrPasswordChangeRequired):
+		return http.StatusForbidden, protocol.ErrPasswordChangeRequired, "password change is required"
+	case errors.Is(err, ErrCSRF):
+		return http.StatusForbidden, protocol.ErrCSRFInvalid, "invalid csrf token"
+	case errors.Is(err, ErrSetupComplete):
+		return http.StatusConflict, protocol.ErrSetupComplete, "setup is already complete"
+	case errors.Is(err, ErrLastAdmin):
+		return http.StatusConflict, protocol.ErrLastAdmin, "cannot remove the last active admin"
+	case errors.Is(err, ErrUsernameTaken):
+		return http.StatusConflict, protocol.ErrUsernameTaken, "username is already taken"
+	case errors.Is(err, ErrUserNotFound):
+		return http.StatusNotFound, protocol.ErrUserNotFound, "user not found"
+	case errors.Is(err, ErrInvalidPassword):
+		return http.StatusBadRequest, protocol.ErrInvalidPassword, err.Error()
+	}
 	var configErr *provider.ConfigError
 	if errors.As(err, &configErr) || errors.Is(err, provider.ErrInvalidConfig) {
 		return http.StatusBadRequest, protocol.ErrProviderInvalid, err.Error()
@@ -699,9 +740,10 @@ func mapAPIError(err error) (int, string, string) {
 
 func statusForCode(code string) int {
 	switch code {
-	case protocol.ErrUnauthorized:
+	case protocol.ErrUnauthorized, protocol.ErrInvalidCredentials:
 		return http.StatusUnauthorized
-	case protocol.ErrForbidden:
+	case protocol.ErrForbidden, protocol.ErrAccountDisabled,
+		protocol.ErrPasswordChangeRequired, protocol.ErrCSRFInvalid:
 		return http.StatusForbidden
 	case protocol.ErrHostOffline:
 		return http.StatusServiceUnavailable
@@ -712,17 +754,20 @@ func statusForCode(code string) int {
 	case protocol.ErrRateLimited:
 		return http.StatusTooManyRequests
 	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
-		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound:
+		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
+		protocol.ErrUserNotFound:
 		return http.StatusNotFound
 	case protocol.ErrSessionLive, protocol.ErrSessionStarting, protocol.ErrSessionNotLive,
 		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld,
 		protocol.ErrRepoExists, protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary,
 		protocol.ErrWorktreeLocked, protocol.ErrWorktreeNotReady, protocol.ErrWorktreeInconsistent,
-		protocol.ErrBranchExists:
+		protocol.ErrBranchExists, protocol.ErrSetupRequired, protocol.ErrSetupComplete,
+		protocol.ErrLastAdmin, protocol.ErrUsernameTaken:
 		return http.StatusConflict
 	case protocol.ErrProviderInvalid, protocol.ErrInvalidRequest, protocol.ErrUnsupportedVersion,
 		protocol.ErrRepoEmpty, protocol.ErrRepoBare, protocol.ErrRepoDetached,
-		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound:
+		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound,
+		protocol.ErrInvalidPassword:
 		return http.StatusBadRequest
 	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed:
 		return http.StatusUnprocessableEntity

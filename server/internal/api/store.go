@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -54,6 +54,36 @@ CREATE TABLE meta (
   key   TEXT PRIMARY KEY NOT NULL,
   value BLOB NOT NULL
 ) STRICT;
+`
+
+const schemaV2 = `
+CREATE TABLE users (
+  id                   TEXT PRIMARY KEY NOT NULL,
+  name                 TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+  username             TEXT NOT NULL UNIQUE,
+  password_hash        TEXT NOT NULL,
+  role                 TEXT NOT NULL CHECK (role IN ('admin','member')),
+  status               TEXT NOT NULL DEFAULT 'active'
+                       CHECK (status IN ('active','disabled')),
+  must_change_password INTEGER NOT NULL DEFAULT 0
+                       CHECK (must_change_password IN (0,1)),
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL,
+  last_login_at        INTEGER
+) STRICT;
+
+CREATE TABLE auth_sessions (
+  id           TEXT PRIMARY KEY NOT NULL,
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash   BLOB NOT NULL UNIQUE,
+  csrf_hash    BLOB NOT NULL,
+  created_at   INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX auth_sessions_user_id ON auth_sessions(user_id);
+CREATE INDEX auth_sessions_expires_at ON auth_sessions(expires_at);
 `
 
 // Host is one enrolled execution node.
@@ -155,6 +185,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 1"); err != nil {
+			return err
+		}
+	}
+	if version < 2 {
+		if _, err := tx.Exec(schemaV2); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 2"); err != nil {
 			return err
 		}
 	}

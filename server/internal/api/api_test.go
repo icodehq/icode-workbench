@@ -408,6 +408,28 @@ func TestWorkspaceRoutes(t *testing.T) {
 	}
 }
 
+func TestWebUIAndAPIFallbacks(t *testing.T) {
+	_, server, _ := newTestServer(t)
+	resp, err := http.Get(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), "iCode Web is not built") {
+		t.Fatalf("web fallback = %d %s", resp.StatusCode, data)
+	}
+	resp, err = http.Get(server.URL + "/v1/not-a-route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ = io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(data), "not_found") {
+		t.Fatalf("api fallback = %d %s", resp.StatusCode, data)
+	}
+}
+
 func readWSFrame(t *testing.T, ws *websocket.Conn) map[string]any {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

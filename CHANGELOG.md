@@ -5,6 +5,21 @@ All notable changes to iCode are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Instance-level Web authentication for `icode-api`: first-run admin setup,
+  Argon2id passwords, server-side HttpOnly sessions, CSRF protection, login
+  rate limiting, and admin-managed users with forced first-login password
+  changes. All users share the same hosts, repositories, worktrees, and
+  sessions; organizations and per-user resource ownership are intentionally
+  out of scope.
+- The first independent Web client slice under `server/web` (React/Vite/
+  Tailwind) with setup, login, forced password change, an authenticated shell,
+  Settings → Users, and Account. The built bundle can be embedded into
+  `icode-api` with the `webdist` build tag.
+
 ## [0.46.0] - 2026-11-30
 
 ### Changed

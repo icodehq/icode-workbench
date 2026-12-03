@@ -52,12 +52,17 @@ binaries on the same machine.
 - `internal/protocol` — the host control wire: JSON-RPC 2.0 envelopes, DTOs,
   bounded WebSocket client/server, streams, heartbeats, and reconnect
   primitives. It does not import runtime packages.
-- `internal/api` — `icode-api`: enrollment, host registry and grants, encrypted
-  provider storage, client HTTP/WebSocket routes, and host-scoped forwarding.
+- `internal/api` — `icode-api`: enrollment, users/auth sessions, host registry
+  and grants, encrypted provider storage, client HTTP/WebSocket routes, and
+  host-scoped forwarding.
+- `internal/webui` — embedded Web asset handler with a placeholder build and a
+  `webdist` build that serves the real SPA.
 - `internal/host` — `icodelet`: identity/enrollment, hostdata/workspace/session
   assembly, RPC handlers, terminal bridge, host event subscriptions, and the
   remote provider resolver.
 - `internal/lockfile` — small cross-platform process lock used by both servers.
+- `web/` — independent React/Vite/Tailwind Web client; builds into
+  `internal/webui/dist`.
 - `cmd/icode-api`, `cmd/icodelet` — the two server binaries.
 
 ## gitx
@@ -289,6 +294,30 @@ binaries on the same machine.
   when a connection ends. `OnReady` publishes the connection before its read
   loop starts.
 
+## auth
+
+- `icode-api` is a single shared workspace. It has instance-level users but no
+  organizations, repository owners, or per-user data filtering; every active
+  user sees the same hosts, repos, worktrees, and sessions.
+- Roles are `admin` and `member`. Admins manage users, hosts, providers, and
+  enrollment tokens; members use the shared host/repo/session routes and may
+  read provider metadata (never keys).
+- First run has no users. The Web setup page requires the local `admin.token`
+  and creates the first admin with a username/password. There is no built-in
+  default password and no self-signup.
+- Passwords are Argon2id PHC hashes. Browser auth uses an opaque server-side
+  session (`icode_auth`, HttpOnly, SameSite=Lax, 7-day absolute / 24-hour idle)
+  plus a per-session CSRF cookie (`icode_csrf`) checked through
+  `X-CSRF-Token`. Login is rate-limited and does not reveal whether a username is
+  registered.
+- Admin-created users receive a temporary password and must change it on first
+  login. Admins can list users, change name/role/status, and reset passwords;
+  the last active admin cannot be disabled or demoted. There is no user-delete
+  or invite flow yet.
+- `admin.token` remains a CLI/ops/break-glass bearer. It resolves to a
+  synthetic admin for API routes and bypasses CSRF because browsers never send
+  it automatically. The Web client never stores it.
+
 ## api
 
 - `icode-api` owns host enrollment and the host registry, provider configuration
@@ -311,9 +340,10 @@ binaries on the same machine.
   Restart do one transient `session.get` to learn the provider ID; nothing is
   stored centrally.
 - WebSocket clients use one-use 30-second tickets (`POST /v1/ws-tickets`) so
-  browsers can connect without setting an Authorization header. HTTP uses the
-  admin bearer token. The API is single-writer: a process lock prevents two API
-  instances against one data directory.
+  browsers can connect without setting an Authorization header. HTTP accepts
+  either a Web session cookie or the admin bearer; the Web client uses only the
+  cookie. The API is single-writer: a process lock prevents two API instances
+  against one data directory.
 
 ## host
 
@@ -337,6 +367,21 @@ binaries on the same machine.
   removed only by session Remove. Pi uses `--session-id`/`--session` and
   `PI_CODING_AGENT_SESSION_DIR`.
 
+## web
+
+- `server/web` is an independent React 19 + Vite 8 + Tailwind 4 + TypeScript
+  package with its own `pnpm-lock.yaml`. It does not import Electron renderer
+  code. Install with `pnpm install --ignore-workspace --frozen-lockfile`
+  because pnpm otherwise discovers the Electron root workspace.
+- Screens in this slice: setup, login, forced password change, authenticated
+  shell, Settings → Users (admin), and Account. Hosts/repos/session UI comes in
+  the next slice.
+- Vite proxies `/v1` to `ICODE_API_URL` (default `http://127.0.0.1:8787`) in
+  development. Production output is written to `internal/webui/dist`.
+- The Go server builds a placeholder Web UI by default. Build with
+  `-tags webdist` after `make web-build` to embed the real bundle. The API
+  remains fully usable either way.
+
 ## Running the servers
 
 ```sh
@@ -351,10 +396,12 @@ go run ./cmd/icodelet enroll --api https://api.example.com \
 go run ./cmd/icodelet run
 ```
 
-`icode-api run` prints the admin token path, never the token. `icodelet enroll`
-prints the host ID and data directory, never the host token. Self-hosted CAs use
-`--api-ca`; local plaintext development requires `--insecure-dev` on both sides
-and a loopback address.
+`icode-api run` prints the admin token path, never the token. On first visit,
+open the Web UI, paste that token into setup, and create the first admin.
+`icodelet enroll` prints the host ID and data directory, never the host token.
+Self-hosted CAs use `--api-ca`; local plaintext development requires
+`--insecure-dev` on both sides and a loopback address. Use `--cookie-secure`
+when TLS terminates at a reverse proxy.
 
 ## Requirements
 
@@ -366,14 +413,19 @@ SQLite dependencies (`hostdata` uses modernc's CGO-free SQLite driver;
 `harness`, `provider`, `activity`, and `ptyx`; `host` composes workspace and
 session). `ptyx` uses go-pty behind its adapter files, `fsx` uses fsnotify
 behind `watch_native.go` (polling is built in), `api` uses modernc SQLite plus
-`github.com/coder/websocket`, and `host` uses the same websocket package.
+`github.com/coder/websocket`, `api` also uses `golang.org/x/crypto` for
+Argon2id, and `host` uses the same websocket package. The Web client requires
+Node 24.15+ and pnpm 11.16 for its build only; Go builds do not require Node.
 
 ## Commands
 
 Run from this directory (or use `make -C server ...`):
 
 ```sh
-make build       # go build ./cmd/...
+make build       # go build ./cmd/... (placeholder Web UI)
+make build-web   # build server/web, then go build -tags webdist ./cmd/...
+make web-build   # install and build the Web client only
+make web-test    # Web unit tests
 make test        # go test ./...
 make test-race   # go test -race ./... (Linux/macOS)
 make vet         # go vet ./...

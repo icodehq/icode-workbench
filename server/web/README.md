@@ -1,0 +1,20 @@
+# iCode Web
+
+Independent React/Vite/Tailwind client for `icode-api`. It does not import
+Electron renderer code.
+
+```sh
+pnpm install --ignore-workspace --frozen-lockfile
+pnpm --ignore-workspace dev      # http://127.0.0.1:5174, proxies /v1
+pnpm --ignore-workspace typecheck
+pnpm --ignore-workspace test
+pnpm --ignore-workspace build    # writes ../internal/webui/dist
+```
+
+The generated `dist` is embedded only when the Go server is built with
+`-tags webdist`; the default build serves a placeholder page.
+
+Set `ICODE_API_URL` to change the dev proxy target (default
+`http://127.0.0.1:8787`). Authentication uses the same-origin `icode_auth`
+cookie and the `icode_csrf` / `X-CSRF-Token` pair; the admin token is only sent
+once by the setup form and is never stored.

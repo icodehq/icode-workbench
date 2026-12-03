@@ -137,6 +137,56 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  web:
+    name: Web client
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: server/web/pnpm-lock.yaml
+      - run: pnpm install --ignore-workspace --frozen-lockfile
+      - run: pnpm --ignore-workspace typecheck
+      - run: pnpm --ignore-workspace test
+      - run: pnpm --ignore-workspace build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icode-web-dist
+          path: server/internal/webui/dist
+          if-no-files-found: error
+
+  go-web-embed:
+    name: Go (embedded Web)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    needs: web
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: icode-web-dist
+          path: server/internal/webui/dist
+      - run: go build -tags webdist ./cmd/...
+      - run: go test -tags webdist ./internal/webui/...
+
   # Go host module (server/). These jobs are independent of the pnpm package
   # and are inherited by release.yml through workflow_call.
   go-linux:

@@ -49,6 +49,17 @@ const (
 	ErrBranchNotFound       = "branch_not_found"
 	ErrHarnessUnavailable   = "harness_unavailable"
 
+	ErrInvalidCredentials     = "invalid_credentials"
+	ErrAccountDisabled        = "account_disabled"
+	ErrPasswordChangeRequired = "password_change_required"
+	ErrCSRFInvalid            = "csrf_invalid"
+	ErrSetupRequired          = "setup_required"
+	ErrSetupComplete          = "setup_complete"
+	ErrLastAdmin              = "last_admin"
+	ErrUsernameTaken          = "username_taken"
+	ErrInvalidPassword        = "invalid_password"
+	ErrUserNotFound           = "user_not_found"
+
 	ErrInternal = "internal"
 	ErrProtocol = "protocol_error"
 )

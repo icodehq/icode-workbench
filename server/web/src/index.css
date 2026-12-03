@@ -1,0 +1,69 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-canvas: #0c0d10;
+  --color-panel: #14161a;
+  --color-panel-raised: #1b1e24;
+  --color-line: #2a2e36;
+  --color-ink: #e8e9ec;
+  --color-muted: #969ba6;
+  --color-accent: #7aa2ff;
+  --color-accent-ink: #0b1020;
+  --color-danger: #ff7a7a;
+  --color-success: #7bd8a5;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--color-canvas);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --color-canvas: #f5f6f8;
+    --color-panel: #ffffff;
+    --color-panel-raised: #eef0f4;
+    --color-line: #d9dde5;
+    --color-ink: #17191e;
+    --color-muted: #626876;
+    --color-accent: #3157c8;
+    --color-accent-ink: #ffffff;
+    --color-danger: #b42323;
+    --color-success: #16794a;
+  }
+}

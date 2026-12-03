@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/api"
+	"github.com/icodehq/icode-workbench/server/internal/webui"
 )
 
 var version = "dev"
@@ -56,6 +57,7 @@ func runAPI(args []string) {
 	tlsKey := flags.String("tls-key", "", "TLS private key PEM")
 	masterKeyFile := flags.String("master-key-file", "", "master key file (default <data>/master.key)")
 	insecure := flags.Bool("insecure-dev", false, "allow plaintext loopback HTTP")
+	cookieSecure := flags.Bool("cookie-secure", false, "mark auth cookies Secure (use behind a TLS proxy)")
 	_ = flags.Parse(args)
 
 	if *dataDir == "" {
@@ -84,12 +86,17 @@ func runAPI(args []string) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	app, err := api.New(api.Options{
 		DataDir: *dataDir, MasterKey: masterKey, Logger: logger,
+		CookieSecure: *cookieSecure || *tlsCert != "",
 	})
 	if err != nil {
 		fatal(err)
 	}
 	defer app.Close()
-	logger.Info("icode-api listening", "addr", *listen, "adminToken", app.AdminTokenPath())
+	webUI := "placeholder"
+	if webui.Built() {
+		webUI = "embedded"
+	}
+	logger.Info("icode-api listening", "addr", *listen, "adminToken", app.AdminTokenPath(), "webUI", webUI)
 
 	server := &http.Server{
 		Addr:              *listen,

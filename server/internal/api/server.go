@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,12 +16,15 @@ import (
 
 // Options configures the central API server.
 type Options struct {
-	DataDir    string
-	AdminToken string
-	MasterKey  []byte
-	Now        func() time.Time
-	Logger     *slog.Logger
-	TicketTTL  time.Duration
+	DataDir        string
+	AdminToken     string
+	MasterKey      []byte
+	Now            func() time.Time
+	Logger         *slog.Logger
+	TicketTTL      time.Duration
+	CookieSecure   bool
+	SessionTTL     time.Duration
+	SessionIdleTTL time.Duration
 }
 
 // Server is the icode-api control plane.
@@ -35,6 +37,9 @@ type Server struct {
 	hosts      *hostRegistry
 	providers  *providerStore
 	tickets    *ticketStore
+	auth       *authStore
+	passworder *passwordHasher
+	limiter    *loginLimiter
 	lock       *lockfile.Lock
 	logger     *slog.Logger
 	mux        *http.ServeMux
@@ -88,6 +93,9 @@ func New(opts Options) (*Server, error) {
 	s.hosts = newHostRegistry(st, opts.Now)
 	s.providers = newProviderStore(st, keyring, opts.Now)
 	s.tickets = newTicketStore(opts.Now, opts.TicketTTL)
+	s.auth = newAuthStore(st, opts.Now)
+	s.passworder = newPasswordHasher()
+	s.limiter = newLoginLimiter(opts.Now)
 	s.lock = lock
 	s.routes()
 	return s, nil
@@ -117,26 +125,6 @@ func (s *Server) Close() error {
 		}
 	}
 	return err
-}
-
-func (s *Server) admin(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.validAdmin(r) {
-			writeAPIError(w, r, http.StatusUnauthorized, "unauthorized", "invalid admin token")
-			return
-		}
-		next(w, r)
-	}
-}
-
-func (s *Server) validAdmin(r *http.Request) bool {
-	header := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	if !strings.HasPrefix(header, prefix) {
-		return false
-	}
-	token := strings.TrimPrefix(header, prefix)
-	return subtle.ConstantTimeCompare([]byte(token), []byte(s.adminToken)) == 1
 }
 
 func loadOrCreateAdminToken(dataDir, provided string) (string, string, error) {
