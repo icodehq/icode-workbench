@@ -19,6 +19,16 @@ export function BranchIcon() {
   )
 }
 
+export function WorktreeIcon() {
+  return (
+    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5h7v6H4z" />
+      <path d="M11 8h4a3 3 0 0 1 3 3v2" />
+      <path d="M15 17h6v6h-6z" />
+    </svg>
+  )
+}
+
 export function RefreshIcon() {
   return (
     <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

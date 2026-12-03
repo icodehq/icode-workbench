@@ -32,5 +32,8 @@ live in `src/components/auth`.
 
 The workbench tree expands a Host to its repositories through
 `GET /v1/hosts/{hostId}/repos`. A repo row shows its default branch first and
-the repository name second; selecting a repo opens Repo detail. Worktrees and
-sessions are later slices.
+the repository name second; selecting a repo opens Repo detail. Repos expand
+again into their worktrees through
+`GET /v1/hosts/{hostId}/repos/{repoId}/worktrees`; worktree rows show the
+branch, a compact Primary marker, and any non-ready state. Selecting a
+worktree opens Worktree detail. Sessions and the terminal are later slices.

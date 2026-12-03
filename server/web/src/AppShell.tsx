@@ -5,6 +5,7 @@ import { Brand } from './components/Brand'
 import { HostTree } from './components/workbench/HostTree'
 import { Detail } from './components/workbench/Detail'
 import { RepoDetail } from './components/workbench/RepoDetail'
+import { WorktreeDetail } from './components/workbench/WorktreeDetail'
 import { selectionKey, type WorkbenchSelection } from './components/workbench/tree-model'
 import { ServerIcon } from './components/workbench/icons'
 import { AccountPage } from './pages/AccountPage'
@@ -31,7 +32,7 @@ export function AppShell() {
 
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-canvas text-ink md:h-screen md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1 md:overflow-hidden">
-      <aside className="workbench-sidebar flex max-h-[45dvh] flex-col border-b border-line bg-panel md:h-screen md:max-h-none md:border-b-0 md:border-r">
+      <aside className="workbench-sidebar flex max-h-[50dvh] flex-col border-b border-line bg-panel md:h-screen md:max-h-none md:border-b-0 md:border-r">
         <div className="border-b border-line px-4 py-4">
           <Brand />
         </div>
@@ -92,9 +93,9 @@ function WorkbenchPanel({ selection }: { selection: WorkbenchSelection | null })
           <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
             <ServerIcon />
           </span>
-          <h1 className="text-balance text-lg font-semibold tracking-tight">Select a host or repository</h1>
+          <h1 className="text-balance text-lg font-semibold tracking-tight">Select a host, repository, or worktree</h1>
           <p className="text-pretty text-[11px] leading-relaxed text-muted">
-            Expand a host to see its repositories.
+            Expand a host to see its repositories and worktrees.
           </p>
         </div>
       </section>
@@ -103,6 +104,17 @@ function WorkbenchPanel({ selection }: { selection: WorkbenchSelection | null })
 
   if (selection.kind === 'repo') {
     return <RepoDetail key={selectionKey(selection)} host={selection.host} repo={selection.repo} />
+  }
+
+  if (selection.kind === 'worktree') {
+    return (
+      <WorktreeDetail
+        key={selectionKey(selection)}
+        host={selection.host}
+        repo={selection.repo}
+        worktree={selection.worktree}
+      />
+    )
   }
 
   const host = selection.host

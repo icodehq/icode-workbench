@@ -36,8 +36,8 @@ export function RepoDetail({ host, repo }: RepoDetailProps) {
       ) : null}
       <dl className="workbench-panel mt-8 grid max-w-2xl gap-4 rounded-lg border border-line bg-panel p-5 sm:grid-cols-2">
         <Detail label="Host" value={host.name} />
-        <Detail label="Path" value={repo.path || 'Unknown'} mono />
         <Detail label="Name" value={repoName} />
+        <Detail label="Path" value={repo.path || 'Unknown'} mono className="sm:col-span-2" />
         <Detail label="Default branch" value={branch} />
         <Detail label="Availability" value={repo.available ? 'Available' : 'Unavailable'} />
       </dl>

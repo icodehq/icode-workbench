@@ -2,39 +2,58 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { listHosts } from '../../api/hosts'
 import { listRepos } from '../../api/repos'
+import { listWorktrees } from '../../api/worktrees'
 import type { Host } from '../../types/host'
 import type { Repo } from '../../types/repo'
-import { Alert, Badge, Button, Tree, type TreeNode } from '../ui'
+import type { Worktree } from '../../types/worktree'
+import { Alert, Button, Tree, type TreeNode } from '../ui'
 import {
   buildHostRows,
-  emptyHostKey,
+  hostKey,
   parseWorkbenchKey,
+  repoKey,
+  repoPrimaryLabel,
   resolveSelection,
+  type WorkbenchData,
   type WorkbenchSelection,
 } from './tree-model'
-import { BranchIcon, RefreshIcon, ServerIcon } from './icons'
+import { buildWorkbenchTreeData } from './tree-view'
+import { RefreshIcon, ServerIcon } from './icons'
 
 interface HostTreeProps {
   selectedKey: string | null
   onSelect: (selection: WorkbenchSelection | null) => void
 }
 
-function describeRepoError(cause: unknown): string {
+function describeLoadError(cause: unknown): string {
   if (cause instanceof ApiError) {
     if (cause.code === 'host_offline') return 'Host is offline or unavailable.'
     if (cause.code === 'host_timeout') return 'Host request timed out.'
+    if (cause.code === 'repo_not_found') return 'Repository no longer exists.'
+    if (cause.code === 'host_busy') return 'Host is busy. Try again.'
     return cause.message
   }
-  return cause instanceof Error ? cause.message : 'Unable to load repositories.'
+  return cause instanceof Error ? cause.message : 'Unable to load data.'
+}
+
+function pruneByHost<T>(current: Record<string, T>, activeHosts: Set<string>): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(current).filter(([key]) => {
+      const parsed = parseWorkbenchKey(key)
+      return parsed !== null && 'hostId' in parsed && activeHosts.has(parsed.hostId)
+    }),
+  )
 }
 
 export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
   const [hosts, setHosts] = useState<Host[]>([])
   const [reposByHost, setReposByHost] = useState<Record<string, Repo[]>>({})
+  const [worktreesByRepo, setWorktreesByRepo] = useState<Record<string, Worktree[]>>({})
+  const [truncatedByRepo, setTruncatedByRepo] = useState<Record<string, boolean>>({})
   const [initialLoading, setInitialLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [hostError, setHostError] = useState<string | null>(null)
-  const [repoError, setRepoError] = useState<{ hostId: string; message: string } | null>(null)
+  const [loadError, setLoadError] = useState<{ key: string; message: string } | null>(null)
   const hostRequest = useRef(0)
 
   const loadHosts = useCallback(async (initial: boolean) => {
@@ -44,13 +63,15 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
     try {
       const result = await listHosts()
       if (request !== hostRequest.current) return
+      const activeHosts = new Set(result.hosts.map((host) => host.id))
       setHosts(result.hosts)
       setReposByHost((current) => {
-        const activeHosts = new Set(result.hosts.map((host) => host.id))
         return Object.fromEntries(
           Object.entries(current).filter(([hostId]) => activeHosts.has(hostId)),
         )
       })
+      setWorktreesByRepo((current) => pruneByHost(current, activeHosts))
+      setTruncatedByRepo((current) => pruneByHost(current, activeHosts))
       setHostError(null)
     } catch (cause) {
       if (request !== hostRequest.current) return
@@ -72,84 +93,78 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
     try {
       const result = await listRepos(host.id)
       setReposByHost((current) => ({ ...current, [host.id]: result.repositories }))
-      setRepoError((current) => (current?.hostId === host.id ? null : current))
+      setLoadError((current) => (current?.key === hostKey(host.id) ? null : current))
     } catch (cause) {
-      setRepoError({
-        hostId: host.id,
-        message: `Could not load repositories for ${host.name}. ${describeRepoError(cause)}`,
+      setLoadError({
+        key: hostKey(host.id),
+        message: `Could not load repositories for ${host.name}. ${describeLoadError(cause)}`,
       })
       throw cause
     }
   }, [reposByHost])
 
-  const loadData = useCallback(async (node: TreeNode) => {
-    const parsed = parseWorkbenchKey(String(node.key))
-    if (!parsed || parsed.kind !== 'host') return
+  const loadWorktrees = useCallback(async (host: Host, repo: Repo) => {
+    const key = repoKey(host.id, repo.id)
+    if (worktreesByRepo[key] !== undefined) return
+    try {
+      const result = await listWorktrees(host.id, repo.id)
+      setWorktreesByRepo((current) => ({ ...current, [key]: result.worktrees }))
+      setTruncatedByRepo((current) => ({ ...current, [key]: result.truncated }))
+      setLoadError((current) => (current?.key === key ? null : current))
+    } catch (cause) {
+      setLoadError({
+        key,
+        message: `Could not load worktrees for ${repo.name || repoPrimaryLabel(repo)}. ${describeLoadError(cause)}`,
+      })
+      throw cause
+    }
+  }, [worktreesByRepo])
+
+  const loadNodeKey = useCallback(async (key: string) => {
+    const parsed = parseWorkbenchKey(key)
+    if (!parsed) return
+    if (parsed.kind === 'host') {
+      const host = hosts.find((entry) => entry.id === parsed.hostId)
+      if (host) await loadRepos(host)
+      return
+    }
+    if (parsed.kind !== 'repo') return
     const host = hosts.find((entry) => entry.id === parsed.hostId)
-    if (!host) return
-    await loadRepos(host)
-  }, [hosts, loadRepos])
+    const repo = reposByHost[parsed.hostId]?.find((entry) => entry.id === parsed.repoId)
+    if (host && repo) await loadWorktrees(host, repo)
+  }, [hosts, loadRepos, loadWorktrees, reposByHost])
+
+  const loadData = useCallback(async (node: TreeNode) => {
+    await loadNodeKey(String(node.key))
+  }, [loadNodeKey])
 
   useEffect(() => {
-    if (repoError && !hosts.some((host) => host.id === repoError.hostId)) {
-      setRepoError(null)
+    if (!loadError) return
+    const parsed = parseWorkbenchKey(loadError.key)
+    if (!parsed || !hosts.some((host) => host.id === parsed.hostId)) {
+      setLoadError(null)
     }
-  }, [hosts, repoError])
+  }, [hosts, loadError])
+
+  const data: WorkbenchData = {
+    hosts,
+    reposByHost,
+    worktreesByRepo,
+    truncatedByRepo,
+  }
 
   useEffect(() => {
     if (!selectedKey || initialLoading) return
-    if (!resolveSelection(selectedKey, hosts, reposByHost)) {
+    if (!resolveSelection(selectedKey, data)) {
       onSelect(null)
     }
-  }, [hosts, initialLoading, onSelect, reposByHost, selectedKey])
+  }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, truncatedByRepo, worktreesByRepo])
 
-  const rows = buildHostRows(hosts, reposByHost)
-  const treeData: TreeNode[] = rows.map((row) => {
-    const children = row.repos === null
-      ? undefined
-      : row.repos.length === 0
-        ? [{
-            key: emptyHostKey(row.host.id),
-            title: <span className="text-[10.5px] text-muted">No repositories</span>,
-            isLeaf: true,
-            selectable: false,
-          }]
-        : row.repos.map((repoRow) => ({
-            key: repoRow.key,
-            isLeaf: true,
-            icon: <BranchIcon />,
-            title: (
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate">{repoRow.primary}</span>
-                {repoRow.secondary ? (
-                  <span className="min-w-0 truncate text-[11px] text-muted">{repoRow.secondary}</span>
-                ) : null}
-                {!repoRow.repo.available ? <Badge status="warning" text="Unavailable" /> : null}
-              </span>
-            ),
-          }))
-    return {
-      key: row.key,
-      isLeaf: false,
-      icon: <ServerIcon />,
-      title: (
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate">{row.host.name}</span>
-          <Badge
-            status={row.host.online ? 'success' : 'default'}
-            text={row.host.online ? 'Online' : 'Offline'}
-          />
-        </span>
-      ),
-      children,
-    }
-  })
+  const treeData = buildWorkbenchTreeData(buildHostRows(data))
 
-  function retryRepos() {
-    if (!repoError) return
-    const host = hosts.find((entry) => entry.id === repoError.hostId)
-    if (!host) return
-    void loadRepos(host).catch(() => {})
+  function retryLoad() {
+    if (!loadError) return
+    void loadNodeKey(loadError.key).catch(() => {})
   }
 
   return (
@@ -180,12 +195,12 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
           )}
         />
       ) : null}
-      {repoError ? (
+      {loadError ? (
         <Alert
           type="error"
           showIcon
-          message={repoError.message}
-          action={<Button size="small" type="text" onClick={retryRepos}>Retry</Button>}
+          message={loadError.message}
+          action={<Button size="small" type="text" onClick={retryLoad}>Retry</Button>}
         />
       ) : null}
       {initialLoading ? (
@@ -207,7 +222,7 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
           treeData={treeData}
           selectedKeys={selectedKey ? [selectedKey] : []}
           onSelect={(_keys, info) => {
-            const selection = resolveSelection(String(info.node.key), hosts, reposByHost)
+            const selection = resolveSelection(String(info.node.key), data)
             onSelect(info.selected ? selection : null)
           }}
           loadData={loadData}

@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lazily from `GET /v1/hosts/{hostId}/repos`, show their default branch as the
   primary label, and open a Repo detail view. Host and repo load failures are
   retryable.
+- Repositories in the Web workbench now expand into their worktrees. Worktrees
+  load lazily from `GET /v1/hosts/{hostId}/repos/{repoId}/worktrees`; rows show
+  the branch, a Primary marker, and non-ready states, and open a Worktree detail
+  view. Empty, missing-primary, truncated, and retryable error states are
+  covered.
 
 ## [0.46.0] - 2026-11-30
 
