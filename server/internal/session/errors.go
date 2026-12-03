@@ -13,6 +13,7 @@ var (
 	ErrStopIncomplete       = errors.New("session: process may still be running")
 	ErrNotResumable         = errors.New("session: session is not resumable")
 	ErrNoResumeToken        = errors.New("session: no resume token")
+	ErrResumeDataMissing    = errors.New("session: resume data is missing")
 	ErrWorktreeInconsistent = errors.New("session: worktree is inconsistent")
 	ErrWorktreeLocked       = errors.New("session: worktree is locked")
 	ErrWorktreeRemove       = errors.New("session: worktree removal failed")

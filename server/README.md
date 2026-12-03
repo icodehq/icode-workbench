@@ -41,6 +41,16 @@ binaries on the same machine.
   worktree creation through gitx, provider/activity/ptyx launch composition,
   SQLite persistence, restart reconciliation, lifecycle operations, terminal
   attach, and event fan-out.
+- `internal/protocol` — the host control wire: JSON-RPC 2.0 envelopes, DTOs,
+  bounded WebSocket client/server, streams, heartbeats, and reconnect
+  primitives. It does not import runtime packages.
+- `internal/api` — `icode-api`: enrollment, host registry and grants, encrypted
+  provider storage, client HTTP/WebSocket routes, and host-scoped forwarding.
+- `internal/host` — `icodelet`: identity/enrollment, session service assembly,
+  RPC handlers, terminal bridge, session subscriptions, and the remote provider
+  resolver.
+- `internal/lockfile` — small cross-platform process lock used by both servers.
+- `cmd/icode-api`, `cmd/icodelet` — the two server binaries.
 
 ## gitx
 
@@ -129,13 +139,16 @@ binaries on the same machine.
   marshal a key.
 - `Build` is pure and returns an opaque `Plan`; `Materialize` is the only writer
   and returns the secret-bearing `LaunchSpec`. `LaunchSpec.Env` is sensitive:
-  never log or expose it. Pi is the only recipe that writes a key to disk,
-  because its CLI reads `models.json`; the file is 0600 inside a 0700
-  marker-owned home. On Windows these mode bits are advisory; user-profile ACL
-  inheritance governs access.
-- Pi's stable home copies `auth.json`/`settings.json`, links `extensions`, and
-  merges `providers.icode` into an existing JSONC `models.json` without dropping
-  other providers. `Remove` deletes only a marker-owned home.
+  never log or expose it. Pi is the only recipe that writes a config file,
+  because its CLI reads `models.json`; that file contains
+  `"apiKey": "$ICODE_PROVIDER_API_KEY"`, never the key. The real key stays in
+  `LaunchSpec.Env`. `MaterializeScoped` writes a per-incarnation home and
+  returns an idempotent cleanup; `NoSeed` skips host config. `Sweep` removes
+  marker-owned ephemeral homes and legacy key-bearing homes.
+- Pi's stable home copies `settings.json`, links `extensions`, and merges
+  `providers.icode` into an existing JSONC `models.json` without dropping other
+  providers; it never copies `auth.json`. `Remove` deletes only a marker-owned
+  home. On Windows the mode bits are advisory; user-profile ACLs govern access.
 - The probe is user-triggered (Settings "Test"), never on launch: one minimal
   request, 10-second timeout, no redirect following, 2 KiB body cap, sanitized
   messages, and stable status codes for auth/model/proxy/network outcomes.
@@ -189,11 +202,16 @@ binaries on the same machine.
   the row to `live`. No DB transaction spans Git, PTY, provider, or activity.
 - SQLite (`modernc.org/sqlite`, CGO-free) stores only session identity,
   worktree metadata, observation, and the resume token. Provider configs,
-  launch env, and keys are never persisted. State writes are incarnation-CAS.
+  launch env, and keys are never persisted.
+- Provider files are materialized per incarnation and cleaned up on exit,
+  failure, relaunch, and Remove. `AgentSessionRoot` holds stable per-session
+  harness conversation directories; Pi receives `--session-id` on Create,
+  `--session` on Resume, and `PI_CODING_AGENT_SESSION_DIR`; Restart allocates a
+  new token. Remove deletes the session directory.
 - Stop uses `ptyx.Session.Terminate`, retaining the exited scrollback; natural
   exit 0/requested stop is `exited`, while nonzero/read-error/kill-timeout is
   `failed`. Resume requires a stored token and token-based resume args (Claude
-  in practice); Restart deliberately starts a fresh conversation.
+  and Pi in practice); Restart deliberately starts a fresh conversation.
 - Remove is destructive by design: it refuses live sessions, force-removes the
   managed worktree even when dirty or unmerged, reports advisory discarded
   counts, and optionally force-deletes the session branch. It still refuses
@@ -204,20 +222,100 @@ binaries on the same machine.
   activity callback and fanned out through bounded subscriptions with lag
   events.
 
+## protocol
+
+- One outbound WSS per host, JSON-RPC 2.0 envelopes with direction-prefixed IDs,
+  bounded frames (8 MiB), bounded control params (1 MiB), and base64 terminal
+  data. Both sides can issue requests; read loops dispatch responses and
+  requests concurrently so nested `provider.resolve` cannot deadlock.
+- Streams carry terminal snapshots/data and session events through
+  `stream.event` notifications. Slow consumers receive a lag notice; terminal
+  snapshots are chunked to stay inside the frame budget.
+- A single writer goroutine per connection drains a bounded queue. Control
+  responses are never dropped; terminal data may be lagged. Handler execution
+  uses a bounded worker pool and returns `host_busy`/`api_busy` instead of
+  blocking the read loop.
+- `closed` errors are stable (`host_offline`, `api_offline`); pending calls fail
+  when a connection ends. `OnReady` publishes the connection before its read
+  loop starts.
+
+## api
+
+- `icode-api` owns host enrollment and the host registry, provider configuration
+  and encrypted keys, ws tickets, and host-scoped forwarding. It never stores
+  session records or session IDs.
+- Enrollment tokens are one-time, expire (default 10 minutes), and are stored
+  only as hashes. Host tokens are hashed too; a new connection for the same host
+  supersedes the old one. Revocation closes the live connection.
+- Provider configuration is AES-256-GCM encrypted as one JSON blob (base URL,
+  model, auth style, key). Only ID, harness, name, and timestamps are plaintext.
+  A `key_check` in `meta` detects a missing or wrong master key at startup.
+  Metadata APIs never return keys or ciphertext.
+- Session routes live under `/v1/hosts/{hostId}/...`; there is no scheduler,
+  default host, or cross-host session listing. Host offline returns 503
+  `host_offline` and never stale session data.
+- Provider resolution is host-initiated and granted per in-flight
+  create/probe/resume (5-minute, connection-scoped, rate-limited). Resume and
+  Restart do one transient `session.get` to learn the provider ID; nothing is
+  stored centrally.
+- WebSocket clients use one-use 30-second tickets (`POST /v1/ws-tickets`) so
+  browsers can connect without setting an Authorization header. HTTP uses the
+  admin bearer token. v1 is single-writer: a process lock prevents two API
+  instances against one data directory.
+
+## host
+
+- `icodelet` owns `host.json` (0600), the session SQLite database, worktrees,
+  PTYs, activity ingress, and provider materialization. It connects outbound to
+  the API and never exposes a public inbound port.
+- `host.json` and the data directory are validated for symlinks and loose Unix
+  permissions. A process lock prevents two agents from sharing a data directory.
+- Provider configuration is resolved over the control connection for each
+  Create/Resume/Probe; it is never cached or written to host storage.
+- Terminal attach is a viewer: multiple clients can watch, but input uses one
+  explicit lease (`acquire`/`takeover`/`release`). Disconnecting the control
+  connection closes terminal bridges and subscriptions while leaving PTYs
+  running.
+- Stable harness conversation directories live under `agent-sessions/` and are
+  removed only by session Remove. Pi uses `--session-id`/`--session` and
+  `PI_CODING_AGENT_SESSION_DIR`.
+
+## Running the servers
+
+```sh
+# API (TLS in production; loopback plaintext only with --insecure-dev)
+go run ./cmd/icode-api run --data-dir /var/lib/icode-api \
+  --listen :8787 --tls-cert api.pem --tls-key api-key.pem \
+  --master-key-file /etc/icode/master.key
+
+# Host
+go run ./cmd/icodelet enroll --api https://api.example.com \
+  --token ent_... --name workstation
+go run ./cmd/icodelet run
+```
+
+`icode-api run` prints the admin token path, never the token. `icodelet enroll`
+prints the host ID and data directory, never the host token. Self-hosted CAs use
+`--api-ca`; local plaintext development requires `--insecure-dev` on both sides
+and a loopback address.
+
 ## Requirements
 
 Go 1.26 or newer. The module is CGO-free so every target cross-compiles.
-`execx`, `gitx`, `harness`, `provider`, and `activity` are stdlib-only
-(`harness` depends on `execx`; provider and activity have no internal
-dependencies); `ptyx` uses go-pty behind its adapter files, `fsx` uses
-fsnotify behind `watch_native.go` (polling is built in), and `session` uses
-modernc's CGO-free SQLite driver.
+`execx`, `gitx`, `harness`, `provider`, `activity`, and `protocol` are
+stdlib-only (`harness` depends on `execx`; provider and activity have no
+internal dependencies; protocol has no runtime dependencies). `ptyx` uses
+go-pty behind its adapter files, `fsx` uses fsnotify behind `watch_native.go`
+(polling is built in), `session` uses modernc's CGO-free SQLite driver, `api`
+uses modernc SQLite plus `github.com/coder/websocket`, and `host` uses the
+same websocket package plus `session`.
 
 ## Commands
 
 Run from this directory (or use `make -C server ...`):
 
 ```sh
+make build       # go build ./cmd/...
 make test        # go test ./...
 make test-race   # go test -race ./... (Linux/macOS)
 make vet         # go vet ./...

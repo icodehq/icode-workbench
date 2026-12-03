@@ -1,0 +1,410 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/lockfile"
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+	"github.com/icodehq/icode-workbench/server/internal/provider"
+	"github.com/icodehq/icode-workbench/server/internal/session"
+)
+
+// Options configures the host agent.
+type Options struct {
+	DataDir  string
+	Version  string
+	Identity Identity
+	Backend  Backend
+	Logger   *slog.Logger
+	CAFile   string
+	Insecure bool
+}
+
+// Agent runs the host runtime and its outbound control connection.
+type Agent struct {
+	opts     Options
+	identity Identity
+	logger   *slog.Logger
+	backend  Backend
+	service  *session.Service
+	resolver *remoteResolver
+	lock     *lockfile.Lock
+
+	mu            sync.Mutex
+	conn          *protocol.Conn
+	subscriptions map[string]context.CancelFunc
+	terminals     map[string]*terminalBridge
+	closed        bool
+}
+
+type terminalBridge struct {
+	terminal TerminalAttachment
+	cancel   context.CancelFunc
+}
+
+type hostMaterializer struct {
+	m *provider.Materializer
+}
+
+func (h hostMaterializer) Materialize(ctx context.Context, cfg provider.Config, plan *provider.Plan, scope string) (provider.Materialization, error) {
+	return h.m.MaterializeScoped(cfg, plan, scope)
+}
+
+func (h hostMaterializer) Sweep(ctx context.Context) error { return h.m.Sweep(ctx) }
+
+// New loads host.json and constructs the session service and agent.
+func New(opts Options) (*Agent, error) {
+	if opts.DataDir == "" {
+		dir, err := DefaultDataDir()
+		if err != nil {
+			return nil, err
+		}
+		opts.DataDir = dir
+	}
+	if !filepath.IsAbs(opts.DataDir) {
+		return nil, fmt.Errorf("host: data dir must be absolute")
+	}
+	opts.DataDir = filepath.Clean(opts.DataDir)
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
+	}
+	identity := opts.Identity
+	if identity.HostID == "" {
+		loaded, err := LoadIdentity(opts.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		identity = loaded
+	}
+	if opts.CAFile == "" {
+		opts.CAFile = identity.CAFile
+	}
+	normalized, err := normalizeAPIURL(identity.APIURL, opts.Insecure)
+	if err != nil {
+		return nil, err
+	}
+	identity.APIURL = normalized
+	lock, err := lockfile.Acquire(filepath.Join(opts.DataDir, "host.lock"))
+	if err != nil {
+		return nil, err
+	}
+	closeLock := func() { _ = lock.Close() }
+	agent := &Agent{
+		opts: opts, identity: identity, logger: opts.Logger, lock: lock,
+		subscriptions: make(map[string]context.CancelFunc),
+		terminals:     make(map[string]*terminalBridge),
+	}
+	agent.resolver = &remoteResolver{agent: agent}
+	if opts.Backend != nil {
+		agent.backend = opts.Backend
+		return agent, nil
+	}
+
+	detector := harness.NewDetector()
+	homeDir, _ := os.UserHomeDir()
+	materializer, err := provider.NewMaterializer(provider.MaterializerOptions{
+		Root: filepath.Join(opts.DataDir, "providers"), HomeDir: homeDir,
+		Env: detector.Environ(), NoSeed: true,
+	})
+	if err != nil {
+		closeLock()
+		return nil, err
+	}
+	service, err := session.New(session.Options{
+		DataDir:          opts.DataDir,
+		ProviderRoot:     filepath.Join(opts.DataDir, "providers"),
+		AgentSessionRoot: filepath.Join(opts.DataDir, "agent-sessions"),
+		ProviderResolver: agent.resolver,
+		ProviderFiles:    hostMaterializer{m: materializer},
+		HarnessDetector:  detector,
+		Warnf: func(format string, args ...any) {
+			opts.Logger.Warn("session warning", "message", fmt.Sprintf(format, args...))
+		},
+	})
+	if err != nil {
+		closeLock()
+		return nil, err
+	}
+	agent.service = service
+	agent.backend = serviceBackend{service: service}
+	return agent, nil
+}
+
+// Run starts the session service and reconnects to the API until ctx ends.
+func (a *Agent) Run(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("host: nil context")
+	}
+	if a.service != nil {
+		if err := a.service.Start(ctx); err != nil {
+			return err
+		}
+		defer a.service.Close()
+	}
+	backoff := time.Second
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		connected, err := a.runOnce(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if connected {
+			backoff = time.Second
+		}
+		delay := backoff
+		if permanentError(err) {
+			delay = 5 * time.Minute
+			backoff = time.Minute
+		} else {
+			backoff *= 2
+			if backoff > 60*time.Second {
+				backoff = 60 * time.Second
+			}
+		}
+		if err != nil {
+			a.logger.Warn("host connection ended", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(jitter(delay)):
+		}
+	}
+}
+
+func (a *Agent) runOnce(ctx context.Context) (bool, error) {
+	client, err := newHTTPClient(a.opts.CAFile)
+	if err != nil {
+		return false, err
+	}
+	url, err := websocketURL(a.identity.APIURL)
+	if err != nil {
+		return false, err
+	}
+	header := http.Header{"Authorization": []string{"Bearer " + a.identity.HostToken}}
+	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	conn, err := protocol.Dial(dialCtx, url, header, protocol.Options{
+		Handler:       a.handleRequest,
+		Notifications: a.handleNotification,
+		BusyCode:      protocol.ErrHostBusy,
+		ClosedCode:    protocol.ErrAPIOffline,
+		Logger:        a.logger,
+		HTTPClient:    client,
+		OnReady:       a.setConn,
+	})
+	cancel()
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		a.dropConn(conn)
+		conn.CloseNow()
+	}()
+
+	hello := protocol.HostHello{
+		ProtocolVersion: protocol.Version,
+		HostID:          a.identity.HostID,
+		HostVersion:     a.opts.Version,
+		Platform:        runtime.GOOS,
+		Arch:            runtime.GOARCH,
+		Capabilities:    json.RawMessage("{}"),
+	}
+	helloCtx, helloCancel := context.WithTimeout(ctx, 5*time.Second)
+	var helloResult protocol.HostHelloResult
+	err = conn.Call(helloCtx, protocol.MethodHostHello, hello, &helloResult)
+	helloCancel()
+	if err != nil {
+		return false, err
+	}
+	a.logger.Info("host connected", "hostId", a.identity.HostID, "connectionId", helloResult.ConnectionID)
+
+	heartbeatCtx, heartbeatCancel := context.WithCancel(ctx)
+	defer heartbeatCancel()
+	go a.heartbeat(heartbeatCtx, conn, helloResult.HeartbeatIntervalMS)
+
+	select {
+	case <-ctx.Done():
+		conn.CloseNow()
+		return true, ctx.Err()
+	case <-conn.Done():
+		return true, conn.Wait()
+	}
+}
+
+func (a *Agent) heartbeat(ctx context.Context, conn *protocol.Conn, intervalMS int64) {
+	interval := time.Duration(intervalMS) * time.Millisecond
+	if interval <= 0 {
+		interval = 20 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-conn.Done():
+			return
+		case <-ticker.C:
+			sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := conn.Notify(sendCtx, protocol.MethodHostHeartbeat, protocol.Heartbeat{SentAt: time.Now().UTC()})
+			cancel()
+			if err != nil {
+				conn.CloseNow()
+				return
+			}
+		}
+	}
+}
+
+func (a *Agent) setConn(conn *protocol.Conn) {
+	a.mu.Lock()
+	a.conn = conn
+	a.mu.Unlock()
+}
+
+func (a *Agent) currentConn() *protocol.Conn {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.conn
+}
+
+func (a *Agent) dropConn(conn *protocol.Conn) {
+	a.mu.Lock()
+	if a.conn == conn {
+		a.conn = nil
+	}
+	subscriptions := a.subscriptions
+	terminals := a.terminals
+	a.subscriptions = make(map[string]context.CancelFunc)
+	a.terminals = make(map[string]*terminalBridge)
+	a.mu.Unlock()
+	for _, cancel := range subscriptions {
+		cancel()
+	}
+	for _, bridge := range terminals {
+		bridge.cancel()
+		_ = bridge.terminal.Close()
+	}
+}
+
+func (a *Agent) addSubscription(streamID string, cancel context.CancelFunc) {
+	a.mu.Lock()
+	a.subscriptions[streamID] = cancel
+	a.mu.Unlock()
+}
+
+func (a *Agent) removeSubscription(streamID string) {
+	a.mu.Lock()
+	delete(a.subscriptions, streamID)
+	a.mu.Unlock()
+}
+
+func (a *Agent) addTerminal(streamID string, bridge *terminalBridge) {
+	a.mu.Lock()
+	a.terminals[streamID] = bridge
+	a.mu.Unlock()
+}
+
+func (a *Agent) removeTerminal(streamID string) {
+	a.mu.Lock()
+	delete(a.terminals, streamID)
+	a.mu.Unlock()
+}
+
+func (a *Agent) terminal(streamID string) (*terminalBridge, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	bridge, ok := a.terminals[streamID]
+	return bridge, ok
+}
+
+func (a *Agent) cancelStream(streamID string) {
+	a.mu.Lock()
+	subscription := a.subscriptions[streamID]
+	delete(a.subscriptions, streamID)
+	terminal := a.terminals[streamID]
+	delete(a.terminals, streamID)
+	a.mu.Unlock()
+	if subscription != nil {
+		subscription()
+	}
+	if terminal != nil {
+		terminal.cancel()
+		_ = terminal.terminal.Close()
+	}
+}
+
+// Close stops the control connection, streams, and the session service.
+func (a *Agent) Close() error {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return nil
+	}
+	a.closed = true
+	conn := a.conn
+	a.conn = nil
+	subscriptions := a.subscriptions
+	terminals := a.terminals
+	a.subscriptions = make(map[string]context.CancelFunc)
+	a.terminals = make(map[string]*terminalBridge)
+	a.mu.Unlock()
+	for _, cancel := range subscriptions {
+		cancel()
+	}
+	for _, bridge := range terminals {
+		bridge.cancel()
+		_ = bridge.terminal.Close()
+	}
+	if conn != nil {
+		conn.CloseNow()
+	}
+	var err error
+	if a.service != nil {
+		err = a.service.Close()
+	}
+	if a.lock != nil {
+		if lockErr := a.lock.Close(); err == nil {
+			err = lockErr
+		}
+	}
+	return err
+}
+
+func permanentError(err error) bool {
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) || rpc.Data == nil {
+		return false
+	}
+	switch rpc.Data.Code {
+	case protocol.ErrUnauthorized, protocol.ErrForbidden, protocol.ErrUnsupportedVersion:
+		return true
+	default:
+		return false
+	}
+}
+
+func jitter(delay time.Duration) time.Duration {
+	if delay <= 0 {
+		return time.Second
+	}
+	delta := int64(delay) / 5
+	if delta <= 0 {
+		return delay
+	}
+	return delay + time.Duration(rand.Int64N(2*delta)-delta)
+}

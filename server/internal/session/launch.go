@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
@@ -30,22 +32,50 @@ func (s *Service) detect(ctx context.Context, harnessID string) (harness.Definit
 	return def, detection, nil
 }
 
-func (s *Service) providerLaunch(ctx context.Context, harnessID, providerID string) (provider.LaunchSpec, error) {
+// providerScopeMaterializer adapts provider.Materializer to the session
+// ProviderFiles interface without changing the provider package's legacy
+// Materialize signature.
+type providerScopeMaterializer struct {
+	m *provider.Materializer
+}
+
+func (p providerScopeMaterializer) Materialize(ctx context.Context, cfg provider.Config, plan *provider.Plan, scope string) (provider.Materialization, error) {
+	return p.m.MaterializeScoped(cfg, plan, scope)
+}
+
+func (p providerScopeMaterializer) Sweep(ctx context.Context) error { return p.m.Sweep(ctx) }
+
+func (s *Service) resolveProvider(ctx context.Context, harnessID, providerID string) (provider.Config, *provider.Plan, error) {
 	if s.opts.ProviderResolver == nil {
-		return provider.LaunchSpec{}, fmt.Errorf("%w: no provider resolver", ErrProviderUnavailable)
+		return provider.Config{}, nil, fmt.Errorf("%w: no provider resolver", ErrProviderUnavailable)
 	}
 	cfg, err := s.opts.ProviderResolver.Resolve(ctx, providerID)
 	if err != nil {
-		return provider.LaunchSpec{}, err
+		return provider.Config{}, nil, err
 	}
 	if cfg.ID != providerID || string(cfg.Harness) != harnessID {
-		return provider.LaunchSpec{}, fmt.Errorf("%w: provider %q does not match harness %q", ErrProviderUnavailable, providerID, harnessID)
+		return provider.Config{}, nil, fmt.Errorf("%w: provider %q does not match harness %q", ErrProviderUnavailable, providerID, harnessID)
 	}
 	plan, err := provider.Build(cfg)
 	if err != nil {
-		return provider.LaunchSpec{}, err
+		return provider.Config{}, nil, err
 	}
-	return s.providerFiles.Materialize(cfg, plan)
+	return cfg, plan, nil
+}
+
+func (s *Service) prepareEnv(def harness.Definition, rec record, spec provider.LaunchSpec) ([]string, error) {
+	env := s.composeEnv(spec)
+	if def.SessionDirEnv == "" {
+		return env, nil
+	}
+	dir := s.agentSessionDir(rec)
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("%w: agent session dir must be absolute", ErrInvalidRequest)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	return execx.MergeEnv(env, map[string]string{def.SessionDirEnv: dir}), nil
 }
 
 func activityCapabilities(def harness.Definition) activity.Capabilities {

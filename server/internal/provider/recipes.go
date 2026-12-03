@@ -132,7 +132,7 @@ func buildPi(cfg Config) (*Plan, error) {
 			providerRouteID: {
 				BaseURL: trimBaseURL(cfg.BaseURL),
 				API:     "openai-completions",
-				APIKey:  cfg.APIKey.reveal(),
+				APIKey:  "$ICODE_PROVIDER_API_KEY",
 				Models:  []piModel{{ID: cfg.Model}},
 			},
 		},
@@ -151,7 +151,8 @@ func buildPi(cfg Config) (*Plan, error) {
 		seed: piSeed(data),
 	}
 	args := []string{"--provider", providerRouteID, "--model", cfg.Model}
-	return newPlan(cfg, args, nil, home), nil
+	env := Env{"ICODE_PROVIDER_API_KEY": cfg.APIKey.reveal()}
+	return newPlan(cfg, args, env, home), nil
 }
 
 func piSeed(modelsJSON []byte) *seedSpec {
@@ -164,7 +165,6 @@ func piSeed(modelsJSON []byte) *seedSpec {
 	}
 	return &seedSpec{
 		copy: []seedCopy{
-			{source: source("auth.json"), target: "auth.json"},
 			{source: source("settings.json"), target: "settings.json"},
 		},
 		link: []seedLink{

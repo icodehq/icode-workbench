@@ -4,6 +4,7 @@ go 1.26.3
 
 require (
 	github.com/aymanbagabas/go-pty v0.2.3
+	github.com/coder/websocket v1.8.15
 	github.com/fsnotify/fsnotify v1.10.1
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0

@@ -97,8 +97,14 @@ func TestMaterializePiHome(t *testing.T) {
 		t.Fatalf("models.json parse: %v", err)
 	}
 	providerValue := config["providers"].(map[string]any)["icode"].(map[string]any)
-	if providerValue["apiKey"] != cfg.APIKey.reveal() {
+	if providerValue["apiKey"] != "$ICODE_PROVIDER_API_KEY" {
 		t.Errorf("models.json apiKey = %v", providerValue["apiKey"])
+	}
+	if got := spec.Env["ICODE_PROVIDER_API_KEY"]; got != cfg.APIKey.reveal() {
+		t.Errorf("ICODE_PROVIDER_API_KEY = %q", got)
+	}
+	if strings.Contains(string(data), cfg.APIKey.reveal()) {
+		t.Error("models.json contains the API key")
 	}
 	if _, err := os.Stat(filepath.Join(home, generatedMarker)); err != nil {
 		t.Errorf("marker missing: %v", err)
@@ -166,8 +172,8 @@ func TestMaterializePiSeedMerge(t *testing.T) {
 	if merged["otherKey"] != true {
 		t.Errorf("otherKey lost: %#v", merged)
 	}
-	if got, err := os.ReadFile(filepath.Join(home, "auth.json")); err != nil || string(got) != `{"token":"auth"}` {
-		t.Errorf("auth.json = %q, %v", got, err)
+	if _, err := os.Stat(filepath.Join(home, "auth.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("auth.json must not be seeded: %v", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(home, "settings.json")); err != nil || string(got) != `{"theme":"dark"}` {
 		t.Errorf("settings.json = %q, %v", got, err)

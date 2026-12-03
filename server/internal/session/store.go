@@ -248,12 +248,16 @@ WHERE id = ? AND incarnation_id = ? AND state IN ('starting','live')`,
 }
 
 func (s *store) markStarting(ctx context.Context, id, incarnationID string, now int64) (bool, error) {
+	return s.markStartingWithToken(ctx, id, incarnationID, "", now)
+}
+
+func (s *store) markStartingWithToken(ctx context.Context, id, incarnationID, token string, now int64) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE sessions
 SET state = 'starting', incarnation_id = ?, exit_code = NULL, exit_requested = 0,
-    error_code = NULL, error_message = NULL, started_at = ?, exited_at = NULL,
-    updated_at = ?
+    error_code = NULL, error_message = NULL, resume_token = ?, started_at = ?,
+    exited_at = NULL, updated_at = ?
 WHERE id = ? AND state IN ('exited','failed','unavailable')`,
-		incarnationID, now, now, id)
+		incarnationID, nullString(token), now, now, id)
 	return rowsChanged(result, err)
 }
 

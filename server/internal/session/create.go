@@ -14,6 +14,7 @@ import (
 
 const (
 	stageWorktree = "worktree-create"
+	stageProvider = "provider-materialize"
 	stageActivity = "activity-prepare"
 	stageSpawn    = "spawn"
 )
@@ -54,7 +55,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	providerSpec, err := s.providerLaunch(ctx, req.Harness, req.ProviderID)
+	providerCfg, providerPlan, err := s.resolveProvider(ctx, req.Harness, req.ProviderID)
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -63,6 +64,18 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	incarnationID := s.opts.NewID("inc_")
 	for prefix, value := range map[string]string{"ses_": sessionID, "wt_": worktreeID, "inc_": incarnationID} {
 		if err := validateGeneratedID(prefix, value); err != nil {
+			return LaunchResult{}, err
+		}
+	}
+	var resumeToken string
+	var createArgs []string
+	if def.AssignsResumeToken {
+		resumeToken = s.opts.NewID("cnv_")
+		if err := validateGeneratedID("cnv_", resumeToken); err != nil {
+			return LaunchResult{}, err
+		}
+		createArgs, err = def.CreatePlan(resumeToken)
+		if err != nil {
 			return LaunchResult{}, err
 		}
 	}
@@ -80,7 +93,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		ProviderID: req.ProviderID, Harness: req.Harness,
 		WorktreeID: worktreeID, WorktreePath: worktreePath, Branch: branch,
 		BaseOID: baseOID, State: StateStarting, IncarnationID: incarnationID,
-		CreatedAt: now, UpdatedAt: now,
+		ResumeToken: resumeToken, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := st.insert(ctx, rec); err != nil {
 		return LaunchResult{}, err
@@ -89,16 +102,34 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		return s.failLaunch(ctx, rec, stageWorktree, err)
 	}
 	cols, rows := defaultDimensions(req.Cols, req.Rows)
-	return s.launch(ctx, rec, def, detection, providerSpec, nil, cols, rows)
+	return s.launch(ctx, rec, def, detection, providerCfg, providerPlan, createArgs, cols, rows)
 }
 
-func (s *Service) launch(ctx context.Context, rec record, def harness.Definition, detection harness.Detection, providerSpec provider.LaunchSpec, extraArgs []string, cols, rows uint16) (LaunchResult, error) {
-	env := s.composeEnv(providerSpec)
+func (s *Service) launch(ctx context.Context, rec record, def harness.Definition, detection harness.Detection, providerCfg provider.Config, providerPlan *provider.Plan, extraArgs []string, cols, rows uint16) (LaunchResult, error) {
+	if s.providerFiles == nil {
+		return s.failLaunch(ctx, rec, stageProvider, fmt.Errorf("%w: no provider files", ErrProviderUnavailable))
+	}
+	materialization, err := s.providerFiles.Materialize(ctx, providerCfg, providerPlan, rec.IncarnationID)
+	if err != nil {
+		return s.failLaunch(ctx, rec, stageProvider, err)
+	}
+	providerSpec := materialization.Spec
+	closeProvider := func() {
+		if materialization.Close != nil {
+			_ = materialization.Close()
+		}
+	}
+	env, err := s.prepareEnv(def, rec, providerSpec)
+	if err != nil {
+		closeProvider()
+		return s.failLaunch(ctx, rec, stageProvider, err)
+	}
 	prepared, err := s.activity.Prepare(activity.Spec{
 		SessionID: rec.ID, IncarnationID: rec.IncarnationID, Harness: rec.Harness,
 		Version: detection.Version, Capabilities: activityCapabilities(def), Env: env,
 	})
 	if err != nil {
+		closeProvider()
 		return s.failLaunch(ctx, rec, stageActivity, err)
 	}
 	argv := composeArgs(detection, providerSpec, extraArgs, prepared.Args)
@@ -110,10 +141,12 @@ func (s *Service) launch(ctx context.Context, rec record, def harness.Definition
 		if prepared.Close != nil {
 			_ = prepared.Close()
 		}
+		closeProvider()
 		return s.failLaunch(ctx, rec, stageSpawn, err)
 	}
 	rt := &sessionRuntime{
 		pty: ptySession, prepared: &prepared, incarnationID: rec.IncarnationID, harness: rec.Harness,
+		providerClean: materialization.Close,
 	}
 	s.setRuntime(rec.ID, rt)
 	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
@@ -124,6 +157,7 @@ func (s *Service) launch(ctx context.Context, rec record, def harness.Definition
 		if prepared.Close != nil {
 			_ = prepared.Close()
 		}
+		closeProvider()
 		if err == nil {
 			err = errors.New("session: lost live transition")
 		}

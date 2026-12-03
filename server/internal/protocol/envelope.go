@@ -1,0 +1,139 @@
+// Package protocol defines the host control-plane wire protocol shared by
+// icode-api and icodelet: JSON-RPC 2.0 envelopes, DTOs, and the WebSocket
+// connection used to multiplex requests, notifications, and streams.
+//
+// The package deliberately does not import session, provider, or any other
+// runtime package. Both binaries can link it without pulling host runtime code
+// into the control plane.
+package protocol
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+const (
+	// Version is the host protocol version. It must match exactly.
+	Version = 1
+	// Subprotocol is negotiated on the host WSS connection.
+	Subprotocol = "icode-host.v1"
+
+	// MaxFrameBytes is the largest WebSocket message accepted or sent.
+	MaxFrameBytes = 8 << 20
+	// MaxControlBytes bounds method params/results other than terminal data.
+	MaxControlBytes = 1 << 20
+	// MaxTerminalInputBytes bounds decoded terminal input.
+	MaxTerminalInputBytes = 64 << 10
+	// MaxSnapshotBytes bounds a decoded terminal snapshot.
+	MaxSnapshotBytes = 4 << 20
+	// MaxIDBytes bounds request and stream identifiers.
+	MaxIDBytes = 64
+)
+
+// JSON-RPC 2.0 reserved error codes.
+const (
+	CodeParseError     = -32700
+	CodeInvalidRequest = -32600
+	CodeMethodNotFound = -32601
+	CodeInvalidParams  = -32602
+	CodeInternalError  = -32603
+	// CodeApplication is the base code for application errors. The stable
+	// machine-readable code lives in ErrorData.Code.
+	CodeApplication = -32000
+)
+
+// Request is a JSON-RPC 2.0 request.
+type Request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      string          `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// Response is a JSON-RPC 2.0 response.
+type Response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      string          `json:"id"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
+}
+
+// Notification is a JSON-RPC 2.0 notification (no ID, no response).
+type Notification struct {
+	JSONRPC string          `json:"jsonrpc"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// RPCError is a JSON-RPC error. Data carries a stable application code.
+type RPCError struct {
+	Code    int        `json:"code"`
+	Message string     `json:"message"`
+	Data    *ErrorData `json:"data,omitempty"`
+}
+
+// ErrorData carries the stable application error code.
+type ErrorData struct {
+	Code      string `json:"code"`
+	Retryable bool   `json:"retryable,omitempty"`
+}
+
+func (e *RPCError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Data != nil && e.Data.Code != "" {
+		return fmt.Sprintf("%s: %s", e.Data.Code, e.Message)
+	}
+	return e.Message
+}
+
+// Errorf builds an application error with a stable code.
+func Errorf(code, message string) *RPCError {
+	return &RPCError{
+		Code:    CodeApplication,
+		Message: message,
+		Data:    &ErrorData{Code: code},
+	}
+}
+
+// RetryableErrorf builds a retryable application error.
+func RetryableErrorf(code, message string) *RPCError {
+	return &RPCError{
+		Code:    CodeApplication,
+		Message: message,
+		Data:    &ErrorData{Code: code, Retryable: true},
+	}
+}
+
+// InvalidParamsError builds a JSON-RPC invalid-params error.
+func InvalidParamsError(message string) *RPCError {
+	return &RPCError{Code: CodeInvalidParams, Message: message}
+}
+
+// InternalError builds a JSON-RPC internal error.
+func InternalError(message string) *RPCError {
+	return &RPCError{Code: CodeInternalError, Message: message}
+}
+
+// StreamEvent is one multiplexed stream event carried by a stream.event
+// notification.
+type StreamEvent struct {
+	StreamID string          `json:"streamId"`
+	Type     string          `json:"type"`
+	Payload  json.RawMessage `json:"payload,omitempty"`
+}
+
+// Stream event type names.
+const (
+	StreamTerminalSnapshot     = "terminal.snapshot"
+	StreamTerminalSnapshotDone = "terminal.snapshotDone"
+	StreamTerminalData         = "terminal.data"
+	StreamTerminalLagged       = "terminal.lagged"
+	StreamTerminalExit         = "terminal.exit"
+
+	StreamSessionState    = "session.state"
+	StreamSessionActivity = "session.activity"
+	StreamSessionRemoved  = "session.removed"
+	StreamSessionLagged   = "session.lagged"
+)

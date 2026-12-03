@@ -125,8 +125,8 @@ type fakeProviderFiles struct {
 	spec provider.LaunchSpec
 }
 
-func (f fakeProviderFiles) Materialize(provider.Config, *provider.Plan) (provider.LaunchSpec, error) {
-	return f.spec, nil
+func (f fakeProviderFiles) Materialize(context.Context, provider.Config, *provider.Plan, string) (provider.Materialization, error) {
+	return provider.Materialization{Spec: f.spec}, nil
 }
 
 type fakeResolver struct {
@@ -519,4 +519,151 @@ func TestResumeUsesStoredToken(t *testing.T) {
 	if !found {
 		t.Fatalf("resume argv = %v", cfg.Argv)
 	}
+}
+
+func newPiTestService(t *testing.T, spawner *fakeSpawner) (*Service, string) {
+	t.Helper()
+	repo := gitRepo(t)
+	cfg := provider.Config{
+		ID: "prv_pi", Harness: provider.Pi, Name: "pi-test",
+		BaseURL: "https://example.invalid", Model: "mock",
+		APIKey: provider.NewSecret("sk-pi-secret"),
+	}
+	service, err := New(Options{
+		DataDir:          t.TempDir(),
+		ProviderResolver: fakeResolver{cfg: cfg},
+		HarnessDetector: fakeDetector{detection: harness.Detection{
+			ID: "pi", Status: harness.Available, Version: "1.1.0",
+			Argv: []string{"fake-pi"},
+		}},
+		ProviderFiles: fakeProviderFiles{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.pty = ptyx.NewManager(ptyx.ManagerOptions{Spawner: spawner})
+	t.Cleanup(func() { _ = service.Close() })
+	if err := service.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return service, repo
+}
+
+func TestPiSessionTokenAndDirectory(t *testing.T) {
+	spawner := &fakeSpawner{}
+	service, repo := newPiTestService(t, spawner)
+	result, err := service.Create(context.Background(), CreateRequest{
+		RepositoryID: "repo_pi", RepositoryPath: repo, Harness: "pi", ProviderID: "prv_pi",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	rec, err := service.store.get(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rec.ResumeToken, "cnv_") {
+		t.Fatalf("resume token = %q", rec.ResumeToken)
+	}
+	_, cfg := spawner.last()
+	if !containsArgPair(cfg.Argv, "--session-id", rec.ResumeToken) {
+		t.Fatalf("create argv = %v", cfg.Argv)
+	}
+	dir := filepath.Join(service.opts.AgentSessionRoot, result.Session.ID, "pi")
+	if !containsEnv(cfg.Env, "PI_CODING_AGENT_SESSION_DIR="+dir) {
+		t.Fatalf("session dir env missing: %v", cfg.Env)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("session dir missing: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "session.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := service.Stop(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stopped.ResumeAvailable {
+		t.Fatal("Pi resume should be available after stop")
+	}
+	resumed, err := service.Resume(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	_, cfg = spawner.last()
+	if !containsArgPair(cfg.Argv, "--session", rec.ResumeToken) {
+		t.Fatalf("resume argv = %v", cfg.Argv)
+	}
+	if resumed.Session.IncarnationID == result.Session.IncarnationID {
+		t.Fatal("resume did not change incarnation")
+	}
+	if _, err := service.Stop(context.Background(), result.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := service.Restart(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	updated, err := service.store.get(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ResumeToken == rec.ResumeToken || !strings.HasPrefix(updated.ResumeToken, "cnv_") {
+		t.Fatalf("restart token = %q, old = %q", updated.ResumeToken, rec.ResumeToken)
+	}
+	_, cfg = spawner.last()
+	if !containsArgPair(cfg.Argv, "--session-id", updated.ResumeToken) {
+		t.Fatalf("restart argv = %v", cfg.Argv)
+	}
+	if restarted.Session.IncarnationID == resumed.Session.IncarnationID {
+		t.Fatal("restart did not change incarnation")
+	}
+	if _, err := service.Stop(context.Background(), result.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Remove(context.Background(), result.Session.ID, RemoveOptions{}); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(service.opts.AgentSessionRoot, result.Session.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("agent session dir survived Remove: %v", err)
+	}
+}
+
+func TestPiResumeRequiresSessionData(t *testing.T) {
+	spawner := &fakeSpawner{}
+	service, repo := newPiTestService(t, spawner)
+	result, err := service.Create(context.Background(), CreateRequest{
+		RepositoryID: "repo_pi", RepositoryPath: repo, Harness: "pi", ProviderID: "prv_pi",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := service.Stop(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped.ResumeAvailable {
+		t.Fatal("resume advertised without session data")
+	}
+	if _, err := service.Resume(context.Background(), result.Session.ID); !errors.Is(err, ErrResumeDataMissing) {
+		t.Fatalf("Resume = %v", err)
+	}
+}
+
+func containsArgPair(argv []string, flag, value string) bool {
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == flag && argv[i+1] == value {
+			return true
+		}
+	}
+	return false
+}
+
+func containsEnv(env []string, want string) bool {
+	for _, item := range env {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }

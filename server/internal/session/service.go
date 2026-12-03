@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,8 @@ type sessionRuntime struct {
 	resumeToken    string
 	stopRequested  bool
 	preparedClosed bool
+	providerClean  func() error
+	providerClosed bool
 }
 
 type Service struct {
@@ -75,9 +78,13 @@ func New(opts Options) (*Service, error) {
 	if opts.ActivityRoot == "" {
 		opts.ActivityRoot = filepath.Join(dataDir, "activity")
 	}
+	if opts.AgentSessionRoot == "" {
+		opts.AgentSessionRoot = filepath.Join(dataDir, "agent-sessions")
+	}
 	for name, value := range map[string]string{
 		"DBPath": opts.DBPath, "WorktreeRoot": opts.WorktreeRoot,
 		"ProviderRoot": opts.ProviderRoot, "ActivityRoot": opts.ActivityRoot,
+		"AgentSessionRoot": opts.AgentSessionRoot,
 	} {
 		if !filepath.IsAbs(value) {
 			return nil, fmt.Errorf("%w: %s must be absolute", ErrInvalidRequest, name)
@@ -104,12 +111,12 @@ func New(opts Options) (*Service, error) {
 	if providerFiles == nil {
 		homeDir, _ := os.UserHomeDir()
 		materializer, err := provider.NewMaterializer(provider.MaterializerOptions{
-			Root: opts.ProviderRoot, HomeDir: homeDir, Env: detector.Environ(),
+			Root: opts.ProviderRoot, HomeDir: homeDir, Env: detector.Environ(), NoSeed: true,
 		})
 		if err != nil {
 			return nil, err
 		}
-		providerFiles = materializer
+		providerFiles = providerScopeMaterializer{m: materializer}
 	}
 	runner, err := execx.NewLocal(execx.Options{BaseEnv: detector.Environ()})
 	if err != nil {
@@ -175,6 +182,11 @@ func (s *Service) Start(ctx context.Context) error {
 
 	if err := os.MkdirAll(s.opts.DataDir, 0o700); err != nil {
 		return err
+	}
+	if sweeper, ok := s.providerFiles.(interface{ Sweep(context.Context) error }); ok {
+		if err := sweeper.Sweep(ctx); err != nil {
+			s.addWarning("provider sweep unavailable: " + err.Error())
+		}
 	}
 	st, err := openStore(s.opts.DBPath)
 	if err != nil {
@@ -349,19 +361,44 @@ func (s *Service) snapshot(rec record) Snapshot {
 		ExitCode:        cloneInt(rec.ExitCode),
 		ExitRequested:   rec.ExitRequested,
 		Error:           cloneError(rec.Error),
-		ResumeAvailable: resumeAvailable(rec),
+		ResumeAvailable: s.resumeAvailable(rec),
 		CreatedAt:       timeFromMillis(rec.CreatedAt),
 		UpdatedAt:       timeFromMillis(rec.UpdatedAt),
 		Activity:        activitySummary,
 	}
 }
 
-func resumeAvailable(rec record) bool {
+func (s *Service) resumeAvailable(rec record) bool {
 	if rec.State.Active() || rec.ResumeToken == "" {
 		return false
 	}
 	def, ok := harness.Lookup(rec.Harness)
-	return ok && len(def.ResumeArgs) > 0
+	if !ok || len(def.ResumeArgs) == 0 {
+		return false
+	}
+	if def.SessionDirEnv != "" && !sessionDirHasFiles(s.agentSessionDir(rec)) {
+		return false
+	}
+	return true
+}
+
+func (s *Service) agentSessionDir(rec record) string {
+	return filepath.Join(s.opts.AgentSessionRoot, rec.ID, rec.Harness)
+}
+
+func sessionDirHasFiles(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !entry.IsDir() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func cloneInt(value *int) *int {
@@ -454,18 +491,23 @@ func (s *Service) persistResumeToken(sessionID string, rt *sessionRuntime, token
 	}
 }
 
+// closePrepared releases activity and provider artifacts for one incarnation.
+// Both cleanups are idempotent.
 func (s *Service) closePrepared(rt *sessionRuntime) {
 	if rt == nil {
 		return
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.prepared == nil || rt.preparedClosed {
-		return
+	if rt.prepared != nil && !rt.preparedClosed {
+		rt.preparedClosed = true
+		if rt.prepared.Close != nil {
+			_ = rt.prepared.Close()
+		}
 	}
-	rt.preparedClosed = true
-	if rt.prepared.Close != nil {
-		_ = rt.prepared.Close()
+	if rt.providerClean != nil && !rt.providerClosed {
+		rt.providerClosed = true
+		_ = rt.providerClean()
 	}
 }
 

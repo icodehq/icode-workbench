@@ -40,4 +40,9 @@ func (s Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 // LogValue redacts structured log values.
 func (s Secret) LogValue() slog.Value { return slog.StringValue(redacted) }
 
+// Reveal returns the plaintext secret. Only the credential storage and host
+// transport layers may call it; never log, format, or persist the result
+// outside encrypted storage.
+func (s Secret) Reveal() string { return s.value }
+
 func (s Secret) reveal() string { return s.value }

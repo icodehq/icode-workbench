@@ -14,6 +14,7 @@ const generatedMarker = ".icode-generated"
 type markerDocument struct {
 	ManagedBy  string `json:"managedBy"`
 	ProviderID string `json:"providerId"`
+	Scope      string `json:"scope,omitempty"`
 }
 
 func lookupEnvValue(env []string, key string) string {
@@ -171,7 +172,11 @@ func containsDeepEqual(list []any, item any) bool {
 }
 
 func writeMarker(home, providerID string) error {
-	data, err := json.Marshal(markerDocument{ManagedBy: "icode", ProviderID: providerID})
+	return writeMarkerScope(home, providerID, "")
+}
+
+func writeMarkerScope(home, providerID, scope string) error {
+	data, err := json.Marshal(markerDocument{ManagedBy: "icode", ProviderID: providerID, Scope: scope})
 	if err != nil {
 		return err
 	}
@@ -179,16 +184,24 @@ func writeMarker(home, providerID string) error {
 }
 
 func readMarker(home string) (string, bool) {
-	data, err := os.ReadFile(filepath.Join(home, generatedMarker))
-	if err != nil {
-		return "", false
-	}
-	var marker markerDocument
-	if err := json.Unmarshal(data, &marker); err != nil {
-		return "", false
-	}
-	if marker.ManagedBy != "icode" || marker.ProviderID == "" {
+	marker, ok := readMarkerDocument(home)
+	if !ok {
 		return "", false
 	}
 	return marker.ProviderID, true
+}
+
+func readMarkerDocument(home string) (markerDocument, bool) {
+	data, err := os.ReadFile(filepath.Join(home, generatedMarker))
+	if err != nil {
+		return markerDocument{}, false
+	}
+	var marker markerDocument
+	if err := json.Unmarshal(data, &marker); err != nil {
+		return markerDocument{}, false
+	}
+	if marker.ManagedBy != "icode" || marker.ProviderID == "" {
+		return markerDocument{}, false
+	}
+	return marker, true
 }

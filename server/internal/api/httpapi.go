@@ -1,0 +1,484 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+	"github.com/icodehq/icode-workbench/server/internal/provider"
+)
+
+const maxRequestBody = 1 << 20
+
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /v1/health", s.handleHealth)
+	s.mux.HandleFunc("POST /v1/hosts/enroll", s.handleEnroll)
+	s.mux.HandleFunc("GET /v1/host/connect", s.handleHostConnect)
+	s.mux.HandleFunc("GET /v1/hosts", s.admin(s.handleHosts))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}", s.admin(s.handleHost))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}", s.admin(s.handleHostRevoke))
+	s.mux.HandleFunc("GET /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokens))
+	s.mux.HandleFunc("POST /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokenCreate))
+	s.mux.HandleFunc("DELETE /v1/enrollment-tokens/{id}", s.admin(s.handleEnrollmentTokenDelete))
+
+	s.mux.HandleFunc("GET /v1/providers", s.admin(s.handleProviders))
+	s.mux.HandleFunc("POST /v1/providers", s.admin(s.handleProviderCreate))
+	s.mux.HandleFunc("GET /v1/providers/{id}", s.admin(s.handleProvider))
+	s.mux.HandleFunc("PATCH /v1/providers/{id}", s.admin(s.handleProviderPatch))
+	s.mux.HandleFunc("DELETE /v1/providers/{id}", s.admin(s.handleProviderDelete))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/providers/{providerId}/probe", s.admin(s.handleProviderProbe))
+
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.admin(s.handleSessions))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions", s.admin(s.handleSessionCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionGet))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.admin(s.handleSessionStop))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.admin(s.handleSessionResume))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.admin(s.handleSessionRestart))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.admin(s.handleSessionRemove))
+
+	s.mux.HandleFunc("POST /v1/ws-tickets", s.admin(s.handleWSTicket))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/events", s.handleEventsWS)
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/terminal", s.handleTerminalWS)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": protocol.Version})
+}
+
+func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		EnrollmentToken string `json:"enrollmentToken"`
+		Name            string `json:"name"`
+		Platform        string `json:"platform"`
+		Arch            string `json:"arch"`
+		Version         string `json:"version"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	host, token, err := s.hosts.Enroll(r.Context(), body.EnrollmentToken, body.Name, body.Platform, body.Arch, body.Version)
+	if err != nil {
+		status, code, message := mapAPIError(err)
+		writeAPIError(w, r, status, code, message)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hostId": host.ID, "hostToken": token})
+}
+
+func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
+	hosts, err := s.hosts.List(r.Context())
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts})
+}
+
+func (s *Server) handleHost(w http.ResponseWriter, r *http.Request) {
+	host, err := s.hosts.Get(r.Context(), r.PathValue("hostId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"host": host})
+}
+
+func (s *Server) handleHostRevoke(w http.ResponseWriter, r *http.Request) {
+	if err := s.hosts.Revoke(r.Context(), r.PathValue("hostId")); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleEnrollmentTokens(w http.ResponseWriter, r *http.Request) {
+	tokens, err := s.hosts.ListEnrollmentTokens(r.Context())
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": tokens})
+}
+
+func (s *Server) handleEnrollmentTokenCreate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Label string `json:"label"`
+		TTL   int    `json:"ttlSeconds"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+			return
+		}
+	}
+	ttl := time.Duration(body.TTL) * time.Second
+	token, raw, err := s.hosts.CreateEnrollmentToken(r.Context(), body.Label, ttl)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": token.ID, "label": token.Label, "expiresAt": token.ExpiresAt, "token": raw,
+	})
+}
+
+func (s *Server) handleEnrollmentTokenDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.hosts.DeleteEnrollmentToken(r.Context(), r.PathValue("id")); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+type providerCreateRequest struct {
+	Harness   provider.Harness `json:"harness"`
+	Name      string           `json:"name"`
+	BaseURL   string           `json:"baseUrl"`
+	Model     string           `json:"model"`
+	AuthStyle string           `json:"authStyle"`
+	APIKey    string           `json:"apiKey"`
+}
+
+type providerPatchRequest struct {
+	Harness   *provider.Harness `json:"harness"`
+	Name      *string           `json:"name"`
+	BaseURL   *string           `json:"baseUrl"`
+	Model     *string           `json:"model"`
+	AuthStyle *string           `json:"authStyle"`
+	APIKey    *string           `json:"apiKey"`
+}
+
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	providers, err := s.providers.List(r.Context())
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
+}
+
+func (s *Server) handleProviderCreate(w http.ResponseWriter, r *http.Request) {
+	var body providerCreateRequest
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	meta, err := s.providers.Create(r.Context(), ProviderInput{
+		Harness: body.Harness, Name: body.Name, BaseURL: body.BaseURL,
+		Model: body.Model, AuthStyle: body.AuthStyle, APIKey: body.APIKey,
+	})
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": meta})
+}
+
+func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
+	meta, err := s.providers.Metadata(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": meta})
+}
+
+func (s *Server) handleProviderPatch(w http.ResponseWriter, r *http.Request) {
+	var body providerPatchRequest
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	meta, err := s.providers.Update(r.Context(), r.PathValue("id"), ProviderPatch{
+		Harness: body.Harness, Name: body.Name, BaseURL: body.BaseURL,
+		Model: body.Model, AuthStyle: body.AuthStyle, APIKey: body.APIKey,
+	})
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": meta})
+}
+
+func (s *Server) handleProviderDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.providers.Delete(r.Context(), r.PathValue("id")); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) hostConn(w http.ResponseWriter, r *http.Request) (*HostConn, bool) {
+	conn, ok := s.hosts.Connection(r.PathValue("hostId"))
+	if !ok {
+		writeAPIError(w, r, http.StatusServiceUnavailable, protocol.ErrHostOffline, "host is offline")
+		return nil, false
+	}
+	return conn, true
+}
+
+func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.SessionListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionList, nil, &result, 10*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.SessionCreateParams
+	if err := decodeJSON(r, &params); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	cfg, err := s.providers.Get(r.Context(), params.ProviderID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if string(cfg.Harness) != params.Harness {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid, "provider harness does not match the session harness")
+		return
+	}
+	conn.Grant(params.ProviderID)
+	var result protocol.LaunchResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionCreate, params, &result, 180*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var snapshot protocol.SessionSnapshot
+	params := protocol.SessionIDParams{SessionID: r.PathValue("sessionId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionGet, params, &snapshot, 10*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": snapshot})
+}
+
+func (s *Server) handleSessionStop(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var snapshot protocol.SessionSnapshot
+	params := protocol.SessionIDParams{SessionID: r.PathValue("sessionId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionStop, params, &snapshot, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": snapshot})
+}
+
+func (s *Server) relaunch(w http.ResponseWriter, r *http.Request, method string) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	sessionID := r.PathValue("sessionId")
+	var snapshot protocol.SessionSnapshot
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionGet,
+		protocol.SessionIDParams{SessionID: sessionID}, &snapshot, 10*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	conn.Grant(snapshot.ProviderID)
+	var result protocol.LaunchResult
+	if err := s.callHost(r.Context(), conn, method, protocol.SessionIDParams{SessionID: sessionID}, &result, 180*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
+	s.relaunch(w, r, protocol.MethodSessionResume)
+}
+
+func (s *Server) handleSessionRestart(w http.ResponseWriter, r *http.Request) {
+	s.relaunch(w, r, protocol.MethodSessionRestart)
+}
+
+func (s *Server) handleSessionRemove(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	deleteBranch, _ := strconv.ParseBool(r.URL.Query().Get("deleteBranch"))
+	params := protocol.SessionRemoveParams{SessionID: r.PathValue("sessionId"), DeleteBranch: deleteBranch}
+	var result protocol.RemoveResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionRemove, params, &result, 180*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
+func (s *Server) handleProviderProbe(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	providerID := r.PathValue("providerId")
+	if _, err := s.providers.Metadata(r.Context(), providerID); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	conn.Grant(providerID)
+	var result protocol.ProviderProbeResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodProviderProbe,
+		protocol.ProviderProbeParams{ProviderID: providerID}, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleWSTicket(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Purpose   string `json:"purpose"`
+		HostID    string `json:"hostId"`
+		SessionID string `json:"sessionId"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	if !s.hosts.IsOnline(body.HostID) {
+		writeAPIError(w, r, http.StatusServiceUnavailable, protocol.ErrHostOffline, "host is offline")
+		return
+	}
+	token, expires, err := s.tickets.Issue(body.Purpose, body.HostID, body.SessionID)
+	if err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ticket": token, "expiresAt": expires})
+}
+
+func (s *Server) callHost(ctx context.Context, conn *HostConn, method string, params, result any, timeout time.Duration) error {
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return conn.Call(callCtx, method, params, result)
+}
+
+func decodeJSON(r *http.Request, value any) error {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxRequestBody {
+		return fmt.Errorf("request body exceeds %d bytes", maxRequestBody)
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return fmt.Errorf("request body is empty")
+	}
+	if err := json.Unmarshal(data, value); err != nil {
+		return fmt.Errorf("invalid JSON: %w", err)
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeMappedError(w http.ResponseWriter, r *http.Request, err error) {
+	status, code, message := mapAPIError(err)
+	writeAPIError(w, r, status, code, message)
+}
+
+func writeAPIError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	writeJSON(w, status, map[string]any{
+		"error": map[string]any{
+			"code":      code,
+			"message":   message,
+			"requestId": randomHex(8),
+		},
+	})
+}
+
+func mapAPIError(err error) (int, string, string) {
+	var rpc *protocol.RPCError
+	if errors.As(err, &rpc) {
+		code := protocol.ErrInternal
+		if rpc.Data != nil && rpc.Data.Code != "" {
+			code = rpc.Data.Code
+		}
+		return statusForCode(code), code, rpc.Message
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return http.StatusGatewayTimeout, protocol.ErrHostTimeout, "host request timed out"
+	}
+	if errors.Is(err, ErrNotFound) {
+		return http.StatusNotFound, "not_found", "not found"
+	}
+	if errors.Is(err, ErrInvalidEnrollment) {
+		return http.StatusUnauthorized, protocol.ErrUnauthorized, "invalid enrollment token"
+	}
+	var configErr *provider.ConfigError
+	if errors.As(err, &configErr) || errors.Is(err, provider.ErrInvalidConfig) {
+		return http.StatusBadRequest, protocol.ErrProviderInvalid, err.Error()
+	}
+	var optionsErr *provider.OptionsError
+	if errors.As(err, &optionsErr) {
+		return http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error()
+	}
+	return http.StatusInternalServerError, protocol.ErrInternal, "internal error"
+}
+
+func statusForCode(code string) int {
+	switch code {
+	case protocol.ErrUnauthorized:
+		return http.StatusUnauthorized
+	case protocol.ErrForbidden:
+		return http.StatusForbidden
+	case protocol.ErrHostOffline:
+		return http.StatusServiceUnavailable
+	case protocol.ErrHostTimeout:
+		return http.StatusGatewayTimeout
+	case protocol.ErrHostBusy, protocol.ErrAPIBusy, protocol.ErrHostCapacity:
+		return http.StatusServiceUnavailable
+	case protocol.ErrRateLimited:
+		return http.StatusTooManyRequests
+	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound:
+		return http.StatusNotFound
+	case protocol.ErrSessionLive, protocol.ErrSessionStarting, protocol.ErrSessionNotLive,
+		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld:
+		return http.StatusConflict
+	case protocol.ErrProviderInvalid, protocol.ErrInvalidRequest, protocol.ErrUnsupportedVersion:
+		return http.StatusBadRequest
+	case protocol.ErrLaunchFailed:
+		return http.StatusUnprocessableEntity
+	case protocol.ErrInternal:
+		return http.StatusInternalServerError
+	default:
+		return http.StatusBadGateway
+	}
+}

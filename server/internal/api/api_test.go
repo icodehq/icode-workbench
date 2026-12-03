@@ -1,0 +1,384 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+	"github.com/icodehq/icode-workbench/server/internal/provider"
+)
+
+func newTestServer(t *testing.T) (*Server, *httptest.Server, string) {
+	t.Helper()
+	dataDir := t.TempDir()
+	app, err := New(Options{
+		DataDir: dataDir, MasterKey: bytes.Repeat([]byte{7}, 32), AdminToken: "admin_test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+	server := httptest.NewServer(app.Handler())
+	t.Cleanup(server.Close)
+	return app, server, dataDir
+}
+
+func adminDo(t *testing.T, server *httptest.Server, method, path string, body any) (int, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequest(method, server.URL+path, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, data
+}
+
+func TestEnrollmentAndHostConnection(t *testing.T) {
+	app, server, _ := newTestServer(t)
+	status, body := adminDo(t, server, http.MethodPost, "/v1/enrollment-tokens", map[string]any{"label": "test"})
+	if status != http.StatusOK {
+		t.Fatalf("create token: %d %s", status, body)
+	}
+	var tokenResponse struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &tokenResponse); err != nil || tokenResponse.Token == "" {
+		t.Fatalf("token response: %s", body)
+	}
+
+	enrollBody := map[string]string{
+		"enrollmentToken": tokenResponse.Token, "name": "host-a",
+		"platform": "linux", "arch": "amd64", "version": "test",
+	}
+	resp, err := http.Post(server.URL+"/v1/hosts/enroll", "application/json", mustJSON(t, enrollBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enroll: %d %s", resp.StatusCode, data)
+	}
+	var enrolled struct {
+		HostID    string `json:"hostId"`
+		HostToken string `json:"hostToken"`
+	}
+	if err := json.Unmarshal(data, &enrolled); err != nil || enrolled.HostID == "" || enrolled.HostToken == "" {
+		t.Fatalf("enroll response: %s", data)
+	}
+
+	// Enrollment tokens are single-use.
+	resp, err = http.Post(server.URL+"/v1/hosts/enroll", "application/json", mustJSON(t, enrollBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("second enroll status = %d", resp.StatusCode)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
+	conn, err := protocol.Dial(context.Background(), wsURL,
+		http.Header{"Authorization": []string{"Bearer " + enrolled.HostToken}}, protocol.Options{})
+	if err != nil {
+		t.Fatalf("host dial: %v", err)
+	}
+	defer conn.CloseNow()
+	var hello protocol.HostHelloResult
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err = conn.Call(ctx, protocol.MethodHostHello, protocol.HostHello{
+		ProtocolVersion: protocol.Version, HostID: enrolled.HostID, HostVersion: "test",
+		Platform: "linux", Arch: "amd64",
+	}, &hello)
+	cancel()
+	if err != nil {
+		t.Fatalf("hello: %v", err)
+	}
+	if hello.HeartbeatIntervalMS == 0 {
+		t.Fatal("hello result missing heartbeat interval")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !app.hosts.IsOnline(enrolled.HostID) {
+		if time.Now().After(deadline) {
+			t.Fatal("host never marked online")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	status, body = adminDo(t, server, http.MethodGet, "/v1/hosts", nil)
+	if status != http.StatusOK || !strings.Contains(string(body), `"online":true`) {
+		t.Fatalf("hosts: %d %s", status, body)
+	}
+}
+
+func TestProviderEncryptionAndResolveGrant(t *testing.T) {
+	app, server, _ := newTestServer(t)
+	status, body := adminDo(t, server, http.MethodPost, "/v1/providers", map[string]string{
+		"harness": "claude", "name": "test", "baseUrl": "https://example.invalid",
+		"model": "mock", "apiKey": "sk-secret-value",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create provider: %d %s", status, body)
+	}
+	if strings.Contains(string(body), "sk-secret-value") {
+		t.Fatal("create response leaked key")
+	}
+	var created struct {
+		Provider provider.Metadata `json:"provider"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil || created.Provider.ID == "" {
+		t.Fatalf("provider response: %s", body)
+	}
+	status, body = adminDo(t, server, http.MethodGet, "/v1/providers", nil)
+	if status != http.StatusOK || strings.Contains(string(body), "sk-secret-value") {
+		t.Fatalf("list providers: %d %s", status, body)
+	}
+	cfg, err := app.providers.Get(context.Background(), created.Provider.ID)
+	if err != nil || cfg.APIKey.Reveal() != "sk-secret-value" {
+		t.Fatalf("stored provider = %v, %v", cfg, err)
+	}
+
+	// Enroll a host and resolve the provider with and without a grant.
+	hostID, hostToken := enrollHost(t, server)
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
+	conn, err := protocol.Dial(context.Background(), wsURL,
+		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := conn.Call(ctx, protocol.MethodHostHello, protocol.HostHello{
+		ProtocolVersion: protocol.Version, HostID: hostID,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var denied protocol.ProviderResolveResult
+	err = conn.Call(ctx, protocol.MethodProviderResolve, protocol.ProviderResolveParams{ProviderID: created.Provider.ID}, &denied)
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) || rpc.Data == nil || rpc.Data.Code != protocol.ErrForbidden {
+		t.Fatalf("resolve without grant = %v", err)
+	}
+
+	hc, ok := app.hosts.Connection(hostID)
+	if !ok {
+		t.Fatal("host not online")
+	}
+	hc.Grant(created.Provider.ID)
+	var resolved protocol.ProviderResolveResult
+	if err := conn.Call(ctx, protocol.MethodProviderResolve, protocol.ProviderResolveParams{ProviderID: created.Provider.ID}, &resolved); err != nil {
+		t.Fatalf("resolve with grant: %v", err)
+	}
+	if resolved.Provider.APIKey != "sk-secret-value" {
+		t.Fatalf("resolved key = %q", resolved.Provider.APIKey)
+	}
+}
+
+func TestWrongMasterKeyFailsClosed(t *testing.T) {
+	dataDir := t.TempDir()
+	app, err := New(Options{DataDir: dataDir, MasterKey: bytes.Repeat([]byte{1}, 32), AdminToken: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.providers.Create(context.Background(), ProviderInput{
+		Harness: provider.Claude, Name: "test", BaseURL: "https://example.invalid",
+		Model: "mock", APIKey: "sk-test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(Options{DataDir: dataDir, MasterKey: bytes.Repeat([]byte{2}, 32), AdminToken: "admin"}); err == nil {
+		t.Fatal("wrong master key accepted")
+	}
+}
+
+func TestEventsWSAndHostOffline(t *testing.T) {
+	_, server, _ := newTestServer(t)
+	hostID, hostToken := enrollHost(t, server)
+	streamCh := make(chan string, 1)
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
+	conn, err := protocol.Dial(context.Background(), wsURL,
+		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{
+			Handler: func(_ context.Context, method string, params json.RawMessage) (any, error) {
+				switch method {
+				case protocol.MethodSessionSubscribe:
+					var request protocol.SessionSubscribeParams
+					if err := protocol.Decode(params, &request); err != nil {
+						return nil, err
+					}
+					streamCh <- request.StreamID
+					return protocol.SessionSubscribeResult{Subscribed: true}, nil
+				case protocol.MethodSessionList:
+					return protocol.SessionListResult{Sessions: []protocol.SessionSnapshot{{
+						ID: "ses_list", State: "live",
+					}}}, nil
+				default:
+					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+				}
+			},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := conn.Call(ctx, protocol.MethodHostHello, protocol.HostHello{
+		ProtocolVersion: protocol.Version, HostID: hostID,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status, body := adminDo(t, server, http.MethodGet, "/v1/hosts/"+hostID+"/sessions", nil)
+		if status == http.StatusOK && strings.Contains(string(body), "ses_list") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session forwarding failed: %d %s", status, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	status, body := adminDo(t, server, http.MethodPost, "/v1/ws-tickets", map[string]string{
+		"purpose": "events", "hostId": hostID,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("ticket: %d %s", status, body)
+	}
+	var ticket struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.Unmarshal(body, &ticket); err != nil {
+		t.Fatal(err)
+	}
+	eventsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/hosts/" + hostID + "/events?ticket=" + ticket.Ticket
+	events, _, err := websocket.Dial(context.Background(), eventsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.CloseNow()
+
+	ready := readWSFrame(t, events)
+	if ready["type"] != "ready" {
+		t.Fatalf("ready frame = %v", ready)
+	}
+	var streamID string
+	select {
+	case streamID = <-streamCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("host subscription not opened")
+	}
+	if err := conn.SendStream(ctx, streamID, protocol.StreamSessionState, protocol.SessionSnapshot{
+		ID: "ses_event", State: "live",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	event := readWSFrame(t, events)
+	if event["type"] != "event" || event["event"] != protocol.StreamSessionState {
+		t.Fatalf("event frame = %v", event)
+	}
+	payload, _ := json.Marshal(event["payload"])
+	if !strings.Contains(string(payload), "ses_event") {
+		t.Fatalf("event payload = %s", payload)
+	}
+	events.CloseNow()
+	conn.CloseNow()
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		status, body = adminDo(t, server, http.MethodGet, "/v1/hosts/"+hostID+"/sessions", nil)
+		if status == http.StatusServiceUnavailable && strings.Contains(string(body), protocol.ErrHostOffline) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("offline behavior: %d %s", status, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func readWSFrame(t *testing.T, ws *websocket.Conn) map[string]any {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, data, err := ws.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+func enrollHost(t *testing.T, server *httptest.Server) (string, string) {
+	t.Helper()
+	status, body := adminDo(t, server, http.MethodPost, "/v1/enrollment-tokens", nil)
+	if status != http.StatusOK {
+		t.Fatalf("create token: %d %s", status, body)
+	}
+	var token struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &token); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(server.URL+"/v1/hosts/enroll", "application/json", mustJSON(t, map[string]string{
+		"enrollmentToken": token.Token, "name": "host", "platform": "linux", "arch": "amd64", "version": "test",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enroll: %d %s", resp.StatusCode, data)
+	}
+	var enrolled struct {
+		HostID    string `json:"hostId"`
+		HostToken string `json:"hostToken"`
+	}
+	if err := json.Unmarshal(data, &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	return enrolled.HostID, enrolled.HostToken
+}
+
+func mustJSON(t *testing.T, value any) io.Reader {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.NewReader(data)
+}

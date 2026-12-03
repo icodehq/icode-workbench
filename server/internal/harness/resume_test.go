@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -71,6 +72,31 @@ func TestResumePlan(t *testing.T) {
 				t.Fatalf("args = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCreatePlan(t *testing.T) {
+	def, ok := Lookup("pi")
+	if !ok {
+		t.Fatal("pi missing")
+	}
+	if !def.AssignsResumeToken || def.SessionDirEnv != "PI_CODING_AGENT_SESSION_DIR" {
+		t.Fatalf("pi definition = %+v", def)
+	}
+	args, err := def.CreatePlan("cnv_123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--session-id", "cnv_123"}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("CreatePlan = %v, want %v", args, want)
+	}
+	if _, err := def.CreatePlan(""); !errors.Is(err, ErrCreateToken) {
+		t.Fatalf("empty token = %v", err)
+	}
+	resume, _ := def.ResumePlan("cnv_123")
+	if !reflect.DeepEqual(resume, []string{"--session", "cnv_123"}) {
+		t.Fatalf("ResumePlan = %v", resume)
 	}
 }
 

@@ -126,10 +126,12 @@ type HarnessDetector interface {
 	Environ() []string
 }
 
-// ProviderFiles materializes provider launch files. It is implemented by
-// provider.Materializer and replaced by a fake in tests.
+// ProviderFiles materializes provider launch files. The scope is the session
+// incarnation ID; implementations must return an idempotent cleanup when they
+// create disposable files. It is implemented by provider.Materializer and
+// replaced by a fake in tests.
 type ProviderFiles interface {
-	Materialize(cfg provider.Config, plan *provider.Plan) (provider.LaunchSpec, error)
+	Materialize(ctx context.Context, cfg provider.Config, plan *provider.Plan, scope string) (provider.Materialization, error)
 }
 
 // Options configures the session service.
@@ -144,6 +146,9 @@ type Options struct {
 	ProviderRoot string
 	// ActivityRoot defaults to <DataDir>/activity.
 	ActivityRoot string
+	// AgentSessionRoot defaults to <DataDir>/agent-sessions. It holds stable
+	// per-session harness conversation directories.
+	AgentSessionRoot string
 	// MaxPTYSessions defaults to 128.
 	MaxPTYSessions int
 

@@ -1,0 +1,175 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/api"
+)
+
+var version = "dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "run":
+		runAPI(os.Args[2:])
+	case "version", "--version", "-v":
+		fmt.Println(version)
+	case "help", "--help", "-h":
+		usage()
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
+		usage()
+		os.Exit(2)
+	}
+}
+
+func usage() {
+	fmt.Fprintf(os.Stderr, `usage: icode-api <command>
+
+commands:
+  run      start the control plane
+  version  print the build version
+`)
+}
+
+func runAPI(args []string) {
+	flags := flag.NewFlagSet("run", flag.ExitOnError)
+	dataDir := flags.String("data-dir", "", "API data directory")
+	listen := flags.String("listen", "127.0.0.1:8787", "HTTP listen address")
+	tlsCert := flags.String("tls-cert", "", "TLS certificate PEM")
+	tlsKey := flags.String("tls-key", "", "TLS private key PEM")
+	masterKeyFile := flags.String("master-key-file", "", "master key file (default <data>/master.key)")
+	insecure := flags.Bool("insecure-dev", false, "allow plaintext loopback HTTP")
+	_ = flags.Parse(args)
+
+	if *dataDir == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			fatal(err)
+		}
+		*dataDir = filepath.Join(dir, "icode", "icode-api")
+	}
+	if (*tlsCert == "") != (*tlsKey == "") {
+		fatal(fmt.Errorf("--tls-cert and --tls-key must be provided together"))
+	}
+	if *tlsCert == "" {
+		if !*insecure {
+			fatal(fmt.Errorf("TLS is required unless --insecure-dev is set"))
+		}
+		if err := requireLoopback(*listen); err != nil {
+			fatal(err)
+		}
+	}
+
+	masterKey, err := loadMasterKey(*masterKeyFile)
+	if err != nil {
+		fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	app, err := api.New(api.Options{
+		DataDir: *dataDir, MasterKey: masterKey, Logger: logger,
+	})
+	if err != nil {
+		fatal(err)
+	}
+	defer app.Close()
+	logger.Info("icode-api listening", "addr", *listen, "adminToken", app.AdminTokenPath())
+
+	server := &http.Server{
+		Addr:              *listen,
+		Handler:           app.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
+	}()
+	if *tlsCert != "" {
+		err = server.ListenAndServeTLS(*tlsCert, *tlsKey)
+	} else {
+		err = server.ListenAndServe()
+	}
+	if err != nil && err != http.ErrServerClosed {
+		fatal(err)
+	}
+}
+
+func loadMasterKey(path string) ([]byte, error) {
+	if env := os.Getenv("ICODE_MASTER_KEY"); env != "" {
+		if path != "" {
+			return nil, fmt.Errorf("use either ICODE_MASTER_KEY or --master-key-file, not both")
+		}
+		key, err := base64.StdEncoding.DecodeString(env)
+		if err != nil {
+			return nil, fmt.Errorf("ICODE_MASTER_KEY must be base64")
+		}
+		if len(key) != 32 {
+			return nil, fmt.Errorf("ICODE_MASTER_KEY must decode to 32 bytes")
+		}
+		return key, nil
+	}
+	if path == "" {
+		return nil, nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("master key file must be a regular file")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("master key file must not be group/other accessible")
+	}
+	key, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("master key file must contain exactly 32 bytes")
+	}
+	return key, nil
+}
+
+func requireLoopback(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid listen address: %w", err)
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		return fmt.Errorf("plaintext HTTP must bind a loopback address")
+	}
+	if host == "localhost" {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("plaintext HTTP must bind a loopback address")
+	}
+	return nil
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "icode-api:", err)
+	os.Exit(1)
+}

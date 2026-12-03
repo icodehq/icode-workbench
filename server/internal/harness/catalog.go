@@ -26,6 +26,8 @@ var catalogEntries = []Definition{
 	{
 		ID: "pi", Label: "Pi", Group: groupPrimary, Executable: "pi",
 		ResumeArgs: []string{"--session", "$TOKEN"},
+		CreateArgs: []string{"--session-id", "$TOKEN"}, AssignsResumeToken: true,
+		SessionDirEnv: "PI_CODING_AGENT_SESSION_DIR",
 	},
 }
 
@@ -100,6 +102,7 @@ func cloneDefinition(def Definition) Definition {
 	clone.SearchAliases = cloneStrings(def.SearchAliases)
 	clone.ResumeArgs = cloneStrings(def.ResumeArgs)
 	clone.FallbackArgs = cloneStrings(def.FallbackArgs)
+	clone.CreateArgs = cloneStrings(def.CreateArgs)
 	return clone
 }
 

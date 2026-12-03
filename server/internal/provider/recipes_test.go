@@ -156,8 +156,11 @@ func TestRecipePi(t *testing.T) {
 	if want := []string{"--provider", "icode", "--model", "pi-model"}; !reflect.DeepEqual(plan.args, want) {
 		t.Errorf("args = %v, want %v", plan.args, want)
 	}
-	if len(plan.env) != 0 {
-		t.Errorf("plan env = %v, want empty", plan.env.keys())
+	if got := plan.env["ICODE_PROVIDER_API_KEY"]; got != cfg.APIKey.reveal() {
+		t.Errorf("plan env key = %q", got)
+	}
+	if len(plan.env) != 1 {
+		t.Errorf("plan env = %v, want one key", plan.env.keys())
 	}
 	if plan.home == nil {
 		t.Fatal("Pi plan has no home")
@@ -176,7 +179,7 @@ func TestRecipePi(t *testing.T) {
 	if providerValue["baseUrl"] != "https://pi.example.com/v1" {
 		t.Errorf("baseUrl = %v", providerValue["baseUrl"])
 	}
-	if providerValue["api"] != "openai-completions" || providerValue["apiKey"] != cfg.APIKey.reveal() {
+	if providerValue["api"] != "openai-completions" || providerValue["apiKey"] != "$ICODE_PROVIDER_API_KEY" {
 		t.Errorf("provider = %#v", providerValue)
 	}
 	models := providerValue["models"].([]any)
@@ -188,7 +191,7 @@ func TestRecipePi(t *testing.T) {
 	if seed == nil || seed.merge == nil || seed.merge.target != "models.json" {
 		t.Fatalf("seed = %+v", seed)
 	}
-	if len(seed.copy) != 2 || seed.copy[0].target != "auth.json" || seed.copy[1].target != "settings.json" {
+	if len(seed.copy) != 1 || seed.copy[0].target != "settings.json" {
 		t.Errorf("copy seed = %+v", seed.copy)
 	}
 	if len(seed.link) != 1 || seed.link[0].target != "extensions" {

@@ -1,0 +1,188 @@
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/lockfile"
+)
+
+// Options configures the central API server.
+type Options struct {
+	DataDir    string
+	AdminToken string
+	MasterKey  []byte
+	Now        func() time.Time
+	Logger     *slog.Logger
+	TicketTTL  time.Duration
+}
+
+// Server is the icode-api control plane.
+type Server struct {
+	opts       Options
+	store      *store
+	keyring    *keyring
+	adminToken string
+	adminPath  string
+	hosts      *hostRegistry
+	providers  *providerStore
+	tickets    *ticketStore
+	lock       *lockfile.Lock
+	logger     *slog.Logger
+	mux        *http.ServeMux
+}
+
+// New opens the central store, loads or creates the master key and admin
+// token, and takes the process lock. Call Close when done.
+func New(opts Options) (*Server, error) {
+	if !filepath.IsAbs(opts.DataDir) {
+		return nil, fmt.Errorf("api: DataDir must be absolute")
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
+	}
+	dataDir := filepath.Clean(opts.DataDir)
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := lockfile.Acquire(filepath.Join(dataDir, "api.lock"))
+	if err != nil {
+		return nil, err
+	}
+	closeLock := func() { _ = lock.Close() }
+
+	st, err := openStore(filepath.Join(dataDir, "api.db"))
+	if err != nil {
+		closeLock()
+		return nil, err
+	}
+	closeAll := func() {
+		_ = st.Close()
+		closeLock()
+	}
+	keyring, err := loadOrCreateKeyring(context.Background(), st, dataDir, opts.MasterKey)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	adminToken, adminPath, err := loadOrCreateAdminToken(dataDir, opts.AdminToken)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	s := &Server{
+		opts: opts, store: st, keyring: keyring, adminToken: adminToken,
+		adminPath: adminPath, logger: opts.Logger, mux: http.NewServeMux(),
+	}
+	s.hosts = newHostRegistry(st, opts.Now)
+	s.providers = newProviderStore(st, keyring, opts.Now)
+	s.tickets = newTicketStore(opts.Now, opts.TicketTTL)
+	s.lock = lock
+	s.routes()
+	return s, nil
+}
+
+// Handler returns the HTTP handler.
+func (s *Server) Handler() http.Handler { return s.mux }
+
+// AdminTokenPath is where the generated admin token lives.
+func (s *Server) AdminTokenPath() string { return s.adminPath }
+
+// AdminToken returns the in-memory admin token. Never log it.
+func (s *Server) AdminToken() string { return s.adminToken }
+
+// Close closes host connections, the database, and the process lock.
+func (s *Server) Close() error {
+	if s.hosts != nil {
+		s.hosts.Close()
+	}
+	var err error
+	if s.store != nil {
+		err = s.store.Close()
+	}
+	if s.lock != nil {
+		if lockErr := s.lock.Close(); err == nil {
+			err = lockErr
+		}
+	}
+	return err
+}
+
+func (s *Server) admin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.validAdmin(r) {
+			writeAPIError(w, r, http.StatusUnauthorized, "unauthorized", "invalid admin token")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) validAdmin(r *http.Request) bool {
+	header := r.Header.Get("Authorization")
+	const prefix = "Bearer "
+	if !strings.HasPrefix(header, prefix) {
+		return false
+	}
+	token := strings.TrimPrefix(header, prefix)
+	return subtle.ConstantTimeCompare([]byte(token), []byte(s.adminToken)) == 1
+}
+
+func loadOrCreateAdminToken(dataDir, provided string) (string, string, error) {
+	path := filepath.Join(dataDir, "admin.token")
+	if provided != "" {
+		return provided, path, nil
+	}
+	info, err := os.Lstat(path)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return "", "", fmt.Errorf("api: %s must be a regular file", path)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+			return "", "", fmt.Errorf("api: %s must not be group/other accessible", path)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", "", err
+		}
+		token := strings.TrimSpace(string(data))
+		if token == "" {
+			return "", "", fmt.Errorf("api: %s is empty", path)
+		}
+		return token, path, nil
+	}
+	if !os.IsNotExist(err) {
+		return "", "", err
+	}
+	token := "admin_" + randomHex(32)
+	if err := writeSecretFile(path, []byte(token)); err != nil {
+		return "", "", err
+	}
+	return token, path, nil
+}
+
+func writeSecretFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}

@@ -1,0 +1,467 @@
+package host
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/icodehq/icode-workbench/server/internal/api"
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+	"github.com/icodehq/icode-workbench/server/internal/session"
+)
+
+type fakeTerminal struct {
+	mu     sync.Mutex
+	done   chan struct{}
+	events chan session.OutputEvent
+	once   sync.Once
+	writes bytes.Buffer
+	cols   uint16
+	rows   uint16
+	lease  bool
+}
+
+func newFakeTerminal() *fakeTerminal {
+	return &fakeTerminal{
+		done: make(chan struct{}), events: make(chan session.OutputEvent, 16),
+		cols: 80, rows: 24,
+	}
+}
+
+func (t *fakeTerminal) Snapshot() []byte    { return []byte("hello from snapshot") }
+func (t *fakeTerminal) Truncated() bool     { return false }
+func (t *fakeTerminal) DroppedBytes() int64 { return 0 }
+func (t *fakeTerminal) Size() (uint16, uint16) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cols, t.rows
+}
+func (t *fakeTerminal) Events() <-chan session.OutputEvent { return t.events }
+func (t *fakeTerminal) Done() <-chan struct{}              { return t.done }
+func (t *fakeTerminal) ExitStatus() (int, bool, bool)      { return 0, false, false }
+func (t *fakeTerminal) AcquireInput() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lease {
+		return fmt.Errorf("lease held")
+	}
+	t.lease = true
+	return nil
+}
+func (t *fakeTerminal) TakeoverInput() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.lease = true
+	return nil
+}
+func (t *fakeTerminal) ReleaseInput() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.lease = false
+}
+func (t *fakeTerminal) Write(data []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.writes.Write(data)
+}
+func (t *fakeTerminal) Resize(cols, rows uint16) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cols, t.rows = cols, rows
+	return nil
+}
+func (t *fakeTerminal) Close() error {
+	t.once.Do(func() { close(t.done) })
+	return nil
+}
+func (t *fakeTerminal) written() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.writes.String()
+}
+
+type fakeBackend struct {
+	mu       sync.Mutex
+	snapshot session.Snapshot
+	terminal *fakeTerminal
+	created  session.CreateRequest
+}
+
+func (b *fakeBackend) List(context.Context) ([]session.Snapshot, error) {
+	return []session.Snapshot{b.snapshot}, nil
+}
+func (b *fakeBackend) Get(context.Context, string) (session.Snapshot, error) {
+	return b.snapshot, nil
+}
+func (b *fakeBackend) Create(_ context.Context, req session.CreateRequest) (session.LaunchResult, error) {
+	b.mu.Lock()
+	b.created = req
+	b.mu.Unlock()
+	return session.LaunchResult{Session: b.snapshot}, nil
+}
+func (b *fakeBackend) Stop(context.Context, string) (session.Snapshot, error) {
+	snapshot := b.snapshot
+	snapshot.State = session.StateExited
+	return snapshot, nil
+}
+func (b *fakeBackend) Resume(context.Context, string) (session.LaunchResult, error) {
+	return session.LaunchResult{Session: b.snapshot}, nil
+}
+func (b *fakeBackend) Restart(context.Context, string) (session.LaunchResult, error) {
+	return session.LaunchResult{Session: b.snapshot}, nil
+}
+func (b *fakeBackend) Remove(context.Context, string, session.RemoveOptions) (session.RemoveResult, error) {
+	return session.RemoveResult{SessionID: b.snapshot.ID, WorktreeRemoved: true}, nil
+}
+func (b *fakeBackend) Attach(context.Context, string, string) (TerminalAttachment, error) {
+	return b.terminal, nil
+}
+func (b *fakeBackend) Subscribe(int) (*session.Subscription, error) {
+	return nil, fmt.Errorf("not supported")
+}
+
+func TestAgentTLSEnrollment(t *testing.T) {
+	app, err := api.New(api.Options{
+		DataDir: t.TempDir(), MasterKey: bytes.Repeat([]byte{4}, 32), AdminToken: "admin_test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	server := httptest.NewTLSServer(app.Handler())
+	defer server.Close()
+	caPath := writeServerCA(t, server)
+
+	status, body := adminPostWithClient(t, server, server.Client(), "/v1/enrollment-tokens", nil)
+	if status != http.StatusOK {
+		t.Fatalf("enrollment token: %d %s", status, body)
+	}
+	var tokenResponse struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &tokenResponse); err != nil {
+		t.Fatal(err)
+	}
+	hostDir := t.TempDir()
+	identity, err := Enroll(context.Background(), EnrollOptions{
+		APIURL: server.URL, Token: tokenResponse.Token, Name: "tls-host",
+		DataDir: hostDir, Version: "test", CAFile: caPath, Client: server.Client(),
+	})
+	if err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+	backend := &fakeBackend{snapshot: session.Snapshot{ID: "ses_tls", State: session.StateLive}}
+	agent, err := New(Options{
+		DataDir: hostDir, Identity: identity, Backend: backend,
+		Version: "test", CAFile: caPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runErr := make(chan error, 1)
+	go func() { runErr <- agent.Run(ctx) }()
+	waitOnlineClient(t, server, server.Client(), identity.HostID)
+	cancel()
+	select {
+	case <-runErr:
+	case <-time.After(3 * time.Second):
+		t.Fatal("agent did not stop")
+	}
+}
+
+func writeServerCA(t *testing.T, server *httptest.Server) string {
+	t.Helper()
+	cert := server.Certificate()
+	if cert == nil {
+		t.Fatal("test server has no certificate")
+	}
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{
+		Type: "CERTIFICATE", Bytes: cert.Raw,
+	}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAgentTerminalEndToEnd(t *testing.T) {
+	apiDir := t.TempDir()
+	app, err := api.New(api.Options{
+		DataDir: apiDir, MasterKey: bytes.Repeat([]byte{9}, 32), AdminToken: "admin_test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	server := httptest.NewServer(app.Handler())
+	defer server.Close()
+
+	// Provider.
+	status, body := adminPost(t, server, "/v1/providers", map[string]string{
+		"harness": "claude", "name": "test", "baseUrl": "https://example.invalid",
+		"model": "mock", "apiKey": "sk-test",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("provider: %d %s", status, body)
+	}
+	var providerResponse struct {
+		Provider struct {
+			ID string `json:"id"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal(body, &providerResponse); err != nil {
+		t.Fatal(err)
+	}
+	// Enrollment token.
+	status, body = adminPost(t, server, "/v1/enrollment-tokens", nil)
+	if status != http.StatusOK {
+		t.Fatalf("enrollment token: %d %s", status, body)
+	}
+	var tokenResponse struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &tokenResponse); err != nil {
+		t.Fatal(err)
+	}
+	hostDir := t.TempDir()
+	identity, err := Enroll(context.Background(), EnrollOptions{
+		APIURL: server.URL, Token: tokenResponse.Token, Name: "host-test",
+		DataDir: hostDir, Version: "test", Insecure: true,
+	})
+	if err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+	now := time.Now()
+	snapshot := session.Snapshot{
+		ID: "ses_test", RepoID: "repo_test", RepoPath: "/tmp/repo",
+		ProviderID: providerResponse.Provider.ID, Harness: "claude",
+		Worktree: session.Worktree{ID: "wt_test", Path: "/tmp/worktree", Branch: "icode/ses_test", BaseOID: "abc"},
+		State:    session.StateLive, IncarnationID: "inc_test",
+		CreatedAt: now, UpdatedAt: now,
+	}
+	terminal := newFakeTerminal()
+	backend := &fakeBackend{snapshot: snapshot, terminal: terminal}
+	agent, err := New(Options{
+		DataDir: hostDir, Identity: identity, Backend: backend,
+		Version: "test", Insecure: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runErr := make(chan error, 1)
+	go func() { runErr <- agent.Run(ctx) }()
+	waitOnline(t, server, identity.HostID)
+
+	status, body = adminPost(t, server, "/v1/hosts/"+identity.HostID+"/sessions", map[string]any{
+		"repositoryId": "repo_test", "repositoryPath": "/tmp/repo",
+		"harness": "claude", "providerId": providerResponse.Provider.ID,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create session: %d %s", status, body)
+	}
+	var createdResponse struct {
+		Session protocol.SessionSnapshot `json:"session"`
+	}
+	if err := json.Unmarshal(body, &createdResponse); err != nil {
+		t.Fatal(err)
+	}
+	if createdResponse.Session.ID != "ses_test" {
+		t.Fatalf("session = %+v", createdResponse.Session)
+	}
+
+	status, body = adminPost(t, server, "/v1/ws-tickets", map[string]string{
+		"purpose": "terminal", "hostId": identity.HostID, "sessionId": "ses_test",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("ticket: %d %s", status, body)
+	}
+	var ticketResponse struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.Unmarshal(body, &ticketResponse); err != nil {
+		t.Fatal(err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") +
+		"/v1/hosts/" + identity.HostID + "/sessions/ses_test/terminal?ticket=" + ticketResponse.Ticket + "&cols=80&rows=24"
+	ws, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatalf("terminal dial: %v", err)
+	}
+	defer ws.CloseNow()
+	readCtx, readCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer readCancel()
+	frames := readFrames(t, readCtx, ws)
+	expectFrame(t, frames, "attached")
+	expectFrame(t, frames, "snapshot")
+	expectFrame(t, frames, "snapshotDone")
+
+	writeWS(t, ws, map[string]any{"type": "lease", "action": "acquire"})
+	frame := nextFrame(t, frames)
+	if frame["type"] != "lease" || frame["acquired"] != true {
+		t.Fatalf("lease frame = %v", frame)
+	}
+	writeWS(t, ws, map[string]any{"type": "input", "dataB64": "aGk="})
+	deadline := time.Now().Add(2 * time.Second)
+	for terminal.written() != "hi" {
+		if time.Now().After(deadline) {
+			t.Fatalf("input not delivered: %q", terminal.written())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	writeWS(t, ws, map[string]any{"type": "resize", "cols": 100, "rows": 40})
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		cols, rows := terminal.Size()
+		if cols == 100 && rows == 40 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("resize not delivered: %dx%d", cols, rows)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-runErr:
+	case <-time.After(3 * time.Second):
+		t.Fatal("agent did not stop")
+	}
+}
+
+func adminPost(t *testing.T, server *httptest.Server, path string, value any) (int, []byte) {
+	t.Helper()
+	return adminPostWithClient(t, server, http.DefaultClient, path, value)
+}
+
+func adminPostWithClient(t *testing.T, server *httptest.Server, client *http.Client, path string, value any) (int, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if value != nil {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequest(http.MethodPost, server.URL+path, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, data
+}
+
+func waitOnline(t *testing.T, server *httptest.Server, hostID string) {
+	t.Helper()
+	waitOnlineClient(t, server, http.DefaultClient, hostID)
+}
+
+func waitOnlineClient(t *testing.T, server *httptest.Server, client *http.Client, hostID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		req, _ := http.NewRequest(http.MethodGet, server.URL+"/v1/hosts", nil)
+		req.Header.Set("Authorization", "Bearer admin_test")
+		resp, err := client.Do(req)
+		if err == nil {
+			data, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if strings.Contains(string(data), hostID) && strings.Contains(string(data), `"online":true`) {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("host did not come online")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func readFrames(t *testing.T, ctx context.Context, ws *websocket.Conn) <-chan map[string]any {
+	t.Helper()
+	out := make(chan map[string]any, 32)
+	go func() {
+		defer close(out)
+		for {
+			_, data, err := ws.Read(ctx)
+			if err != nil {
+				return
+			}
+			var frame map[string]any
+			if json.Unmarshal(data, &frame) != nil {
+				return
+			}
+			select {
+			case out <- frame:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func expectFrame(t *testing.T, frames <-chan map[string]any, kind string) {
+	t.Helper()
+	for {
+		frame, ok := <-frames
+		if !ok {
+			t.Fatalf("stream closed before %q", kind)
+		}
+		if frame["type"] == kind {
+			return
+		}
+	}
+}
+
+func nextFrame(t *testing.T, frames <-chan map[string]any) map[string]any {
+	t.Helper()
+	for {
+		frame, ok := <-frames
+		if !ok {
+			t.Fatal("stream closed")
+		}
+		if frame["type"] != "snapshot" && frame["type"] != "data" {
+			return frame
+		}
+	}
+}
+
+func writeWS(t *testing.T, ws *websocket.Conn, value any) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := ws.Write(ctx, websocket.MessageText, data); err != nil {
+		t.Fatal(err)
+	}
+}

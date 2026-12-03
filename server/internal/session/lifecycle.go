@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
@@ -124,23 +126,38 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	providerSpec, err := s.providerLaunch(ctx, rec.Harness, rec.ProviderID)
+	providerCfg, providerPlan, err := s.resolveProvider(ctx, rec.Harness, rec.ProviderID)
 	if err != nil {
 		return LaunchResult{}, err
 	}
+	token := rec.ResumeToken
 	var extra []string
 	if resume {
+		if def.SessionDirEnv != "" && !sessionDirHasFiles(s.agentSessionDir(rec)) {
+			return LaunchResult{}, ErrResumeDataMissing
+		}
 		extra, err = resumeArgs(def, rec.ResumeToken)
 		if err != nil {
 			return LaunchResult{}, err
 		}
+	} else if def.AssignsResumeToken {
+		token = s.opts.NewID("cnv_")
+		if err := validateGeneratedID("cnv_", token); err != nil {
+			return LaunchResult{}, err
+		}
+		extra, err = def.CreatePlan(token)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+	} else {
+		token = ""
 	}
 	incarnationID := s.opts.NewID("inc_")
 	if err := validateGeneratedID("inc_", incarnationID); err != nil {
 		return LaunchResult{}, err
 	}
 	oldIncarnation := rec.IncarnationID
-	ok, err := st.markStarting(ctx, rec.ID, incarnationID, s.nowMillis())
+	ok, err := st.markStartingWithToken(ctx, rec.ID, incarnationID, token, s.nowMillis())
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -149,14 +166,10 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	}
 	rec.State = StateStarting
 	rec.IncarnationID = incarnationID
+	rec.ResumeToken = token
 	rec.ExitCode = nil
 	rec.ExitRequested = false
 	rec.Error = nil
-	if !resume {
-		if err := st.setResumeToken(ctx, rec.ID, "", s.nowMillis()); err != nil {
-			return s.failLaunch(ctx, rec, "restart", err)
-		}
-	}
 	if rt := s.runtimeFor(id); rt != nil {
 		s.closePrepared(rt)
 		if rt.pty != nil && oldIncarnation != "" {
@@ -165,7 +178,7 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 		s.setRuntime(id, nil)
 	}
 	cols, rows := defaultDimensions(0, 0)
-	return s.launch(ctx, rec, def, detection, providerSpec, extra, cols, rows)
+	return s.launch(ctx, rec, def, detection, providerCfg, providerPlan, extra, cols, rows)
 }
 
 func (s *Service) validateExistingWorktree(ctx context.Context, rec record) (*gitx.Repository, error) {
@@ -294,8 +307,21 @@ func (s *Service) Remove(ctx context.Context, id string, opts RemoveOptions) (Re
 	if err := st.delete(ctx, id); err != nil {
 		return result, err
 	}
+	s.removeAgentSessionDir(rec.ID)
 	s.publishRemoved(id)
 	return result, nil
+}
+
+func (s *Service) removeAgentSessionDir(sessionID string) {
+	if s.opts.AgentSessionRoot == "" || !sessionIDPattern.MatchString(sessionID) {
+		return
+	}
+	dir := filepath.Join(s.opts.AgentSessionRoot, sessionID)
+	relative, err := filepath.Rel(s.opts.AgentSessionRoot, dir)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return
+	}
+	_ = os.RemoveAll(dir)
 }
 
 func (s *Service) watchExit(sessionID, incarnationID string, ptySession *ptyx.Session) {

@@ -109,6 +109,15 @@ func (t *Terminal) Events() <-chan OutputEvent { return t.events }
 
 func (t *Terminal) Done() <-chan struct{} { return t.attachment.Done }
 
+// ExitStatus reports the process exit status when the incarnation has exited.
+func (t *Terminal) ExitStatus() (code int, requested bool, ok bool) {
+	if t.pty == nil {
+		return 0, false, false
+	}
+	status, ok := t.pty.ExitStatus()
+	return status.Code, status.Requested, ok
+}
+
 func (t *Terminal) AcquireInput() error {
 	if err := t.gate(); err != nil {
 		return err

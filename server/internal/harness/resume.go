@@ -1,6 +1,12 @@
 package harness
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+// ErrCreateToken means a create recipe needs a conversation token.
+var ErrCreateToken = errors.New("harness: create token is required")
 
 // ResumePlan expands the resume recipe for a stored token.
 //
@@ -20,4 +26,19 @@ func (d Definition) ResumePlan(token string) ([]string, bool) {
 		return cloneStrings(d.FallbackArgs), true
 	}
 	return nil, false
+}
+
+// CreatePlan expands the create recipe for a new conversation token.
+func (d Definition) CreatePlan(token string) ([]string, error) {
+	if len(d.CreateArgs) == 0 {
+		return nil, nil
+	}
+	if token == "" {
+		return nil, ErrCreateToken
+	}
+	args := make([]string, len(d.CreateArgs))
+	for i, arg := range d.CreateArgs {
+		args[i] = strings.ReplaceAll(arg, "$TOKEN", token)
+	}
+	return args, nil
 }

@@ -1,6 +1,10 @@
 GO ?= go
 
-.PHONY: test test-race vet fmt-check check
+.PHONY: build test test-race vet fmt-check check
+
+# Build both server binaries.
+build:
+	$(GO) build ./cmd/...
 
 # Unit and integration tests for the host module.
 test:

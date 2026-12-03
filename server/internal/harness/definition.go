@@ -35,6 +35,16 @@ type Definition struct {
 	ResumeArgs   []string
 	FallbackArgs []string
 
+	// CreateArgs may contain the literal "$TOKEN" placeholder. They are used
+	// when iCode starts a new conversation it wants to name for later resume.
+	CreateArgs []string
+	// AssignsResumeToken is true when CreateArgs names a conversation that
+	// ResumeArgs can later reopen.
+	AssignsResumeToken bool
+	// SessionDirEnv names the environment variable that points at iCode's
+	// per-session conversation directory.
+	SessionDirEnv string
+
 	Capabilities Capabilities
 }
 
@@ -124,17 +134,49 @@ func validateDefinition(def Definition) error {
 			return fmt.Errorf("harness: definition %q contains NUL", def.ID)
 		}
 	}
+	if len(def.CreateArgs) > 0 && !containsToken(def.CreateArgs) {
+		return fmt.Errorf("harness: definition %q CreateArgs must contain $TOKEN", def.ID)
+	}
+	if def.AssignsResumeToken && len(def.ResumeArgs) == 0 {
+		return fmt.Errorf("harness: definition %q AssignsResumeToken needs ResumeArgs", def.ID)
+	}
+	if def.SessionDirEnv != "" && !validEnvName(def.SessionDirEnv) {
+		return fmt.Errorf("harness: definition %q has invalid SessionDirEnv", def.ID)
+	}
 	return nil
 }
 
+func containsToken(values []string) bool {
+	for _, value := range values {
+		if strings.Contains(value, "$TOKEN") {
+			return true
+		}
+	}
+	return false
+}
+
+func validEnvName(value string) bool {
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		switch {
+		case ch >= 'A' && ch <= 'Z', ch >= 'a' && ch <= 'z', ch == '_':
+		case i > 0 && ch >= '0' && ch <= '9':
+		default:
+			return false
+		}
+	}
+	return value != ""
+}
+
 func definitionStrings(def Definition) []string {
-	values := make([]string, 0, 4+len(def.Aliases)+len(def.Requires)+len(def.LaunchArgs)+len(def.SearchAliases)+len(def.ResumeArgs)+len(def.FallbackArgs))
-	values = append(values, def.ID, def.Label, def.Group, def.Executable)
+	values := make([]string, 0, 8+len(def.Aliases)+len(def.Requires)+len(def.LaunchArgs)+len(def.SearchAliases)+len(def.ResumeArgs)+len(def.FallbackArgs)+len(def.CreateArgs))
+	values = append(values, def.ID, def.Label, def.Group, def.Executable, def.SessionDirEnv)
 	values = append(values, def.Aliases...)
 	values = append(values, def.Requires...)
 	values = append(values, def.LaunchArgs...)
 	values = append(values, def.SearchAliases...)
 	values = append(values, def.ResumeArgs...)
 	values = append(values, def.FallbackArgs...)
+	values = append(values, def.CreateArgs...)
 	return values
 }
