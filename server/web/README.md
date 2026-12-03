@@ -36,4 +36,7 @@ the repository name second; selecting a repo opens Repo detail. Repos expand
 again into their worktrees through
 `GET /v1/hosts/{hostId}/repos/{repoId}/worktrees`; worktree rows show the
 branch, a compact Primary marker, and any non-ready state. Selecting a
-worktree opens Worktree detail. Sessions and the terminal are later slices.
+worktree opens Worktree detail. Worktrees expand once more into sessions
+through `GET /v1/hosts/{hostId}/sessions?worktreeId={worktreeId}`; session rows
+show the title and lifecycle state and open Session detail. The terminal is a
+later slice.

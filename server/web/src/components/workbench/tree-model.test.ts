@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { Host } from '../../types/host'
 import type { Repo } from '../../types/repo'
 import type { Worktree } from '../../types/worktree'
+import type { Session } from '../../types/session'
 import {
   buildHostRows,
   emptyHostKey,
+  emptySessionsKey,
   emptyWorktreesKey,
   hostKey,
   parseWorkbenchKey,
@@ -13,6 +15,10 @@ import {
   repoSecondaryLabel,
   resolveSelection,
   selectionKey,
+  sessionKey,
+  sessionPrimaryLabel,
+  sessionStateLabel,
+  sessionStateTone,
   worktreeBranchLabel,
   worktreeKey,
   worktreeKindLabel,
@@ -72,7 +78,31 @@ const managedWorktree: Worktree = {
   branch: 'feature/search',
 }
 
+const liveSession: Session = {
+  id: 'ses_live',
+  worktreeId: primaryWorktree.id,
+  title: 'Fix sidebar overflow',
+  harness: 'claude',
+  providerId: 'prov_1',
+  state: 'live',
+  exitCode: null,
+  exitRequested: false,
+  error: null,
+  resumeAvailable: true,
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+}
+
+const stoppedSession: Session = {
+  ...liveSession,
+  id: 'ses_stopped',
+  title: 'Review auth flow',
+  state: 'exited',
+  exitCode: 0,
+}
+
 const repoKeyValue = repoKey(host.id, repo.id)
+const primaryWorktreeKey = worktreeKey(host.id, repo.id, primaryWorktree.id)
 
 function data(overrides: Partial<WorkbenchData> = {}): WorkbenchData {
   return {
@@ -80,6 +110,8 @@ function data(overrides: Partial<WorkbenchData> = {}): WorkbenchData {
     reposByHost: { [host.id]: [repo] },
     worktreesByRepo: { [repoKeyValue]: [managedWorktree, primaryWorktree] },
     truncatedByRepo: {},
+    sessionsByWorktree: {},
+    truncatedByWorktree: {},
     ...overrides,
   }
 }
@@ -98,6 +130,13 @@ describe('workbench tree model', () => {
       repoId: 'repo_1',
       worktreeId: 'wt_1',
     })
+    expect(parseWorkbenchKey(sessionKey('host_1', 'repo_1', 'wt_1', 'ses_1'))).toEqual({
+      kind: 'session',
+      hostId: 'host_1',
+      repoId: 'repo_1',
+      worktreeId: 'wt_1',
+      sessionId: 'ses_1',
+    })
     expect(parseWorkbenchKey(emptyHostKey('host_1'))).toEqual({
       kind: 'empty-host',
       hostId: 'host_1',
@@ -107,11 +146,18 @@ describe('workbench tree model', () => {
       hostId: 'host_1',
       repoId: 'repo_1',
     })
+    expect(parseWorkbenchKey(emptySessionsKey('host_1', 'repo_1', 'wt_1'))).toEqual({
+      kind: 'empty-sessions',
+      hostId: 'host_1',
+      repoId: 'repo_1',
+      worktreeId: 'wt_1',
+    })
     expect(parseWorkbenchKey('worktree:one')).toBeNull()
+    expect(parseWorkbenchKey('session:one')).toBeNull()
     expect(parseWorkbenchKey('repo:one')).toBeNull()
   })
 
-  it('resolves host, repo, and worktree selections', () => {
+  it('resolves host, repo, worktree, and session selections', () => {
     expect(resolveSelection(hostKey(host.id), data())).toEqual({ kind: 'host', host })
 
     const repoSelection = { kind: 'repo' as const, host, repo }
@@ -126,6 +172,21 @@ describe('workbench tree model', () => {
     }
     expect(selectionKey(worktreeSelection)).toBe(worktreeKey(host.id, repo.id, primaryWorktree.id))
     expect(resolveSelection(selectionKey(worktreeSelection), data())).toEqual(worktreeSelection)
+
+    const sessionData = data({
+      sessionsByWorktree: { [primaryWorktreeKey]: [liveSession] },
+    })
+    const sessionSelection = {
+      kind: 'session' as const,
+      host,
+      repo,
+      worktree: primaryWorktree,
+      session: liveSession,
+    }
+    expect(selectionKey(sessionSelection)).toBe(
+      sessionKey(host.id, repo.id, primaryWorktree.id, liveSession.id),
+    )
+    expect(resolveSelection(selectionKey(sessionSelection), sessionData)).toEqual(sessionSelection)
     expect(resolveSelection(worktreeKey(host.id, repo.id, 'wt_missing'), data())).toBeNull()
   })
 
@@ -170,6 +231,34 @@ describe('workbench tree model', () => {
     expect(truncated).toMatchObject({ missingPrimary: false, truncatedWorktrees: true })
   })
 
+  it('nests sessions under worktrees in server order', () => {
+    const rows = buildHostRows(data({
+      sessionsByWorktree: { [primaryWorktreeKey]: [stoppedSession, liveSession] },
+    }))
+    const primaryRow = rows[0]?.repos?.[0]?.worktrees?.[0]
+    expect(primaryRow?.sessions?.map((row) => row.session.id)).toEqual(['ses_stopped', 'ses_live'])
+    expect(primaryRow?.sessions?.[0]).toMatchObject({
+      label: 'Review auth flow',
+      stateLabel: 'Stopped',
+      stateTone: 'default',
+    })
+    expect(primaryRow).toMatchObject({ emptySessions: false, truncatedSessions: false })
+  })
+
+  it('marks empty and truncated session lists', () => {
+    const empty = buildHostRows(data({
+      sessionsByWorktree: { [primaryWorktreeKey]: [] },
+    }))[0]?.repos?.[0]?.worktrees?.[0]
+    expect(empty).toMatchObject({ emptySessions: true, truncatedSessions: false })
+    expect(empty?.sessions).toEqual([])
+
+    const truncated = buildHostRows(data({
+      sessionsByWorktree: { [primaryWorktreeKey]: [liveSession] },
+      truncatedByWorktree: { [primaryWorktreeKey]: true },
+    }))[0]?.repos?.[0]?.worktrees?.[0]
+    expect(truncated).toMatchObject({ emptySessions: false, truncatedSessions: true })
+  })
+
   it('uses readable labels and state tones', () => {
     expect(repoPrimaryLabel(repo)).toBe('main')
     expect(repoSecondaryLabel(repo)).toBe('atlas-console')
@@ -188,5 +277,20 @@ describe('workbench tree model', () => {
     expect(worktreeStateTone('creating')).toBe('processing')
     expect(worktreeStateTone('missing')).toBe('warning')
     expect(worktreeStateTone('mystery')).toBe('warning')
+
+    expect(sessionPrimaryLabel(liveSession)).toBe('Fix sidebar overflow')
+    expect(sessionPrimaryLabel({ ...liveSession, title: '' })).toBe('Session')
+    expect(sessionStateLabel('starting')).toBe('Starting')
+    expect(sessionStateLabel('live')).toBe('Running')
+    expect(sessionStateLabel('exited')).toBe('Stopped')
+    expect(sessionStateLabel('failed')).toBe('Failed')
+    expect(sessionStateLabel('unavailable')).toBe('Unavailable')
+    expect(sessionStateLabel('mystery')).toBe('Mystery')
+    expect(sessionStateTone('starting')).toBe('processing')
+    expect(sessionStateTone('live')).toBe('success')
+    expect(sessionStateTone('exited')).toBe('default')
+    expect(sessionStateTone('failed')).toBe('error')
+    expect(sessionStateTone('unavailable')).toBe('warning')
+    expect(sessionStateTone('mystery')).toBe('warning')
   })
 })

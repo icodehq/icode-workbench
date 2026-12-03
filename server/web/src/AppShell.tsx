@@ -6,6 +6,7 @@ import { HostTree } from './components/workbench/HostTree'
 import { Detail } from './components/workbench/Detail'
 import { RepoDetail } from './components/workbench/RepoDetail'
 import { WorktreeDetail } from './components/workbench/WorktreeDetail'
+import { SessionDetail } from './components/workbench/SessionDetail'
 import { selectionKey, type WorkbenchSelection } from './components/workbench/tree-model'
 import { ServerIcon } from './components/workbench/icons'
 import { AccountPage } from './pages/AccountPage'
@@ -93,9 +94,9 @@ function WorkbenchPanel({ selection }: { selection: WorkbenchSelection | null })
           <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
             <ServerIcon />
           </span>
-          <h1 className="text-balance text-lg font-semibold tracking-tight">Select a host, repository, or worktree</h1>
+          <h1 className="text-balance text-lg font-semibold tracking-tight">Select a host, repository, worktree, or session</h1>
           <p className="text-pretty text-[11px] leading-relaxed text-muted">
-            Expand a host to see its repositories and worktrees.
+            Expand a host to see its repositories, worktrees, and sessions.
           </p>
         </div>
       </section>
@@ -113,6 +114,18 @@ function WorkbenchPanel({ selection }: { selection: WorkbenchSelection | null })
         host={selection.host}
         repo={selection.repo}
         worktree={selection.worktree}
+      />
+    )
+  }
+
+  if (selection.kind === 'session') {
+    return (
+      <SessionDetail
+        key={selectionKey(selection)}
+        host={selection.host}
+        repo={selection.repo}
+        worktree={selection.worktree}
+        session={selection.session}
       />
     )
   }

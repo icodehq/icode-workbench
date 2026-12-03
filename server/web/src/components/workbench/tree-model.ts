@@ -1,20 +1,33 @@
 import type { Host } from '../../types/host'
 import type { Repo } from '../../types/repo'
 import type { Worktree } from '../../types/worktree'
+import type { Session } from '../../types/session'
 
 export type WorkbenchSelection =
   | { kind: 'host'; host: Host }
   | { kind: 'repo'; host: Host; repo: Repo }
   | { kind: 'worktree'; host: Host; repo: Repo; worktree: Worktree }
+  | { kind: 'session'; host: Host; repo: Repo; worktree: Worktree; session: Session }
 
 export type ParsedWorkbenchKey =
   | { kind: 'host'; hostId: string }
   | { kind: 'repo'; hostId: string; repoId: string }
   | { kind: 'worktree'; hostId: string; repoId: string; worktreeId: string }
+  | { kind: 'session'; hostId: string; repoId: string; worktreeId: string; sessionId: string }
   | { kind: 'empty-host'; hostId: string }
   | { kind: 'empty-worktrees'; hostId: string; repoId: string }
+  | { kind: 'empty-sessions'; hostId: string; repoId: string; worktreeId: string }
 
 export type WorktreeStateTone = 'success' | 'processing' | 'warning'
+export type SessionStateTone = 'success' | 'processing' | 'default' | 'error' | 'warning'
+
+export interface SessionRow {
+  key: string
+  session: Session
+  label: string
+  stateLabel: string
+  stateTone: SessionStateTone
+}
 
 export interface WorktreeRow {
   key: string
@@ -23,6 +36,9 @@ export interface WorktreeRow {
   isPrimary: boolean
   stateLabel: string
   stateTone: WorktreeStateTone
+  sessions: SessionRow[] | null
+  emptySessions: boolean
+  truncatedSessions: boolean
 }
 
 export interface RepoRow {
@@ -48,6 +64,8 @@ export interface WorkbenchData {
   reposByHost: Record<string, Repo[]>
   worktreesByRepo: Record<string, Worktree[]>
   truncatedByRepo: Record<string, boolean>
+  sessionsByWorktree: Record<string, Session[]>
+  truncatedByWorktree: Record<string, boolean>
 }
 
 export function hostKey(hostId: string): string {
@@ -62,12 +80,29 @@ export function worktreeKey(hostId: string, repoId: string, worktreeId: string):
   return `worktree:${hostId}:${repoId}:${worktreeId}`
 }
 
+export function sessionKey(
+  hostId: string,
+  repoId: string,
+  worktreeId: string,
+  sessionId: string,
+): string {
+  return `session:${hostId}:${repoId}:${worktreeId}:${sessionId}`
+}
+
 export function emptyHostKey(hostId: string): string {
   return `empty-host:${hostId}`
 }
 
 export function emptyWorktreesKey(hostId: string, repoId: string): string {
   return `empty-worktrees:${hostId}:${repoId}`
+}
+
+export function emptySessionsKey(hostId: string, repoId: string, worktreeId: string): string {
+  return `empty-sessions:${hostId}:${repoId}:${worktreeId}`
+}
+
+export function truncatedSessionsKey(hostId: string, repoId: string, worktreeId: string): string {
+  return `truncated-sessions:${hostId}:${repoId}:${worktreeId}`
 }
 
 export function missingPrimaryKey(hostId: string, repoId: string): string {
@@ -89,11 +124,23 @@ export function parseWorkbenchKey(key: string): ParsedWorkbenchKey | null {
   if (parts[0] === 'worktree' && parts.length === 4 && parts[1] && parts[2] && parts[3]) {
     return { kind: 'worktree', hostId: parts[1], repoId: parts[2], worktreeId: parts[3] }
   }
+  if (parts[0] === 'session' && parts.length === 5 && parts[1] && parts[2] && parts[3] && parts[4]) {
+    return {
+      kind: 'session',
+      hostId: parts[1],
+      repoId: parts[2],
+      worktreeId: parts[3],
+      sessionId: parts[4],
+    }
+  }
   if (parts[0] === 'empty-host' && parts.length === 2 && parts[1]) {
     return { kind: 'empty-host', hostId: parts[1] }
   }
   if (parts[0] === 'empty-worktrees' && parts.length === 3 && parts[1] && parts[2]) {
     return { kind: 'empty-worktrees', hostId: parts[1], repoId: parts[2] }
+  }
+  if (parts[0] === 'empty-sessions' && parts.length === 4 && parts[1] && parts[2] && parts[3]) {
+    return { kind: 'empty-sessions', hostId: parts[1], repoId: parts[2], worktreeId: parts[3] }
   }
   return null
 }
@@ -101,7 +148,13 @@ export function parseWorkbenchKey(key: string): ParsedWorkbenchKey | null {
 export function selectionKey(selection: WorkbenchSelection): string {
   if (selection.kind === 'host') return hostKey(selection.host.id)
   if (selection.kind === 'repo') return repoKey(selection.host.id, selection.repo.id)
-  return worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id)
+  if (selection.kind === 'worktree') return worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id)
+  return sessionKey(
+    selection.host.id,
+    selection.repo.id,
+    selection.worktree.id,
+    selection.session.id,
+  )
 }
 
 export function repoPrimaryLabel(repo: Repo): string {
@@ -146,6 +199,30 @@ export function worktreeStateTone(state: string): WorktreeStateTone {
   return 'warning'
 }
 
+export function sessionPrimaryLabel(session: Session): string {
+  return session.title.trim() || 'Session'
+}
+
+export function sessionStateLabel(state: string): string {
+  switch (state) {
+    case 'starting': return 'Starting'
+    case 'live': return 'Running'
+    case 'exited': return 'Stopped'
+    case 'failed': return 'Failed'
+    case 'unavailable': return 'Unavailable'
+    default:
+      return state ? state.charAt(0).toUpperCase() + state.slice(1) : 'Unknown'
+  }
+}
+
+export function sessionStateTone(state: string): SessionStateTone {
+  if (state === 'live') return 'success'
+  if (state === 'starting') return 'processing'
+  if (state === 'exited') return 'default'
+  if (state === 'failed') return 'error'
+  return 'warning'
+}
+
 export function buildHostRows(data: WorkbenchData): HostRow[] {
   return data.hosts.map((host) => {
     const repos = data.reposByHost[host.id]
@@ -172,20 +249,43 @@ function buildRepoRow(host: Host, repo: Repo, data: WorkbenchData): RepoRow {
     secondary: repoSecondaryLabel(repo),
     worktrees: ordered === null
       ? null
-      : ordered.map((worktree) => ({
-          key: worktreeKey(host.id, repo.id, worktree.id),
-          worktree,
-          label: worktreePrimaryLabel(worktree),
-          isPrimary: worktree.kind === 'primary',
-          stateLabel: worktreeStateLabel(worktree.state),
-          stateTone: worktreeStateTone(worktree.state),
-        })),
+      : ordered.map((worktree) => buildWorktreeRow(host, repo, worktree, data)),
     emptyWorktrees: ordered !== null && ordered.length === 0,
     truncatedWorktrees: truncated,
     missingPrimary: ordered !== null
       && !truncated
       && ordered.length > 0
       && !ordered.some((worktree) => worktree.kind === 'primary'),
+  }
+}
+
+function buildWorktreeRow(
+  host: Host,
+  repo: Repo,
+  worktree: Worktree,
+  data: WorkbenchData,
+): WorktreeRow {
+  const key = worktreeKey(host.id, repo.id, worktree.id)
+  const sessions = data.sessionsByWorktree[key]
+  const truncated = data.truncatedByWorktree[key] === true
+  return {
+    key,
+    worktree,
+    label: worktreePrimaryLabel(worktree),
+    isPrimary: worktree.kind === 'primary',
+    stateLabel: worktreeStateLabel(worktree.state),
+    stateTone: worktreeStateTone(worktree.state),
+    sessions: sessions === undefined
+      ? null
+      : sessions.map((session) => ({
+          key: sessionKey(host.id, repo.id, worktree.id, session.id),
+          session,
+          label: sessionPrimaryLabel(session),
+          stateLabel: sessionStateLabel(session.state),
+          stateTone: sessionStateTone(session.state),
+        })),
+    emptySessions: sessions !== undefined && sessions.length === 0,
+    truncatedSessions: truncated,
   }
 }
 
@@ -203,7 +303,12 @@ export function resolveSelection(
   data: WorkbenchData,
 ): WorkbenchSelection | null {
   const parsed = parseWorkbenchKey(key)
-  if (!parsed || parsed.kind === 'empty-host' || parsed.kind === 'empty-worktrees') return null
+  if (
+    !parsed ||
+    parsed.kind === 'empty-host' ||
+    parsed.kind === 'empty-worktrees' ||
+    parsed.kind === 'empty-sessions'
+  ) return null
   const host = data.hosts.find((entry) => entry.id === parsed.hostId)
   if (!host) return null
   if (parsed.kind === 'host') return { kind: 'host', host }
@@ -214,7 +319,12 @@ export function resolveSelection(
 
   const repoKeyValue = repoKey(parsed.hostId, parsed.repoId)
   const worktree = data.worktreesByRepo[repoKeyValue]?.find((entry) => entry.id === parsed.worktreeId)
-  return worktree ? { kind: 'worktree', host, repo, worktree } : null
+  if (!worktree) return null
+  if (parsed.kind === 'worktree') return { kind: 'worktree', host, repo, worktree }
+
+  const worktreeKeyValue = worktreeKey(parsed.hostId, parsed.repoId, parsed.worktreeId)
+  const session = data.sessionsByWorktree[worktreeKeyValue]?.find((entry) => entry.id === parsed.sessionId)
+  return session ? { kind: 'session', host, repo, worktree, session } : null
 }
 
 function pathBasename(path: string): string {

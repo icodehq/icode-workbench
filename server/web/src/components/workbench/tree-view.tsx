@@ -1,14 +1,17 @@
 import { Badge, type TreeNode } from '../ui'
 import {
   emptyHostKey,
+  emptySessionsKey,
   emptyWorktreesKey,
   missingPrimaryKey,
+  truncatedSessionsKey,
   truncatedWorktreesKey,
   type HostRow,
   type RepoRow,
+  type SessionRow,
   type WorktreeRow,
 } from './tree-model'
-import { BranchIcon, ServerIcon, WorktreeIcon } from './icons'
+import { BranchIcon, ServerIcon, SessionIcon, WorktreeIcon } from './icons'
 
 export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
   return rows.map((row) => ({
@@ -67,7 +70,7 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
                 isLeaf: true,
                 selectable: false,
               }]
-            : repoRow.worktrees.map((worktreeRow) => buildWorktreeNode(worktreeRow))),
+            : repoRow.worktrees.map((worktreeRow) => buildWorktreeNode(hostRow, repoRow, worktreeRow))),
           ...(repoRow.truncatedWorktrees ? [{
             key: truncatedWorktreesKey(hostRow.host.id, repoRow.repo.id),
             title: <span className="text-[10.5px] text-muted">Showing first 1,000 worktrees</span>,
@@ -78,10 +81,10 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
   }
 }
 
-function buildWorktreeNode(row: WorktreeRow): TreeNode {
+function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow): TreeNode {
   return {
     key: row.key,
-    isLeaf: true,
+    isLeaf: false,
     icon: <WorktreeIcon />,
     title: (
       <span className="flex min-w-0 items-center gap-2" title={row.worktree.path}>
@@ -94,6 +97,42 @@ function buildWorktreeNode(row: WorktreeRow): TreeNode {
         {row.worktree.state !== 'ready' ? (
           <Badge className="shrink-0" status={row.stateTone} text={row.stateLabel} />
         ) : null}
+      </span>
+    ),
+    children: row.sessions === null
+      ? undefined
+      : [
+          ...(row.emptySessions
+            ? [{
+                key: emptySessionsKey(hostRow.host.id, repoRow.repo.id, row.worktree.id),
+                title: <span className="text-[10.5px] text-muted">No sessions</span>,
+                isLeaf: true,
+                selectable: false,
+              }]
+            : row.sessions.map((sessionRow) => buildSessionNode(sessionRow))),
+          ...(row.truncatedSessions ? [{
+            key: truncatedSessionsKey(hostRow.host.id, repoRow.repo.id, row.worktree.id),
+            title: (
+              <span title="Newer sessions are not shown." className="text-[10.5px] text-muted">
+                Showing oldest 1,000 sessions
+              </span>
+            ),
+            isLeaf: true,
+            selectable: false,
+          }] : []),
+        ],
+  }
+}
+
+function buildSessionNode(row: SessionRow): TreeNode {
+  return {
+    key: row.key,
+    isLeaf: true,
+    icon: <SessionIcon />,
+    title: (
+      <span className="flex min-w-0 items-center gap-2" title={row.label}>
+        <span className="truncate">{row.label}</span>
+        <Badge className="shrink-0" status={row.stateTone} text={row.stateLabel} />
       </span>
     ),
   }

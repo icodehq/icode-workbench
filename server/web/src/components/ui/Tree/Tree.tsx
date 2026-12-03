@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -110,6 +111,15 @@ export function Tree({
   const expandedSet = useMemo(() => new Set(expanded), [expanded])
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const visible = useMemo(() => flattenNodes(treeData, expandedSet), [treeData, expandedSet])
+  const selectedKey = selected.length === 1 ? selected[0] : undefined
+
+  useEffect(() => {
+    if (selectedKey === undefined) return
+    const element = refs.current.get(selectedKey)
+    if (element && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'nearest' })
+    }
+  }, [selectedKey])
 
   const activeKey = visible.some(({ node }) => node.key === focusedKey)
     ? focusedKey

@@ -3,9 +3,11 @@ import { ApiError } from '../../api/client'
 import { listHosts } from '../../api/hosts'
 import { listRepos } from '../../api/repos'
 import { listWorktrees } from '../../api/worktrees'
+import { listSessions } from '../../api/sessions'
 import type { Host } from '../../types/host'
 import type { Repo } from '../../types/repo'
 import type { Worktree } from '../../types/worktree'
+import type { Session } from '../../types/session'
 import { Alert, Button, Tree, type TreeNode } from '../ui'
 import {
   buildHostRows,
@@ -14,6 +16,8 @@ import {
   repoKey,
   repoPrimaryLabel,
   resolveSelection,
+  worktreeKey,
+  worktreePrimaryLabel,
   type WorkbenchData,
   type WorkbenchSelection,
 } from './tree-model'
@@ -50,6 +54,8 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
   const [reposByHost, setReposByHost] = useState<Record<string, Repo[]>>({})
   const [worktreesByRepo, setWorktreesByRepo] = useState<Record<string, Worktree[]>>({})
   const [truncatedByRepo, setTruncatedByRepo] = useState<Record<string, boolean>>({})
+  const [sessionsByWorktree, setSessionsByWorktree] = useState<Record<string, Session[]>>({})
+  const [truncatedByWorktree, setTruncatedByWorktree] = useState<Record<string, boolean>>({})
   const [initialLoading, setInitialLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [hostError, setHostError] = useState<string | null>(null)
@@ -72,6 +78,8 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
       })
       setWorktreesByRepo((current) => pruneByHost(current, activeHosts))
       setTruncatedByRepo((current) => pruneByHost(current, activeHosts))
+      setSessionsByWorktree((current) => pruneByHost(current, activeHosts))
+      setTruncatedByWorktree((current) => pruneByHost(current, activeHosts))
       setHostError(null)
     } catch (cause) {
       if (request !== hostRequest.current) return
@@ -120,6 +128,23 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
     }
   }, [worktreesByRepo])
 
+  const loadSessions = useCallback(async (host: Host, repo: Repo, worktree: Worktree) => {
+    const key = worktreeKey(host.id, repo.id, worktree.id)
+    if (sessionsByWorktree[key] !== undefined) return
+    try {
+      const result = await listSessions(host.id, worktree.id)
+      setSessionsByWorktree((current) => ({ ...current, [key]: result.sessions }))
+      setTruncatedByWorktree((current) => ({ ...current, [key]: result.truncated }))
+      setLoadError((current) => (current?.key === key ? null : current))
+    } catch (cause) {
+      setLoadError({
+        key,
+        message: `Could not load sessions for ${worktreePrimaryLabel(worktree)}. ${describeLoadError(cause)}`,
+      })
+      throw cause
+    }
+  }, [sessionsByWorktree])
+
   const loadNodeKey = useCallback(async (key: string) => {
     const parsed = parseWorkbenchKey(key)
     if (!parsed) return
@@ -128,11 +153,24 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
       if (host) await loadRepos(host)
       return
     }
-    if (parsed.kind !== 'repo') return
+    if (
+      parsed.kind === 'empty-host' ||
+      parsed.kind === 'empty-worktrees' ||
+      parsed.kind === 'empty-sessions'
+    ) return
     const host = hosts.find((entry) => entry.id === parsed.hostId)
+    if (!host) return
     const repo = reposByHost[parsed.hostId]?.find((entry) => entry.id === parsed.repoId)
-    if (host && repo) await loadWorktrees(host, repo)
-  }, [hosts, loadRepos, loadWorktrees, reposByHost])
+    if (!repo) return
+    if (parsed.kind === 'repo') {
+      await loadWorktrees(host, repo)
+      return
+    }
+    if (parsed.kind !== 'worktree') return
+    const repoKeyValue = repoKey(host.id, repo.id)
+    const worktree = worktreesByRepo[repoKeyValue]?.find((entry) => entry.id === parsed.worktreeId)
+    if (worktree) await loadSessions(host, repo, worktree)
+  }, [hosts, loadRepos, loadSessions, loadWorktrees, reposByHost, worktreesByRepo])
 
   const loadData = useCallback(async (node: TreeNode) => {
     await loadNodeKey(String(node.key))
@@ -151,6 +189,8 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
     reposByHost,
     worktreesByRepo,
     truncatedByRepo,
+    sessionsByWorktree,
+    truncatedByWorktree,
   }
 
   useEffect(() => {
@@ -158,7 +198,7 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
     if (!resolveSelection(selectedKey, data)) {
       onSelect(null)
     }
-  }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, truncatedByRepo, worktreesByRepo])
+  }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
   const treeData = buildWorkbenchTreeData(buildHostRows(data))
 
@@ -169,7 +209,7 @@ export function HostTree({ selectedKey, onSelect }: HostTreeProps) {
 
   return (
     <section className="flex min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center justify-between pl-2 pr-1 sm:h-8">
+      <div className="sticky top-0 z-10 flex h-10 shrink-0 items-center justify-between bg-panel pl-2 pr-1 sm:h-8">
         <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Hosts</span>
         <span className="flex items-center gap-1 text-[10px] text-muted">
           {hosts.length}

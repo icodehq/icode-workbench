@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the branch, a Primary marker, and non-ready states, and open a Worktree detail
   view. Empty, missing-primary, truncated, and retryable error states are
   covered.
+- Worktrees in the Web workbench now expand into sessions. Sessions load
+  lazily from `GET /v1/hosts/{hostId}/sessions?worktreeId=...`; rows show the
+  title and lifecycle state and open a Session detail view. Empty, truncated,
+  and retryable error states are covered; terminal attachment remains a later
+  slice.
 
 ## [0.46.0] - 2026-11-30
 
