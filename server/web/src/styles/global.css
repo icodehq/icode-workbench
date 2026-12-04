@@ -173,6 +173,41 @@ button:disabled {
 }
 
 
+.terminal-host-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+.terminal-host-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.terminal-host-scroll::-webkit-scrollbar-track,
+.terminal-host-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.terminal-host-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 999px;
+}
+
+/* Let a narrow pane pan the host-sized grid rather than clipping it. */
+.terminal-host-scroll .xterm {
+  width: max-content;
+  min-width: 100%;
+}
+
+.workspace-tabs-scroll {
+  scrollbar-width: none;
+}
+
+.workspace-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .workbench-sidebar {
   box-shadow: var(--shadow-sidebar);
 }

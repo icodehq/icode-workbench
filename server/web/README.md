@@ -39,6 +39,16 @@ once more into sessions through
 `GET /v1/hosts/{hostId}/sessions?worktreeId={worktreeId}`; session rows show
 the title and lifecycle state.
 
-The tree is navigation. The center is reserved for workspace tabs; until those
-land it shows an empty state. Settings opens from the sidebar footer, not from
-a global tab. The terminal and file viewer are later slices.
+The center is a worktree-scoped workspace. Selecting a session opens or
+focuses its terminal tab and switches to that session's worktree; selecting a
+worktree shows its previously opened tabs. Host and repo selection only moves
+the tree highlight. Settings opens from the sidebar footer, not from a global
+tab.
+
+Terminal tabs are view-only. They issue a ticket through `POST /v1/ws-tickets`,
+open the session's terminal WebSocket, and render the snapshot and live output
+with xterm. They never acquire the input lease, send input, or resize the
+shared PTY; a pane narrower than the session's grid keeps the host size and
+scrolls. Closing a tab detaches the view without stopping the session, and
+open terminals stay mounted across tab, worktree, and Settings switches.
+Input, PTY resize, reconnect, and the file viewer remain later slices.

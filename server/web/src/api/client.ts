@@ -20,6 +20,7 @@ export interface RequestOptions {
   method?: string
   body?: unknown
   headers?: Record<string, string>
+  signal?: AbortSignal
   skipAuthEvent?: boolean
   skipCSRF?: boolean
 }
@@ -40,6 +41,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     method,
     headers,
     credentials: 'same-origin',
+    signal: options.signal,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   const text = await response.text()

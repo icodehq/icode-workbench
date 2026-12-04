@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed the interim Web `Sessions | Settings` tab row and the metadata detail
   pages. The tree now acts only as navigation, the center is reserved for
   workspace tabs, and Settings opens from the sidebar footer.
+- Worktree-scoped terminal tabs in the Web workbench. Selecting a session
+  opens a view-only xterm tab for its worktree; tabs stay mounted across
+  worktree and Settings switches and stream the host snapshot and live output
+  through a ticket WebSocket. They never resize the shared PTY or take the
+  input lease, and closing a tab detaches the view without stopping the
+  session.
 
 ## [0.46.0] - 2026-11-30
 

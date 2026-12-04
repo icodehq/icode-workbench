@@ -3,8 +3,9 @@ import { useAuth } from './state/AuthProvider'
 import { Button, Tabs } from './components/ui'
 import { Brand } from './components/Brand'
 import { HostTree } from './components/workbench/HostTree'
-import { selectionKey, type WorkbenchSelection } from './components/workbench/tree-model'
-import { SessionIcon } from './components/workbench/icons'
+import { selectionKey } from './components/workbench/tree-model'
+import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
+import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
 import { AccountPage } from './pages/AccountPage'
 import { UsersPage } from './pages/UsersPage'
 
@@ -15,7 +16,8 @@ export function AppShell() {
   const { state, logout } = useAuth()
   const [view, setView] = useState<AppView>('workbench')
   const [settingsView, setSettingsView] = useState<SettingsView>('account')
-  const [selection, setSelection] = useState<WorkbenchSelection | null>(null)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const workspace = useWorkspaceTabs()
 
   if (state.phase !== 'ready') {
     return null
@@ -25,8 +27,19 @@ export function AppShell() {
     { key: 'account', label: 'Account' },
     ...(user.role === 'admin' ? [{ key: 'users', label: 'Users' }] : []),
   ]
-  const selectedKey = selection ? selectionKey(selection) : null
   const settingsOpen = view === 'settings'
+
+  function closeTab(worktreeKey: string, tabKey: string): void {
+    const result = workspace.closeTab(worktreeKey, tabKey)
+    if (result.activeClosed && result.nextSelectionKey !== null) {
+      setSelectedKey(result.nextSelectionKey)
+    }
+  }
+
+  function activateTab(worktreeKey: string, tabKey: string): void {
+    const next = workspace.activateTab(worktreeKey, tabKey)
+    if (next !== null) setSelectedKey(next)
+  }
 
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-canvas text-ink md:h-screen md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1 md:overflow-hidden">
@@ -39,8 +52,13 @@ export function AppShell() {
           <HostTree
             selectedKey={selectedKey}
             onSelect={(next) => {
-              setSelection(next)
+              if (next === null) {
+                setSelectedKey(null)
+                return
+              }
+              setSelectedKey(selectionKey(next))
               setView('workbench')
+              workspace.handleTreeSelection(next)
             }}
           />
         </div>
@@ -64,6 +82,15 @@ export function AppShell() {
       </aside>
 
       <main className="flex min-h-0 min-w-0 flex-col md:h-screen">
+        <div className={settingsOpen ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+          <WorkspaceSurface
+            state={workspace.state}
+            visible={!settingsOpen}
+            onActivateTab={activateTab}
+            onCloseTab={closeTab}
+            onTabState={workspace.setTabState}
+          />
+        </div>
         {settingsOpen ? (
           <div className="auth-enter flex min-h-0 flex-1 flex-col">
             <div className="shrink-0 px-6 pb-3 pt-6 md:px-10 md:pt-8">
@@ -80,19 +107,7 @@ export function AppShell() {
               {settingsView === 'users' && user.role === 'admin' ? <UsersPage /> : <AccountPage />}
             </div>
           </div>
-        ) : (
-          <section className="auth-enter flex min-h-0 flex-1 items-center justify-center p-8">
-            <div className="max-w-sm space-y-3 text-center">
-              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg bg-panel-raised text-muted">
-                <SessionIcon className="h-[18px] w-[18px]" />
-              </span>
-              <h1 className="text-balance text-xl font-semibold tracking-tight">No workspace open</h1>
-              <p className="text-pretty text-xs leading-relaxed text-muted">
-                Session workspaces will open here.
-              </p>
-            </div>
-          </section>
-        )}
+        ) : null}
       </main>
     </div>
   )

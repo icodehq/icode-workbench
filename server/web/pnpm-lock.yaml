@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@xterm/addon-fit':
+        specifier: 0.12.0-beta.335
+        version: 0.12.0-beta.335(@xterm/xterm@6.1.0-beta.339)
+      '@xterm/xterm':
+        specifier: 6.1.0-beta.339
+        version: 6.1.0-beta.339
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -339,6 +345,14 @@ packages:
 
   '@vitest/spy@5.0.5':
     resolution: {integrity: sha512-lwJRExuH417257Q5wv9QYugN9IMJkoxcrKrYxGPQkBzl7wlNpTUxD/5yNX4ESKVUIShKPgkGchYPFMWOOk0wzw==}
+
+  '@xterm/addon-fit@0.12.0-beta.335':
+    resolution: {integrity: sha512-9Vq68k+fqqybegkIx9CTojoEbf7DmsflWGd58wt5Po1gWEt6KgxCR64LsNK+b3rDJTYzfMb5qspa2cGJd455VQ==}
+    peerDependencies:
+      '@xterm/xterm': ^6.1.0-beta.339
+
+  '@xterm/xterm@6.1.0-beta.339':
+    resolution: {integrity: sha512-qOwEyAmL4zpcI35I8AszEQLW+y1j5fMLV5bgvud8zhI1aUE5sbu2llLsPqQj7uilwUdkHZnKCHZQK6J8hRQxdQ==}
 
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
@@ -950,6 +964,12 @@ snapshots:
       vite: 8.3.4(@types/node@24.10.1)(jiti@2.7.0)
 
   '@vitest/spy@5.0.5': {}
+
+  '@xterm/addon-fit@0.12.0-beta.335(@xterm/xterm@6.1.0-beta.339)':
+    dependencies:
+      '@xterm/xterm': 6.1.0-beta.339
+
+  '@xterm/xterm@6.1.0-beta.339': {}
 
   assertion-error@2.0.1: {}
 
