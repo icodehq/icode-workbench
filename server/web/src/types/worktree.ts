@@ -21,3 +21,18 @@ export interface Worktree {
   createdAt: string
   updatedAt: string
 }
+
+export interface WorktreeRemovalPreview {
+  pathExists: boolean
+  dirtyFiles: number
+  dirtyExact: boolean
+  unmergedCommits: number
+  branch: string
+  branchExists: boolean
+}
+
+export interface WorktreeRemovalResult {
+  worktreeId: string
+  branchDeleted: boolean
+  branchDeleteError?: string
+}

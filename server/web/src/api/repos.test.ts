@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listRepos } from './repos'
+import { createRepo, listRepos, renameRepo } from './repos'
 
 const repo = {
   id: 'repo_1',
@@ -50,5 +50,54 @@ describe('repo api', () => {
       status: 503,
       code: 'host_offline',
     })
+  })
+})
+
+describe('repo mutation api', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function call(index = 0): [string, RequestInit] {
+    return fetchMock.mock.calls[index] as [string, RequestInit]
+  }
+
+  it('adds a repository to a host', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, { repo }))
+
+    const result = await createRepo('host/one', {
+      path: '/srv/atlas',
+      name: 'atlas',
+      defaultBranch: 'main',
+    })
+
+    expect(result.repo).toEqual(repo)
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host%2Fone/repos')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({
+      path: '/srv/atlas',
+      name: 'atlas',
+      defaultBranch: 'main',
+    }))
+  })
+
+  it('renames a repository with PATCH', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { repo }))
+
+    const result = await renameRepo('host_1', 'repo_1', 'renamed')
+
+    expect(result.repo).toEqual(repo)
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host_1/repos/repo_1')
+    expect(init.method).toBe('PATCH')
+    expect(init.body).toBe(JSON.stringify({ name: 'renamed' }))
   })
 })

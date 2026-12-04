@@ -16,6 +16,8 @@ import {
   resolveSelection,
   selectionKey,
   sessionKey,
+  isTerminalSessionState,
+  sessionActionAvailability,
   sessionPrimaryLabel,
   sessionStateLabel,
   sessionStateTone,
@@ -292,5 +294,76 @@ describe('workbench tree model', () => {
     expect(sessionStateTone('failed')).toBe('error')
     expect(sessionStateTone('unavailable')).toBe('warning')
     expect(sessionStateTone('mystery')).toBe('warning')
+  })
+})
+
+describe('session action availability', () => {
+  it('classifies terminal states', () => {
+    expect(isTerminalSessionState('starting')).toBe(false)
+    expect(isTerminalSessionState('live')).toBe(false)
+    expect(isTerminalSessionState('exited')).toBe(true)
+    expect(isTerminalSessionState('failed')).toBe(true)
+    expect(isTerminalSessionState('unavailable')).toBe(true)
+  })
+
+  it('offers nothing while a session is starting', () => {
+    const session: Session = { ...liveSession, state: 'starting' }
+    expect(sessionActionAvailability(session, { isAdmin: true })).toEqual({
+      stop: false,
+      resume: false,
+      restart: false,
+      remove: false,
+    })
+  })
+
+  it('offers only stop while a session is live', () => {
+    expect(sessionActionAvailability(liveSession, { isAdmin: false })).toEqual({
+      stop: true,
+      resume: false,
+      restart: false,
+      remove: false,
+    })
+  })
+
+  it('offers resume, restart, and remove on a resumable terminal session', () => {
+    expect(sessionActionAvailability(stoppedSession, { isAdmin: false })).toEqual({
+      stop: false,
+      resume: true,
+      restart: true,
+      remove: true,
+    })
+  })
+
+  it('hides resume when the harness cannot resume', () => {
+    const session: Session = { ...stoppedSession, resumeAvailable: false }
+    expect(sessionActionAvailability(session, { isAdmin: false })).toEqual({
+      stop: false,
+      resume: false,
+      restart: true,
+      remove: true,
+    })
+  })
+
+  it('treats failed and unavailable sessions as terminal', () => {
+    for (const state of ['failed', 'unavailable'] as const) {
+      expect(sessionActionAvailability({ ...stoppedSession, state }, { isAdmin: true }))
+        .toEqual({ stop: false, resume: true, restart: true, remove: true })
+    }
+  })
+
+  it('gates unattended resume and restart to admins', () => {
+    const session: Session = { ...stoppedSession, approvalMode: 'unattended' }
+    expect(sessionActionAvailability(session, { isAdmin: false })).toEqual({
+      stop: false,
+      resume: false,
+      restart: false,
+      remove: true,
+    })
+    expect(sessionActionAvailability(session, { isAdmin: true })).toEqual({
+      stop: false,
+      resume: true,
+      restart: true,
+      remove: true,
+    })
   })
 })

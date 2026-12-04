@@ -9,6 +9,11 @@ export type WorkbenchSelection =
   | { kind: 'worktree'; host: Host; repo: Repo; worktree: Worktree }
   | { kind: 'session'; host: Host; repo: Repo; worktree: Worktree; session: Session }
 
+export type HostSelection = Extract<WorkbenchSelection, { kind: 'host' }>
+export type RepoSelection = Extract<WorkbenchSelection, { kind: 'repo' }>
+export type WorktreeSelection = Extract<WorkbenchSelection, { kind: 'worktree' }>
+export type SessionSelection = Extract<WorkbenchSelection, { kind: 'session' }>
+
 export type ParsedWorkbenchKey =
   | { kind: 'host'; hostId: string }
   | { kind: 'repo'; hostId: string; repoId: string }
@@ -221,6 +226,47 @@ export function sessionStateTone(state: string): SessionStateTone {
   if (state === 'exited') return 'default'
   if (state === 'failed') return 'error'
   return 'warning'
+}
+
+export type SessionActionKind = 'stop' | 'resume' | 'restart' | 'remove'
+
+export interface SessionActionAvailability {
+  stop: boolean
+  resume: boolean
+  restart: boolean
+  remove: boolean
+}
+
+export function isTerminalSessionState(state: Session['state']): boolean {
+  return state === 'exited' || state === 'failed' || state === 'unavailable'
+}
+
+/**
+ * The server refuses actions on the wrong lifecycle state, and unattended
+ * Resume/Restart are admin-only. This mirrors those rules so the menu only
+ * offers actions that can succeed.
+ */
+export function sessionActionAvailability(
+  session: Session,
+  options: { isAdmin: boolean },
+): SessionActionAvailability {
+  const none: SessionActionAvailability = {
+    stop: false,
+    resume: false,
+    restart: false,
+    remove: false,
+  }
+  if (session.state === 'starting') return none
+  if (session.state === 'live') return { ...none, stop: true }
+  if (!isTerminalSessionState(session.state)) return none
+  const canRelaunch =
+    options.isAdmin || session.approvalMode !== 'unattended'
+  return {
+    stop: false,
+    resume: canRelaunch && session.resumeAvailable,
+    restart: canRelaunch,
+    remove: true,
+  }
 }
 
 export function buildHostRows(data: WorkbenchData): HostRow[] {

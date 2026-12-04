@@ -1,0 +1,146 @@
+import { renameHost } from '../../../api/hosts'
+import { renameRepo } from '../../../api/repos'
+import { renameSession } from '../../../api/sessions'
+import type { SessionSelection } from '../tree-model'
+import { AddRepoDialog } from './AddRepoDialog'
+import { NewSessionDialog } from './NewSessionDialog'
+import { NewWorktreeDialog } from './NewWorktreeDialog'
+import { RemoveWorktreeDialog } from './RemoveWorktreeDialog'
+import { RenameDialog } from './RenameDialog'
+import { RevokeHostDialog } from './RevokeHostDialog'
+import type { WorkbenchDialog, WorkbenchDialogCallbacks } from './dialog-types'
+
+export interface WorkbenchDialogsProps {
+  dialog: WorkbenchDialog | null
+  isAdmin: boolean
+  callbacks: WorkbenchDialogCallbacks
+}
+
+export function WorkbenchDialogs({
+  dialog,
+  isAdmin,
+  callbacks,
+}: WorkbenchDialogsProps) {
+  if (dialog === null) return null
+
+  if (dialog.kind === 'add-repository') {
+    return (
+      <AddRepoDialog
+        open
+        host={dialog.host}
+        onClose={callbacks.onClose}
+        onCreated={(repo) => callbacks.onRepoCreated(dialog.host, repo)}
+      />
+    )
+  }
+
+  if (dialog.kind === 'new-worktree') {
+    return (
+      <NewWorktreeDialog
+        open
+        host={dialog.host}
+        repo={dialog.repo}
+        onClose={callbacks.onClose}
+        onCreated={(worktree) => callbacks.onWorktreeCreated(dialog.host, dialog.repo, worktree)}
+      />
+    )
+  }
+
+  if (dialog.kind === 'new-session') {
+    return (
+      <NewSessionDialog
+        open
+        host={dialog.host}
+        repo={dialog.repo}
+        worktree={dialog.worktree}
+        isAdmin={isAdmin}
+        onClose={callbacks.onClose}
+        onCreated={callbacks.onSessionCreated}
+      />
+    )
+  }
+
+  if (dialog.kind === 'rename-host') {
+    return (
+      <RenameDialog
+        open
+        title="Rename host"
+        label="Host name"
+        initialValue={dialog.host.name}
+        onClose={callbacks.onClose}
+        onSubmit={async (name) => {
+          const result = await renameHost(dialog.host.id, name)
+          callbacks.onHostRenamed(result.host)
+        }}
+      />
+    )
+  }
+
+  if (dialog.kind === 'rename-repo') {
+    return (
+      <RenameDialog
+        open
+        title="Rename repository"
+        label="Repository name"
+        initialValue={dialog.repo.name}
+        onClose={callbacks.onClose}
+        onSubmit={async (name) => {
+          const result = await renameRepo(dialog.host.id, dialog.repo.id, name)
+          callbacks.onRepoRenamed(dialog.host, result.repo)
+        }}
+      />
+    )
+  }
+
+  if (dialog.kind === 'rename-session') {
+    return (
+      <RenameDialog
+        open
+        title="Rename session"
+        label="Session title"
+        initialValue={dialog.session.title}
+        onClose={callbacks.onClose}
+        onSubmit={async (title) => {
+          const result = await renameSession(dialog.host.id, dialog.session.id, title)
+          const selection: SessionSelection = {
+            kind: 'session',
+            host: dialog.host,
+            repo: dialog.repo,
+            worktree: dialog.worktree,
+            session: result.session,
+          }
+          callbacks.onSessionRenamed(selection)
+        }}
+      />
+    )
+  }
+
+  if (dialog.kind === 'remove-worktree') {
+    return (
+      <RemoveWorktreeDialog
+        open
+        host={dialog.host}
+        repo={dialog.repo}
+        worktree={dialog.worktree}
+        onClose={callbacks.onClose}
+        onRemoved={(branchDeleteError) => {
+          callbacks.onWorktreeRemoved(
+            dialog.host,
+            dialog.repo,
+            dialog.worktree,
+            branchDeleteError,
+          )
+        }}
+      />
+    )
+  }
+
+  return (
+    <RevokeHostDialog
+      open
+      host={dialog.host}
+      onClose={callbacks.onClose}
+      onRevoked={() => callbacks.onHostRevoked(dialog.host)}
+    />
+  )
+}

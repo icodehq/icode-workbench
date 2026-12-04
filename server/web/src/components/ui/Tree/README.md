@@ -9,7 +9,7 @@ keyboard navigation.
 
 | Prop | Type | Notes |
 | --- | --- | --- |
-| `treeData` | `TreeNode[]` | `{ key, title, children?, isLeaf?, disabled?, selectable?, icon? }` |
+| `treeData` | `TreeNode[]` | `{ key, title, children?, isLeaf?, disabled?, selectable?, icon?, menu?, menuLabel? }` |
 | `expandedKeys` | `Key[]` | Controlled expansion |
 | `selectedKeys` | `Key[]` | Controlled selection |
 | `defaultExpandedKeys` / `defaultSelectedKeys` | `Key[]` | Uncontrolled initial state |
@@ -22,6 +22,8 @@ keyboard navigation.
 | `showIcon` | `boolean` | Show `node.icon` |
 | `multiple` | `boolean` | Multi-select |
 | `disabled` | `boolean` | Disable the whole tree |
+| `onNodeMenu` | `(node, { x, y, element? }) => void` | Open a row's action menu |
+| `activeMenuKey` | `Key \| null` | The row whose menu is open, for `aria-expanded` |
 
 ## Behavior
 
@@ -36,6 +38,19 @@ To add children asynchronously, update the `treeData` passed by the parent;
 load, including when the node resolves to no children. A rejected load leaves
 the node retryable, without an unhandled rejection. The tree shows a spinner
 while the promise is pending.
+
+## Row menus
+
+Set `menu: true` (and optionally `menuLabel`) on a node and pass `onNodeMenu`
+to opt that row into an action menu. The trigger is a `⋯` button that is
+visible on row hover, focus, or selection; on unselected rows it keeps
+`tabIndex={-1}`, but it is still a real button for pointer users. The menu can
+also open from right-click, a 500 ms touch long-press (cancelled by movement,
+scroll, pointerup, or pointerleave), and `Shift+F10`/ContextMenu on the row.
+The gesture opens at the pointer, the trigger, or the row rectangle
+respectively, and never selects the row. Placeholder, empty, and truncated
+rows should leave `menu` off. Pass the open row's key as `activeMenuKey` so
+the trigger reports `aria-expanded`.
 
 ## Non-goals
 

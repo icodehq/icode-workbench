@@ -1,11 +1,85 @@
 import { request } from './client'
 import type { Session } from '../types/session'
 
+export interface SessionLaunchResult {
+  session: Session
+  warnings: string[] | null
+}
+
 export function listSessions(
   hostId: string,
   worktreeId: string,
 ): Promise<{ sessions: Session[]; truncated: boolean }> {
   return request<{ sessions: Session[]; truncated: boolean }>(
     `/v1/hosts/${encodeURIComponent(hostId)}/sessions?worktreeId=${encodeURIComponent(worktreeId)}`,
+  )
+}
+
+export function createSession(
+  hostId: string,
+  worktreeId: string,
+  input: {
+    title?: string
+    harness: string
+    providerId: string
+    approvalMode?: 'default' | 'unattended'
+    cols?: number
+    rows?: number
+  },
+): Promise<SessionLaunchResult> {
+  return request<SessionLaunchResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/sessions`,
+    { method: 'POST', body: input },
+  )
+}
+
+export function renameSession(
+  hostId: string,
+  sessionId: string,
+  title: string,
+): Promise<{ session: Session }> {
+  return request<{ session: Session }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}`,
+    { method: 'PATCH', body: { title } },
+  )
+}
+
+export function stopSession(
+  hostId: string,
+  sessionId: string,
+): Promise<{ session: Session }> {
+  return request<{ session: Session }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/stop`,
+    { method: 'POST' },
+  )
+}
+
+export function resumeSession(
+  hostId: string,
+  sessionId: string,
+): Promise<SessionLaunchResult> {
+  return request<SessionLaunchResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/resume`,
+    { method: 'POST' },
+  )
+}
+
+export function restartSession(
+  hostId: string,
+  sessionId: string,
+): Promise<SessionLaunchResult> {
+  return request<SessionLaunchResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/restart`,
+    { method: 'POST' },
+  )
+}
+
+export function removeSession(
+  hostId: string,
+  sessionId: string,
+): Promise<{ result: { sessionId: string } }> {
+  return request<{ result: { sessionId: string } }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}`,
+    { method: 'DELETE' },
   )
 }

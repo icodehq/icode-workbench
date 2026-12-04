@@ -6,6 +6,7 @@ import {
   type Key,
   type ReactNode,
 } from 'react'
+import type { MenuAnchor } from '../Menu/Menu'
 
 export interface TreeNode {
   key: Key
@@ -15,6 +16,10 @@ export interface TreeNode {
   disabled?: boolean
   selectable?: boolean
   icon?: ReactNode
+  /** Show the row action menu trigger. Placeholder rows should leave this off. */
+  menu?: boolean
+  /** Accessible label for the trigger, e.g. the session title. */
+  menuLabel?: string
 }
 
 export interface TreeProps {
@@ -27,6 +32,10 @@ export interface TreeProps {
   onSelect?: (selectedKeys: Key[], info: { selected: boolean; node: TreeNode }) => void
   loadData?: (node: TreeNode) => Promise<void>
   titleRender?: (node: TreeNode) => ReactNode
+  /** Open the row menu at the pointer, the trigger, or the keyboard anchor. */
+  onNodeMenu?: (node: TreeNode, anchor: MenuAnchor) => void
+  /** The key whose menu is currently open, for the trigger's aria-expanded. */
+  activeMenuKey?: Key | null
   switcherIcon?: (props: { expanded: boolean; isLeaf: boolean; loading: boolean }) => ReactNode
   blockNode?: boolean
   showIcon?: boolean
@@ -91,6 +100,8 @@ export function Tree({
   onSelect,
   loadData,
   titleRender,
+  onNodeMenu,
+  activeMenuKey = null,
   switcherIcon,
   blockNode = false,
   showIcon = false,
@@ -105,6 +116,57 @@ export function Tree({
   const [loadingKeys, setLoadingKeys] = useState<Set<Key>>(() => new Set())
   const [loadedKeys, setLoadedKeys] = useState<Set<Key>>(() => new Set())
   const refs = useRef(new Map<Key, HTMLDivElement>())
+  const longPress = useRef<{
+    timer: number
+    startX: number
+    startY: number
+    pointerId: number
+  } | null>(null)
+  const suppressClick = useRef(false)
+  const longPressOpened = useRef(false)
+
+  function clearLongPress(): void {
+    if (longPress.current === null) return
+    window.clearTimeout(longPress.current.timer)
+    longPress.current = null
+  }
+
+  function startLongPress(event: React.PointerEvent<HTMLDivElement>, node: TreeNode): void {
+    if (!node.menu || !onNodeMenu || event.pointerType === 'mouse' || event.button !== 0) return
+    // The trigger owns its own press; a row long-press would open a second menu.
+    if (event.target instanceof Element && event.target.closest('.tree-row-menu')) return
+    clearLongPress()
+    const element = event.currentTarget
+    const x = event.clientX
+    const y = event.clientY
+    longPress.current = {
+      timer: window.setTimeout(() => {
+        longPress.current = null
+        suppressClick.current = true
+        longPressOpened.current = true
+        // Keep the gesture from eating a later, unrelated click if the browser
+        // does not emit a click after the long press.
+        window.setTimeout(() => {
+          suppressClick.current = false
+        }, 800)
+        window.setTimeout(() => {
+          longPressOpened.current = false
+        }, 800)
+        onNodeMenu(node, { x, y, element })
+      }, 500),
+      startX: x,
+      startY: y,
+      pointerId: event.pointerId,
+    }
+  }
+
+  function moveLongPress(event: React.PointerEvent<HTMLDivElement>): void {
+    const current = longPress.current
+    if (current === null || current.pointerId !== event.pointerId) return
+    if (Math.abs(event.clientX - current.startX) > 10 || Math.abs(event.clientY - current.startY) > 10) {
+      clearLongPress()
+    }
+  }
 
   const expanded = expandedKeys ?? internalExpanded
   const selected = selectedKeys ?? internalSelected
@@ -120,6 +182,17 @@ export function Tree({
       element.scrollIntoView({ block: 'nearest' })
     }
   }, [selectedKey])
+
+  useEffect(() => {
+    const cancel = (): void => clearLongPress()
+    window.addEventListener('scroll', cancel, true)
+    return () => {
+      window.removeEventListener('scroll', cancel, true)
+      clearLongPress()
+    }
+    // The ref-backed timer is stable; this only needs to bind once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const activeKey = visible.some(({ node }) => node.key === focusedKey)
     ? focusedKey
@@ -179,6 +252,21 @@ export function Tree({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>, flat: FlatNode, index: number) {
+    if (
+      flat.node.menu &&
+      onNodeMenu &&
+      (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+    ) {
+      event.preventDefault()
+      const element = refs.current.get(flat.node.key)
+      const rect = element?.getBoundingClientRect()
+      onNodeMenu(flat.node, {
+        x: rect?.left ?? 0,
+        y: rect?.bottom ?? 0,
+        element: element ?? null,
+      })
+      return
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
       const target = event.key === 'Home'
@@ -234,12 +322,38 @@ export function Tree({
             aria-expanded={isLeaf ? undefined : isExpanded}
             aria-selected={node.selectable === false ? undefined : isSelected}
             aria-disabled={isDisabled || undefined}
+            data-selected={isSelected ? 'true' : undefined}
             tabIndex={activeKey === node.key ? 0 : -1}
-            className={`flex min-h-11 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${blockNode ? 'w-full' : ''}`}
+            className={`tree-row flex min-h-11 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${blockNode ? 'w-full' : ''}`}
             style={{ paddingLeft: 8 + level * 14 }}
-            onClick={() => selectNode(node)}
+            onClick={() => {
+              if (suppressClick.current) {
+                suppressClick.current = false
+                return
+              }
+              selectNode(node)
+            }}
             onFocus={() => setFocusedKey(node.key)}
             onKeyDown={(event) => handleKeyDown(event, flat, index)}
+            onContextMenu={(event) => {
+              if (!node.menu || !onNodeMenu) return
+              event.preventDefault()
+              if (longPressOpened.current) {
+                longPressOpened.current = false
+                return
+              }
+              clearLongPress()
+              onNodeMenu(node, {
+                x: event.clientX,
+                y: event.clientY,
+                element: event.currentTarget,
+              })
+            }}
+            onPointerDown={(event) => startLongPress(event, node)}
+            onPointerMove={moveLongPress}
+            onPointerUp={clearLongPress}
+            onPointerCancel={clearLongPress}
+            onPointerLeave={clearLongPress}
           >
             <span
               role="button"
@@ -262,9 +376,49 @@ export function Tree({
             <span className="min-w-0 flex-1 truncate">
               {titleRender ? titleRender(node) : node.title}
             </span>
+            {node.menu && onNodeMenu ? (
+              <button
+                type="button"
+                tabIndex={isSelected ? 0 : -1}
+                aria-label={`Actions for ${node.menuLabel ?? 'item'}`}
+                aria-haspopup="menu"
+                aria-expanded={activeMenuKey === node.key || undefined}
+                className="tree-row-menu inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const element = event.currentTarget
+                  const rect = element.getBoundingClientRect()
+                  onNodeMenu(node, {
+                    x: rect.left,
+                    y: rect.bottom + 4,
+                    element,
+                  })
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+                }}
+              >
+                <TreeMenuIcon />
+              </button>
+            ) : null}
           </div>
         )
       })}
     </div>
+  )
+}
+
+function TreeMenuIcon() {
+  return (
+    <svg
+      className="h-3 w-3"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <circle cx="5" cy="12" r="1.5" />
+      <circle cx="12" cy="12" r="1.5" />
+      <circle cx="19" cy="12" r="1.5" />
+    </svg>
   )
 }

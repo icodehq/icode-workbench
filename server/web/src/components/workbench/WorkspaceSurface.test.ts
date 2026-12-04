@@ -1,13 +1,23 @@
-import { createElement } from 'react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionState } from '../../types/session'
 import { WorkspaceSurface } from './WorkspaceSurface'
 import type { WorkspaceTab, WorkspaceTabsState } from './workspace-tabs'
 
-vi.mock('./terminal/TerminalPane', () => ({
-  TerminalPane: () => null,
-}))
+vi.mock('./terminal/TerminalPane', async () => {
+  const { createElement: h, useState } = await import('react')
+  let nextInstance = 0
+  return {
+    TerminalPane: () => {
+      // A state initializer runs once per mount, so the attribute identifies
+      // the mounted pane instance across rerenders.
+      const [instance] = useState(() => `pane-${nextInstance++}`)
+      return h('div', { 'data-pane-instance': instance })
+    },
+  }
+})
 
 const worktreeKey = 'worktree:hst_1:repo_1:wt_main'
 
@@ -20,6 +30,7 @@ function tab(id: string, title: string, state: SessionState = 'live'): Workspace
     sessionId: id,
     title,
     state,
+    attachRevision: 0,
   }
 }
 
@@ -87,5 +98,52 @@ describe('WorkspaceSurface', () => {
     const panel = host.querySelector('[role="tabpanel"]')
 
     expect(panel?.hasAttribute('hidden')).toBe(true)
+  })
+})
+
+describe('WorkspaceSurface terminal attachment', () => {
+  it('remounts the terminal only when the attach revision changes', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    const props = (state: WorkspaceTabsState) => ({
+      state,
+      visible: true,
+      onActivateTab: () => {},
+      onCloseTab: () => {},
+      onTabState: () => {},
+    })
+    const instance = () => container
+      .querySelector('[data-pane-instance]')
+      ?.getAttribute('data-pane-instance')
+
+    try {
+      const first = tab('ses_a', 'Session A')
+      await act(async () => {
+        root.render(createElement(WorkspaceSurface, props(stateWith([first], first.key))))
+      })
+      const initial = instance()
+      expect(initial).toBeDefined()
+
+      const relaunched = { ...first, attachRevision: 1, state: 'live' as const }
+      await act(async () => {
+        root.render(createElement(WorkspaceSurface, props(stateWith([relaunched], relaunched.key))))
+      })
+      const remounted = instance()
+      expect(remounted).toBeDefined()
+      expect(remounted).not.toBe(initial)
+
+      const renamed = { ...relaunched, title: 'Renamed session' }
+      await act(async () => {
+        root.render(createElement(WorkspaceSurface, props(stateWith([renamed], renamed.key))))
+      })
+      expect(instance()).toBe(remounted)
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    }
   })
 })

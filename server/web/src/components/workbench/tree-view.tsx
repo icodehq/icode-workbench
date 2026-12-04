@@ -18,6 +18,8 @@ export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
     key: row.key,
     isLeaf: false,
     icon: <ServerIcon />,
+    menu: true,
+    menuLabel: row.host.name,
     title: (
       <span className="flex min-w-0 items-center gap-2">
         <span className="truncate">{row.host.name}</span>
@@ -45,6 +47,8 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
     key: repoRow.key,
     isLeaf: false,
     icon: <BranchIcon />,
+    menu: true,
+    menuLabel: repoRow.primary,
     title: (
       <span className="flex min-w-0 items-center gap-2" title={repoRow.repo.path}>
         <span className="truncate">{repoRow.primary}</span>
@@ -86,6 +90,8 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
     key: row.key,
     isLeaf: false,
     icon: <WorktreeIcon />,
+    menu: true,
+    menuLabel: row.label,
     title: (
       <span className="flex min-w-0 items-center gap-2" title={row.worktree.path}>
         <span className="truncate">{row.label}</span>
@@ -129,6 +135,8 @@ function buildSessionNode(row: SessionRow): TreeNode {
     key: row.key,
     isLeaf: true,
     icon: <SessionIcon />,
+    menu: true,
+    menuLabel: row.label,
     title: (
       <span className="flex min-w-0 items-center gap-2" title={row.label}>
         <span className="truncate">{row.label}</span>

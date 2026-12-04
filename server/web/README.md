@@ -22,10 +22,13 @@ once by the setup form and is never stored.
 ## UI layer
 
 `src/components/ui` follows Ant Design's component APIs and implementation
-patterns for `Button`, `Input`, `Form`, `Alert`, `Badge`, `Tree`, and `Tabs`,
-but does not import the `antd` package. `Form.Item` owns label/help/error
-association and field validation; `Input.Password` is exposed as
-`Input.Password`.
+patterns for `Button`, `Input`, `Form`, `Alert`, `Badge`, `Tree`, `Tabs`,
+`Menu`, `Dialog`, `Select`, `Checkbox`, and `Field`, but does not import the
+`antd` package. `Form.Item` owns label/help/error association and field
+validation; `Input.Password` is exposed as `Input.Password`. `Tree` rows can
+opt into a `⋯` trigger, right-click, long-press, and keyboard menu; `Menu` is a
+portaled single-level context menu and `Dialog` is a portaled modal with focus
+trapping.
 
 Page-level composition lives in `src/pages`; auth-specific layout and decoration
 live in `src/components/auth`.
@@ -52,3 +55,32 @@ shared PTY; a pane narrower than the session's grid keeps the host size and
 scrolls. Closing a tab detaches the view without stopping the session, and
 open terminals stay mounted across tab, worktree, and Settings switches.
 Input, PTY resize, reconnect, and the file viewer remain later slices.
+
+## Sidebar actions
+
+Every host, repository, worktree, and session row has a context menu, opened
+by right-click, a touch long-press, `Shift+F10`/ContextMenu, or the `⋯` button
+shown on hover, keyboard focus, or selection.
+
+- **Host**: Refresh, Copy host ID, Add repository…; admins also get Rename
+  host… and Revoke host….
+- **Repository**: Refresh, Copy path, New worktree…, Rename repository….
+- **Worktree**: Open workspace, Refresh, Copy path, New session…; managed,
+  ready, session-free worktrees can also be removed with a preview of dirty
+  files and unmerged commits.
+- **Session**: Open; Stop while live; Resume when the harness supports it;
+  Restart, Rename…, and Remove… on terminal sessions. Unattended sessions hide
+  Resume/Restart from non-admins.
+
+Actions come from the existing Go routes; the Web client updates its cached
+tree rows from returned snapshots rather than refetching. Creation and rename
+forms (Add repository, New worktree, New session, Rename) run in a single
+centered dialog. Errors stay local: inside the form, or in an Alert above the
+tree. The server stays authoritative for races and permissions.
+
+Resume and Restart relaunch the session and open or focus its tab. If the tab
+already existed and the new incarnation is live, the client bumps the tab's
+`attachRevision` so `TerminalPane` remounts and attaches a fresh controller;
+Stop only updates the badge, and Remove closes the tab and moves selection to
+its neighbour. There is no events socket yet, so changes made by other clients
+appear after a refresh or reload.

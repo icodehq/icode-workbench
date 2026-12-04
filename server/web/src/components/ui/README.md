@@ -13,8 +13,16 @@ Current components:
 - `Form` / `Form.Item` — values, required rules, validation, `useForm`
 - `Alert` — type, message/description, icon, action, close
 - `Badge` — Ant Design status mode: success/processing/warning/error/default
-- `Tree` — controlled treeData, expandedKeys, selectedKeys, loadData, keyboard navigation
+- `Tree` — controlled treeData, expandedKeys, selectedKeys, loadData, keyboard
+  navigation, per-row action menus
 - `Tabs` — controlled/uncontrolled line tabs with keyboard navigation
+- `Menu` — portaled single-level context menu; pointer anchor, viewport
+  clamping/flip, arrow/Home/End navigation, Escape/outside close, focus restore
+- `Dialog` — portaled modal with backdrop, focus trap, Escape/backdrop close,
+  body scroll lock, and focus restore
+- `Select` — native select styled like `Input`, with size and status states
+- `Checkbox` — native input plus styled box; controlled or uncontrolled
+- `Field` — label/hint/error/required wrapper shared by the sidebar forms
 
 Rules:
 

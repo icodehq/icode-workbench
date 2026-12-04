@@ -3,7 +3,17 @@ import { useAuth } from './state/AuthProvider'
 import { Button, Tabs } from './components/ui'
 import { Brand } from './components/Brand'
 import { HostTree } from './components/workbench/HostTree'
-import { selectionKey } from './components/workbench/tree-model'
+import {
+  repoKey,
+  selectionKey,
+  sessionKey,
+  worktreeKey,
+  type SessionActionKind,
+  type SessionSelection,
+} from './components/workbench/tree-model'
+import type { Host } from './types/host'
+import type { Repo } from './types/repo'
+import type { Worktree } from './types/worktree'
 import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
 import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
 import { AccountPage } from './pages/AccountPage'
@@ -23,6 +33,7 @@ export function AppShell() {
     return null
   }
   const user = state.user
+  const isAdmin = user.role === 'admin'
   const settingsItems = [
     { key: 'account', label: 'Account' },
     ...(user.role === 'admin' ? [{ key: 'users', label: 'Users' }] : []),
@@ -41,6 +52,60 @@ export function AppShell() {
     if (next !== null) setSelectedKey(next)
   }
 
+  function handleSessionAction(
+    action: SessionActionKind | 'rename',
+    selection: SessionSelection,
+  ): void {
+    if (action === 'rename') {
+      workspace.syncSession(selection)
+      return
+    }
+    if (action === 'remove') {
+      const result = workspace.removeSession(selection)
+      const removedKey = sessionKey(
+        selection.host.id,
+        selection.repo.id,
+        selection.worktree.id,
+        selection.session.id,
+      )
+      if (selectedKey === removedKey) {
+        setSelectedKey(
+          result.nextSelectionKey
+            ?? worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id),
+        )
+      } else if (result.activeClosed && result.nextSelectionKey !== null) {
+        setSelectedKey(result.nextSelectionKey)
+      }
+      return
+    }
+    if (action === 'resume' || action === 'restart') {
+      const nextKey = workspace.relaunchSession(selection)
+      setSelectedKey(nextKey)
+      setView('workbench')
+      return
+    }
+    workspace.syncSession(selection)
+  }
+
+  function handleWorktreeRemoved(host: Host, repo: Repo, worktree: Worktree): void {
+    const result = workspace.removeWorktree(host.id, repo.id, worktree.id)
+    const worktreeKeyValue = worktreeKey(host.id, repo.id, worktree.id)
+    const selectedInWorktree = selectedKey === worktreeKeyValue
+      || (selectedKey?.startsWith(`session:${host.id}:${repo.id}:${worktree.id}:`) ?? false)
+    if (result.activeClosed || selectedInWorktree) {
+      setSelectedKey(result.nextSelectionKey ?? repoKey(host.id, repo.id))
+    }
+  }
+
+  function handleHostRevoked(host: Host): void {
+    const result = workspace.removeHost(host.id)
+    const selectedInHost = selectedKey === `host:${host.id}`
+      || (selectedKey?.startsWith(`repo:${host.id}:`) ?? false)
+      || (selectedKey?.startsWith(`worktree:${host.id}:`) ?? false)
+      || (selectedKey?.startsWith(`session:${host.id}:`) ?? false)
+    if (result.activeClosed || selectedInHost) setSelectedKey(null)
+  }
+
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-canvas text-ink md:h-screen md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1 md:overflow-hidden">
       <aside className="workbench-sidebar flex max-h-[50dvh] flex-col border-b border-line bg-panel md:h-screen md:max-h-none md:border-b-0 md:border-r">
@@ -51,6 +116,10 @@ export function AppShell() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <HostTree
             selectedKey={selectedKey}
+            isAdmin={isAdmin}
+            onSessionAction={handleSessionAction}
+            onWorktreeRemoved={handleWorktreeRemoved}
+            onHostRevoked={handleHostRevoked}
             onSelect={(next) => {
               if (next === null) {
                 setSelectedKey(null)

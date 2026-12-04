@@ -1,14 +1,23 @@
 import { useCallback, useState } from 'react'
 import type { SessionState } from '../../types/session'
-import type { WorkbenchSelection } from './tree-model'
+import {
+  sessionKey,
+  type SessionSelection,
+  type WorkbenchSelection,
+} from './tree-model'
 import {
   activateTab as activateTabInState,
   activateWorktree as activateWorktreeInState,
   centerActionForSelection,
+  closeHostTabs as closeHostTabsInState,
+  closeSessionTab as closeSessionTabInState,
   closeTab as closeTabInState,
+  closeWorktreeTabs as closeWorktreeTabsInState,
   createWorkspaceTabsState,
   openSessionTab,
+  relaunchSessionTab,
   setTabState as setTabStateInState,
+  syncTabFromSession,
   type CloseTabResult,
   type WorkspaceTabsState,
 } from './workspace-tabs'
@@ -26,6 +35,20 @@ export interface WorkspaceTabsController {
     tabKey: string,
     nextState: SessionState,
   ) => void
+  /** Update an open tab from a stopped/renamed session snapshot. */
+  syncSession: (selection: SessionSelection) => void
+  /** Open/activate a relaunched session and remount its terminal when needed. */
+  relaunchSession: (selection: SessionSelection) => string
+  /** Close the session's tab, returning the shell's next selection. */
+  removeSession: (selection: SessionSelection) => Omit<CloseTabResult, 'state'>
+  /** Close all tabs for a removed worktree. */
+  removeWorktree: (
+    hostId: string,
+    repoId: string,
+    worktreeId: string,
+  ) => Omit<CloseTabResult, 'state'>
+  /** Close all tabs for a revoked host. */
+  removeHost: (hostId: string) => Omit<CloseTabResult, 'state'>
 }
 
 /**
@@ -73,11 +96,65 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     setState((current) => setTabStateInState(current, worktreeKey, tabKey, nextState))
   }, [])
 
+  const syncSession = useCallback((selection: SessionSelection): void => {
+    setState((current) => syncTabFromSession(current, selection))
+  }, [])
+
+  const relaunchSession = useCallback((selection: SessionSelection): string => {
+    setState((current) => relaunchSessionTab(current, selection, {
+      bumpAttach: selection.session.state === 'live',
+    }))
+    return sessionKey(
+      selection.host.id,
+      selection.repo.id,
+      selection.worktree.id,
+      selection.session.id,
+    )
+  }, [])
+
+  const removeSession = useCallback((
+    selection: SessionSelection,
+  ): Omit<CloseTabResult, 'state'> => {
+    const result = closeSessionTabInState(state, selection)
+    setState(result.state)
+    return {
+      activeClosed: result.activeClosed,
+      nextSelectionKey: result.nextSelectionKey,
+    }
+  }, [state])
+
+  const removeWorktree = useCallback((
+    hostId: string,
+    repoId: string,
+    worktreeId: string,
+  ): Omit<CloseTabResult, 'state'> => {
+    const result = closeWorktreeTabsInState(state, hostId, repoId, worktreeId)
+    setState(result.state)
+    return {
+      activeClosed: result.activeClosed,
+      nextSelectionKey: result.nextSelectionKey,
+    }
+  }, [state])
+
+  const removeHost = useCallback((hostId: string): Omit<CloseTabResult, 'state'> => {
+    const result = closeHostTabsInState(state, hostId)
+    setState(result.state)
+    return {
+      activeClosed: result.activeClosed,
+      nextSelectionKey: result.nextSelectionKey,
+    }
+  }, [state])
+
   return {
     state,
     handleTreeSelection,
     activateTab,
     closeTab,
     setTabState,
+    syncSession,
+    relaunchSession,
+    removeSession,
+    removeWorktree,
+    removeHost,
   }
 }

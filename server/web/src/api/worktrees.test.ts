@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listWorktrees } from './worktrees'
+import {
+  createWorktree,
+  listWorktrees,
+  previewWorktreeRemoval,
+  removeWorktree,
+} from './worktrees'
 
 const worktree = {
   id: 'wt_1',
@@ -58,5 +63,69 @@ describe('worktree api', () => {
       status: 404,
       code: 'repo_not_found',
     })
+  })
+})
+
+describe('worktree mutation api', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function call(index = 0): [string, RequestInit] {
+    return fetchMock.mock.calls[index] as [string, RequestInit]
+  }
+
+  it('creates a worktree', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, { worktree }))
+
+    const result = await createWorktree('host/one', 'repo/two', {
+      branch: 'feature/x',
+      baseRef: 'main',
+    })
+
+    expect(result.worktree).toEqual(worktree)
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host%2Fone/repos/repo%2Ftwo/worktrees')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ branch: 'feature/x', baseRef: 'main' }))
+  })
+
+  it('previews removal without a mutation', async () => {
+    const preview = {
+      pathExists: true,
+      dirtyFiles: 2,
+      dirtyExact: true,
+      unmergedCommits: 1,
+      branch: 'feature/x',
+      branchExists: true,
+    }
+    fetchMock.mockResolvedValue(jsonResponse(200, preview))
+
+    const result = await previewWorktreeRemoval('host_1', 'wt/one')
+
+    expect(result).toEqual(preview)
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host_1/worktrees/wt%2Fone/removalPreview')
+    expect(init.method).toBe('GET')
+  })
+
+  it('removes a worktree with a deleteBranch query', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, {
+      result: { worktreeId: 'wt_1', branchDeleted: true },
+    }))
+
+    await removeWorktree('host_1', 'wt_1', true)
+    expect(call(0)[0]).toBe('/v1/hosts/host_1/worktrees/wt_1?deleteBranch=true')
+    expect(call(0)[1].method).toBe('DELETE')
+
+    await removeWorktree('host_1', 'wt_1', false)
+    expect(call(1)[0]).toBe('/v1/hosts/host_1/worktrees/wt_1?deleteBranch=false')
   })
 })

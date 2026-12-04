@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listSessions } from './sessions'
+import {
+  createSession,
+  listSessions,
+  removeSession,
+  renameSession,
+  restartSession,
+  resumeSession,
+  stopSession,
+} from './sessions'
 
 const session = {
   id: 'ses_1',
@@ -29,10 +37,12 @@ describe('session api', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock)
     fetchMock.mockReset()
+    document.cookie = 'icode_csrf=csrf-token'
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    document.cookie = 'icode_csrf=; Max-Age=0'
   })
 
   it('lists sessions for an encoded host and worktree', async () => {
@@ -58,6 +68,112 @@ describe('session api', () => {
     await expect(listSessions('host_1', 'wt_1')).rejects.toMatchObject({
       status: 503,
       code: 'host_offline',
+    })
+  })
+})
+
+describe('session lifecycle api', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+    document.cookie = 'icode_csrf=csrf-token'
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.cookie = 'icode_csrf=; Max-Age=0'
+  })
+
+  function call(index = 0): [string, RequestInit] {
+    return fetchMock.mock.calls[index] as [string, RequestInit]
+  }
+
+  it('creates a session on the host worktree route', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, { session, warnings: ['trust seeded'] }))
+
+    const result = await createSession('host/one', 'wt/two', {
+      harness: 'claude',
+      providerId: 'prov_1',
+      title: 'Fix sidebar',
+      approvalMode: 'unattended',
+    })
+
+    expect(result).toEqual({ session, warnings: ['trust seeded'] })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/hosts/host%2Fone/worktrees/wt%2Ftwo/sessions',
+      expect.anything(),
+    )
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host%2Fone/worktrees/wt%2Ftwo/sessions')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({
+      harness: 'claude',
+      providerId: 'prov_1',
+      title: 'Fix sidebar',
+      approvalMode: 'unattended',
+    }))
+    expect((init.headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
+  })
+
+  it('renames a session with PATCH', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { session }))
+
+    const result = await renameSession('host_1', 'ses_1', 'New title')
+
+    expect(result.session).toEqual(session)
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host_1/sessions/ses_1')
+    expect(init.method).toBe('PATCH')
+    expect(init.body).toBe(JSON.stringify({ title: 'New title' }))
+  })
+
+  it('stops a session without a body', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { session }))
+
+    await stopSession('host/one', 'ses/one')
+
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host%2Fone/sessions/ses%2Fone/stop')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeUndefined()
+    expect(init.headers).toBeInstanceOf(Headers)
+  })
+
+  it('resumes and restarts from their action routes', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { session, warnings: null }))
+
+    const resumed = await resumeSession('host_1', 'ses_1')
+    expect(resumed.session).toEqual(session)
+    expect(call(0)[0]).toBe('/v1/hosts/host_1/sessions/ses_1/resume')
+    expect(call(0)[1].method).toBe('POST')
+
+    const restarted = await restartSession('host_1', 'ses_1')
+    expect(restarted.session).toEqual(session)
+    expect(call(1)[0]).toBe('/v1/hosts/host_1/sessions/ses_1/restart')
+    expect(call(1)[1].method).toBe('POST')
+  })
+
+  it('removes a session with DELETE', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { result: { sessionId: 'ses_1' } }))
+
+    const result = await removeSession('host_1', 'ses_1')
+
+    expect(result.result.sessionId).toBe('ses_1')
+    const [path, init] = call()
+    expect(path).toBe('/v1/hosts/host_1/sessions/ses_1')
+    expect(init.method).toBe('DELETE')
+  })
+
+  it('preserves lifecycle error codes', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, {
+      error: { code: 'session_live', message: 'session is live' },
+    }))
+
+    await expect(stopSession('host_1', 'ses_1')).rejects.toMatchObject({
+      status: 409,
+      code: 'session_live',
     })
   })
 })

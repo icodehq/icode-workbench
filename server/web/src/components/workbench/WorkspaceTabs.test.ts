@@ -15,6 +15,7 @@ function tab(id: string, title: string, state: SessionState = 'live'): Workspace
     sessionId: id,
     title,
     state,
+    attachRevision: 0,
   }
 }
 

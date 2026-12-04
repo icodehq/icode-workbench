@@ -71,6 +71,7 @@ export function WorkspaceSurface({
                   : 'hidden'}
               >
                 <TerminalPane
+                  key={`${tab.key}:${tab.attachRevision}`}
                   hostId={tab.hostId}
                   sessionId={tab.sessionId}
                   title={tab.title}

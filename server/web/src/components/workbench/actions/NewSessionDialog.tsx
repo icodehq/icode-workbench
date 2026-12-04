@@ -1,0 +1,242 @@
+import { useEffect, useId, useState } from 'react'
+import { ApiError } from '../../../api/client'
+import { listHarnesses } from '../../../api/harnesses'
+import { listProviders } from '../../../api/providers'
+import { createSession } from '../../../api/sessions'
+import type { Harness } from '../../../types/harness'
+import type { Host } from '../../../types/host'
+import type { Provider } from '../../../types/provider'
+import type { Repo } from '../../../types/repo'
+import type { Worktree } from '../../../types/worktree'
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Dialog,
+  Field,
+  Input,
+  Select,
+} from '../../ui'
+import type { SessionSelection } from '../tree-model'
+
+const START_WITHOUT_PROMPTS_HARNESSES = new Set([
+  'claude',
+  'codex',
+  'opencode',
+  'pi',
+])
+
+export interface NewSessionDialogProps {
+  open: boolean
+  host: Host
+  repo: Repo
+  worktree: Worktree
+  isAdmin: boolean
+  onClose: () => void
+  onCreated: (selection: SessionSelection, warnings: string[] | null) => void
+}
+
+function errorText(cause: unknown, fallback: string): string {
+  return cause instanceof ApiError ? cause.message : fallback
+}
+
+export function NewSessionDialog({
+  open,
+  host,
+  repo,
+  worktree,
+  isAdmin,
+  onClose,
+  onCreated,
+}: NewSessionDialogProps) {
+  const formId = useId()
+  const [harnesses, setHarnesses] = useState<Harness[]>([])
+  const [providers, setProviders] = useState<Provider[]>([])
+  const [harness, setHarness] = useState('')
+  const [providerId, setProviderId] = useState('')
+  const [title, setTitle] = useState('')
+  const [approval, setApproval] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    setHarness('')
+    setProviderId('')
+    setTitle('')
+    setApproval(false)
+    Promise.all([listHarnesses(host.id), listProviders()])
+      .then(([harnessResult, providerResult]) => {
+        if (cancelled) return
+        const available = harnessResult.harnesses.filter(
+          (entry) => entry.status === 'available' && entry.id !== 'shell',
+        )
+        setHarnesses(available)
+        setProviders(providerResult.providers)
+        const first = available[0]
+        if (first) {
+          setHarness(first.id)
+          const provider = providerResult.providers.find((entry) => entry.harness === first.id)
+          setProviderId(provider?.id ?? '')
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setError(errorText(cause, 'Unable to load agents for this host.'))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [host.id, open])
+
+  const matchingProviders = providers.filter((entry) => entry.harness === harness)
+  const canStartWithoutPrompts =
+    isAdmin && START_WITHOUT_PROMPTS_HARNESSES.has(harness)
+  const canSubmit = harness.length > 0 && providerId.length > 0 && !loading && !saving
+
+  function reset(): void {
+    setHarness('')
+    setProviderId('')
+    setTitle('')
+    setApproval(false)
+    setError(null)
+  }
+
+  function close(): void {
+    if (saving) return
+    reset()
+    onClose()
+  }
+
+  function chooseHarness(next: string): void {
+    setHarness(next)
+    setApproval(false)
+    const provider = providers.find((entry) => entry.harness === next)
+    setProviderId(provider?.id ?? '')
+  }
+
+  async function submit(event: React.FormEvent): Promise<void> {
+    event.preventDefault()
+    if (!canSubmit) return
+    setSaving(true)
+    setError(null)
+    try {
+      const result = await createSession(host.id, worktree.id, {
+        harness,
+        providerId,
+        ...(title.trim().length > 0 ? { title: title.trim() } : {}),
+        ...(approval && canStartWithoutPrompts
+          ? { approvalMode: 'unattended' as const }
+          : {}),
+      })
+      const selection: SessionSelection = {
+        kind: 'session',
+        host,
+        repo,
+        worktree,
+        session: result.session,
+      }
+      reset()
+      onCreated(selection, result.warnings)
+      onClose()
+    } catch (cause) {
+      setError(errorText(cause, 'The session could not be created.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      title="New session"
+      description={`${worktree.branch || worktree.path} · ${repo.name || repo.path}`}
+      onClose={close}
+      footer={(
+        <>
+          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
+          <Button
+            htmlType="submit"
+            form={formId}
+            loading={saving}
+            disabled={!canSubmit}
+          >
+            Start session
+          </Button>
+        </>
+      )}
+    >
+      <form id={formId} className="space-y-3" onSubmit={(event) => void submit(event)}>
+        {loading ? (
+          <p className="text-[11.5px] text-muted">Loading agents and providers…</p>
+        ) : null}
+        <Field label="Agent" required>
+          <Select
+            size="small"
+            value={harness}
+            onChange={(event) => chooseHarness(event.target.value)}
+            disabled={loading || saving || harnesses.length === 0}
+          >
+            {harnesses.length === 0 ? <option value="">No agent available</option> : null}
+            {harnesses.map((entry) => (
+              <option key={entry.id} value={entry.id}>{entry.label}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Provider"
+          required
+          hint={matchingProviders.length === 0 ? 'No provider is configured for this agent.' : undefined}
+        >
+          <Select
+            size="small"
+            value={providerId}
+            onChange={(event) => setProviderId(event.target.value)}
+            disabled={loading || saving || matchingProviders.length === 0}
+          >
+            {matchingProviders.length === 0 ? <option value="">No provider</option> : null}
+            {matchingProviders.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name} · {entry.model}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Title" hint="Optional.">
+          <Input
+            size="small"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Fix the sidebar overflow"
+            maxLength={120}
+            disabled={saving}
+          />
+        </Field>
+        {canStartWithoutPrompts ? (
+          <div className="space-y-1">
+            <Checkbox
+              checked={approval}
+              onChange={(event) => setApproval(event.target.checked)}
+              disabled={saving}
+            >
+              Start without prompts
+            </Checkbox>
+            {approval ? (
+              <p className="pl-6 text-[10.5px] leading-snug text-warning">
+                Lets the agent run commands, edit files, and load project-local agent files
+                without asking. Only use this with code you trust.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {error !== null ? <Alert type="error" showIcon message={error} /> : null}
+      </form>
+    </Dialog>
+  )
+}

@@ -48,6 +48,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through a ticket WebSocket. They never resize the shared PTY or take the
   input lease, and closing a tab detaches the view without stopping the
   session.
+- Context menus on every Web sidebar row, opened by right-click, touch
+  long-press, `Shift+F10`, or the `⋯` trigger. Hosts can refresh, copy their
+  ID, add a repository, and — for admins — rename or revoke. Repositories can
+  refresh, copy their path, create a worktree, or rename. Worktrees can open
+  their workspace, refresh, copy their path, create a session, or be removed
+  after a dirty/unmerged preview. Sessions can open, stop, resume, restart,
+  rename, or be removed, with unattended resume/restart restricted to admins.
+  Create and rename forms run in a shared dialog; Resume/Restart remount the
+  terminal on the new incarnation. New Web UI primitives back the menus and
+  forms: `Menu`, `Dialog`, `Select`, `Checkbox`, and `Field`.
 
 ## [0.46.0] - 2026-11-30
 

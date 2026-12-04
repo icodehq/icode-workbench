@@ -1,13 +1,15 @@
 import type { SessionState } from '../../types/session'
 import {
+  repoKey,
   sessionKey,
   sessionPrimaryLabel,
   worktreeKey,
+  type SessionSelection,
   type WorkbenchSelection,
+  type WorktreeSelection,
 } from './tree-model'
 
-export type SessionSelection = Extract<WorkbenchSelection, { kind: 'session' }>
-export type WorktreeSelection = Extract<WorkbenchSelection, { kind: 'worktree' }>
+export type { SessionSelection, WorktreeSelection } from './tree-model'
 
 export interface WorkspaceTab {
   /** The tree's full session key; unique across hosts and worktrees. */
@@ -19,6 +21,8 @@ export interface WorkspaceTab {
   title: string
   /** Last known lifecycle state. The terminal controller may update this. */
   state: SessionState
+  /** Bumped when the terminal must attach to a new incarnation. */
+  attachRevision: number
 }
 
 export interface WorktreeTabs {
@@ -122,6 +126,7 @@ export function openSessionTab(
         sessionId: selection.session.id,
         title,
         state: selection.session.state,
+        attachRevision: 0,
       }
 
   const tabs = existingTab
@@ -249,6 +254,163 @@ export function setTabState(
         )),
       },
     },
+  }
+}
+
+function worktreeKeyForSession(selection: SessionSelection): string {
+  return worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id)
+}
+
+function tabKeyForSession(selection: SessionSelection): string {
+  return sessionKey(
+    selection.host.id,
+    selection.repo.id,
+    selection.worktree.id,
+    selection.session.id,
+  )
+}
+
+export function findSessionTab(
+  state: WorkspaceTabsState,
+  selection: SessionSelection,
+): WorkspaceTab | null {
+  const worktree = state.worktrees[worktreeKeyForSession(selection)]
+  if (!worktree) return null
+  const tabKey = tabKeyForSession(selection)
+  return worktree.tabs.find((tab) => tab.key === tabKey) ?? null
+}
+
+/** Update a tab's title/state from a returned session snapshot. */
+export function syncTabFromSession(
+  state: WorkspaceTabsState,
+  selection: SessionSelection,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKeyForSession(selection)
+  const worktree = state.worktrees[worktreeKeyValue]
+  if (!worktree) return state
+  const tabKey = tabKeyForSession(selection)
+  const title = sessionPrimaryLabel(selection.session)
+  const nextState = selection.session.state
+  let changed = false
+  const tabs = worktree.tabs.map((tab) => {
+    if (tab.key !== tabKey || (tab.title === title && tab.state === nextState)) return tab
+    changed = true
+    return { ...tab, title, state: nextState }
+  })
+  if (!changed) return state
+  return {
+    ...state,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: { ...worktree, tabs },
+    },
+  }
+}
+
+/** Ask the terminal pane to dispose and attach to the new incarnation. */
+export function bumpTabAttachRevision(
+  state: WorkspaceTabsState,
+  selection: SessionSelection,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKeyForSession(selection)
+  const worktree = state.worktrees[worktreeKeyValue]
+  if (!worktree) return state
+  const tabKey = tabKeyForSession(selection)
+  let changed = false
+  const tabs = worktree.tabs.map((tab) => {
+    if (tab.key !== tabKey) return tab
+    changed = true
+    return { ...tab, attachRevision: tab.attachRevision + 1 }
+  })
+  if (!changed) return state
+  return {
+    ...state,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: { ...worktree, tabs },
+    },
+  }
+}
+
+/**
+ * Open/activate the session tab and synchronize it with a relaunch response.
+ * A brand-new tab mounts a fresh terminal; an existing tab is remounted only
+ * when the server says the new incarnation is live.
+ */
+export function relaunchSessionTab(
+  state: WorkspaceTabsState,
+  selection: SessionSelection,
+  options: { bumpAttach: boolean } = { bumpAttach: false },
+): WorkspaceTabsState {
+  const existed = findSessionTab(state, selection) !== null
+  let next = openSessionTab(state, selection)
+  next = syncTabFromSession(next, selection)
+  if (existed && options.bumpAttach && selection.session.state === 'live') {
+    next = bumpTabAttachRevision(next, selection)
+  }
+  return next
+}
+
+export function closeSessionTab(
+  state: WorkspaceTabsState,
+  selection: SessionSelection,
+): CloseTabResult {
+  const worktreeKeyValue = worktreeKeyForSession(selection)
+  const worktree = state.worktrees[worktreeKeyValue]
+  const tabKey = tabKeyForSession(selection)
+  if (!worktree?.tabs.some((tab) => tab.key === tabKey)) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+  return closeTab(state, worktreeKeyValue, tabKey)
+}
+
+/** Close every tab in a removed worktree. */
+export function closeWorktreeTabs(
+  state: WorkspaceTabsState,
+  hostId: string,
+  repoId: string,
+  worktreeId: string,
+): CloseTabResult {
+  const key = worktreeKey(hostId, repoId, worktreeId)
+  if (state.worktrees[key] === undefined) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+  const activeClosed = state.activeWorktreeKey === key
+  const next: WorkspaceTabsState = {
+    activeWorktreeKey: activeClosed ? null : state.activeWorktreeKey,
+    worktrees: { ...state.worktrees },
+  }
+  delete next.worktrees[key]
+  return {
+    state: next,
+    activeClosed,
+    nextSelectionKey: activeClosed ? repoKey(hostId, repoId) : null,
+  }
+}
+
+/** Close every tab belonging to a revoked host. */
+export function closeHostTabs(
+  state: WorkspaceTabsState,
+  hostId: string,
+): CloseTabResult {
+  const entries = Object.entries(state.worktrees).filter(
+    ([, worktree]) => worktree.hostId === hostId,
+  )
+  if (entries.length === 0) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+  const removedKeys = new Set(entries.map(([key]) => key))
+  const activeClosed =
+    state.activeWorktreeKey !== null && removedKeys.has(state.activeWorktreeKey)
+  const worktrees = { ...state.worktrees }
+  for (const key of removedKeys) delete worktrees[key]
+  return {
+    state: {
+      activeWorktreeKey: activeClosed ? null : state.activeWorktreeKey,
+      worktrees,
+    },
+    activeClosed,
+    nextSelectionKey: null,
   }
 }
 
