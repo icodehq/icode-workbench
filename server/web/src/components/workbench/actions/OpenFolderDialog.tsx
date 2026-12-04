@@ -7,6 +7,7 @@ import type { Repo } from '../../../types/repo'
 import { Alert, Badge, Button, Dialog, Field, Input, Progress } from '../../ui'
 import { RepoOperationController, type RepoOperationStatus } from '../repo-operation-controller'
 import { FolderPicker } from './FolderPicker'
+import { translate as tr, useT } from '../../../i18n'
 
 export interface OpenFolderDialogProps {
   open: boolean
@@ -21,11 +22,11 @@ function errorText(cause: unknown, fallback: string): string {
 }
 
 function submitLabel(inspection: RepoInspection | null): string {
-  if (inspection === null) return 'Check folder'
-  if (inspection.kind === 'repository') return 'Add project'
-  if (inspection.kind === 'unborn') return 'Create first commit & add'
-  if (inspection.kind === 'gitless') return 'Initialize Git & add'
-  return 'Choose a repository'
+  if (inspection === null) return tr('Choose folder')
+  if (inspection.kind === 'repository') return tr('Add project')
+  if (inspection.kind === 'unborn') return tr('Create first commit & add')
+  if (inspection.kind === 'gitless') return tr('Initialize Git & add')
+  return tr('Choose a repository')
 }
 
 export function OpenFolderDialog({
@@ -35,6 +36,7 @@ export function OpenFolderDialog({
   onClose,
   onRepositoryChanged,
 }: OpenFolderDialogProps) {
+  const t = useT()
   const formId = useId()
   const [path, setPath] = useState(initialPath)
   const [browsing, setBrowsing] = useState(false)
@@ -93,7 +95,7 @@ export function OpenFolderDialog({
   async function inspect(target: string): Promise<RepoInspection | null> {
     const trimmed = target.trim()
     if (trimmed.length === 0) {
-      setError('Choose a folder on the host.')
+      setError(t('Choose a folder on the host.'))
       return null
     }
     setChecking(true)
@@ -110,7 +112,7 @@ export function OpenFolderDialog({
       setIdentityEmail(result.identity.email)
       return result
     } catch (cause) {
-      setError(errorText(cause, 'The folder could not be inspected.'))
+      setError(errorText(cause, t('The folder could not be inspected.')))
       return null
     } finally {
       setChecking(false)
@@ -136,7 +138,7 @@ export function OpenFolderDialog({
       reset()
       onClose()
     } catch (cause) {
-      setError(errorText(cause, 'The repository could not be added.'))
+      setError(errorText(cause, t('The repository could not be added.')))
     } finally {
       setSaving(false)
     }
@@ -144,7 +146,7 @@ export function OpenFolderDialog({
 
   function startPreparation(target: RepoInspection): void {
     if (!target.canInitialize) {
-      setError(target.blockedReason ?? 'This folder cannot be initialized.')
+      setError(target.blockedReason ?? t('This folder cannot be initialized.'))
       return
     }
     const identity = {
@@ -152,7 +154,7 @@ export function OpenFolderDialog({
       email: identityEmail.trim(),
     }
     if (!target.identity.configured && (identity.name.length === 0 || identity.email.length === 0)) {
-      setError('Enter an author name and email to create the first commit.')
+      setError(t('Enter an author name and email to create the first commit.'))
       return
     }
     setSaving(true)
@@ -203,7 +205,7 @@ export function OpenFolderDialog({
       return
     }
     if (current.kind === 'parent') {
-      setError(current.blockedReason ?? 'Choose one of the repositories in this folder.')
+      setError(current.blockedReason ?? t('Choose one of the repositories in this folder.'))
       return
     }
     startPreparation(current)
@@ -218,12 +220,12 @@ export function OpenFolderDialog({
   return (
     <Dialog
       open={open}
-      title="Open folder"
+      title={t('Open folder')}
       description={`Register a project folder on ${host.name}.`}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
+          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
           <Button
             htmlType="submit"
             form={formId}
@@ -245,7 +247,7 @@ export function OpenFolderDialog({
         />
       ) : (
         <form id={formId} className="space-y-3" onSubmit={(event) => void submit(event)}>
-          <Field label="Folder" required hint="An absolute path on the host.">
+          <Field label={t('Folder')} required hint={t('An absolute path on the host.')}>
             <div className="flex items-center gap-1.5">
               <Input
                 size="small"
@@ -270,10 +272,10 @@ export function OpenFolderDialog({
             <div className="space-y-2 rounded-md border border-line bg-canvas px-3 py-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11.5px] font-medium text-ink">
-                  {inspection.kind === 'repository' ? 'Git repository'
-                    : inspection.kind === 'unborn' ? 'Git repository with no commits'
-                      : inspection.kind === 'gitless' ? 'Not a Git repository'
-                        : 'Contains Git repositories'}
+                  {inspection.kind === 'repository' ? t('Git repository')
+                    : inspection.kind === 'unborn' ? t('Git repository with no commits')
+                      : inspection.kind === 'gitless' ? t('Not a Git repository')
+                        : t('Contains Git repositories')}
                 </span>
                 {inspection.kind === 'repository'
                   ? <Badge status="success" text="Ready to add" />
@@ -302,7 +304,7 @@ export function OpenFolderDialog({
                       onClick={() => choosePath(candidate.path)}
                     >
                       <span className="truncate">{candidate.displayName}</span>
-                      <span className="shrink-0 text-[10px] text-muted">Choose</span>
+                      <span className="shrink-0 text-[10px] text-muted">{t('Choose')}</span>
                     </button>
                   ))}
                 </div>
@@ -312,7 +314,7 @@ export function OpenFolderDialog({
 
           {inspection !== null && inspection.kind === 'repository' ? (
             <>
-              <Field label="Name" hint="Optional display name.">
+              <Field label={t('Name')} hint={t('Optional display name.')}>
                 <Input
                   size="small"
                   value={name}
@@ -321,7 +323,7 @@ export function OpenFolderDialog({
                   disabled={busy}
                 />
               </Field>
-              <Field label="Default branch" hint="Optional; the current branch is used otherwise.">
+              <Field label={t('Default branch')} hint={t('Optional; the current branch is used otherwise.')}>
                 <Input
                   size="small"
                   value={defaultBranch}
@@ -345,7 +347,7 @@ export function OpenFolderDialog({
                   local config for the first commit.
                 </p>
               </div>
-              <Field label="Author name" required>
+              <Field label={t('Author name')} required>
                 <Input
                   size="small"
                   value={identityName}
@@ -353,7 +355,7 @@ export function OpenFolderDialog({
                   disabled={busy}
                 />
               </Field>
-              <Field label="Author email" required>
+              <Field label={t('Author email')} required>
                 <Input
                   size="small"
                   value={identityEmail}
@@ -366,8 +368,8 @@ export function OpenFolderDialog({
 
           {operation !== null && operation.phase === 'connecting' ? (
             <div className="space-y-1.5">
-              <p className="text-[10.5px] text-muted">Starting the preparation…</p>
-              <Progress label="Repository preparation" />
+              <p className="text-[10.5px] text-muted">{t('Starting the preparation…')}</p>
+              <Progress label={t('Repository preparation')} />
             </div>
           ) : null}
           {error !== null ? <Alert type="error" showIcon message={error} /> : null}

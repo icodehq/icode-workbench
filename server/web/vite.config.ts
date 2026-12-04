@@ -6,7 +6,7 @@ import { defineConfig } from 'vite'
 const apiURL = process.env.ICODE_API_URL ?? 'http://127.0.0.1:8787'
 
 export default defineConfig({
-  base: '/',
+  base: './',
   plugins: [react(), tailwindcss()],
   build: {
     target: 'es2022',

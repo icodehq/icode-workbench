@@ -488,6 +488,7 @@ export const ja = {
   'newSession.startWithoutPrompts': "プロンプトなしで開始",
   'newSession.startWithoutPromptsHint': "エージェントが確認なしでコマンドを実行し、ファイルを編集し、プロジェクトローカルのエージェントファイルを読み込みます。",
   'newSession.startWithoutPromptsWarning': "信頼できるコードでのみ使用してください。",
+  'newSession.claudeAlwaysBypasses': "Claude Code は常に権限確認をバイパスして起動します。",
   'newSession.diagnostics': "診断",
   'newSession.diagPath': "パス: {path}",
   'newSession.notResolved': "未解決",

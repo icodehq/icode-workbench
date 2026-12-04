@@ -5,6 +5,7 @@ import type { Host } from '../../../types/host'
 import type { Repo } from '../../../types/repo'
 import type { Worktree, WorktreeRemovalPreview } from '../../../types/worktree'
 import { Alert, Button, Checkbox, Dialog } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface RemoveWorktreeDialogProps {
   open: boolean
@@ -22,7 +23,8 @@ export function RemoveWorktreeDialog({
   worktree,
   onClose,
   onRemoved,
-}: RemoveWorktreeDialogProps) {
+}: RemoveWorktreeDialogProps) {  const t = useT()
+
   const [preview, setPreview] = useState<WorktreeRemovalPreview | null>(null)
   const [deleteBranch, setDeleteBranch] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -42,7 +44,7 @@ export function RemoveWorktreeDialog({
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
-          setError(cause instanceof ApiError ? cause.message : 'The removal preview could not be loaded.')
+          setError(cause instanceof ApiError ? cause.message : t('The removal preview could not be loaded.'))
         }
       })
       .finally(() => {
@@ -67,7 +69,7 @@ export function RemoveWorktreeDialog({
       onRemoved(result.result.branchDeleteError)
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'The worktree could not be removed.')
+      setError(cause instanceof ApiError ? cause.message : t('The worktree could not be removed.'))
     } finally {
       setRemoving(false)
     }
@@ -80,12 +82,12 @@ export function RemoveWorktreeDialog({
   return (
     <Dialog
       open={open}
-      title="Remove worktree"
+      title={t('Remove worktree')}
       description={`${worktree.branch || worktree.path} · ${repo.name || repo.path}`}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={removing}>Cancel</Button>
+          <Button type="text" onClick={close} disabled={removing}>{t('Cancel')}</Button>
           <Button
             danger
             loading={removing}
@@ -98,25 +100,25 @@ export function RemoveWorktreeDialog({
       )}
     >
       <div className="space-y-3">
-        {loading ? <p className="text-[11.5px] text-muted">Checking the worktree…</p> : null}
+        {loading ? <p className="text-[11.5px] text-muted">{t('Checking the worktree…')}</p> : null}
         {preview !== null ? (
           <div className="space-y-2 rounded-md border border-line bg-canvas px-3 py-2 text-[11px]">
             <div className="flex justify-between gap-3">
-              <span className="text-muted">Path</span>
+              <span className="text-muted">{t('Path')}</span>
               <span className="min-w-0 truncate text-right text-ink" title={worktree.path}>
                 {worktree.path}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-muted">Branch</span>
+              <span className="text-muted">{t('Branch')}</span>
               <span className="truncate text-right text-ink">{preview.branch || 'Detached'}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-muted">Uncommitted files</span>
+              <span className="text-muted">{t('Uncommitted files')}</span>
               <span className="text-ink">{dirtyLabel}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-muted">Unmerged commits</span>
+              <span className="text-muted">{t('Unmerged commits')}</span>
               <span className="text-ink">{unmerged}</span>
             </div>
           </div>

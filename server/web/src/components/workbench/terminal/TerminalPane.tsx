@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import type { SessionState } from '../../../types/session'
+import { translate as tr } from '../../../i18n'
 import {
   TerminalController,
   type TerminalStatus,
@@ -31,19 +32,19 @@ function errorNotice(status: TerminalStatus): Notice | null {
   if (status.phase === 'error') {
     switch (status.code) {
       case 'session_starting':
-        return { tone: 'warning', text: 'Session is starting. Try again shortly.', alert: true }
+        return { tone: 'warning', text: tr('Session is starting. Try again shortly.'), alert: true }
       case 'terminal_unavailable':
-        return { tone: 'warning', text: 'The terminal is not available for this session.', alert: true }
+        return { tone: 'warning', text: tr('The terminal is not available for this session.'), alert: true }
       case 'host_offline':
-        return { tone: 'danger', text: 'The host is offline.', alert: true }
+        return { tone: 'danger', text: tr('The host is offline.'), alert: true }
       case 'host_timeout':
-        return { tone: 'danger', text: 'The host did not respond.', alert: true }
+        return { tone: 'danger', text: tr('The host did not respond.'), alert: true }
       case 'session_not_found':
-        return { tone: 'danger', text: 'The session no longer exists.', alert: true }
+        return { tone: 'danger', text: tr('The session no longer exists.'), alert: true }
       default:
         return {
           tone: 'danger',
-          text: status.message ?? 'Unable to attach to the terminal.',
+          text: status.message ?? tr('Unable to attach to the terminal.'),
           alert: true,
         }
     }
@@ -51,7 +52,7 @@ function errorNotice(status: TerminalStatus): Notice | null {
   if (status.phase === 'disconnected') {
     return {
       tone: 'warning',
-      text: status.message ?? 'Connection closed.',
+      text: status.message ?? tr('Connection closed.'),
       alert: true,
     }
   }
@@ -67,15 +68,15 @@ function endedNotice(status: TerminalStatus): Notice | null {
     return null
   }
   if (status.sessionState === 'failed') {
-    return { tone: 'danger', text: 'Session failed.' }
+    return { tone: 'danger', text: tr('Session failed.') }
   }
   if (status.sessionState === 'unavailable') {
-    return { tone: 'warning', text: 'Session unavailable.' }
+    return { tone: 'warning', text: tr('Session unavailable.') }
   }
   if (status.exitKnown && status.exitCode !== null && status.exitCode > 0 && !status.exitRequested) {
-    return { tone: 'muted', text: `Session stopped (exit ${status.exitCode}).` }
+    return { tone: 'muted', text: tr('Session stopped (exit {code}).', { code: status.exitCode ?? '' }) }
   }
-  return { tone: 'muted', text: 'Session stopped.' }
+  return { tone: 'muted', text: tr('Session stopped.') }
 }
 
 function noticesFor(status: TerminalStatus | null): Notice[] {
@@ -89,12 +90,12 @@ function noticesFor(status: TerminalStatus | null): Notice[] {
     if (ended) notices.push(ended)
   }
   if (status.truncated) {
-    notices.push({ tone: 'warning', text: 'Earlier output was truncated.' })
+    notices.push({ tone: 'warning', text: tr('Earlier output was truncated.') })
   }
   if (status.laggedBytes > 0) {
     notices.push({
       tone: 'warning',
-      text: `Output dropped (${status.laggedBytes.toLocaleString()} bytes).`,
+      text: tr('Output dropped ({bytes} bytes).', { bytes: status.laggedBytes.toLocaleString() }),
     })
   }
   return notices
@@ -338,7 +339,7 @@ export function TerminalPane({
   if (narrow && status?.cols && status.rows) {
     notices.push({
       tone: 'muted',
-      text: `This terminal is ${status.cols}×${status.rows}; scroll to see all output.`,
+      text: tr('This terminal is {cols}×{rows}; scroll to see all output.', { cols: status.cols, rows: status.rows }),
     })
   }
   const connecting = status === null || status.phase === 'connecting'
@@ -347,7 +348,7 @@ export function TerminalPane({
     <div
       className="relative flex h-full min-h-0 flex-1 flex-col bg-canvas"
       role="group"
-      aria-label={`Terminal for ${title}`}
+      aria-label={tr('Terminal for {title}', { title })}
     >
       {notices.map((notice, index) => (
         <div

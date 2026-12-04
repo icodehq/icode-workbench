@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { ApiError } from '../../../api/client'
 import { Alert, Button, Dialog, Field, Input } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface RenameDialogProps {
   open: boolean
@@ -18,7 +19,8 @@ export function RenameDialog({
   initialValue,
   onClose,
   onSubmit,
-}: RenameDialogProps) {
+}: RenameDialogProps) {  const t = useT()
+
   const formId = useId()
   const [value, setValue] = useState(initialValue)
   const [saving, setSaving] = useState(false)
@@ -66,8 +68,8 @@ export function RenameDialog({
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
-          <Button htmlType="submit" form={formId} loading={saving}>Save</Button>
+          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
+          <Button htmlType="submit" form={formId} loading={saving}>{t('Save')}</Button>
         </>
       )}
     >

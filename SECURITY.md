@@ -35,13 +35,17 @@ provide a security boundary between you and the coding agents you choose to run.
   do not run an agent against a repository you would not let an autonomous
   process modify. A default-checkout session runs in the project folder itself,
   so its changes are shared with the user and every other session there.
-- **Start without prompts.** This per-session option is off by default and
-  launches the harness's own non-interactive mode: Claude bypass, Codex
-  automatic review within its workspace-write sandbox, OpenCode auto-approval,
-  or Pi project trust. Workspace trust is pre-seeded for Claude and Codex, but
-  standard sessions keep each harness's normal tool approvals. On the server
-  API, only an admin can create, restart, or resume a no-prompt session. Use it
-  only with code you trust.
+- **Claude Code bypass.** Every Claude Code session starts with
+  `--dangerously-skip-permissions`; there is no per-session or server switch to
+  turn it off. The bypass disclaimer is suppressed by iCode's app-owned
+  settings overlay. Use Claude Code only with code you trust.
+- **Start without prompts for other harnesses.** This per-session option is off
+  by default and launches Codex automatic review within its workspace-write
+  sandbox, OpenCode auto-approval, or Pi project trust. Workspace trust is
+  pre-seeded for Claude and Codex, but those standard sessions keep each
+  harness's normal tool approvals. On the server API, only an admin can create,
+  restart, or resume a no-prompt session; a normal Claude session bypasses
+  regardless of the caller's role.
 - **Local state.** Projects, sessions, worktrees, tasks, and schedules live in
   local SQLite. Workbench has no telemetry and no hosted service. Session
   history, terminal scrollback, and worktree contents can contain anything the

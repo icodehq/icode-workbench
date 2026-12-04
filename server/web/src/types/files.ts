@@ -1,0 +1,126 @@
+export type FileEntryKind = 'file' | 'directory'
+
+export interface FileEntry {
+  name: string
+  path: string
+  kind: FileEntryKind
+  size?: number
+  modifiedAtMillis?: number
+}
+
+export interface FileListing {
+  path: string
+  entries: FileEntry[]
+  truncated: boolean
+}
+
+export interface FileContent {
+  path: string
+  data?: string
+  size: number
+  etag?: string
+  binary: boolean
+  tooLarge: boolean
+  missingTrailingNewline: boolean
+}
+
+export interface FileWriteResult {
+  size: number
+  etag?: string
+}
+
+export interface FileStat {
+  path: string
+  kind: FileEntryKind
+  size: number
+  etag?: string
+  modifiedAtMillis?: number
+}
+
+export interface FileCreateResult {
+  path: string
+  kind: FileEntryKind
+  etag?: string
+}
+
+export interface FileRenameResult {
+  from: string
+  to: string
+}
+
+export interface FilePair {
+  from: string
+  to: string
+}
+
+export interface FileMutationEntry {
+  path?: string
+  from?: string
+  to?: string
+  ok: boolean
+  skipped?: boolean
+  code?: string
+  detail?: string
+}
+
+export interface FileBatchResult {
+  results: FileMutationEntry[]
+}
+
+export interface FileCopyPathsResult {
+  paths: string[]
+}
+
+export interface FileTrashEntry {
+  path: string
+  kind: FileEntryKind
+  restorable: boolean
+  permanent?: boolean
+}
+
+export interface FileTrashResult {
+  operationId?: string
+  createdAtMillis?: number
+  entries: FileTrashEntry[]
+  results: FileMutationEntry[]
+  permanentFallbackUsed?: boolean
+}
+
+export interface FileTrashOperation {
+  operationId: string
+  createdAtMillis: number
+  entries: FileTrashEntry[]
+}
+
+export interface FileTrashListResult {
+  operations: FileTrashOperation[]
+}
+
+export interface FileSearchMatch {
+  path: string
+  line: number
+  column: number
+  text: string
+}
+
+export interface FileSearchResult {
+  matches: FileSearchMatch[]
+  truncated: boolean
+  cancelled: boolean
+  scannedFiles: number
+}
+
+export interface FileReplaceEntry {
+  path: string
+  ok: boolean
+  replacements: number
+  code?: string
+  detail?: string
+}
+
+export interface FileReplaceResult {
+  files: number
+  replacements: number
+  results: FileReplaceEntry[]
+  truncated?: boolean
+}

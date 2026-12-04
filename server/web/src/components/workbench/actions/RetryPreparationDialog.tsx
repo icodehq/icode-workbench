@@ -3,6 +3,7 @@ import type { Host } from '../../../types/host'
 import type { Repo } from '../../../types/repo'
 import { Alert, Button, Dialog, Field, Input, Progress } from '../../ui'
 import { RepoOperationController, type RepoOperationStatus } from '../repo-operation-controller'
+import { useT } from '../../../i18n'
 
 export interface RetryPreparationDialogProps {
   open: boolean
@@ -19,6 +20,7 @@ export function RetryPreparationDialog({
   onClose,
   onRepositoryChanged,
 }: RetryPreparationDialogProps) {
+  const t = useT()
   const formId = useId()
   const [identityName, setIdentityName] = useState('')
   const [identityEmail, setIdentityEmail] = useState('')
@@ -83,12 +85,12 @@ export function RetryPreparationDialog({
   return (
     <Dialog
       open={open}
-      title="Retry preparation"
+      title={t('Retry preparation')}
       description={`${repo.name} · ${repo.path}`}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
+          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
           <Button
             htmlType="submit"
             form={formId}
@@ -104,14 +106,14 @@ export function RetryPreparationDialog({
         <Alert
           type="warning"
           showIcon
-          message="The repository is registered, but its first commit did not finish."
+          message={t('The repository is registered, but its first commit did not finish.')}
           description={repo.preparation?.error ?? repo.preparation?.detail ?? undefined}
         />
         <p className="text-[10.5px] leading-relaxed text-muted">
           If Git still has no author identity, enter one for this repository. Leave both fields
           blank to use the host's existing Git identity.
         </p>
-        <Field label="Author name">
+        <Field label={t('Author name')}>
           <Input
             size="small"
             value={identityName}
@@ -119,7 +121,7 @@ export function RetryPreparationDialog({
             disabled={saving}
           />
         </Field>
-        <Field label="Author email">
+        <Field label={t('Author email')}>
           <Input
             size="small"
             value={identityEmail}
@@ -129,8 +131,8 @@ export function RetryPreparationDialog({
         </Field>
         {operation !== null && operation.phase === 'connecting' ? (
           <div className="space-y-1.5">
-            <p className="text-[10.5px] text-muted">Restarting the preparation…</p>
-            <Progress label="Repository preparation" />
+            <p className="text-[10.5px] text-muted">{t('Restarting the preparation…')}</p>
+            <Progress label={t('Repository preparation')} />
           </div>
         ) : null}
         {error !== null ? <Alert type="error" showIcon message={error} /> : null}

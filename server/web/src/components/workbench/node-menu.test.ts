@@ -142,6 +142,7 @@ describe('node menu items', () => {
       'open',
       'refresh',
       'copy-path',
+      'files',
       'new-session',
       'remove-worktree',
     ])

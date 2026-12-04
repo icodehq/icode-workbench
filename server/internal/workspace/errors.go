@@ -41,6 +41,7 @@ var (
 	ErrWorktreePrimary        = errors.New("workspace: primary worktree cannot be removed")
 	ErrWorktreeHasSessions    = errors.New("workspace: worktree has sessions")
 	ErrWorktreeRemove         = errors.New("workspace: worktree removal failed")
+	ErrFileTooLarge           = errors.New("workspace: file is too large")
 )
 
 func repoNotFound(id string) error {

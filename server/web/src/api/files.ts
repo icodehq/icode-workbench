@@ -1,0 +1,267 @@
+import { request } from './client'
+import type {
+  FileBatchResult,
+  FileContent,
+  FileCopyPathsResult,
+  FileCreateResult,
+  FileEntryKind,
+  FileListing,
+  FilePair,
+  FileRenameResult,
+  FileReplaceResult,
+  FileSearchResult,
+  FileStat,
+  FileTrashListResult,
+  FileTrashResult,
+  FileWriteResult,
+} from '../types/files'
+
+function filesPath(hostId: string, worktreeId: string, kind: 'files' | 'file', path: string): string {
+  const query = new URLSearchParams()
+  if (path.length > 0) query.set('path', path)
+  const suffix = query.toString()
+  return `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/${kind}${suffix ? `?${suffix}` : ''}`
+}
+
+function fileActionPath(hostId: string, worktreeId: string, action: string): string {
+  return `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/files/${action}`
+}
+
+export function listFiles(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileListing> {
+  return request<FileListing>(filesPath(hostId, worktreeId, 'files', path), { signal })
+}
+
+export function readFile(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileContent> {
+  return request<FileContent>(filesPath(hostId, worktreeId, 'file', path), { signal })
+}
+
+export interface WriteFileInput {
+  path: string
+  data: string
+  /** undefined overwrites, null creates only, a string requires an ETag match. */
+  expectedEtag?: string | null
+}
+
+export function writeFile(
+  hostId: string,
+  worktreeId: string,
+  input: WriteFileInput,
+  signal?: AbortSignal,
+): Promise<FileWriteResult> {
+  const body: Record<string, unknown> = { path: input.path, data: input.data }
+  if (input.expectedEtag === null) {
+    body.precondition = 'create'
+  } else if (typeof input.expectedEtag === 'string') {
+    body.precondition = 'match'
+    body.expectedEtag = input.expectedEtag
+  }
+  return request<FileWriteResult>(fileActionPath(hostId, worktreeId, 'write'), {
+    method: 'POST',
+    body,
+    signal,
+  })
+}
+
+export function statFile(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileStat> {
+  return request<FileStat>(fileActionPath(hostId, worktreeId, 'stat'), {
+    method: 'POST',
+    body: { path },
+    signal,
+  })
+}
+
+export function createFile(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  kind: FileEntryKind,
+  signal?: AbortSignal,
+): Promise<FileCreateResult> {
+  return request<FileCreateResult>(fileActionPath(hostId, worktreeId, 'create'), {
+    method: 'POST',
+    body: { path, kind },
+    signal,
+  })
+}
+
+export function renameFile(
+  hostId: string,
+  worktreeId: string,
+  from: string,
+  to: string,
+  signal?: AbortSignal,
+): Promise<FileRenameResult> {
+  return request<FileRenameResult>(fileActionPath(hostId, worktreeId, 'rename'), {
+    method: 'POST',
+    body: { from, to },
+    signal,
+  })
+}
+
+function transferFiles(
+  action: 'move' | 'copy',
+  hostId: string,
+  worktreeId: string,
+  items: FilePair[],
+  signal?: AbortSignal,
+): Promise<FileBatchResult> {
+  return request<FileBatchResult>(fileActionPath(hostId, worktreeId, action), {
+    method: 'POST',
+    body: { items },
+    signal,
+  })
+}
+
+export function moveFiles(
+  hostId: string,
+  worktreeId: string,
+  items: FilePair[],
+  signal?: AbortSignal,
+): Promise<FileBatchResult> {
+  return transferFiles('move', hostId, worktreeId, items, signal)
+}
+
+export function copyFiles(
+  hostId: string,
+  worktreeId: string,
+  items: FilePair[],
+  signal?: AbortSignal,
+): Promise<FileBatchResult> {
+  return transferFiles('copy', hostId, worktreeId, items, signal)
+}
+
+export function removeFiles(
+  hostId: string,
+  worktreeId: string,
+  paths: string[],
+  missingOK = false,
+  signal?: AbortSignal,
+): Promise<FileBatchResult> {
+  return request<FileBatchResult>(fileActionPath(hostId, worktreeId, 'remove'), {
+    method: 'POST',
+    body: { paths, missingOk: missingOK },
+    signal,
+  })
+}
+
+export function copyFilePaths(
+  hostId: string,
+  worktreeId: string,
+  paths: string[],
+  format: 'absolute' | 'relative',
+  signal?: AbortSignal,
+): Promise<FileCopyPathsResult> {
+  return request<FileCopyPathsResult>(fileActionPath(hostId, worktreeId, 'copyPaths'), {
+    method: 'POST',
+    body: { paths, format },
+    signal,
+  })
+}
+
+export function trashFiles(
+  hostId: string,
+  worktreeId: string,
+  paths: string[],
+  allowPermanentFallback = false,
+  signal?: AbortSignal,
+): Promise<FileTrashResult> {
+  return request<FileTrashResult>(fileActionPath(hostId, worktreeId, 'trash'), {
+    method: 'POST',
+    body: { paths, allowPermanentFallback },
+    signal,
+  })
+}
+
+export function restoreTrash(
+  hostId: string,
+  worktreeId: string,
+  operationId: string,
+  signal?: AbortSignal,
+): Promise<{ results: FileBatchResult['results'] }> {
+  return request<{ results: FileBatchResult['results'] }>(
+    fileActionPath(hostId, worktreeId, 'trash/restore'),
+    { method: 'POST', body: { operationId }, signal },
+  )
+}
+
+export function listTrash(
+  hostId: string,
+  worktreeId: string,
+  signal?: AbortSignal,
+): Promise<FileTrashListResult> {
+  return request<FileTrashListResult>(fileActionPath(hostId, worktreeId, 'trash'), { signal })
+}
+
+export interface FileSearchInput {
+  searchId: string
+  query: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  regex?: boolean
+  include?: string[]
+  exclude?: string[]
+  limit?: number
+  maxFiles?: number
+}
+
+export function searchFiles(
+  hostId: string,
+  worktreeId: string,
+  input: FileSearchInput,
+  signal?: AbortSignal,
+): Promise<FileSearchResult> {
+  return request<FileSearchResult>(fileActionPath(hostId, worktreeId, 'search'), {
+    method: 'POST',
+    body: input,
+    signal,
+  })
+}
+
+export function cancelFileSearch(
+  hostId: string,
+  worktreeId: string,
+  searchId: string,
+): Promise<{ cancelled: boolean }> {
+  return request<{ cancelled: boolean }>(fileActionPath(hostId, worktreeId, 'search/cancel'), {
+    method: 'POST',
+    body: { searchId },
+  })
+}
+
+export interface FileReplaceInput {
+  query: string
+  replacement: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  regex?: boolean
+  paths?: string[]
+  limit?: number
+}
+
+export function replaceFiles(
+  hostId: string,
+  worktreeId: string,
+  input: FileReplaceInput,
+  signal?: AbortSignal,
+): Promise<FileReplaceResult> {
+  return request<FileReplaceResult>(fileActionPath(hostId, worktreeId, 'replace'), {
+    method: 'POST',
+    body: input,
+    signal,
+  })
+}

@@ -55,3 +55,19 @@ export function createRepoOperationTicket(
     body: { purpose: 'repo', hostId },
   })
 }
+
+/**
+ * Issue a single-use worktree file-watch ticket. The ticket is consumed by the
+ * files watch WebSocket handshake.
+ */
+export function createFilesTicket(
+  hostId: string,
+  worktreeId: string,
+  signal?: AbortSignal,
+): Promise<TerminalTicket> {
+  return request<TerminalTicket>('/v1/ws-tickets', {
+    method: 'POST',
+    signal,
+    body: { purpose: 'files', hostId, worktreeId },
+  })
+}

@@ -23,6 +23,7 @@ const worktreeKey = 'worktree:hst_1:repo_1:wt_main'
 
 function tab(id: string, title: string, state: SessionState = 'live'): WorkspaceTab {
   return {
+    kind: "session",
     key: `session:hst_1:repo_1:wt_main:${id}`,
     hostId: 'hst_1',
     repoId: 'repo_1',
@@ -71,7 +72,7 @@ describe('WorkspaceSurface', () => {
   it('shows the no-session empty state for an active worktree', () => {
     const html = render(stateWith([], null))
     expect(html).toContain('No session open')
-    expect(html).toContain('Select a session in this worktree.')
+    expect(html).toContain('Start a session or browse the files in this worktree.')
   })
 
   it('keeps every tab pane mounted and hides inactive ones', () => {

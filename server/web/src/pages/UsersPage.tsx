@@ -3,6 +3,7 @@ import { useAuth } from '../state/AuthProvider'
 import type { Role, User, UserStatus } from '../types/user'
 import { Alert, Button, Form, Input } from '../components/ui'
 import { ApiError } from '../api/client'
+import { useT } from '../i18n'
 import { createUser, listUsers, resetPassword, updateUser } from '../api/users'
 
 interface CreateValues {
@@ -17,6 +18,7 @@ interface ResetValues {
 }
 
 export function UsersPage() {
+  const t = useT()
   const { state } = useAuth()
   const currentUser = state.phase === 'ready' ? state.user : null
   const [users, setUsers] = useState<User[]>([])
@@ -36,7 +38,7 @@ export function UsersPage() {
       setUsers(result.users)
       setError(null)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Unable to load users.')
+      setError(cause instanceof ApiError ? cause.message : t('Unable to load users.'))
     } finally {
       setLoading(false)
     }
@@ -66,7 +68,7 @@ export function UsersPage() {
       setShowCreate(false)
       setMessage(`Created ${user.username}. Share the temporary password securely.`)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Unable to create user.')
+      setError(cause instanceof ApiError ? cause.message : t('Unable to create user.'))
     } finally {
       setBusy(false)
     }
@@ -78,12 +80,12 @@ export function UsersPage() {
     try {
       applyUser(await updateUser(user.id, patch))
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Unable to update user.')
+      setError(cause instanceof ApiError ? cause.message : t('Unable to update user.'))
     }
   }
 
   async function onRename(user: User) {
-    const value = window.prompt('Display name', user.name)
+    const value = window.prompt(t('Display name'), user.name)
     if (value === null || !value.trim() || value.trim() === user.name) {
       return
     }
@@ -95,7 +97,7 @@ export function UsersPage() {
     try {
       applyUser(await updateUser(user.id, { name: value }))
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Unable to rename user.')
+      setError(cause instanceof ApiError ? cause.message : t('Unable to rename user.'))
     }
   }
 
@@ -113,7 +115,7 @@ export function UsersPage() {
       resetForm.resetFields()
       setMessage(`Reset the password for ${user.username}.`)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Unable to reset password.')
+      setError(cause instanceof ApiError ? cause.message : t('Unable to reset password.'))
     } finally {
       setBusy(false)
     }
@@ -122,9 +124,9 @@ export function UsersPage() {
   return (
     <section className="max-w-5xl space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted">All users share this instance&apos;s hosts and repositories.</p>
+        <p className="text-sm text-muted">{t('All users share this instance\'s hosts and repositories.')}</p>
         <Button onClick={() => setShowCreate((value) => !value)}>
-          {showCreate ? 'Cancel' : 'Add user'}
+          {showCreate ? t('Cancel') : t('Add user')}
         </Button>
       </header>
 
@@ -140,19 +142,19 @@ export function UsersPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Form.Item
               name="name"
-              label="Name"
-              rules={[{ required: true, message: 'Enter a name.' }]}
+              label={t('Name')}
+              rules={[{ required: true, message: t('Enter a name.') }]}
             >
               <Input autoComplete="name" />
             </Form.Item>
             <Form.Item
               name="username"
-              label="Username"
+              label={t('Username')}
               rules={[
-                { required: true, message: 'Enter a username.' },
+                { required: true, message: t('Enter a username.') },
                 {
                   pattern: /^[a-z0-9][a-z0-9._-]{2,31}$/i,
-                  message: 'Use 3-32 letters, digits, dots, underscores, or dashes.',
+                  message: t('Use 3-32 letters, digits, dots, underscores, or dashes.'),
                 },
               ]}
               extra="3-32 characters: letters, digits, dots, underscores, or dashes."
@@ -161,25 +163,25 @@ export function UsersPage() {
             </Form.Item>
             <Form.Item
               name="password"
-              label="Temporary password"
+              label={t('Temporary password')}
               rules={[
-                { required: true, message: 'Enter a temporary password.' },
-                { min: 12, message: 'Temporary password must be at least 12 characters.' },
+                { required: true, message: t('Enter a temporary password.') },
+                { min: 12, message: t('Temporary password must be at least 12 characters.') },
               ]}
               extra="At least 12 characters; changed on first login."
             >
               <Input.Password autoComplete="new-password" />
             </Form.Item>
-            <Form.Item name="role" label="Role">
+            <Form.Item name="role" label={t('Role')}>
               <select className="h-11 w-full rounded-md border border-line bg-canvas px-2.5 text-[16px] text-ink outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:ring-2 focus:ring-accent/25 sm:h-[38px] sm:text-[12px]">
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
+                <option value="member">{t('Member')}</option>
+                <option value="admin">{t('Admin')}</option>
               </select>
             </Form.Item>
           </div>
           <div>
             <Button type="primary" htmlType="submit" loading={busy}>
-              {busy ? 'Creating…' : 'Create user'}
+              {busy ? t('Creating…') : t('Create user')}
             </Button>
           </div>
         </Form>
@@ -199,14 +201,14 @@ export function UsersPage() {
               label={`New temporary password for ${resetFor.username}`}
               className="min-w-64 flex-1"
               rules={[
-                { required: true, message: 'Enter a temporary password.' },
-                { min: 12, message: 'Temporary password must be at least 12 characters.' },
+                { required: true, message: t('Enter a temporary password.') },
+                { min: 12, message: t('Temporary password must be at least 12 characters.') },
               ]}
               extra="At least 12 characters; the user must change it on next login."
             >
               <Input.Password autoComplete="new-password" />
             </Form.Item>
-            <Button type="primary" htmlType="submit" loading={busy}>Reset password</Button>
+            <Button type="primary" htmlType="submit" loading={busy}>{t('Reset password')}</Button>
             <Button htmlType="button" onClick={() => { setResetFor(null); resetForm.resetFields() }}>
               Cancel
             </Button>
@@ -221,18 +223,18 @@ export function UsersPage() {
         <table className="w-full min-w-[720px] border-collapse text-left text-sm">
           <thead className="border-b border-line text-xs uppercase tracking-wide text-muted">
             <tr>
-              <th className="px-4 py-3 font-medium">User</th>
-              <th className="px-4 py-3 font-medium">Role</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium">Last login</th>
-              <th className="px-4 py-3 font-medium text-right">Actions</th>
+              <th className="px-4 py-3 font-medium">{t('User')}</th>
+              <th className="px-4 py-3 font-medium">{t('Role')}</th>
+              <th className="px-4 py-3 font-medium">{t('Status')}</th>
+              <th className="px-4 py-3 font-medium">{t('Last login')}</th>
+              <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td className="px-4 py-6 text-muted" colSpan={5}>Loading…</td></tr>
+              <tr><td className="px-4 py-6 text-muted" colSpan={5}>{t('Loading…')}</td></tr>
             ) : users.length === 0 ? (
-              <tr><td className="px-4 py-6 text-muted" colSpan={5}>No users yet.</td></tr>
+              <tr><td className="px-4 py-6 text-muted" colSpan={5}>{t('No users yet.')}</td></tr>
             ) : users.map((user) => (
               <tr key={user.id} className="border-b border-line/70 last:border-0">
                 <td className="px-4 py-3">
@@ -249,23 +251,23 @@ export function UsersPage() {
                 <td className="px-4 py-3">
                   <select
                     className="h-9 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-                    value={user.role}
+                    value={user.role === 'admin' ? t('Admin') : t('Member')}
                     disabled={user.id === currentUser?.id}
                     onChange={(event) => void onPatch(user, { role: event.target.value as Role })}
                   >
-                    <option value="member">Member</option>
-                    <option value="admin">Admin</option>
+                    <option value="member">{t('Member')}</option>
+                    <option value="admin">{t('Admin')}</option>
                   </select>
                 </td>
                 <td className="px-4 py-3">
                   <select
                     className="h-9 rounded-md border border-line bg-panel px-2 text-sm text-ink"
-                    value={user.status}
+                    value={user.status === 'active' ? t('Active') : t('Disabled')}
                     disabled={user.id === currentUser?.id}
                     onChange={(event) => void onPatch(user, { status: event.target.value as UserStatus })}
                   >
-                    <option value="active">Active</option>
-                    <option value="disabled">Disabled</option>
+                    <option value="active">{t('Active')}</option>
+                    <option value="disabled">{t('Disabled')}</option>
                   </select>
                 </td>
                 <td className="px-4 py-3 text-muted">

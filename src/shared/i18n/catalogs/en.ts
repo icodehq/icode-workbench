@@ -493,6 +493,7 @@ export const en = {
   'newSession.startWithoutPrompts': "Start without prompts",
   'newSession.startWithoutPromptsHint': "Lets the agent run commands, edit files, and load project-local agent files without asking.",
   'newSession.startWithoutPromptsWarning': "Only use this with code you trust.",
+  'newSession.claudeAlwaysBypasses': "Claude Code always starts with bypass permissions.",
   'newSession.diagnostics': "Diagnostics",
   'newSession.diagPath': "path: {path}",
   'newSession.notResolved': "not resolved",

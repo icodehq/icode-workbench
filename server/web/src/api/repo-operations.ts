@@ -1,5 +1,7 @@
+import { apiPath } from './base'
+
 export function repoOperationSocketPath(hostId: string, ticket: string): string {
-  return `/v1/hosts/${encodeURIComponent(hostId)}/repo-operations/ws?ticket=${encodeURIComponent(ticket)}`
+  return apiPath(`/v1/hosts/${encodeURIComponent(hostId)}/repo-operations/ws?ticket=${encodeURIComponent(ticket)}`)
 }
 
 export function repoOperationSocketURL(origin: string, path: string): string {

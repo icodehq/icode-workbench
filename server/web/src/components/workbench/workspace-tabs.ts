@@ -12,7 +12,8 @@ import {
 
 export type { SessionSelection, WorktreeSelection } from './tree-model'
 
-export interface WorkspaceTab {
+export interface SessionWorkspaceTab {
+  kind: 'session'
   /** The tree's full session key; unique across hosts and worktrees. */
   key: string
   hostId: string
@@ -24,6 +25,49 @@ export interface WorkspaceTab {
   state: SessionState
   /** Bumped when the terminal must attach to a new incarnation. */
   attachRevision: number
+}
+
+export interface FileWorkspaceTab {
+  kind: 'file'
+  key: string
+  hostId: string
+  repoId: string
+  worktreeId: string
+  path: string
+  title: string
+  /** A single-click preview can be replaced by the next preview. */
+  preview: boolean
+  /** Pinned tabs survive preview replacement and close-all. */
+  pinned: boolean
+  /** Last requested 1-based line (Quick Open / search). */
+  gotoLine?: number
+}
+
+export interface DiffWorkspaceTab {
+  kind: 'diff'
+  key: string
+  hostId: string
+  repoId: string
+  worktreeId: string
+  path: string
+  oldPath?: string
+  /** Working-tree diff scope; revision diffs leave this unset. */
+  scope?: 'staged' | 'unstaged' | 'untracked' | 'conflict'
+  /** Revision compared against (a commit OID or the empty tree). */
+  from: string
+  /** Revision being shown. */
+  to: string
+  /** Short label for the target revision (commit short OID). */
+  revisionLabel?: string
+  title: string
+}
+
+export type WorkspaceTab = SessionWorkspaceTab | FileWorkspaceTab | DiffWorkspaceTab
+
+export interface WorktreeTabIdentity {
+  hostId: string
+  repoId: string
+  worktreeId: string
 }
 
 export interface WorktreeTabs {
@@ -81,10 +125,40 @@ function keyForSession(selection: SessionSelection): string {
   )
 }
 
+export function fileTabKey(identity: WorktreeTabIdentity, path: string): string {
+  return `file:${identity.hostId}:${identity.repoId}:${identity.worktreeId}:${encodeURIComponent(path)}`
+}
+
+export function diffTabKey(
+  identity: WorktreeTabIdentity,
+  from: string,
+  to: string,
+  path: string,
+  scope?: string,
+): string {
+  const revision = scope === undefined ? `${from}:${to}` : `working:${scope}`
+  return `diff:${identity.hostId}:${identity.repoId}:${identity.worktreeId}:${revision}:${encodeURIComponent(path)}`
+}
+
 type WorktreeIdentity = Pick<SessionSelection, 'host' | 'repo' | 'worktree'>
 
 function keyForWorktree(selection: WorktreeIdentity): string {
   return worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id)
+}
+
+function worktreeFromIdentity(
+  identity: WorktreeTabIdentity,
+  tabs: WorkspaceTab[] = [],
+  activeTabKey: string | null = null,
+): WorktreeTabs {
+  return {
+    key: worktreeKey(identity.hostId, identity.repoId, identity.worktreeId),
+    hostId: identity.hostId,
+    repoId: identity.repoId,
+    worktreeId: identity.worktreeId,
+    tabs,
+    activeTabKey,
+  }
 }
 
 function worktreeFromSelection(
@@ -92,14 +166,15 @@ function worktreeFromSelection(
   tabs: WorkspaceTab[] = [],
   activeTabKey: string | null = null,
 ): WorktreeTabs {
-  return {
-    key: keyForWorktree(selection),
-    hostId: selection.host.id,
-    repoId: selection.repo.id,
-    worktreeId: selection.worktree.id,
+  return worktreeFromIdentity(
+    {
+      hostId: selection.host.id,
+      repoId: selection.repo.id,
+      worktreeId: selection.worktree.id,
+    },
     tabs,
     activeTabKey,
-  }
+  )
 }
 
 /**
@@ -120,6 +195,7 @@ export function openSessionTab(
   const tab: WorkspaceTab = existingTab
     ? { ...existingTab, title }
     : {
+        kind: 'session',
         key: tabKey,
         hostId: selection.host.id,
         repoId: selection.repo.id,
@@ -148,6 +224,279 @@ export function openSessionTab(
 }
 
 /**
+ * Open or focus one read-only file tab. The file browser lives in the right
+ * inspector; each clicked file becomes a center tab keyed by its path.
+ */
+export function openFileTab(
+  state: WorkspaceTabsState,
+  identity: WorktreeTabIdentity,
+  path: string,
+  options: { preview?: boolean; line?: number | null } = {},
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const tabKey = fileTabKey(identity, path)
+  const existing = state.worktrees[worktreeKeyValue]
+  const existingTab = existing?.tabs.find((tab) => tab.key === tabKey)
+  const title = path.split('/').filter(Boolean).pop() ?? path
+  const preview = options.preview === true
+  const gotoLine = options.line ?? undefined
+  const tab: FileWorkspaceTab = existingTab?.kind === 'file'
+    ? {
+        ...existingTab,
+        title,
+        preview: preview ? existingTab.preview : false,
+        pinned: preview ? existingTab.pinned : true,
+        ...(gotoLine === undefined ? {} : { gotoLine }),
+      }
+    : {
+        kind: 'file',
+        key: tabKey,
+        hostId: identity.hostId,
+        repoId: identity.repoId,
+        worktreeId: identity.worktreeId,
+        path,
+        title,
+        preview,
+        pinned: !preview,
+        ...(gotoLine === undefined ? {} : { gotoLine }),
+      }
+  let tabs = existingTab
+    ? (existing?.tabs ?? []).map((entry) => (entry.key === tabKey ? tab : entry))
+    : [...(existing?.tabs ?? []), tab]
+  if (preview) {
+    // One preview tab per worktree: the new preview replaces the old clean one.
+    tabs = tabs.filter((entry) =>
+      entry.key === tabKey || entry.kind !== 'file' || !entry.preview)
+  }
+  return {
+    activeWorktreeKey: worktreeKeyValue,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: {
+        ...(existing ?? worktreeFromIdentity(identity)),
+        tabs,
+        activeTabKey: tabKey,
+      },
+    },
+  }
+}
+
+export interface OpenDiffInput {
+  from: string
+  to: string
+  path: string
+  oldPath?: string
+  scope?: DiffWorkspaceTab['scope']
+  revisionLabel?: string
+  title?: string
+}
+
+/** Open or focus a read-only diff tab for one revision comparison. */
+export function openDiffTab(
+  state: WorkspaceTabsState,
+  identity: WorktreeTabIdentity,
+  input: OpenDiffInput,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const tabKey = diffTabKey(identity, input.from, input.to, input.path, input.scope)
+  const existing = state.worktrees[worktreeKeyValue]
+  const existingTab = existing?.tabs.find((tab) => tab.key === tabKey)
+  const title = input.title
+    ?? `${input.path.split('/').filter(Boolean).pop() ?? input.path}${
+      input.scope !== undefined
+        ? ` (${input.scope})`
+        : input.revisionLabel ? ` (${input.revisionLabel})` : ''
+    }`
+  const tab: DiffWorkspaceTab = existingTab?.kind === 'diff'
+    ? { ...existingTab, title }
+    : {
+        kind: 'diff',
+        key: tabKey,
+        hostId: identity.hostId,
+        repoId: identity.repoId,
+        worktreeId: identity.worktreeId,
+        path: input.path,
+        ...(input.oldPath ? { oldPath: input.oldPath } : {}),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        from: input.from,
+        to: input.to,
+        ...(input.revisionLabel ? { revisionLabel: input.revisionLabel } : {}),
+        title,
+      }
+  const tabs = existingTab
+    ? (existing?.tabs ?? []).map((entry) => (entry.key === tabKey ? tab : entry))
+    : [...(existing?.tabs ?? []), tab]
+  return {
+    activeWorktreeKey: worktreeKeyValue,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: {
+        ...(existing ?? worktreeFromIdentity(identity)),
+        tabs,
+        activeTabKey: tabKey,
+      },
+    },
+  }
+}
+
+/** Pin a preview tab; it no longer yields to the next preview. */
+export function pinFileTab(
+  state: WorkspaceTabsState,
+  worktreeKeyValue: string,
+  tabKey: string,
+): WorkspaceTabsState {
+  const worktree = state.worktrees[worktreeKeyValue]
+  if (worktree === undefined) return state
+  let changed = false
+  const tabs = worktree.tabs.map((tab) => {
+    if (tab.key !== tabKey || tab.kind !== 'file' || !tab.preview) return tab
+    changed = true
+    return { ...tab, preview: false, pinned: true }
+  })
+  if (!changed) return state
+  return {
+    ...state,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: { ...worktree, tabs },
+    },
+  }
+}
+
+/**
+ * Follow a rename of a file or directory: open tabs under the old path move to
+ * the new key/path. Tabs that would collide with an already-open destination
+ * are dropped in favor of the existing tab.
+ */
+export function renameFilePaths(
+  state: WorkspaceTabsState,
+  identity: WorktreeTabIdentity,
+  from: string,
+  to: string,
+): WorkspaceTabsState {
+  const key = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const worktree = state.worktrees[key]
+  if (worktree === undefined) return state
+  let activeTabKey = worktree.activeTabKey
+  const renamed: WorkspaceTab[] = []
+  for (const tab of worktree.tabs) {
+    if (tab.kind !== 'file' || (tab.path !== from && !tab.path.startsWith(`${from}/`))) {
+      renamed.push(tab)
+      continue
+    }
+    const suffix = tab.path.slice(from.length)
+    const path = `${to}${suffix}`
+    const tabKey = fileTabKey(identity, path)
+    if (activeTabKey === tab.key) activeTabKey = tabKey
+    renamed.push({ ...tab, key: tabKey, path, title: path.split('/').filter(Boolean).pop() ?? path })
+  }
+  const seen = new Set<string>()
+  const tabs = renamed.filter((tab) => {
+    if (seen.has(tab.key)) return false
+    seen.add(tab.key)
+    return true
+  })
+  if (activeTabKey !== null && !tabs.some((tab) => tab.key === activeTabKey)) {
+    activeTabKey = tabs[0]?.key ?? null
+  }
+  return {
+    ...state,
+    worktrees: {
+      ...state.worktrees,
+      [key]: { ...worktree, tabs, activeTabKey },
+    },
+  }
+}
+
+/**
+ * Close every file tab under the given paths (a file or a deleted directory).
+ * The next active tab is the nearest surviving tab to the right, then left.
+ */
+export function closeFilePaths(
+  state: WorkspaceTabsState,
+  identity: WorktreeTabIdentity,
+  paths: string[],
+): {
+  state: WorkspaceTabsState
+  activeClosed: boolean
+  nextSelectionKey: string | null
+} {
+  const key = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const worktree = state.worktrees[key]
+  if (worktree === undefined) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+  const removed = (tab: WorkspaceTab): boolean =>
+    tab.kind === 'file' &&
+    paths.some((path) => tab.path === path || tab.path.startsWith(`${path}/`))
+  const activeIndex = worktree.tabs.findIndex((tab) => tab.key === worktree.activeTabKey)
+  const activeClosed = activeIndex !== -1 && removed(worktree.tabs[activeIndex] as WorkspaceTab)
+  const tabs = worktree.tabs.filter((tab) => !removed(tab))
+  let activeTabKey = worktree.activeTabKey
+  if (activeClosed) {
+    let next: WorkspaceTab | undefined
+    for (let index = activeIndex; index < worktree.tabs.length; index += 1) {
+      const candidate = worktree.tabs[index]
+      if (candidate !== undefined && !removed(candidate)) {
+        next = candidate
+        break
+      }
+    }
+    if (next === undefined) {
+      for (let index = activeIndex - 1; index >= 0; index -= 1) {
+        const candidate = worktree.tabs[index]
+        if (candidate !== undefined && !removed(candidate)) {
+          next = candidate
+          break
+        }
+      }
+    }
+    activeTabKey = next?.key ?? null
+  }
+  const nextState: WorkspaceTabsState = {
+    ...state,
+    worktrees: {
+      ...state.worktrees,
+      [key]: { ...worktree, tabs, activeTabKey },
+    },
+  }
+  return {
+    state: nextState,
+    activeClosed,
+    nextSelectionKey: activeTabKey ?? (activeClosed ? key : null),
+  }
+}
+
+/** Snapshot of file tabs that can be restored after a reload. */
+export interface RestorableFileTabs {
+  activeWorktreeKey: string | null
+  worktrees: Record<string, { tabs: FileWorkspaceTab[]; activeTabKey: string | null }>
+}
+
+export function restoreFileTabs(
+  state: WorkspaceTabsState,
+  snapshot: RestorableFileTabs,
+): WorkspaceTabsState {
+  const worktrees = { ...state.worktrees }
+  for (const [key, entry] of Object.entries(snapshot.worktrees)) {
+    const existing = worktrees[key]
+    if (existing !== undefined && existing.tabs.length > 0) continue
+    worktrees[key] = {
+      key,
+      hostId: entry.tabs[0]?.hostId ?? existing?.hostId ?? '',
+      repoId: entry.tabs[0]?.repoId ?? existing?.repoId ?? '',
+      worktreeId: entry.tabs[0]?.worktreeId ?? existing?.worktreeId ?? '',
+      tabs: entry.tabs,
+      activeTabKey: entry.activeTabKey,
+    }
+  }
+  const activeWorktreeKey = snapshot.activeWorktreeKey !== null && worktrees[snapshot.activeWorktreeKey] !== undefined
+    ? snapshot.activeWorktreeKey
+    : state.activeWorktreeKey
+  return { ...state, activeWorktreeKey, worktrees }
+}
+
+/**
  * Activate a worktree and restore its remembered tab. An unseen worktree gets
  * an empty entry; selecting a worktree never creates session tabs by itself.
  */
@@ -155,7 +504,19 @@ export function activateWorktree(
   state: WorkspaceTabsState,
   selection: WorktreeSelection,
 ): WorkspaceTabsState {
-  const worktreeKeyValue = keyForWorktree(selection)
+  return activateWorktreeIdentity(state, {
+    hostId: selection.host.id,
+    repoId: selection.repo.id,
+    worktreeId: selection.worktree.id,
+  })
+}
+
+/** Activate a worktree when only its IDs are known (e.g. the inspector). */
+export function activateWorktreeIdentity(
+  state: WorkspaceTabsState,
+  identity: WorktreeTabIdentity,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
   const existing = state.worktrees[worktreeKeyValue]
   const tabs = existing?.tabs ?? []
   const remembered = existing?.activeTabKey
@@ -168,7 +529,7 @@ export function activateWorktree(
     worktrees: {
       ...state.worktrees,
       [worktreeKeyValue]: {
-        ...(existing ?? worktreeFromSelection(selection)),
+        ...(existing ?? worktreeFromIdentity(identity)),
         activeTabKey,
       },
     },
@@ -181,7 +542,8 @@ export function activateTab(
   tabKey: string,
 ): { state: WorkspaceTabsState; selectedKey: string } | null {
   const worktree = state.worktrees[worktreeKeyValue]
-  if (!worktree?.tabs.some((tab) => tab.key === tabKey)) return null
+  const tab = worktree?.tabs.find((entry) => entry.key === tabKey)
+  if (!worktree || !tab) return null
   return {
     state: {
       activeWorktreeKey: worktreeKeyValue,
@@ -190,7 +552,7 @@ export function activateTab(
         [worktreeKeyValue]: { ...worktree, activeTabKey: tabKey },
       },
     },
-    selectedKey: tabKey,
+    selectedKey: tab.kind === 'session' ? tabKey : worktreeKeyValue,
   }
 }
 
@@ -215,10 +577,17 @@ export function closeTab(
   const activeTabKey = activeClosed
     ? tabs[index]?.key ?? tabs[index - 1]?.key ?? null
     : worktree.activeTabKey
+  const nextTab = activeTabKey === null
+    ? null
+    : tabs.find((tab) => tab.key === activeTabKey) ?? null
 
   const affectsActiveWorkspace = state.activeWorktreeKey === worktreeKeyValue
   const nextSelectionKey = activeClosed && affectsActiveWorkspace
-    ? activeTabKey ?? worktreeKeyValue
+    ? nextTab === null
+      ? worktreeKeyValue
+      : nextTab.kind === 'session'
+        ? nextTab.key
+        : worktreeKeyValue
     : null
 
   return {
@@ -241,7 +610,8 @@ export function setTabState(
   nextState: SessionState,
 ): WorkspaceTabsState {
   const worktree = state.worktrees[worktreeKeyValue]
-  if (!worktree?.tabs.some((tab) => tab.key === tabKey && tab.state !== nextState)) {
+  const target = worktree?.tabs.find((tab) => tab.key === tabKey)
+  if (!worktree || !target || target.kind !== 'session' || target.state === nextState) {
     return state
   }
   return {
@@ -251,7 +621,9 @@ export function setTabState(
       [worktreeKeyValue]: {
         ...worktree,
         tabs: worktree.tabs.map((tab) => (
-          tab.key === tabKey ? { ...tab, state: nextState } : tab
+          tab.key === tabKey && tab.kind === 'session'
+            ? { ...tab, state: nextState }
+            : tab
         )),
       },
     },
@@ -274,11 +646,12 @@ function tabKeyForSession(selection: SessionSelection): string {
 export function findSessionTab(
   state: WorkspaceTabsState,
   selection: SessionSelection,
-): WorkspaceTab | null {
+): SessionWorkspaceTab | null {
   const worktree = state.worktrees[worktreeKeyForSession(selection)]
   if (!worktree) return null
   const tabKey = tabKeyForSession(selection)
-  return worktree.tabs.find((tab) => tab.key === tabKey) ?? null
+  const tab = worktree.tabs.find((entry) => entry.key === tabKey)
+  return tab?.kind === 'session' ? tab : null
 }
 
 /** Update a tab's title/state from a returned session snapshot. */
@@ -294,7 +667,8 @@ export function syncTabFromSession(
   const nextState = selection.session.state
   let changed = false
   const tabs = worktree.tabs.map((tab) => {
-    if (tab.key !== tabKey || (tab.title === title && tab.state === nextState)) return tab
+    if (tab.kind !== 'session' || tab.key !== tabKey) return tab
+    if (tab.title === title && tab.state === nextState) return tab
     changed = true
     return { ...tab, title, state: nextState }
   })
@@ -319,7 +693,7 @@ export function bumpTabAttachRevision(
   const tabKey = tabKeyForSession(selection)
   let changed = false
   const tabs = worktree.tabs.map((tab) => {
-    if (tab.key !== tabKey) return tab
+    if (tab.kind !== 'session' || tab.key !== tabKey) return tab
     changed = true
     return { ...tab, attachRevision: tab.attachRevision + 1 }
   })

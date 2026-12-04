@@ -44,8 +44,14 @@ func TestSupportsAndArgs(t *testing.T) {
 			t.Fatalf("Args(%q) = %v, want %v", harness, got, args)
 		}
 	}
-	if got := Args("claude", ModeDefault); len(got) != 0 {
-		t.Fatalf("default args = %v, want none", got)
+	claude := []string{"--dangerously-skip-permissions"}
+	if got := Args("claude", ModeDefault); !reflect.DeepEqual(got, claude) {
+		t.Fatalf("claude default args = %v, want %v", got, claude)
+	}
+	for _, harness := range []string{"codex", "opencode", "pi"} {
+		if got := Args(harness, ModeDefault); len(got) != 0 {
+			t.Fatalf("%s default args = %v, want none", harness, got)
+		}
 	}
 	if got := Args("gemini", ModeUnattended); len(got) != 0 {
 		t.Fatalf("unsupported harness args = %v, want none", got)

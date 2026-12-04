@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { ApiError } from '../api/client'
+import { useT } from '../i18n'
 import {
   createProvider,
   deleteProvider,
@@ -77,6 +78,7 @@ function initialPreferences(): Record<string, string> {
 }
 
 export function ProvidersPage() {
+  const t = useT()
   const formId = useId()
   const [providers, setProviders] = useState<Provider[]>([])
   const [preferences, setPreferences] = useState<Record<string, string>>(initialPreferences)
@@ -96,7 +98,7 @@ export function ProvidersPage() {
         if (!cancelled) setProviders(result.providers)
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(errorText(cause, 'Unable to load providers.'))
+        if (!cancelled) setError(errorText(cause, t('Unable to load providers.')))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -160,7 +162,7 @@ export function ProvidersPage() {
     event.preventDefault()
     if (draft === null || saving) return
     if (!draftValid) {
-      setError('Enter a name, base URL, model, and API key.')
+      setError(t('Enter a name, base URL, model, and API key.'))
       return
     }
     const apiKey = draft.apiKey.trim()
@@ -199,7 +201,7 @@ export function ProvidersPage() {
         setMessage(`Updated ${result.provider.name}.`)
       }
     } catch (cause) {
-      setError(errorText(cause, 'The provider could not be saved.'))
+      setError(errorText(cause, t('The provider could not be saved.')))
     } finally {
       setSaving(false)
     }
@@ -213,10 +215,10 @@ export function ProvidersPage() {
     try {
       await deleteProvider(removing.id)
       setProviders((current) => current.filter((provider) => provider.id !== removing.id))
-      setMessage(`Removed ${removing.name}.`)
+      setMessage(t('Removed {name}.', { name: removing.name }))
       setRemoving(null)
     } catch (cause) {
-      setError(errorText(cause, 'The provider could not be removed.'))
+      setError(errorText(cause, t('The provider could not be removed.')))
     } finally {
       setRemovingBusy(false)
     }
@@ -225,8 +227,7 @@ export function ProvidersPage() {
   return (
     <section className="max-w-5xl space-y-6">
       <p className="max-w-2xl text-sm text-muted">
-        Providers give each agent its model endpoint and key. New sessions use the
-        provider marked for their agent; you can keep several and switch.
+        {t('Providers give each agent its model endpoint and key. New sessions use the provider marked for their agent; you can keep several and switch.')}
       </p>
 
       {error !== null && draft === null && removing === null ? (
@@ -255,13 +256,13 @@ export function ProvidersPage() {
                   <p className="text-[10.5px] text-muted">{harness.protocol}</p>
                 </div>
                 <Button size="small" type="text" onClick={() => openCreate(harness.id)}>
-                  Add provider
+                  {t('Add provider')}
                 </Button>
               </div>
 
               {matching.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-line bg-panel/40 px-4 py-3 text-[11px] text-muted">
-                  No provider yet. {harness.label} sessions cannot start until you add one.
+                  {t('No provider yet. {name} sessions cannot start until you add one.', { name: harness.label })}
                 </p>
               ) : (
                 <div className="grid gap-2.5 sm:grid-cols-2">
@@ -280,7 +281,7 @@ export function ProvidersPage() {
                               </h3>
                               {isDefault ? (
                                 <span className="shrink-0 rounded-full border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[9px] font-medium text-accent">
-                                  For new sessions
+                                  {t('For new sessions')}
                                 </span>
                               ) : null}
                             </div>
@@ -292,7 +293,7 @@ export function ProvidersPage() {
                             </p>
                           </div>
                           <span className="shrink-0 rounded border border-line px-1.5 py-0.5 text-[9px] text-muted">
-                            {provider.hasKey ? 'Key set' : 'No key'}
+                            {provider.hasKey ? t('Key set') : t('No key')}
                           </span>
                         </div>
                         <p
@@ -303,7 +304,7 @@ export function ProvidersPage() {
                         </p>
                         {harness.id === 'claude' ? (
                           <p className="mt-0.5 text-[10px] text-muted">
-                            {provider.authStyle === 'api_key' ? 'API key header' : 'Bearer token'}
+                            {provider.authStyle === 'api_key' ? t('API key header') : t('Bearer token')}
                           </p>
                         ) : null}
                         <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-line pt-2">
@@ -313,11 +314,11 @@ export function ProvidersPage() {
                               type="text"
                               onClick={() => chooseDefault(harness.id, provider.id)}
                             >
-                              Use for new sessions
+                              {t('Use for new sessions')}
                             </Button>
                           ) : null}
                           <Button size="small" type="text" onClick={() => openEdit(provider)}>
-                            Edit
+                            {t('Edit')}
                           </Button>
                           <Button
                             size="small"
@@ -329,7 +330,7 @@ export function ProvidersPage() {
                               setRemoving(provider)
                             }}
                           >
-                            Remove
+                            {t('Remove')}
                           </Button>
                         </div>
                       </article>
@@ -347,21 +348,21 @@ export function ProvidersPage() {
           open
           title={
             draft.mode === 'create'
-              ? `Add ${PROVIDER_HARNESSES.find((entry) => entry.id === draft.harness)?.label ?? draft.harness} provider`
-              : `Edit ${draft.name}`
+              ? t('Add {name} provider', { name: PROVIDER_HARNESSES.find((entry) => entry.id === draft.harness)?.label ?? draft.harness })
+              : t('Edit {name}', { name: draft.name })
           }
-          description="Keys are stored encrypted by icode-api and are never returned to this page."
+          description={t('Keys are stored encrypted by icode-api and are never returned to this page.')}
           onClose={closeDraft}
           footer={(
             <>
-              <Button type="text" onClick={closeDraft} disabled={saving}>Cancel</Button>
+              <Button type="text" onClick={closeDraft} disabled={saving}>{t('Cancel')}</Button>
               <Button
                 htmlType="submit"
                 form={formId}
                 loading={saving}
                 disabled={!draftValid || saving}
               >
-                {draft.mode === 'create' ? 'Add provider' : 'Save changes'}
+                {draft.mode === 'create' ? t('Add provider') : t('Save changes')}
               </Button>
             </>
           )}
@@ -369,7 +370,7 @@ export function ProvidersPage() {
           <form id={formId} className="space-y-3" onSubmit={(event) => void save(event)}>
             {draft.mode === 'create' ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Agent" required>
+                <Field label={t('Agent')} required>
                   <Select
                     size="small"
                     value={draft.harness}
@@ -385,14 +386,14 @@ export function ProvidersPage() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Start from" hint="Fills the fields; everything stays editable.">
+                <Field label={t('Start from')} hint={t('Fills the fields; everything stays editable.')}>
                   <Select
                     size="small"
                     value={draft.presetId}
                     onChange={(event) => choosePreset(event.target.value)}
                     disabled={saving}
                   >
-                    <option value="">Custom</option>
+                    <option value="">{t('Custom')}</option>
                     {presetsFor(draft.harness).map((preset) => (
                       <option key={preset.id} value={preset.id}>{preset.name}</option>
                     ))}
@@ -402,7 +403,7 @@ export function ProvidersPage() {
             ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Name" required>
+              <Field label={t('Name')} required>
                 <Input
                   size="small"
                   value={draft.name}
@@ -412,7 +413,7 @@ export function ProvidersPage() {
                   disabled={saving}
                 />
               </Field>
-              <Field label="Model" required>
+              <Field label={t('Model')} required>
                 <Input
                   size="small"
                   value={draft.model}
@@ -426,9 +427,9 @@ export function ProvidersPage() {
             </div>
 
             <Field
-              label="Base URL"
+              label={t('Base URL')}
               required
-              hint="An http(s) URL with no query or fragment."
+              hint={t('An http(s) URL with no query or fragment.')}
             >
               <Input
                 size="small"
@@ -443,11 +444,11 @@ export function ProvidersPage() {
 
             {draft.harness === 'claude' ? (
               <Field
-                label="Auth style"
+                label={t('Auth style')}
                 hint={
                   draft.authStyle === 'api_key'
-                    ? 'Sends the key as x-api-key. Use for the Anthropic API.'
-                    : 'Sends the key as a bearer token. Use for Anthropic-compatible relays.'
+                    ? t('Sends the key as x-api-key. Use for the Anthropic API.')
+                    : t('Sends the key as a bearer token. Use for Anthropic-compatible relays.')
                 }
               >
                 <Select
@@ -456,25 +457,25 @@ export function ProvidersPage() {
                   onChange={(event) => updateDraft({ authStyle: event.target.value })}
                   disabled={saving}
                 >
-                  <option value="auth_token">Bearer token</option>
-                  <option value="api_key">API key header</option>
+                  <option value="auth_token">{t('Bearer token')}</option>
+                  <option value="api_key">{t('API key header')}</option>
                 </Select>
               </Field>
             ) : null}
 
             <Field
-              label="API key"
+              label={t('API key')}
               required={draft.mode === 'create'}
               hint={
                 draft.mode === 'edit'
-                  ? 'Leave blank to keep the current key.'
-                  : 'Stored encrypted and never shown again.'
+                  ? t('Leave blank to keep the current key.')
+                  : t('Stored encrypted and never shown again.')
               }
             >
               <Input.Password
                 value={draft.apiKey}
                 onChange={(event) => updateDraft({ apiKey: event.target.value })}
-                placeholder={draft.mode === 'edit' ? 'Unchanged' : 'sk-…'}
+                placeholder={draft.mode === 'edit' ? t('Unchanged') : 'sk-…'}
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={4096}
@@ -490,7 +491,7 @@ export function ProvidersPage() {
       {removing !== null ? (
         <Dialog
           open
-          title="Remove provider"
+          title={t('Remove provider')}
           description={`${removing.name} · ${removing.model}`}
           onClose={() => {
             if (!removingBusy) {
@@ -508,17 +509,16 @@ export function ProvidersPage() {
                 }}
                 disabled={removingBusy}
               >
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button danger loading={removingBusy} onClick={() => void remove()}>
-                Remove provider
+                {t('Remove provider')}
               </Button>
             </>
           )}
         >
           <p className="text-[11.5px] leading-relaxed text-muted">
-            Sessions that use this provider cannot start until another provider is added
-            for its agent. Other providers are not affected.
+            {t('Sessions that use this provider cannot start until another provider is added for its agent. Other providers are not affected.')}
           </p>
           {error !== null ? <Alert type="error" showIcon message={error} /> : null}
         </Dialog>

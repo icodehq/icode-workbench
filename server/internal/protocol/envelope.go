@@ -21,7 +21,9 @@ const (
 	// MaxFrameBytes is the largest WebSocket message accepted or sent.
 	MaxFrameBytes = 8 << 20
 	// MaxControlBytes bounds method params/results other than terminal data.
-	MaxControlBytes = 1 << 20
+	// File reads and writes carry up to 2 MiB of UTF-8 text, which can grow
+	// under JSON escaping; 6 MiB stays below MaxFrameBytes.
+	MaxControlBytes = 6 << 20
 	// MaxTerminalInputBytes bounds decoded terminal input.
 	MaxTerminalInputBytes = 64 << 10
 	// MaxSnapshotBytes bounds a decoded terminal snapshot.
@@ -72,10 +74,12 @@ type RPCError struct {
 	Data    *ErrorData `json:"data,omitempty"`
 }
 
-// ErrorData carries the stable application error code.
+// ErrorData carries the stable application error code and optional structured
+// details (for example the current ETag of a file that changed on disk).
 type ErrorData struct {
-	Code      string `json:"code"`
-	Retryable bool   `json:"retryable,omitempty"`
+	Code      string          `json:"code"`
+	Retryable bool            `json:"retryable,omitempty"`
+	Details   json.RawMessage `json:"details,omitempty"`
 }
 
 func (e *RPCError) Error() string {
@@ -94,6 +98,19 @@ func Errorf(code, message string) *RPCError {
 		Code:    CodeApplication,
 		Message: message,
 		Data:    &ErrorData{Code: code},
+	}
+}
+
+// ErrorfWithDetails builds an application error carrying structured details.
+func ErrorfWithDetails(code, message string, details any) *RPCError {
+	data, err := json.Marshal(details)
+	if err != nil {
+		return Errorf(code, message)
+	}
+	return &RPCError{
+		Code:    CodeApplication,
+		Message: message,
+		Data:    &ErrorData{Code: code, Details: data},
 	}
 }
 
@@ -141,5 +158,6 @@ const (
 	StreamSessionRemoved  = "session.removed"
 	StreamSessionLagged   = "session.lagged"
 
-	StreamHostEvent = "host.event"
+	StreamHostEvent   = "host.event"
+	StreamFileChanged = "file.changed"
 )

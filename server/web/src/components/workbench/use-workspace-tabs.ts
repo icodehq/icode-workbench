@@ -8,24 +8,53 @@ import {
 import {
   activateTab as activateTabInState,
   activateWorktree as activateWorktreeInState,
+  activateWorktreeIdentity as activateWorktreeIdentityInState,
   centerActionForSelection,
   closeHostTabs as closeHostTabsInState,
+  closeFilePaths as closeFilePathsInState,
   closeRepoTabs as closeRepoTabsInState,
   closeSessionTab as closeSessionTabInState,
   closeTab as closeTabInState,
   closeWorktreeTabs as closeWorktreeTabsInState,
   createWorkspaceTabsState,
+  openDiffTab,
+  openFileTab,
   openSessionTab,
+  pinFileTab,
   relaunchSessionTab,
+  renameFilePaths as renameFilePathsInState,
+  restoreFileTabs as restoreFileTabsInState,
   setTabState as setTabStateInState,
   syncTabFromSession,
   type CloseTabResult,
+  type OpenDiffInput,
+  type RestorableFileTabs,
+  type WorktreeTabIdentity,
   type WorkspaceTabsState,
 } from './workspace-tabs'
 
 export interface WorkspaceTabsController {
   state: WorkspaceTabsState
   handleTreeSelection: (selection: WorkbenchSelection | null) => void
+  /** Activate a worktree by ID without creating a tab. */
+  activateWorktree: (identity: WorktreeTabIdentity) => void
+  /** Open or focus one file tab. */
+  openFile: (
+    identity: WorktreeTabIdentity,
+    path: string,
+    options?: { preview?: boolean; line?: number | null },
+  ) => void
+  /** Open or focus a read-only revision diff tab. */
+  openDiff: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
+  /** Pin a preview tab so the next preview does not replace it. */
+  pinTab: (worktreeKey: string, tabKey: string) => void
+  /** Move open file tabs after a rename/move in the tree. */
+  renameFile: (identity: WorktreeTabIdentity, from: string, to: string) => void
+  /** Close open file tabs under deleted paths. */
+  closeFilesUnder: (
+    identity: WorktreeTabIdentity,
+    paths: string[],
+  ) => { activeClosed: boolean; nextSelectionKey: string | null }
   activateTab: (worktreeKey: string, tabKey: string) => string | null
   closeTab: (
     worktreeKey: string,
@@ -52,6 +81,8 @@ export interface WorkspaceTabsController {
   removeRepo: (hostId: string, repoId: string) => Omit<CloseTabResult, 'state'>
   /** Close all tabs for a revoked host. */
   removeHost: (hostId: string) => Omit<CloseTabResult, 'state'>
+  /** Restore file tabs from hot-exit storage. */
+  restoreFileTabs: (snapshot: RestorableFileTabs) => void
 }
 
 /**
@@ -71,6 +102,43 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     }
     setState((current) => activateWorktreeInState(current, action.selection))
   }, [])
+
+  const activateWorktreeByIdentity = useCallback((identity: WorktreeTabIdentity): void => {
+    setState((current) => activateWorktreeIdentityInState(current, identity))
+  }, [])
+
+  const openFile = useCallback((
+    identity: WorktreeTabIdentity,
+    path: string,
+    options?: { preview?: boolean; line?: number | null },
+  ): void => {
+    setState((current) => openFileTab(current, identity, path, options))
+  }, [])
+
+  const pinTab = useCallback((worktreeKey: string, tabKey: string): void => {
+    setState((current) => pinFileTab(current, worktreeKey, tabKey))
+  }, [])
+
+  const openDiff = useCallback((identity: WorktreeTabIdentity, input: OpenDiffInput): void => {
+    setState((current) => openDiffTab(current, identity, input))
+  }, [])
+
+  const renameFile = useCallback((
+    identity: WorktreeTabIdentity,
+    from: string,
+    to: string,
+  ): void => {
+    setState((current) => renameFilePathsInState(current, identity, from, to))
+  }, [])
+
+  const closeFilesUnder = useCallback((
+    identity: WorktreeTabIdentity,
+    paths: string[],
+  ): { activeClosed: boolean; nextSelectionKey: string | null } => {
+    const result = closeFilePathsInState(state, identity, paths)
+    setState(result.state)
+    return { activeClosed: result.activeClosed, nextSelectionKey: result.nextSelectionKey }
+  }, [state])
 
   const activateTab = useCallback((worktreeKey: string, tabKey: string): string | null => {
     const result = activateTabInState(state, worktreeKey, tabKey)
@@ -160,9 +228,19 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     }
   }, [state])
 
+  const restoreFileTabs = useCallback((snapshot: RestorableFileTabs): void => {
+    setState((current) => restoreFileTabsInState(current, snapshot))
+  }, [])
+
   return {
     state,
     handleTreeSelection,
+    activateWorktree: activateWorktreeByIdentity,
+    openFile,
+    openDiff,
+    pinTab,
+    renameFile,
+    closeFilesUnder,
     activateTab,
     closeTab,
     setTabState,
@@ -172,5 +250,6 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     removeWorktree,
     removeRepo,
     removeHost,
+    restoreFileTabs,
   }
 }

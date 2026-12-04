@@ -21,7 +21,7 @@ type clientEventFrame struct {
 
 func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	hostID := r.PathValue("hostId")
-	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "events", hostID, "") {
+	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "events", hostID, "", "") {
 		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "invalid or expired ticket")
 		return
 	}
@@ -90,7 +90,7 @@ type terminalClientMessage struct {
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	hostID := r.PathValue("hostId")
 	sessionID := r.PathValue("sessionId")
-	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "terminal", hostID, sessionID) {
+	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "terminal", hostID, sessionID, "") {
 		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "invalid or expired ticket")
 		return
 	}

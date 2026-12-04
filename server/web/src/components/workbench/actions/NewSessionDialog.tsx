@@ -22,6 +22,7 @@ import {
   Select,
 } from '../../ui'
 import type { SessionSelection } from '../tree-model'
+import { useT } from '../../../i18n'
 
 const START_WITHOUT_PROMPTS_HARNESSES = new Set([
   'claude',
@@ -64,7 +65,8 @@ export function NewSessionDialog({
   isAdmin,
   onClose,
   onCreated,
-}: NewSessionDialogProps) {
+}: NewSessionDialogProps) {  const t = useT()
+
   const formId = useId()
   const [harnesses, setHarnesses] = useState<Harness[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
@@ -100,7 +102,7 @@ export function NewSessionDialog({
         }
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(errorText(cause, 'Unable to load agents for this host.'))
+        if (!cancelled) setError(errorText(cause, t('Unable to load agents for this host.')))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -113,7 +115,10 @@ export function NewSessionDialog({
   const matchingProviders = providers.filter((entry) => entry.harness === harness)
   const activeHarness = harnesses.find((entry) => entry.id === harness)
   const canStartWithoutPrompts =
-    isAdmin && START_WITHOUT_PROMPTS_HARNESSES.has(harness)
+    isAdmin &&
+    harness !== 'claude' &&
+    START_WITHOUT_PROMPTS_HARNESSES.has(harness)
+  const alwaysBypassesPermissions = harness === 'claude'
   const canSubmit = harness.length > 0 && providerId.length > 0 && !loading && !saving
 
   function reset(): void {
@@ -161,7 +166,7 @@ export function NewSessionDialog({
       onCreated(selection, result.warnings)
       onClose()
     } catch (cause) {
-      setError(errorText(cause, 'The session could not be created.'))
+      setError(errorText(cause, t('The session could not be created.')))
     } finally {
       setSaving(false)
     }
@@ -170,42 +175,42 @@ export function NewSessionDialog({
   return (
     <Dialog
       open={open}
-      title="New session"
+      title={t('New session')}
       description={`${worktree.branch || worktree.path} · ${repo.name || repo.path}`}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
+          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
           <Button
             htmlType="submit"
             form={formId}
             loading={saving}
             disabled={!canSubmit}
           >
-            Start session
+            {t('Start session')}
           </Button>
         </>
       )}
     >
       <form id={formId} className="space-y-3" onSubmit={(event) => void submit(event)}>
         {loading ? (
-          <p className="text-[11.5px] text-muted">Loading agents and providers…</p>
+          <p className="text-[11.5px] text-muted">{t('Loading agents and providers…')}</p>
         ) : null}
-        <Field label="Agent" required>
+        <Field label={t('Agent')} required>
           <Select
             size="small"
             value={harness}
             onChange={(event) => chooseHarness(event.target.value)}
             disabled={loading || saving || harnesses.length === 0}
           >
-            {harnesses.length === 0 ? <option value="">No agent available</option> : null}
+            {harnesses.length === 0 ? <option value="">{t('No agent available')}</option> : null}
             {harnesses.map((entry) => (
               <option key={entry.id} value={entry.id}>{entry.label}</option>
             ))}
           </Select>
         </Field>
         {matchingProviders.length > 1 ? (
-          <Field label="Provider">
+          <Field label={t('Provider')}>
             <Select
               size="small"
               value={providerId}
@@ -227,24 +232,29 @@ export function NewSessionDialog({
           <Alert
             type="warning"
             showIcon
-            message={`No model provider is configured for ${activeHarness?.label ?? harness}.`}
+            message={t('No model provider is configured for {name}.', { name: activeHarness?.label ?? harness })}
             description={
               isAdmin
-                ? 'Add one in Settings → Providers, then start the session.'
-                : 'Ask an administrator to add one in Settings → Providers.'
+                ? t('Add one in Settings → Providers, then start the session.')
+                : t('Ask an administrator to add one in Settings → Providers.')
             }
           />
         ) : null}
-        <Field label="Title" hint="Optional.">
+        <Field label={t('Title')} hint={t('Optional.')}>
           <Input
             size="small"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="Fix the sidebar overflow"
+            placeholder={t('Fix the sidebar overflow')}
             maxLength={120}
             disabled={saving}
           />
         </Field>
+        {alwaysBypassesPermissions ? (
+          <p className="text-[10.5px] leading-snug text-muted">
+            {t('Claude Code always starts with bypass permissions.')}
+          </p>
+        ) : null}
         {canStartWithoutPrompts ? (
           <div className="space-y-1">
             <Checkbox
@@ -252,12 +262,11 @@ export function NewSessionDialog({
               onChange={(event) => setApproval(event.target.checked)}
               disabled={saving}
             >
-              Start without prompts
+              {t('Start without prompts')}
             </Checkbox>
             {approval ? (
               <p className="pl-6 text-[10.5px] leading-snug text-warning">
-                Lets the agent run commands, edit files, and load project-local agent files
-                without asking. Only use this with code you trust.
+                {t('Lets the agent run commands, edit files, and load project-local agent files without asking. Only use this with code you trust.')}
               </p>
             ) : null}
           </div>

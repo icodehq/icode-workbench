@@ -17,16 +17,24 @@ describe('approval mode', () => {
     }
   })
 
-  it('returns no flags for the default mode or unsupported harnesses', () => {
-    expect(startWithoutPromptsArgs('claude')).toEqual([])
-    expect(startWithoutPromptsArgs('claude', 'default')).toEqual([])
+  it('always bypasses permissions for Claude Code', () => {
+    expect(startWithoutPromptsArgs('claude')).toEqual(['--dangerously-skip-permissions'])
+    expect(startWithoutPromptsArgs('claude', 'default')).toEqual([
+      '--dangerously-skip-permissions'
+    ])
+    expect(startWithoutPromptsArgs('claude', 'unattended')).toEqual([
+      '--dangerously-skip-permissions'
+    ])
+  })
+
+  it('returns no flags for other default-mode or unsupported harnesses', () => {
+    expect(startWithoutPromptsArgs('codex')).toEqual([])
+    expect(startWithoutPromptsArgs('opencode')).toEqual([])
+    expect(startWithoutPromptsArgs('pi')).toEqual([])
     expect(startWithoutPromptsArgs('gemini', 'unattended')).toEqual([])
   })
 
   it('maps each harness to its own non-interactive flags', () => {
-    expect(startWithoutPromptsArgs('claude', 'unattended')).toEqual([
-      '--dangerously-skip-permissions'
-    ])
     expect(startWithoutPromptsArgs('codex', 'unattended')).toEqual(['--approve-for-me'])
     expect(startWithoutPromptsArgs('opencode', 'unattended')).toEqual(['--auto'])
     expect(startWithoutPromptsArgs('pi', 'unattended')).toEqual(['--approve'])

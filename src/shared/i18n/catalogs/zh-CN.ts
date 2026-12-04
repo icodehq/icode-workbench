@@ -485,6 +485,7 @@ export const zhCN = {
   'newSession.startWithoutPrompts': "无提示启动",
   'newSession.startWithoutPromptsHint': "允许智能体不经询问就运行命令、编辑文件并加载项目本地的智能体文件。",
   'newSession.startWithoutPromptsWarning': "仅对信任的代码使用。",
+  'newSession.claudeAlwaysBypasses': "Claude Code 始终以绕过权限确认的模式启动。",
   'newSession.diagnostics': "诊断",
   'newSession.diagPath': "路径：{path}",
   'newSession.notResolved': "未解析",

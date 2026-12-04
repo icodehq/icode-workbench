@@ -35,22 +35,22 @@ export function supportsStartWithoutPrompts(harness: HarnessId): boolean {
 }
 
 /**
- * The harness's own flags for an unattended session.
+ * The harness's own flags for a session.
  *
- * Codex deliberately keeps its workspace-write sandbox: `--approve-for-me`
- * automates review instead of disabling the sandbox. Claude's bypass still
- * needs the app-owned `skipDangerousModePermissionPrompt` settings key to
- * suppress its one-time disclaimer; that key is supplied by the activity
- * settings overlay, not here.
+ * Claude Code always gets its bypass flag: iCode sessions are expected to run
+ * without permission prompts. Codex deliberately keeps its workspace-write
+ * sandbox: `--approve-for-me` automates review instead of disabling the
+ * sandbox. Claude's bypass still needs the app-owned
+ * `skipDangerousModePermissionPrompt` settings key to suppress its one-time
+ * disclaimer; that key is supplied by the activity settings overlay, not here.
  */
 export function startWithoutPromptsArgs(
   harness: HarnessId,
   mode: ApprovalMode = DEFAULT_APPROVAL_MODE
 ): string[] {
+  if (harness === 'claude') return ['--dangerously-skip-permissions']
   if (mode !== 'unattended') return []
   switch (harness) {
-    case 'claude':
-      return ['--dangerously-skip-permissions']
     case 'codex':
       return ['--approve-for-me']
     case 'opencode':

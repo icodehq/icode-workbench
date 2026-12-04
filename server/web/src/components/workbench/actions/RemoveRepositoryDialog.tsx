@@ -4,6 +4,7 @@ import { removeRepo } from '../../../api/repos'
 import type { Host } from '../../../types/host'
 import type { Repo } from '../../../types/repo'
 import { Alert, Button, Dialog } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface RemoveRepositoryDialogProps {
   open: boolean
@@ -19,7 +20,8 @@ export function RemoveRepositoryDialog({
   repo,
   onClose,
   onRemoved,
-}: RemoveRepositoryDialogProps) {
+}: RemoveRepositoryDialogProps) {  const t = useT()
+
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -43,7 +45,7 @@ export function RemoveRepositoryDialog({
       onRemoved(host, repo)
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'The repository could not be removed.')
+      setError(cause instanceof ApiError ? cause.message : t('The repository could not be removed.'))
     } finally {
       setRemoving(false)
     }
@@ -57,7 +59,7 @@ export function RemoveRepositoryDialog({
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={removing}>Cancel</Button>
+          <Button type="text" onClick={close} disabled={removing}>{t('Cancel')}</Button>
           <Button danger loading={removing} onClick={() => void confirm()}>
             Remove repository
           </Button>
@@ -76,7 +78,7 @@ export function RemoveRepositoryDialog({
           <Alert
             type="warning"
             showIcon
-            message="The first commit is still running. Wait for it to finish or fail before removing."
+            message={t('The first commit is still running. Wait for it to finish or fail before removing.')}
           />
         ) : null}
         {error !== null ? <Alert type="error" showIcon message={error} /> : null}

@@ -1,7 +1,7 @@
 GO ?= go
 PNPM ?= pnpm
 
-.PHONY: build build-web test test-race vet fmt-check check web-install web-build web-test web-typecheck
+.PHONY: build build-web package-web test test-race vet fmt-check check web-install web-build web-test web-typecheck
 
 # Build both server binaries (placeholder Web UI unless webdist assets exist).
 build:
@@ -23,6 +23,10 @@ web-test: web-install
 # Build the binaries with the Web bundle embedded.
 build-web: web-build
 	$(GO) build -tags webdist ./cmd/...
+
+# Build deployable Web bundles into ../dist.
+package-web:
+	./scripts/package-web.sh
 
 # Unit and integration tests for the host module.
 test:

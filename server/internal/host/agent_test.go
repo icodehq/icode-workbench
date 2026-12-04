@@ -19,6 +19,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/icodehq/icode-workbench/server/internal/api"
+	"github.com/icodehq/icode-workbench/server/internal/fsx"
+	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 	"github.com/icodehq/icode-workbench/server/internal/workspace"
@@ -157,6 +159,135 @@ func (b *fakeBackend) Worktrees(context.Context, string) ([]workspace.Worktree, 
 }
 func (b *fakeBackend) Worktree(context.Context, string) (workspace.Worktree, error) {
 	return workspace.Worktree{}, workspace.ErrWorktreeNotFound
+}
+func (b *fakeBackend) ListFiles(context.Context, string, string) (fsx.Listing, error) {
+	return fsx.Listing{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) ReadFile(context.Context, string, string) (fsx.Content, error) {
+	return fsx.Content{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) WriteFile(context.Context, string, string, []byte, fsx.WriteOptions) (fsx.WriteResult, error) {
+	return fsx.WriteResult{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) StatFile(context.Context, string, string) (fsx.Stat, error) {
+	return fsx.Stat{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) CreateFile(context.Context, string, string, fsx.Kind) (fsx.Stat, error) {
+	return fsx.Stat{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) RenameFile(context.Context, string, string, string) error {
+	return fsx.ErrNotFound
+}
+func (b *fakeBackend) MoveFiles(context.Context, string, [][2]string) ([]workspace.FileOpResult, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) CopyFiles(context.Context, string, [][2]string) ([]workspace.FileOpResult, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) RemoveFiles(context.Context, string, []string, bool) ([]workspace.FileOpResult, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) CopyFilePaths(context.Context, string, []string, bool) ([]string, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) TrashFiles(context.Context, string, []string, bool) (workspace.TrashResult, error) {
+	return workspace.TrashResult{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) RestoreTrash(context.Context, string, string) ([]workspace.TrashItemResult, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) ListTrash(context.Context, string) ([]workspace.TrashOperation, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) GitStatus(context.Context, string, bool) (gitx.Status, error) {
+	return gitx.Status{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) GitCheckIgnore(context.Context, string, []string) ([]string, error) {
+	return nil, fsx.ErrNotFound
+}
+func (b *fakeBackend) WatchFiles(context.Context, string, []string) (*workspace.FileWatch, error) {
+	return nil, fsx.ErrWatchUnsupported
+}
+func (b *fakeBackend) SearchFiles(context.Context, string, fsx.SearchOptions) (fsx.SearchResult, error) {
+	return fsx.SearchResult{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) ReplaceFiles(context.Context, string, fsx.ReplaceOptions) (fsx.ReplaceResult, error) {
+	return fsx.ReplaceResult{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) GitDiff(context.Context, string, string, gitx.DiffScope) (gitx.Diff, error) {
+	return gitx.Diff{}, gitx.ErrNotRepository
+}
+func (b *fakeBackend) GitFileAtRevision(context.Context, string, string, string) (gitx.FileContent, error) {
+	return gitx.FileContent{}, gitx.ErrNotFound
+}
+func (b *fakeBackend) GitApplyPatch(context.Context, string, string, string, string) error {
+	return gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitBlame(context.Context, string, string) (gitx.BlameResult, error) {
+	return gitx.BlameResult{}, gitx.ErrNotFound
+}
+func (b *fakeBackend) GitLog(context.Context, string, gitx.LogOptions) (gitx.LogPage, error) {
+	return gitx.LogPage{}, gitx.ErrNotRepository
+}
+func (b *fakeBackend) GitCommitDetail(context.Context, string, string, string) (gitx.CommitDetail, error) {
+	return gitx.CommitDetail{}, gitx.ErrNotFound
+}
+func (b *fakeBackend) GitRevisionFileDiff(context.Context, string, gitx.RevisionDiffInput) (gitx.Diff, error) {
+	return gitx.Diff{}, gitx.ErrNotFound
+}
+func (b *fakeBackend) GitSetPathsStaged(context.Context, string, []gitx.PathTarget, bool) (gitx.BatchResult, error) {
+	return gitx.BatchResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitDiscardPaths(context.Context, string, []gitx.PathTarget, string) (gitx.BatchResult, error) {
+	return gitx.BatchResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitResolveConflict(context.Context, string, string) error {
+	return gitx.ErrNotFound
+}
+func (b *fakeBackend) GitCommit(context.Context, string, string, gitx.CommitOptions) (gitx.CommitResult, error) {
+	return gitx.CommitResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitAmend(context.Context, string, string, gitx.AmendOptions) (gitx.CommitResult, error) {
+	return gitx.CommitResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitRemotes(context.Context, string) ([]gitx.Remote, error) {
+	return nil, gitx.ErrNotRepository
+}
+func (b *fakeBackend) GitFetch(context.Context, string, string) error {
+	return gitx.ErrNoRemote
+}
+func (b *fakeBackend) GitPull(context.Context, string, bool) (gitx.UpstreamResult, error) {
+	return gitx.UpstreamResult{}, gitx.ErrNoUpstream
+}
+func (b *fakeBackend) GitPush(context.Context, string) (gitx.UpstreamResult, error) {
+	return gitx.UpstreamResult{}, gitx.ErrNoUpstream
+}
+func (b *fakeBackend) GitPublish(context.Context, string) (gitx.UpstreamResult, error) {
+	return gitx.UpstreamResult{}, gitx.ErrNoRemote
+}
+func (b *fakeBackend) GitPushTo(context.Context, string, gitx.PushToInput) (gitx.UpstreamResult, error) {
+	return gitx.UpstreamResult{}, gitx.ErrNoRemote
+}
+func (b *fakeBackend) GitMerge(context.Context, string, string) (gitx.IntegrationResult, error) {
+	return gitx.IntegrationResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitCherryPick(context.Context, string, string) (gitx.IntegrationResult, error) {
+	return gitx.IntegrationResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitRevert(context.Context, string, string) (gitx.IntegrationResult, error) {
+	return gitx.IntegrationResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitReset(context.Context, string, string, string) (gitx.ResetResult, error) {
+	return gitx.ResetResult{}, gitx.ErrInvalidArgument
+}
+func (b *fakeBackend) GitOperationState(context.Context, string) (gitx.OperationKind, error) {
+	return gitx.OperationNone, gitx.ErrNotRepository
+}
+func (b *fakeBackend) GitContinueOperation(context.Context, string) (gitx.IntegrationResult, error) {
+	return gitx.IntegrationResult{}, gitx.ErrNoOperation
+}
+func (b *fakeBackend) GitAbortOperation(context.Context, string) (gitx.OperationKind, error) {
+	return gitx.OperationNone, gitx.ErrNoOperation
 }
 func (b *fakeBackend) AddWorktree(context.Context, workspace.AddWorktreeRequest) (workspace.Worktree, error) {
 	return workspace.Worktree{}, workspace.ErrInvalidRequest

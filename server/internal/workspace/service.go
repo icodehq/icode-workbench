@@ -12,8 +12,10 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/cloneauth"
 	"github.com/icodehq/icode-workbench/server/internal/execx"
+	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
+	"github.com/icodehq/icode-workbench/server/internal/trashx"
 )
 
 // Options configures the workspace service.
@@ -34,6 +36,8 @@ type Service struct {
 	git    *gitx.Engine
 	runner execx.Runner
 	events *eventHub
+	files  *fsx.Engine
+	trash  *trashx.Store
 
 	pendingMu sync.Mutex
 	pending   map[string]pendingCredential
@@ -87,9 +91,19 @@ func New(opts Options) (*Service, error) {
 		}
 	}
 	cloneauth.Sweep(dataDir)
+	files, err := fsx.New(fsx.Options{})
+	if err != nil {
+		return nil, err
+	}
+	trash, err := trashx.New(dataDir)
+	if err != nil {
+		return nil, err
+	}
 	prepCtx, prepCancel := context.WithCancel(context.Background())
 	return &Service{
 		opts: opts, store: opts.Store, git: engine, runner: runner, events: newEventHub(),
+		files:   files,
+		trash:   trash,
 		pending: make(map[string]pendingCredential),
 		prepCtx: prepCtx, prepCancel: prepCancel,
 		prepWork: make(map[string]context.CancelFunc),
@@ -107,6 +121,9 @@ func (s *Service) Close() error {
 		}
 		if s.events != nil {
 			s.events.close()
+		}
+		if s.files != nil {
+			_ = s.files.Close()
 		}
 	}
 	return nil

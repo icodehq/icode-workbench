@@ -98,7 +98,8 @@ export default function NewSessionDialog({
   const [branchName, setBranchName] = useState('')
   const [startWithoutPrompts, setStartWithoutPrompts] = useState(false)
   const canStartWithoutPrompts =
-    harness !== null && supportsStartWithoutPrompts(harness)
+    harness !== null && harness !== 'claude' && supportsStartWithoutPrompts(harness)
+  const claudeAlwaysBypasses = harness === 'claude'
 
   const branchRefs = useBranchRefs(createsWorktree && repoId.length > 0 ? repoId : null)
   const preparation = selectedRepo === null ? null : repositoryPreparationView(selectedRepo)
@@ -231,6 +232,12 @@ export default function NewSessionDialog({
               ))}
             </Select>
           </Field>
+
+          {claudeAlwaysBypasses ? (
+            <p className="text-[10.5px] leading-snug text-muted-foreground">
+              {t('newSession.claudeAlwaysBypasses')}
+            </p>
+          ) : null}
 
           {canStartWithoutPrompts ? (
             <div className="space-y-1">

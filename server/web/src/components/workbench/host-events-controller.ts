@@ -1,3 +1,4 @@
+import { apiPath } from '../../api/base'
 import { createEventsTicket, type TerminalTicket } from '../../api/ws-tickets'
 import type { Repo } from '../../types/repo'
 import type { Session } from '../../types/session'
@@ -53,7 +54,7 @@ function defaultSocketOrigin(): string {
 
 export function hostEventsSocketPath(hostId: string, ticket: string): string {
   const query = new URLSearchParams({ ticket })
-  return `/v1/hosts/${encodeURIComponent(hostId)}/events?${query.toString()}`
+  return apiPath(`/v1/hosts/${encodeURIComponent(hostId)}/events?${query.toString()}`)
 }
 
 export function hostEventsSocketURL(origin: string, path: string): string {

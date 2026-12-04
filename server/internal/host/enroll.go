@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"runtime"
 	"strings"
 	"time"
@@ -108,7 +109,14 @@ func normalizeAPIURL(value string, insecure bool) (string, error) {
 		return "", fmt.Errorf("host: API URL must not contain credentials, query, or fragment")
 	}
 	if parsed.Path != "" && parsed.Path != "/" {
-		return "", fmt.Errorf("host: API URL must not contain a path")
+		if strings.ContainsAny(parsed.Path, "?#\\\x00\r\n") || strings.Contains(parsed.Path, "..") {
+			return "", fmt.Errorf("host: API URL path is invalid")
+		}
+		cleaned := path.Clean(parsed.Path)
+		if cleaned != strings.TrimRight(parsed.Path, "/") {
+			return "", fmt.Errorf("host: API URL path is invalid")
+		}
+		parsed.Path = cleaned
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "https":
@@ -123,7 +131,9 @@ func normalizeAPIURL(value string, insecure bool) (string, error) {
 		return "", fmt.Errorf("host: API URL scheme must be https or http")
 	}
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
-	parsed.Path = ""
+	if parsed.Path == "/" {
+		parsed.Path = ""
+	}
 	parsed.RawPath = ""
 	return strings.TrimRight(parsed.String(), "/"), nil
 }
@@ -170,6 +180,8 @@ func websocketURL(apiURL string) (string, error) {
 	default:
 		return "", fmt.Errorf("host: API URL scheme must be https or http")
 	}
-	parsed.Path = "/v1/host/connect"
+	basePath := strings.TrimRight(parsed.Path, "/")
+	parsed.Path = basePath + "/v1/host/connect"
+	parsed.RawPath = ""
 	return parsed.String(), nil
 }

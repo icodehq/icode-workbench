@@ -3,6 +3,7 @@ import { ApiError } from '../../../api/client'
 import { revokeHost } from '../../../api/hosts'
 import type { Host } from '../../../types/host'
 import { Alert, Button, Dialog } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface RevokeHostDialogProps {
   open: boolean
@@ -17,6 +18,8 @@ export function RevokeHostDialog({
   onClose,
   onRevoked,
 }: RevokeHostDialogProps) {
+  const t = useT()
+
   const [revoking, setRevoking] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -40,7 +43,7 @@ export function RevokeHostDialog({
       onRevoked()
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'The host could not be revoked.')
+      setError(cause instanceof ApiError ? cause.message : t(t('The host could not be revoked.')))
     } finally {
       setRevoking(false)
     }
@@ -50,11 +53,11 @@ export function RevokeHostDialog({
     <Dialog
       open={open}
       title={`Revoke ${host.name}?`}
-      description="This removes the host and its repositories, worktrees, and sessions from iCode. The host machine itself is not modified."
+      description={t('This removes the host and its repositories, worktrees, and sessions from iCode. The host machine itself is not modified.')}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={revoking}>Cancel</Button>
+          <Button type="text" onClick={close} disabled={revoking}>{t('Cancel')}</Button>
           <Button danger loading={revoking} onClick={() => void confirm()}>
             Revoke host
           </Button>

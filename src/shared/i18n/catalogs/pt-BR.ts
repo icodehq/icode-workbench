@@ -488,6 +488,7 @@ export const ptBR = {
   'newSession.startWithoutPrompts': "Iniciar sem avisos",
   'newSession.startWithoutPromptsHint': "O agente pode executar comandos, editar arquivos e carregar arquivos de agente locais ao projeto sem perguntar.",
   'newSession.startWithoutPromptsWarning': "Use apenas com código confiável.",
+  'newSession.claudeAlwaysBypasses': "O Claude Code sempre inicia ignorando as permissões.",
   'newSession.diagnostics': "Diagnósticos",
   'newSession.diagPath': "caminho: {path}",
   'newSession.notResolved': "não resolvido",

@@ -3,6 +3,7 @@ import type { MenuItem } from '../ui'
 import {
   CloneIcon,
   CopyIcon,
+  FilesIcon,
   PencilIcon,
   PlusIcon,
   RefreshIcon,
@@ -20,11 +21,13 @@ import {
   type WorkbenchSelection,
   type WorktreeSelection,
 } from './tree-model'
+import { translate as tr } from '../../i18n'
 
 
 export type NodeMenuAction =
   | { kind: 'open-session'; selection: SessionSelection }
   | { kind: 'open-worktree'; selection: WorktreeSelection }
+  | { kind: 'open-files'; selection: WorktreeSelection }
   | { kind: 'refresh-host'; selection: HostSelection }
   | { kind: 'refresh-repo'; selection: RepoSelection }
   | { kind: 'refresh-worktree'; selection: WorktreeSelection }
@@ -80,13 +83,13 @@ export function menuItemsForSelection(
 ): MenuItem[] {
   if (selection.kind === 'host') {
     const items = [
-      item('refresh', 'Refresh', { kind: 'refresh-host', selection }, options, {
+      item('refresh', tr('Refresh'), { kind: 'refresh-host', selection }, options, {
         icon: createElement(RefreshIcon),
       }),
       item(
         'copy-id',
-        'Copy host ID',
-        { kind: 'copy', text: selection.host.id, notice: 'Host ID copied.' },
+        tr('Copy host ID'),
+        { kind: 'copy', text: selection.host.id, notice: tr('Host ID copied.') },
         options,
         { icon: createElement(CopyIcon) },
       ),
@@ -95,14 +98,14 @@ export function menuItemsForSelection(
       items.push(
         item(
           'open-folder',
-          'Open folder…',
+          tr('Open folder…'),
           { kind: 'open-folder', selection },
           options,
           { icon: createElement(PlusIcon), separatorBefore: true },
         ),
         item(
           'clone-repository',
-          'Clone repository…',
+          tr('Clone repository…'),
           { kind: 'clone-repository', selection },
           options,
           { icon: createElement(CloneIcon) },
@@ -113,14 +116,14 @@ export function menuItemsForSelection(
       items.push(
         item(
           'rename-host',
-          'Rename host…',
+          tr('Rename host…'),
           { kind: 'rename-host', selection },
           options,
           { icon: createElement(PencilIcon) },
         ),
         item(
           'revoke-host',
-          'Revoke host…',
+          tr('Revoke host…'),
           { kind: 'revoke-host', selection },
           options,
           { icon: createElement(RemoveIcon), danger: true, separatorBefore: true },
@@ -132,13 +135,13 @@ export function menuItemsForSelection(
 
   if (selection.kind === 'repo') {
     const items = [
-      item('refresh', 'Refresh', { kind: 'refresh-repo', selection }, options, {
+      item('refresh', tr('Refresh'), { kind: 'refresh-repo', selection }, options, {
         icon: createElement(RefreshIcon),
       }),
       item(
         'copy-path',
-        'Copy path',
-        { kind: 'copy', text: selection.repo.path, notice: 'Repository path copied.' },
+        tr('Copy path'),
+        { kind: 'copy', text: selection.repo.path, notice: tr('Repository path copied.') },
         options,
         { icon: createElement(CopyIcon) },
       ),
@@ -149,7 +152,7 @@ export function menuItemsForSelection(
       items.push(
         item(
           'new-worktree',
-          'New worktree…',
+          tr('New worktree…'),
           { kind: 'new-worktree', selection },
           options,
           { icon: createElement(PlusIcon), separatorBefore: true },
@@ -159,7 +162,7 @@ export function menuItemsForSelection(
     items.push(
       item(
         'rename-repo',
-        'Rename repository…',
+        tr('Rename repository…'),
         { kind: 'rename-repo', selection },
         options,
         { icon: createElement(PencilIcon) },
@@ -169,7 +172,7 @@ export function menuItemsForSelection(
       items.push(
         item(
           'retry-preparation',
-          'Retry preparation…',
+          tr('Retry preparation…'),
           { kind: 'retry-preparation', selection },
           options,
           { icon: createElement(RestartIcon), separatorBefore: true },
@@ -180,7 +183,7 @@ export function menuItemsForSelection(
       items.push(
         item(
           'remove-repository',
-          'Remove repository…',
+          tr('Remove repository…'),
           { kind: 'remove-repository', selection },
           options,
           { icon: createElement(RemoveIcon), danger: true, separatorBefore: true },
@@ -195,17 +198,17 @@ export function menuItemsForSelection(
     const items = [
       item(
         'open',
-        'Open workspace',
+        tr('Open workspace'),
         { kind: 'open-worktree', selection },
         options,
       ),
-      item('refresh', 'Refresh', { kind: 'refresh-worktree', selection }, options, {
+      item('refresh', tr('Refresh'), { kind: 'refresh-worktree', selection }, options, {
         icon: createElement(RefreshIcon),
       }),
       item(
         'copy-path',
-        'Copy path',
-        { kind: 'copy', text: worktree.path, notice: 'Worktree path copied.' },
+        tr('Copy path'),
+        { kind: 'copy', text: worktree.path, notice: tr('Worktree path copied.') },
         options,
         { icon: createElement(CopyIcon) },
       ),
@@ -213,11 +216,18 @@ export function menuItemsForSelection(
     if (worktree.state === 'ready') {
       items.push(
         item(
+          'files',
+          tr('Browse files…'),
+          { kind: 'open-files', selection },
+          options,
+          { icon: createElement(FilesIcon), separatorBefore: true },
+        ),
+        item(
           'new-session',
-          'New session…',
+          tr('New session…'),
           { kind: 'new-session', selection },
           options,
-          { icon: createElement(PlusIcon), separatorBefore: true },
+          { icon: createElement(PlusIcon) },
         ),
       )
     }
@@ -226,7 +236,7 @@ export function menuItemsForSelection(
       items.push(
         item(
           'remove-worktree',
-          'Remove worktree…',
+          tr('Remove worktree…'),
           { kind: 'remove-worktree', selection },
           options,
           { icon: createElement(RemoveIcon), danger: true, separatorBefore: true },
@@ -242,7 +252,7 @@ export function menuItemsForSelection(
   const items: MenuItem[] = [
     item(
       'open',
-      'Open',
+      tr('Open'),
       { kind: 'open-session', selection },
       options,
     ),
@@ -251,7 +261,7 @@ export function menuItemsForSelection(
     items.push(
       item(
         'stop',
-        'Stop',
+        tr('Stop'),
         { kind: 'session', action: 'stop', selection },
         options,
         { icon: createElement(StopIcon) },
@@ -262,7 +272,7 @@ export function menuItemsForSelection(
     items.push(
       item(
         'resume',
-        'Resume',
+        tr('Resume'),
         { kind: 'session', action: 'resume', selection },
         options,
         { icon: createElement(ResumeIcon) },
@@ -273,7 +283,7 @@ export function menuItemsForSelection(
     items.push(
       item(
         'restart',
-        'Restart',
+        tr('Restart'),
         { kind: 'session', action: 'restart', selection },
         options,
         { icon: createElement(RestartIcon) },
@@ -283,7 +293,7 @@ export function menuItemsForSelection(
   items.push(
     item(
       'rename',
-      'Rename…',
+      tr('Rename…'),
       { kind: 'rename-session', selection },
       options,
       { icon: createElement(PencilIcon), separatorBefore: true },
@@ -293,7 +303,7 @@ export function menuItemsForSelection(
     items.push(
       item(
         'remove',
-        'Remove…',
+        tr('Remove…'),
         { kind: 'session', action: 'remove', selection },
         options,
         { icon: createElement(RemoveIcon), danger: true, separatorBefore: true },

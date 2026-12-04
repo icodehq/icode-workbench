@@ -57,7 +57,13 @@ type Agent struct {
 	conn          *protocol.Conn
 	subscriptions map[string]context.CancelFunc
 	terminals     map[string]*terminalBridge
+	fileWatches   map[string]*fileWatchBridge
+	searches      map[string]*searchEntry
 	closed        bool
+}
+
+type searchEntry struct {
+	cancel context.CancelFunc
 }
 
 type terminalBridge struct {
@@ -118,6 +124,8 @@ func New(opts Options) (*Agent, error) {
 		ops:           newOperationRegistry(),
 		subscriptions: make(map[string]context.CancelFunc),
 		terminals:     make(map[string]*terminalBridge),
+		fileWatches:   make(map[string]*fileWatchBridge),
+		searches:      make(map[string]*searchEntry),
 	}
 	agent.resolver = &remoteResolver{agent: agent}
 	if opts.Backend != nil {
@@ -345,8 +353,12 @@ func (a *Agent) dropConn(conn *protocol.Conn) {
 	}
 	subscriptions := a.subscriptions
 	terminals := a.terminals
+	watches := a.fileWatches
+	searches := a.searches
 	a.subscriptions = make(map[string]context.CancelFunc)
 	a.terminals = make(map[string]*terminalBridge)
+	a.fileWatches = make(map[string]*fileWatchBridge)
+	a.searches = make(map[string]*searchEntry)
 	a.mu.Unlock()
 	for _, cancel := range subscriptions {
 		cancel()
@@ -354,6 +366,13 @@ func (a *Agent) dropConn(conn *protocol.Conn) {
 	for _, bridge := range terminals {
 		bridge.cancel()
 		_ = bridge.terminal.Close()
+	}
+	for _, bridge := range watches {
+		bridge.cancel()
+		_ = bridge.watch.Close()
+	}
+	for _, entry := range searches {
+		entry.cancel()
 	}
 	a.ops.cancelAll()
 }
@@ -395,6 +414,8 @@ func (a *Agent) cancelStream(streamID string) {
 	delete(a.subscriptions, streamID)
 	terminal := a.terminals[streamID]
 	delete(a.terminals, streamID)
+	watch := a.fileWatches[streamID]
+	delete(a.fileWatches, streamID)
 	a.mu.Unlock()
 	if subscription != nil {
 		subscription()
@@ -402,6 +423,10 @@ func (a *Agent) cancelStream(streamID string) {
 	if terminal != nil {
 		terminal.cancel()
 		_ = terminal.terminal.Close()
+	}
+	if watch != nil {
+		watch.cancel()
+		_ = watch.watch.Close()
 	}
 	a.ops.cancelMonitor(streamID)
 }
@@ -418,8 +443,12 @@ func (a *Agent) Close() error {
 	a.conn = nil
 	subscriptions := a.subscriptions
 	terminals := a.terminals
+	watches := a.fileWatches
+	searches := a.searches
 	a.subscriptions = make(map[string]context.CancelFunc)
 	a.terminals = make(map[string]*terminalBridge)
+	a.fileWatches = make(map[string]*fileWatchBridge)
+	a.searches = make(map[string]*searchEntry)
 	a.mu.Unlock()
 	for _, cancel := range subscriptions {
 		cancel()
@@ -427,6 +456,13 @@ func (a *Agent) Close() error {
 	for _, bridge := range terminals {
 		bridge.cancel()
 		_ = bridge.terminal.Close()
+	}
+	for _, bridge := range watches {
+		bridge.cancel()
+		_ = bridge.watch.Close()
+	}
+	for _, entry := range searches {
+		entry.cancel()
 	}
 	a.ops.cancelAll()
 	if conn != nil {

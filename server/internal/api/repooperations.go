@@ -28,7 +28,7 @@ type repoOperationClientFrame struct {
 
 func (s *Server) handleRepoOperationsWS(w http.ResponseWriter, r *http.Request) {
 	hostID := r.PathValue("hostId")
-	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "repo", hostID, "") {
+	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "repo", hostID, "", "") {
 		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "invalid or expired ticket")
 		return
 	}

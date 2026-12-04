@@ -2,6 +2,7 @@ import type { Host } from '../../types/host'
 import type { Repo } from '../../types/repo'
 import type { Worktree } from '../../types/worktree'
 import type { Session } from '../../types/session'
+import { translate as tr } from '../../i18n'
 
 export type WorkbenchSelection =
   | { kind: 'host'; host: Host }
@@ -163,7 +164,7 @@ export function selectionKey(selection: WorkbenchSelection): string {
 }
 
 export function repoPrimaryLabel(repo: Repo): string {
-  return repo.defaultBranch.trim() || repo.name.trim() || 'Unknown branch'
+  return repo.defaultBranch.trim() || repo.name.trim() || tr('Unknown branch')
 }
 
 export function repoSecondaryLabel(repo: Repo): string {
@@ -173,28 +174,28 @@ export function repoSecondaryLabel(repo: Repo): string {
 }
 
 export function worktreePrimaryLabel(worktree: Worktree): string {
-  return worktree.branch.trim() || pathBasename(worktree.path) || 'Detached worktree'
+  return worktree.branch.trim() || pathBasename(worktree.path) || tr('Detached worktree')
 }
 
 export function worktreeBranchLabel(worktree: Worktree): string {
-  return worktree.branch.trim() || 'Detached'
+  return worktree.branch.trim() || tr('Detached')
 }
 
 export function worktreeKindLabel(worktree: Worktree): string {
-  if (worktree.kind === 'primary') return 'Primary checkout'
-  if (worktree.kind === 'managed') return 'Managed worktree'
-  return 'Worktree'
+  if (worktree.kind === 'primary') return tr('Primary checkout')
+  if (worktree.kind === 'managed') return tr('Managed worktree')
+  return tr('Worktree')
 }
 
 export function worktreeStateLabel(state: string): string {
   switch (state) {
-    case 'creating': return 'Creating'
-    case 'ready': return 'Ready'
-    case 'removing': return 'Removing'
-    case 'missing': return 'Missing'
-    case 'inconsistent': return 'Inconsistent'
+    case 'creating': return tr('Creating')
+    case 'ready': return tr('Ready')
+    case 'removing': return tr('Removing')
+    case 'missing': return tr('Missing')
+    case 'inconsistent': return tr('Inconsistent')
     default:
-      return state ? state.charAt(0).toUpperCase() + state.slice(1) : 'Unknown'
+      return state ? state.charAt(0).toUpperCase() + state.slice(1) : tr('Unknown')
   }
 }
 
@@ -205,18 +206,18 @@ export function worktreeStateTone(state: string): WorktreeStateTone {
 }
 
 export function sessionPrimaryLabel(session: Session): string {
-  return session.title.trim() || 'Session'
+  return session.title.trim() || tr('Session')
 }
 
 export function sessionStateLabel(state: string): string {
   switch (state) {
-    case 'starting': return 'Starting'
-    case 'live': return 'Running'
-    case 'exited': return 'Stopped'
-    case 'failed': return 'Failed'
-    case 'unavailable': return 'Unavailable'
+    case 'starting': return tr('Starting')
+    case 'live': return tr('Running')
+    case 'exited': return tr('Stopped')
+    case 'failed': return tr('Failed')
+    case 'unavailable': return tr('Unavailable')
     default:
-      return state ? state.charAt(0).toUpperCase() + state.slice(1) : 'Unknown'
+      return state ? state.charAt(0).toUpperCase() + state.slice(1) : tr('Unknown')
   }
 }
 

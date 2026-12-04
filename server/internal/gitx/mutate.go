@@ -423,8 +423,8 @@ func validateSingleFilePatch(patch, path string, budget int64) error {
 	if diffLines != 1 {
 		return fmt.Errorf("%w: patch must target exactly one file", ErrInvalidArgument)
 	}
-	if hunkLines != 1 {
-		return fmt.Errorf("%w: patch must contain exactly one hunk", ErrInvalidArgument)
+	if hunkLines < 1 {
+		return fmt.Errorf("%w: patch must contain at least one hunk", ErrInvalidArgument)
 	}
 	if !strings.Contains(patch, "diff --git a/"+path+" b/"+path) {
 		return fmt.Errorf("%w: patch header does not match the path", ErrInvalidArgument)

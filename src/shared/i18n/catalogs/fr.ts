@@ -488,6 +488,7 @@ export const fr = {
   'newSession.startWithoutPrompts': "Démarrer sans invites",
   'newSession.startWithoutPromptsHint': "L'agent peut exécuter des commandes, modifier des fichiers et charger des fichiers d'agent locaux au projet sans demander.",
   'newSession.startWithoutPromptsWarning': "À utiliser uniquement avec du code de confiance.",
+  'newSession.claudeAlwaysBypasses': "Claude Code démarre toujours en ignorant les autorisations.",
   'newSession.diagnostics': "Diagnostics",
   'newSession.diagPath': "chemin : {path}",
   'newSession.notResolved': "non résolu",

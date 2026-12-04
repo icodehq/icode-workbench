@@ -13,6 +13,7 @@ import {
 } from './clone-input'
 import { FolderPicker } from './FolderPicker'
 import { SshPanel } from './SshPanel'
+import { useT } from '../../../i18n'
 
 const PARENT_STORE = 'icode.web.cloneParent'
 
@@ -79,6 +80,7 @@ export function CloneRepositoryDialog({
   onRepositoryChanged,
   onAdopt,
 }: CloneRepositoryDialogProps) {
+  const t = useT()
   const formId = useId()
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
@@ -153,7 +155,7 @@ export function CloneRepositoryDialog({
       setPersistence(null)
       finish()
     } catch (cause) {
-      setPersistError(cause instanceof Error ? cause.message : 'The token could not be saved.')
+      setPersistError(cause instanceof Error ? cause.message : t('The token could not be saved.'))
     } finally {
       setPersisting(false)
     }
@@ -221,7 +223,7 @@ export function CloneRepositoryDialog({
             onClose()
             return
           }
-          setError('The clone finished without a repository.')
+          setError(t('The clone finished without a repository.'))
           return
         }
         if (next.phase === 'closed') {
@@ -229,7 +231,7 @@ export function CloneRepositoryDialog({
           setNotice(
             kept
               ? `Clone cancelled. The partial checkout was kept at ${next.destination}.`
-              : 'Clone cancelled.',
+              : t('Clone cancelled.'),
           )
           return
         }
@@ -239,7 +241,7 @@ export function CloneRepositoryDialog({
             setAuthNeeded(true)
           }
           setError(
-            `${next.message ?? 'The clone failed.'}${
+            `${next.message ?? t('The clone failed.')}${
               kept ? ` The partial checkout was kept at ${next.destination}.` : ''
             }`,
           )
@@ -266,7 +268,7 @@ export function CloneRepositoryDialog({
   return (
     <Dialog
       open={open}
-      title="Clone repository"
+      title={t('Clone repository')}
       description={`Clone into a folder on ${host.name}.`}
       onClose={close}
       footer={persistence !== null ? (
@@ -276,7 +278,7 @@ export function CloneRepositoryDialog({
       ) : (
         <>
           <Button type="text" onClick={close}>
-            {cloning ? 'Cancel clone' : 'Close'}
+            {cloning ? t('Cancel clone') : t('Close')}
           </Button>
           <Button
             htmlType="submit"
@@ -294,7 +296,7 @@ export function CloneRepositoryDialog({
           <Alert
             type="success"
             showIcon
-            message="Clone finished."
+            message={t('Clone finished.')}
             description={`Save this token to ${persistence.repoName}?`}
           />
           <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[10.5px] leading-relaxed text-warning">
@@ -325,7 +327,7 @@ export function CloneRepositoryDialog({
         />
       ) : (
         <form id={formId} className="space-y-3" onSubmit={start}>
-          <Field label="Repository URL" required>
+          <Field label={t('Repository URL')} required>
             <Input
               size="small"
               value={url}
@@ -335,7 +337,7 @@ export function CloneRepositoryDialog({
               disabled={cloning}
             />
           </Field>
-          <Field label="Folder name" required>
+          <Field label={t('Folder name')} required>
             <Input
               size="small"
               value={name}
@@ -346,7 +348,7 @@ export function CloneRepositoryDialog({
               disabled={cloning}
             />
           </Field>
-          <Field label="Clone into" required hint="An existing folder on the host.">
+          <Field label={t('Clone into')} required hint={t('An existing folder on the host.')}>
             <div className="flex items-center gap-1.5">
               <Input
                 size="small"
@@ -385,9 +387,9 @@ export function CloneRepositoryDialog({
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
                   Authentication
                 </p>
-                <p className="mt-0.5 text-[11px] text-ink">This repository needs a login.</p>
+                <p className="mt-0.5 text-[11px] text-ink">{t('This repository needs a login.')}</p>
               </div>
-              <Field label="Username">
+              <Field label={t('Username')}>
                 <Input
                   size="small"
                   value={authUsername}
@@ -395,7 +397,7 @@ export function CloneRepositoryDialog({
                   disabled={cloning}
                 />
               </Field>
-              <Field label="Token">
+              <Field label={t('Token')}>
                 <Input.Password
                   size="small"
                   value={authPassword}
@@ -419,7 +421,7 @@ export function CloneRepositoryDialog({
                   <span className="text-[10.5px] tabular-nums text-muted">{Math.round(percent)}%</span>
                 ) : null}
               </div>
-              <Progress label="Clone progress" value={percent} />
+              <Progress label={t('Clone progress')} value={percent} />
               {status?.progress !== null && status?.progress !== undefined
                 && status.progress.detail.length > 0 ? (
                   <p className="truncate text-[10px] text-muted" title={status.progress.detail}>

@@ -29,6 +29,8 @@ func main() {
 	switch os.Args[1] {
 	case "run":
 		runAPI(os.Args[2:])
+	case "enrollment-token":
+		runEnrollmentToken(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -44,8 +46,9 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `usage: icode-api <command>
 
 commands:
-  run      start the control plane
-  version  print the build version
+  run               start the control plane
+  enrollment-token  mint a one-time host enrollment token (API must be stopped)
+  version           print the build version
 `)
 }
 
@@ -53,6 +56,7 @@ func runAPI(args []string) {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
 	dataDir := flags.String("data-dir", "", "API data directory")
 	listen := flags.String("listen", "127.0.0.1:8787", "HTTP listen address")
+	contextPath := flags.String("context-path", os.Getenv("ICODE_CONTEXT_PATH"), "serve the API and Web UI below this URL prefix")
 	tlsCert := flags.String("tls-cert", "", "TLS certificate PEM")
 	tlsKey := flags.String("tls-key", "", "TLS private key PEM")
 	masterKeyFile := flags.String("master-key-file", "", "master key file (default <data>/master.key)")
@@ -86,6 +90,7 @@ func runAPI(args []string) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	app, err := api.New(api.Options{
 		DataDir: *dataDir, MasterKey: masterKey, Logger: logger,
+		ContextPath:  *contextPath,
 		CookieSecure: *cookieSecure || *tlsCert != "",
 	})
 	if err != nil {
@@ -96,7 +101,7 @@ func runAPI(args []string) {
 	if webui.Built() {
 		webUI = "embedded"
 	}
-	logger.Info("icode-api listening", "addr", *listen, "adminToken", app.AdminTokenPath(), "webUI", webUI)
+	logger.Info("icode-api listening", "addr", *listen, "contextPath", *contextPath, "adminToken", app.AdminTokenPath(), "webUI", webUI)
 
 	server := &http.Server{
 		Addr:              *listen,
@@ -119,6 +124,34 @@ func runAPI(args []string) {
 	if err != nil && err != http.ErrServerClosed {
 		fatal(err)
 	}
+}
+
+func runEnrollmentToken(args []string) {
+	flags := flag.NewFlagSet("enrollment-token", flag.ExitOnError)
+	dataDir := flags.String("data-dir", "", "API data directory")
+	ttl := flags.Duration("ttl", 15*time.Minute, "token lifetime")
+	label := flags.String("label", "deployment bootstrap", "token label")
+	_ = flags.Parse(args)
+	if *dataDir == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			fatal(err)
+		}
+		*dataDir = filepath.Join(dir, "icode", "icode-api")
+	}
+	app, err := api.New(api.Options{DataDir: *dataDir})
+	if err != nil {
+		fatal(err)
+	}
+	token, err := app.CreateEnrollmentToken(*label, *ttl)
+	closeErr := app.Close()
+	if err != nil {
+		fatal(err)
+	}
+	if closeErr != nil {
+		fatal(closeErr)
+	}
+	fmt.Println(token)
 }
 
 func loadMasterKey(path string) ([]byte, error) {

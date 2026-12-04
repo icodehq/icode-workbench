@@ -5,6 +5,7 @@ import type { Host } from '../../../types/host'
 import type { Repo } from '../../../types/repo'
 import type { Worktree } from '../../../types/worktree'
 import { Alert, Button, Dialog, Field, Input } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface NewWorktreeDialogProps {
   open: boolean
@@ -20,7 +21,8 @@ export function NewWorktreeDialog({
   repo,
   onClose,
   onCreated,
-}: NewWorktreeDialogProps) {
+}: NewWorktreeDialogProps) {  const t = useT()
+
   const formId = useId()
   const [branch, setBranch] = useState('')
   const [baseRef, setBaseRef] = useState('')
@@ -53,7 +55,7 @@ export function NewWorktreeDialog({
       onCreated(result.worktree)
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'The worktree could not be created.')
+      setError(cause instanceof ApiError ? cause.message : t('The worktree could not be created.'))
     } finally {
       setSaving(false)
     }
@@ -62,30 +64,30 @@ export function NewWorktreeDialog({
   return (
     <Dialog
       open={open}
-      title="New worktree"
+      title={t('New worktree')}
       description={`Create an isolated checkout for ${repo.name || repo.path}.`}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
-          <Button htmlType="submit" form={formId} loading={saving}>Create worktree</Button>
+          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
+          <Button htmlType="submit" form={formId} loading={saving}>{t('Create worktree')}</Button>
         </>
       )}
     >
       <form id={formId} className="space-y-3" onSubmit={(event) => void submit(event)}>
-        <Field label="Branch" hint="Leave blank to let iCode generate a session branch.">
+        <Field label={t('Branch')} hint={t('Leave blank to let iCode generate a session branch.')}>
           <Input
             size="small"
             value={branch}
             onChange={(event) => setBranch(event.target.value)}
-            placeholder="Auto-generated"
+            placeholder={t('Auto-generated')}
             spellCheck={false}
             autoFocus
             disabled={saving}
           />
         </Field>
         <Field
-          label="Base ref"
+          label={t('Base ref')}
           hint={`Leave blank to use ${repo.defaultBranch || 'the repository default branch'}.`}
         >
           <Input

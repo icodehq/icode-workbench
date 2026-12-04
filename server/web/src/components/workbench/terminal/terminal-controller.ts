@@ -1,5 +1,7 @@
+import { apiPath } from '../../../api/base'
 import { createTerminalTicket, type TerminalTicket } from '../../../api/ws-tickets'
 import type { SessionState } from '../../../types/session'
+import { translate as tr } from '../../../i18n'
 
 export type TerminalPhase =
   | 'connecting'
@@ -122,7 +124,7 @@ function errorCode(cause: unknown): string | null {
 
 function errorMessage(cause: unknown): string {
   if (cause instanceof Error && cause.message.trim()) return cause.message
-  return 'Unable to connect to the terminal.'
+  return tr('Unable to connect to the terminal.')
 }
 
 export function terminalSocketPath(
@@ -131,7 +133,7 @@ export function terminalSocketPath(
   ticket: string,
 ): string {
   const query = new URLSearchParams({ ticket })
-  return `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/terminal?${query.toString()}`
+  return apiPath(`/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/terminal?${query.toString()}`)
 }
 
 export function terminalSocketURL(origin: string, path: string): string {
@@ -441,7 +443,7 @@ export class TerminalController {
       input: 'none',
       message: this.gotAttached
         ? 'Connection closed.'
-        : 'Unable to connect to the terminal.',
+        : tr('Unable to connect to the terminal.'),
     }
     this.emit()
   }

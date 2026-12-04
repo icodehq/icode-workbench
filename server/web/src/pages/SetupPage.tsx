@@ -3,6 +3,7 @@ import { AuthLayout } from '../components/auth/AuthLayout'
 import { Alert, Button, Form, Input } from '../components/ui'
 import { useAuth } from '../state/AuthProvider'
 import { ApiError } from '../api/client'
+import { useT } from '../i18n'
 
 interface SetupValues {
   adminToken: string
@@ -13,6 +14,7 @@ interface SetupValues {
 }
 
 export function SetupPage() {
+  const t = useT()
   const { setup } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -28,63 +30,63 @@ export function SetupPage() {
         password: values.password,
       })
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Setup failed.')
+      setError(cause instanceof ApiError ? cause.message : t('Setup failed.'))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <AuthLayout title="Set up iCode" subtitle="Create the first administrator for this instance.">
+    <AuthLayout title={t('Set up iCode')} subtitle={t('Create the first administrator for this instance.')}>
       <Form<SetupValues> layout="vertical" requiredMark={false} onFinish={onFinish}>
         <Form.Item
           name="adminToken"
-          label="Admin token"
-          rules={[{ required: true, message: 'Enter the admin token.' }]}
-          extra="Located in admin.token in the icode-api data directory."
+          label={t('Admin token')}
+          rules={[{ required: true, message: t('Enter the admin token.') }]}
+          extra={t('Located in admin.token in the icode-api data directory.')}
         >
           <Input.Password autoComplete="off" spellCheck={false} />
         </Form.Item>
         <Form.Item
           name="name"
-          label="Name"
-          rules={[{ required: true, message: 'Enter a name.' }]}
+          label={t('Name')}
+          rules={[{ required: true, message: t('Enter a name.') }]}
         >
           <Input autoComplete="name" />
         </Form.Item>
         <Form.Item
           name="username"
-          label="Username"
+          label={t('Username')}
           rules={[
-            { required: true, message: 'Enter a username.' },
+            { required: true, message: t('Enter a username.') },
             {
               pattern: /^[a-z0-9][a-z0-9._-]{2,31}$/i,
-              message: 'Use 3-32 letters, digits, dots, underscores, or dashes.',
+              message: t('Use 3-32 letters, digits, dots, underscores, or dashes.'),
             },
           ]}
-          extra="3-32 characters: letters, digits, dots, underscores, or dashes."
+          extra={t('3-32 characters: letters, digits, dots, underscores, or dashes.')}
         >
           <Input autoComplete="username" spellCheck={false} />
         </Form.Item>
         <Form.Item
           name="password"
-          label="Password"
+          label={t('Password')}
           rules={[
-            { required: true, message: 'Enter a password.' },
-            { min: 12, message: 'Password must be at least 12 characters.' },
+            { required: true, message: t('Enter a password.') },
+            { min: 12, message: t('Password must be at least 12 characters.') },
           ]}
-          extra="At least 12 characters."
+          extra={t('At least 12 characters.')}
         >
           <Input.Password autoComplete="new-password" />
         </Form.Item>
         <Form.Item
           name="confirm"
-          label="Confirm password"
+          label={t('Confirm password')}
           rules={[
-            { required: true, message: 'Confirm the password.' },
+            { required: true, message: t('Confirm the password.') },
             {
               validator: (value, values) =>
-                value === values.password ? undefined : 'Passwords do not match.',
+                value === values.password ? undefined : t('Passwords do not match.'),
             },
           ]}
         >
@@ -92,7 +94,7 @@ export function SetupPage() {
         </Form.Item>
         {error ? <Alert type="error" showIcon message={error} /> : null}
         <Button type="primary" htmlType="submit" block loading={busy}>
-          {busy ? 'Setting up…' : 'Create administrator'}
+          {busy ? t('Setting up…') : t('Create administrator')}
         </Button>
       </Form>
     </AuthLayout>

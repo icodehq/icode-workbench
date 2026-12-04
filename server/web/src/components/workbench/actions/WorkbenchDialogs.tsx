@@ -12,6 +12,7 @@ import { RemoveWorktreeDialog } from './RemoveWorktreeDialog'
 import { RenameDialog } from './RenameDialog'
 import { RevokeHostDialog } from './RevokeHostDialog'
 import type { WorkbenchDialog, WorkbenchDialogCallbacks } from './dialog-types'
+import { useT } from '../../../i18n'
 
 export interface WorkbenchDialogsProps {
   dialog: WorkbenchDialog | null
@@ -24,6 +25,7 @@ export function WorkbenchDialogs({
   isAdmin,
   callbacks,
 }: WorkbenchDialogsProps) {
+  const t = useT()
   if (dialog === null) return null
 
   if (dialog.kind === 'open-folder') {
@@ -104,8 +106,8 @@ export function WorkbenchDialogs({
     return (
       <RenameDialog
         open
-        title="Rename host"
-        label="Host name"
+        title={t('Rename host')}
+        label={t('Host name')}
         initialValue={dialog.host.name}
         onClose={callbacks.onClose}
         onSubmit={async (name) => {
@@ -120,8 +122,8 @@ export function WorkbenchDialogs({
     return (
       <RenameDialog
         open
-        title="Rename repository"
-        label="Repository name"
+        title={t('Rename repository')}
+        label={t('Repository name')}
         initialValue={dialog.repo.name}
         onClose={callbacks.onClose}
         onSubmit={async (name) => {
@@ -136,8 +138,8 @@ export function WorkbenchDialogs({
     return (
       <RenameDialog
         open
-        title="Rename session"
-        label="Session title"
+        title={t('Rename session')}
+        label={t('Session title')}
         initialValue={dialog.session.title}
         onClose={callbacks.onClose}
         onSubmit={async (title) => {

@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/fsx"
+	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostfs"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 	"github.com/icodehq/icode-workbench/server/internal/session"
+	"github.com/icodehq/icode-workbench/server/internal/trashx"
 	"github.com/icodehq/icode-workbench/server/internal/workspace"
 )
 
@@ -20,6 +23,9 @@ const (
 	maxBranchList   = 1000
 	maxWorktreeList = 1000
 )
+
+// maxGitPathTargets bounds one staging or discard batch (the status limit).
+const maxGitPathTargets = 10_000
 
 func (a *Agent) handleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
@@ -316,6 +322,581 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, protocol.InvalidParamsError("invalid session ID")
 		}
 		return protocol.SessionReadResult{Cleared: a.backend.ClearUnread(request.SessionID)}, nil
+	case protocol.MethodFileList:
+		var request protocol.FileListParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid file list request")
+		}
+		listing, err := a.backend.ListFiles(ctx, request.WorktreeID, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireFileListing(listing), nil
+	case protocol.MethodFileRead:
+		var request protocol.FileReadParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid file read request")
+		}
+		content, err := a.backend.ReadFile(ctx, request.WorktreeID, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireFileContent(content), nil
+	case protocol.MethodFileWrite:
+		var request protocol.FileWriteParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid file write request")
+		}
+		if len(request.Data) > protocol.MaxFileTextBytes {
+			return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file is too large to write")
+		}
+		options, ok := fileWriteOptions(request.Precondition, request.ExpectedETag)
+		if !ok {
+			return nil, protocol.InvalidParamsError("invalid write precondition")
+		}
+		result, err := a.backend.WriteFile(ctx, request.WorktreeID, request.Path, []byte(request.Data), options)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileWriteResult{Size: result.Size, ETag: result.ETag}, nil
+	case protocol.MethodFileStat:
+		var request protocol.FileStatParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid file stat request")
+		}
+		result, err := a.backend.StatFile(ctx, request.WorktreeID, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileStatResult{
+			Path: result.Path, Kind: result.Kind.String(), Size: result.Size,
+			ETag: result.ETag, ModifiedAtMillis: result.ModifiedAtMillis,
+		}, nil
+	case protocol.MethodFileCreate:
+		var request protocol.FileCreateParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid file create request")
+		}
+		kind, ok := fileKind(request.Kind)
+		if !ok {
+			return nil, protocol.InvalidParamsError("invalid file kind")
+		}
+		result, err := a.backend.CreateFile(ctx, request.WorktreeID, request.Path, kind)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileCreateResult{Path: result.Path, Kind: result.Kind.String(), ETag: result.ETag}, nil
+	case protocol.MethodFileRename:
+		var request protocol.FileRenameParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" ||
+			request.From == "" || request.To == "" {
+			return nil, protocol.InvalidParamsError("invalid file rename request")
+		}
+		if err := a.backend.RenameFile(ctx, request.WorktreeID, request.From, request.To); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileRenameResult{From: request.From, To: request.To}, nil
+	case protocol.MethodFileMove, protocol.MethodFileCopy:
+		var request protocol.FilePairsParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || len(request.Items) == 0 {
+			return nil, protocol.InvalidParamsError("invalid file transfer request")
+		}
+		pairs := make([][2]string, 0, len(request.Items))
+		for _, item := range request.Items {
+			if item.From == "" || item.To == "" {
+				return nil, protocol.InvalidParamsError("invalid file transfer paths")
+			}
+			pairs = append(pairs, [2]string{item.From, item.To})
+		}
+		var (
+			results []workspace.FileOpResult
+			err     error
+		)
+		if method == protocol.MethodFileMove {
+			results, err = a.backend.MoveFiles(ctx, request.WorktreeID, pairs)
+		} else {
+			results, err = a.backend.CopyFiles(ctx, request.WorktreeID, pairs)
+		}
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireFileBatch(results), nil
+	case protocol.MethodFileRemove:
+		var request protocol.FileRemoveParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || len(request.Paths) == 0 {
+			return nil, protocol.InvalidParamsError("invalid file remove request")
+		}
+		results, err := a.backend.RemoveFiles(ctx, request.WorktreeID, request.Paths, request.MissingOK)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireFileBatch(results), nil
+	case protocol.MethodFileCopyPaths:
+		var request protocol.FileCopyPathsParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || len(request.Paths) == 0 {
+			return nil, protocol.InvalidParamsError("invalid copy paths request")
+		}
+		relative := request.Format != protocol.FileCopyPathAbsolute
+		if request.Format != "" && request.Format != protocol.FileCopyPathAbsolute && request.Format != protocol.FileCopyPathRelative {
+			return nil, protocol.InvalidParamsError("invalid copy path format")
+		}
+		paths, err := a.backend.CopyFilePaths(ctx, request.WorktreeID, request.Paths, relative)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileCopyPathsResult{Paths: paths}, nil
+	case protocol.MethodFileTrash:
+		var request protocol.FileTrashParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || len(request.Paths) == 0 {
+			return nil, protocol.InvalidParamsError("invalid file trash request")
+		}
+		result, err := a.backend.TrashFiles(ctx, request.WorktreeID, request.Paths, request.AllowPermanentFallback)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireTrashResult(result), nil
+	case protocol.MethodFileRestore:
+		var request protocol.FileRestoreTrashParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.OperationID == "" {
+			return nil, protocol.InvalidParamsError("invalid trash restore request")
+		}
+		results, err := a.backend.RestoreTrash(ctx, request.WorktreeID, request.OperationID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileRestoreTrashResult{Results: toWireTrashItemResults(results)}, nil
+	case protocol.MethodFileListTrash:
+		var request protocol.FileStatParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid trash list request")
+		}
+		operations, err := a.backend.ListTrash(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileTrashListResult{Operations: toWireTrashOperations(operations)}, nil
+	case protocol.MethodGitStatus:
+		var request protocol.GitStatusParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid git status request")
+		}
+		status, err := a.backend.GitStatus(ctx, request.WorktreeID, request.IncludeStats)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitStatus(status), nil
+	case protocol.MethodGitCheckIgnore:
+		var request protocol.GitCheckIgnoreParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid git check-ignore request")
+		}
+		ignored, err := a.backend.GitCheckIgnore(ctx, request.WorktreeID, request.Paths)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitCheckIgnoreResult{Ignored: ignored}, nil
+	case protocol.MethodGitDiff:
+		var request protocol.GitDiffParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid git diff request")
+		}
+		scope := gitx.DiffScope(request.Scope)
+		if request.Scope == "" {
+			scope = gitx.DiffUnstaged
+		}
+		diff, err := a.backend.GitDiff(ctx, request.WorktreeID, request.Path, scope)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitDiffResult{
+			Patch: diff.Patch, Truncated: diff.Truncated, Binary: diff.Binary,
+			Additions: diff.Additions, Deletions: diff.Deletions,
+		}, nil
+	case protocol.MethodGitFileAtRevision:
+		var request protocol.GitFileAtRevisionParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid file-at-revision request")
+		}
+		content, err := a.backend.GitFileAtRevision(ctx, request.WorktreeID, request.Rev, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitFileAtRevisionResult{
+			Rev: request.Rev, OID: content.OID, Text: content.Text,
+			Binary: content.Binary, TooLarge: content.TooLarge,
+		}, nil
+	case protocol.MethodGitApplyPatch:
+		var request protocol.GitApplyPatchParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" ||
+			request.Path == "" || request.Patch == "" {
+			return nil, protocol.InvalidParamsError("invalid apply-patch request")
+		}
+		switch request.Mode {
+		case "stage", "unstage", "discard":
+		default:
+			return nil, protocol.InvalidParamsError("invalid apply-patch mode")
+		}
+		if err := a.backend.GitApplyPatch(ctx, request.WorktreeID, request.Path, request.Patch, request.Mode); err != nil {
+			if errors.Is(err, gitx.ErrInvalidArgument) {
+				return nil, protocol.Errorf(protocol.ErrApplyPatchFailed, err.Error())
+			}
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitApplyPatchResult{Path: request.Path, Mode: request.Mode}, nil
+	case protocol.MethodGitBlame:
+		var request protocol.GitBlameParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid blame request")
+		}
+		blame, err := a.backend.GitBlame(ctx, request.WorktreeID, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		lines := make([]protocol.GitBlameLine, 0, len(blame.Lines))
+		for _, line := range blame.Lines {
+			lines = append(lines, protocol.GitBlameLine{
+				Line: line.Line, OID: line.OID, Author: line.Author,
+				AuthorTime: line.AuthorTime, Summary: line.Summary, Committed: line.Committed,
+			})
+		}
+		return protocol.GitBlameResult{Lines: lines, Truncated: blame.Truncated}, nil
+	case protocol.MethodGitLog:
+		var request protocol.GitLogParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid log request")
+		}
+		page, err := a.backend.GitLog(ctx, request.WorktreeID, gitx.LogOptions{
+			Limit: request.Limit,
+			Skip:  request.Skip,
+			Ref:   request.Ref,
+			Path:  request.Path,
+		})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitLog(page), nil
+	case protocol.MethodGitCommitDetail:
+		var request protocol.GitCommitDetailParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.OID == "" {
+			return nil, protocol.InvalidParamsError("invalid commit detail request")
+		}
+		detail, err := a.backend.GitCommitDetail(ctx, request.WorktreeID, request.OID, request.Parent)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitCommitDetail(detail), nil
+	case protocol.MethodGitRevisionDiff:
+		var request protocol.GitRevisionDiffParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.To == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid revision diff request")
+		}
+		diff, err := a.backend.GitRevisionFileDiff(ctx, request.WorktreeID, gitx.RevisionDiffInput{
+			From:    request.From,
+			To:      request.To,
+			Path:    request.Path,
+			OldPath: request.OldPath,
+		})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitDiffResult{
+			Patch:     diff.Patch,
+			Truncated: diff.Truncated,
+			Binary:    diff.Binary,
+			Additions: diff.Additions,
+			Deletions: diff.Deletions,
+		}, nil
+	case protocol.MethodGitStage:
+		return a.handleGitPaths(ctx, params, true)
+	case protocol.MethodGitUnstage:
+		return a.handleGitPaths(ctx, params, false)
+	case protocol.MethodGitDiscardPaths:
+		var request protocol.GitDiscardParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid discard request")
+		}
+		if len(request.Targets) == 0 || len(request.Targets) > maxGitPathTargets {
+			return nil, protocol.InvalidParamsError("invalid discard targets")
+		}
+		result, err := a.backend.GitDiscardPaths(ctx, request.WorktreeID,
+			toGitPathTargets(request.Targets), request.ExpectedRevision)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitBatch(result), nil
+	case protocol.MethodGitResolve:
+		var request protocol.GitResolveConflictParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid resolve request")
+		}
+		if err := a.backend.GitResolveConflict(ctx, request.WorktreeID, request.Path); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return struct{}{}, nil
+	case protocol.MethodGitCommit:
+		var request protocol.GitCommitParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Message == "" {
+			return nil, protocol.InvalidParamsError("invalid commit request")
+		}
+		result, err := a.backend.GitCommit(ctx, request.WorktreeID, request.Message, gitx.CommitOptions{
+			All: request.All, SignOff: request.SignOff, AllowEmpty: request.AllowEmpty, NoVerify: request.NoVerify,
+		})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitCommit(result), nil
+	case protocol.MethodGitAmend:
+		var request protocol.GitAmendParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid amend request")
+		}
+		result, err := a.backend.GitAmend(ctx, request.WorktreeID, request.Message, gitx.AmendOptions{Sign: request.Sign})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitCommit(result), nil
+	case protocol.MethodGitRemotes:
+		var request protocol.GitOperationParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid remotes request")
+		}
+		remotes, err := a.backend.GitRemotes(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		result := protocol.GitRemotesResult{Remotes: make([]protocol.GitRemote, 0, len(remotes))}
+		for _, remote := range remotes {
+			result.Remotes = append(result.Remotes, protocol.GitRemote{
+				Name: remote.Name, FetchURL: remote.FetchURL, PushURL: remote.PushURL,
+			})
+		}
+		return result, nil
+	case protocol.MethodGitFetch:
+		var request protocol.GitFetchParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid fetch request")
+		}
+		if err := a.backend.GitFetch(ctx, request.WorktreeID, request.Remote); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return struct{}{}, nil
+	case protocol.MethodGitPull:
+		var request protocol.GitPullParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid pull request")
+		}
+		result, err := a.backend.GitPull(ctx, request.WorktreeID, request.Rebase)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitUpstream(result), nil
+	case protocol.MethodGitPush:
+		var request protocol.GitPushParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid push request")
+		}
+		result, err := a.backend.GitPush(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitUpstream(result), nil
+	case protocol.MethodGitPublish:
+		var request protocol.GitPushParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid publish request")
+		}
+		result, err := a.backend.GitPublish(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitUpstream(result), nil
+	case protocol.MethodGitPushTo:
+		var request protocol.GitPushToParams
+		if err := protocol.Decode(params, &request); err != nil ||
+			request.WorktreeID == "" || request.Remote == "" || request.RemoteBranch == "" {
+			return nil, protocol.InvalidParamsError("invalid push-to request")
+		}
+		result, err := a.backend.GitPushTo(ctx, request.WorktreeID, gitx.PushToInput{
+			Remote: request.Remote, LocalBranch: request.LocalBranch, RemoteBranch: request.RemoteBranch,
+		})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitUpstream(result), nil
+	case protocol.MethodGitMerge:
+		var request protocol.GitMergeParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Ref == "" {
+			return nil, protocol.InvalidParamsError("invalid merge request")
+		}
+		result, err := a.backend.GitMerge(ctx, request.WorktreeID, request.Ref)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitIntegration(result), nil
+	case protocol.MethodGitCherryPick:
+		var request protocol.GitPickParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.OID == "" {
+			return nil, protocol.InvalidParamsError("invalid cherry-pick request")
+		}
+		result, err := a.backend.GitCherryPick(ctx, request.WorktreeID, request.OID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitIntegration(result), nil
+	case protocol.MethodGitRevert:
+		var request protocol.GitPickParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.OID == "" {
+			return nil, protocol.InvalidParamsError("invalid revert request")
+		}
+		result, err := a.backend.GitRevert(ctx, request.WorktreeID, request.OID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitIntegration(result), nil
+	case protocol.MethodGitReset:
+		var request protocol.GitResetParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.OID == "" {
+			return nil, protocol.InvalidParamsError("invalid reset request")
+		}
+		result, err := a.backend.GitReset(ctx, request.WorktreeID, request.OID, request.Mode)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitResetResult{OID: result.OID, Branch: result.Branch}, nil
+	case protocol.MethodGitOperationState:
+		var request protocol.GitOperationParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid operation state request")
+		}
+		state, err := a.backend.GitOperationState(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitOperationStatusResult{Operation: string(state)}, nil
+	case protocol.MethodGitContinue:
+		var request protocol.GitOperationParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid continue request")
+		}
+		result, err := a.backend.GitContinueOperation(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireGitIntegration(result), nil
+	case protocol.MethodGitAbort:
+		var request protocol.GitOperationParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid abort request")
+		}
+		state, err := a.backend.GitAbortOperation(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.GitAbortResult{Operation: string(state)}, nil
+	case protocol.MethodFileWatch:
+		var request protocol.FileWatchParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid file watch request")
+		}
+		return a.startFileWatch(request.StreamID, request)
+	case protocol.MethodFileWatchRoots:
+		var request protocol.FileWatchRootsParams
+		if err := protocol.Decode(params, &request); err != nil || !protocol.ValidStreamID(request.StreamID) {
+			return nil, protocol.InvalidParamsError("invalid file watch roots request")
+		}
+		return a.updateFileWatchRoots(request.StreamID, request.Roots)
+	case protocol.MethodFileSearch:
+		var request protocol.FileSearchParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" ||
+			request.SearchID == "" {
+			return nil, protocol.InvalidParamsError("invalid file search request")
+		}
+		searchCtx, searchCancel := context.WithCancel(ctx)
+		key := request.WorktreeID + "\x00" + request.SearchID
+		entry := &searchEntry{cancel: searchCancel}
+		a.mu.Lock()
+		if previous := a.searches[key]; previous != nil {
+			previous.cancel()
+		}
+		if a.searches == nil {
+			a.searches = make(map[string]*searchEntry)
+		}
+		a.searches[key] = entry
+		a.mu.Unlock()
+		defer func() {
+			searchCancel()
+			a.mu.Lock()
+			if a.searches[key] == entry {
+				delete(a.searches, key)
+			}
+			a.mu.Unlock()
+		}()
+		result, err := a.backend.SearchFiles(searchCtx, request.WorktreeID, fsx.SearchOptions{
+			Query: request.Query, CaseSensitive: request.CaseSensitive,
+			WholeWord: request.WholeWord, Regex: request.Regex,
+			Include: request.Include, Exclude: request.Exclude,
+			Limit: request.Limit, MaxFiles: request.MaxFiles,
+		})
+		if err != nil {
+			if errors.Is(err, fsx.ErrInvalidArgument) {
+				return nil, protocol.Errorf(protocol.ErrInvalidQuery, err.Error())
+			}
+			return nil, hostRPCError(err)
+		}
+		matches := make([]protocol.FileSearchMatch, 0, len(result.Matches))
+		for _, match := range result.Matches {
+			matches = append(matches, protocol.FileSearchMatch{
+				Path: match.Path, Line: match.Line, Column: match.Column, Text: match.Text,
+			})
+		}
+		return protocol.FileSearchResult{
+			Matches: matches, Truncated: result.Truncated,
+			Cancelled: result.Cancelled, ScannedFiles: result.ScannedFiles,
+		}, nil
+	case protocol.MethodFileCancelSearch:
+		var request protocol.FileSearchCancelParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.SearchID == "" {
+			return nil, protocol.InvalidParamsError("invalid search cancel request")
+		}
+		key := request.WorktreeID + "\x00" + request.SearchID
+		a.mu.Lock()
+		entry := a.searches[key]
+		delete(a.searches, key)
+		a.mu.Unlock()
+		if entry != nil {
+			entry.cancel()
+		}
+		return protocol.FileSearchCancelResult{Cancelled: entry != nil}, nil
+	case protocol.MethodFileReplace:
+		var request protocol.FileReplaceParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid file replace request")
+		}
+		if request.Regex {
+			return nil, protocol.Errorf(protocol.ErrInvalidQuery, "regex replace is not supported")
+		}
+		result, err := a.backend.ReplaceFiles(ctx, request.WorktreeID, fsx.ReplaceOptions{
+			Query: request.Query, Replacement: request.Replacement,
+			CaseSensitive: request.CaseSensitive, WholeWord: request.WholeWord,
+			Paths: request.Paths, Limit: request.Limit,
+		})
+		if err != nil {
+			if errors.Is(err, fsx.ErrInvalidArgument) {
+				return nil, protocol.Errorf(protocol.ErrInvalidQuery, err.Error())
+			}
+			return nil, hostRPCError(err)
+		}
+		entries := make([]protocol.FileReplaceEntry, 0, len(result.Results))
+		for _, entry := range result.Results {
+			entries = append(entries, protocol.FileReplaceEntry{
+				Path: entry.Path, OK: entry.OK, Replacements: entry.Replacements,
+				Code: entry.Code, Detail: entry.Detail,
+			})
+		}
+		return protocol.FileReplaceResult{
+			Files: result.Files, Replacements: result.Replacements,
+			Results: entries, Truncated: result.Truncated,
+		}, nil
 	case protocol.MethodSessionStop:
 		var request protocol.SessionIDParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
@@ -393,6 +974,21 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 	default:
 		return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
 	}
+}
+
+func (a *Agent) handleGitPaths(ctx context.Context, params json.RawMessage, staged bool) (any, error) {
+	var request protocol.GitPathsParams
+	if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+		return nil, protocol.InvalidParamsError("invalid staging request")
+	}
+	if len(request.Targets) == 0 || len(request.Targets) > maxGitPathTargets {
+		return nil, protocol.InvalidParamsError("invalid staging targets")
+	}
+	result, err := a.backend.GitSetPathsStaged(ctx, request.WorktreeID, toGitPathTargets(request.Targets), staged)
+	if err != nil {
+		return nil, hostRPCError(err)
+	}
+	return toWireGitBatch(result), nil
 }
 
 func (a *Agent) overview(ctx context.Context) (protocol.WorkspaceOverview, error) {
@@ -489,6 +1085,254 @@ func (a *Agent) handleNotification(_ context.Context, method string, params json
 	}
 }
 
+func fileWriteOptions(precondition, expectedETag string) (fsx.WriteOptions, bool) {
+	switch precondition {
+	case "", protocol.FileWriteOverwrite:
+		return fsx.WriteOptions{Precondition: fsx.WriteUnconditional}, true
+	case protocol.FileWriteCreate:
+		return fsx.WriteOptions{Precondition: fsx.WriteCreate}, true
+	case protocol.FileWriteMatch:
+		if expectedETag == "" {
+			return fsx.WriteOptions{}, false
+		}
+		return fsx.WriteOptions{Precondition: fsx.WriteMatch, ExpectedETag: expectedETag}, true
+	default:
+		return fsx.WriteOptions{}, false
+	}
+}
+
+func fileKind(kind string) (fsx.Kind, bool) {
+	switch kind {
+	case "file":
+		return fsx.KindFile, true
+	case "directory":
+		return fsx.KindDirectory, true
+	default:
+		return 0, false
+	}
+}
+
+func toWireFileBatch(results []workspace.FileOpResult) protocol.FileBatchResult {
+	entries := make([]protocol.FileMutationEntry, 0, len(results))
+	for _, result := range results {
+		entry := protocol.FileMutationEntry{
+			Path: result.Path, From: result.From, To: result.To,
+			OK: result.Err == nil, Skipped: result.Skipped,
+		}
+		if result.Err != nil {
+			var rpc *protocol.RPCError
+			if errors.As(hostRPCError(result.Err), &rpc) {
+				entry.Detail = rpc.Message
+				if rpc.Data != nil {
+					entry.Code = rpc.Data.Code
+				}
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return protocol.FileBatchResult{Results: entries}
+}
+
+func toWireTrashResult(value workspace.TrashResult) protocol.FileTrashResult {
+	entries := make([]protocol.FileTrashEntry, 0, len(value.Entries))
+	for _, entry := range value.Entries {
+		entries = append(entries, protocol.FileTrashEntry{
+			Path: entry.Path, Kind: entry.Kind,
+			Restorable: entry.Restorable, Permanent: entry.Permanent,
+		})
+	}
+	return protocol.FileTrashResult{
+		OperationID:           value.OperationID,
+		CreatedAtMillis:       value.CreatedAtMillis,
+		Entries:               entries,
+		Results:               toWireTrashItemResults(value.Results),
+		PermanentFallbackUsed: value.PermanentFallbackUsed,
+	}
+}
+
+func toWireTrashItemResults(results []workspace.TrashItemResult) []protocol.FileMutationEntry {
+	entries := make([]protocol.FileMutationEntry, 0, len(results))
+	for _, result := range results {
+		entry := protocol.FileMutationEntry{Path: result.Path, OK: result.OK}
+		if result.Err != nil {
+			var rpc *protocol.RPCError
+			if errors.As(hostRPCError(result.Err), &rpc) {
+				entry.Detail = rpc.Message
+				if rpc.Data != nil {
+					entry.Code = rpc.Data.Code
+				}
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func toWireTrashOperations(operations []workspace.TrashOperation) []protocol.FileTrashOperation {
+	out := make([]protocol.FileTrashOperation, 0, len(operations))
+	for _, operation := range operations {
+		entries := make([]protocol.FileTrashEntry, 0, len(operation.Entries))
+		for _, entry := range operation.Entries {
+			entries = append(entries, protocol.FileTrashEntry{
+				Path: entry.Path, Kind: entry.Kind,
+				Restorable: entry.Restorable, Permanent: entry.Permanent,
+			})
+		}
+		out = append(out, protocol.FileTrashOperation{
+			OperationID:     operation.OperationID,
+			CreatedAtMillis: operation.CreatedAtMillis,
+			Entries:         entries,
+		})
+	}
+	return out
+}
+
+func toWireGitStatus(status gitx.Status) protocol.GitStatusResult {
+	result := protocol.GitStatusResult{
+		Branch:       status.Branch.Branch,
+		HeadOID:      status.Branch.HeadOID,
+		Upstream:     status.Branch.Upstream,
+		Ahead:        status.Branch.Ahead,
+		Behind:       status.Branch.Behind,
+		StatusLength: status.StatusLength,
+		DidHitLimit:  status.LimitHit,
+		Revision:     status.Revision,
+		Staged:       []protocol.GitStatusEntry{},
+		Unstaged:     []protocol.GitStatusEntry{},
+		Untracked:    []protocol.GitStatusEntry{},
+		Conflicted:   []protocol.GitStatusEntry{},
+	}
+	for _, entry := range status.Entries {
+		wire := protocol.GitStatusEntry{
+			Path: entry.Path, OldPath: entry.OldPath, Code: entry.Code,
+			Area: string(entry.Area), Status: string(entry.Status),
+			Additions: entry.Additions, Deletions: entry.Deletions, Binary: entry.Binary,
+		}
+		if entry.Area == gitx.AreaConflicted {
+			wire.Status = "unmerged"
+		}
+		switch entry.Area {
+		case gitx.AreaStaged:
+			result.Staged = append(result.Staged, wire)
+		case gitx.AreaUnstaged:
+			result.Unstaged = append(result.Unstaged, wire)
+		case gitx.AreaUntracked:
+			result.Untracked = append(result.Untracked, wire)
+		case gitx.AreaConflicted:
+			result.Conflicted = append(result.Conflicted, wire)
+		}
+	}
+	result.Clean = len(status.Entries) == 0
+	return result
+}
+
+func toWireGitLog(page gitx.LogPage) protocol.GitLogResult {
+	result := protocol.GitLogResult{
+		Branch:   page.Branch,
+		HeadOID:  page.HeadOID,
+		Upstream: page.Upstream,
+		Ahead:    page.Ahead,
+		Behind:   page.Behind,
+		Commits:  make([]protocol.GitLogEntry, 0, len(page.Commits)),
+		HasMore:  page.HasMore,
+		NextSkip: page.NextSkip,
+	}
+	for _, commit := range page.Commits {
+		result.Commits = append(result.Commits, protocol.GitLogEntry{
+			OID:         commit.OID,
+			ShortOID:    commit.ShortOID,
+			Parents:     commit.Parents,
+			Author:      commit.Author,
+			AuthorEmail: commit.AuthorEmail,
+			AuthoredAt:  commit.AuthoredAt,
+			Refs:        commit.Refs,
+			Subject:     commit.Subject,
+		})
+	}
+	return result
+}
+
+func toWireGitCommitDetail(detail gitx.CommitDetail) protocol.GitCommitDetailResult {
+	files := make([]protocol.GitCommitFile, 0, len(detail.Files))
+	for _, file := range detail.Files {
+		files = append(files, protocol.GitCommitFile{
+			Path:      file.Path,
+			OldPath:   file.OldPath,
+			Status:    string(file.Status),
+			Additions: file.Additions,
+			Deletions: file.Deletions,
+			Binary:    file.Binary,
+		})
+	}
+	return protocol.GitCommitDetailResult{
+		OID:         detail.OID,
+		ShortOID:    detail.ShortOID,
+		Parents:     detail.Parents,
+		Author:      detail.Author,
+		AuthorEmail: detail.AuthorEmail,
+		AuthoredAt:  detail.AuthoredAt,
+		Subject:     detail.Subject,
+		Body:        detail.Body,
+		ParentOID:   detail.ParentOID,
+		Files:       files,
+		Additions:   detail.Additions,
+		Deletions:   detail.Deletions,
+		Truncated:   detail.Truncated,
+	}
+}
+
+func toGitPathTargets(targets []protocol.GitPathTarget) []gitx.PathTarget {
+	result := make([]gitx.PathTarget, 0, len(targets))
+	for _, target := range targets {
+		result = append(result, gitx.PathTarget{
+			Path:       target.Path,
+			OldPath:    target.OldPath,
+			Area:       gitx.StatusArea(target.Area),
+			Status:     gitx.ChangeStatus(target.Status),
+			Conflicted: target.Conflicted,
+		})
+	}
+	return result
+}
+
+func toWireGitBatch(batch gitx.BatchResult) protocol.GitBatchResult {
+	outcomes := make([]protocol.GitPathOutcome, 0, len(batch.Outcomes))
+	for _, outcome := range batch.Outcomes {
+		outcomes = append(outcomes, protocol.GitPathOutcome{
+			Path: outcome.Path, OldPath: outcome.OldPath,
+			Outcome: string(outcome.Outcome), Reason: outcome.Reason,
+		})
+	}
+	return protocol.GitBatchResult{
+		Outcomes: outcomes,
+		Applied:  batch.Applied,
+		Skipped:  batch.Skipped,
+		Failed:   batch.Failed,
+	}
+}
+
+func toWireGitCommit(result gitx.CommitResult) protocol.GitCommitResult {
+	return protocol.GitCommitResult{
+		OID: result.OID, ShortOID: result.ShortOID,
+		Subject: result.Subject, Files: result.Files,
+	}
+}
+
+func toWireGitUpstream(result gitx.UpstreamResult) protocol.GitUpstreamResult {
+	return protocol.GitUpstreamResult{
+		Branch: result.Branch, Upstream: result.Upstream,
+		Remote: result.Remote, RemoteBranch: result.RemoteBranch,
+	}
+}
+
+func toWireGitIntegration(result gitx.IntegrationResult) protocol.GitIntegrationResult {
+	return protocol.GitIntegrationResult{
+		Conflict: result.Conflict,
+		Files:    result.Files,
+		HeadOID:  result.HeadOID,
+	}
+}
+
 func hostRPCError(err error) error {
 	switch {
 	case err == nil:
@@ -525,10 +1369,48 @@ func hostRPCError(err error) error {
 	case errors.Is(err, session.ErrWorktreeInconsistent):
 		return protocol.Errorf(protocol.ErrWorktreeInconsistent, "worktree is inconsistent")
 
-	case errors.Is(err, hostfs.ErrPathNotFound), errors.Is(err, workspace.ErrPathNotFound):
+	case errors.Is(err, workspace.ErrFileTooLarge):
+		return protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
+	case errors.Is(err, fsx.ErrAlreadyExists):
+		return protocol.Errorf(protocol.ErrAlreadyExists, "path already exists")
+	case errors.Is(err, fsx.ErrNotEmpty):
+		return protocol.Errorf(protocol.ErrNotEmpty, "directory is not empty")
+	case errors.Is(err, fsx.ErrSymlink):
+		return protocol.Errorf(protocol.ErrSymlinkUnsupported, "symlinks are not supported")
+	case errors.Is(err, fsx.ErrCrossDevice):
+		return protocol.Errorf(protocol.ErrCrossDevice, "cross-device operation is not supported")
+	case errors.Is(err, fsx.ErrWatchUnsupported):
+		return protocol.Errorf(protocol.ErrWatchUnsupported, "file watching is unavailable")
+	case errors.Is(err, fsx.ErrWatchLimit):
+		return protocol.Errorf(protocol.ErrWatchLimit, "file watch limit reached")
+	case errors.Is(err, trashx.ErrUnavailable):
+		return protocol.Errorf(protocol.ErrTrashUnavailable, "the OS trash is unavailable")
+	case errors.Is(err, trashx.ErrEntryMissing):
+		return protocol.Errorf(protocol.ErrTrashEntryMissing, "the trash entry is missing")
+	case errors.Is(err, trashx.ErrDestinationExists):
+		return protocol.Errorf(protocol.ErrAlreadyExists, "restore destination already exists")
+	case errors.Is(err, fsx.ErrChangedOnDisk):
+		var conflict *fsx.ConflictError
+		if errors.As(err, &conflict) {
+			return protocol.ErrorfWithDetails(protocol.ErrFileChanged, "file changed on disk", map[string]any{
+				"currentEtag": conflict.CurrentETag,
+				"missing":     conflict.Missing,
+			})
+		}
+		return protocol.Errorf(protocol.ErrFileChanged, "file changed on disk")
+
+	case errors.Is(err, hostfs.ErrPathNotFound), errors.Is(err, workspace.ErrPathNotFound),
+		errors.Is(err, fsx.ErrNotFound):
 		return protocol.Errorf(protocol.ErrPathNotFound, "path not found")
-	case errors.Is(err, hostfs.ErrNotDirectory), errors.Is(err, workspace.ErrNotDirectory):
+	case errors.Is(err, hostfs.ErrNotDirectory), errors.Is(err, workspace.ErrNotDirectory),
+		errors.Is(err, fsx.ErrNotDir):
 		return protocol.Errorf(protocol.ErrNotDirectory, "path is not a directory")
+	case errors.Is(err, fsx.ErrNotFile):
+		return protocol.Errorf(protocol.ErrNotAFile, "path is not a file")
+	case errors.Is(err, fsx.ErrPermission):
+		return protocol.Errorf(protocol.ErrForbidden, "permission denied")
+	case errors.Is(err, fsx.ErrOutsideWorkspace), errors.Is(err, fsx.ErrInvalidArgument):
+		return protocol.Errorf(protocol.ErrInvalidRequest, "invalid file path")
 	case errors.Is(err, hostfs.ErrInvalidPath):
 		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
 	case errors.Is(err, workspace.ErrCredentialExpired):
@@ -594,6 +1476,39 @@ func hostRPCError(err error) error {
 	case errors.Is(err, workspace.ErrInvalidRequest):
 		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
 
+	case errors.Is(err, gitx.ErrNotRepository):
+		return protocol.Errorf(protocol.ErrRepoNotGit, "path is not a git repository")
+	case errors.Is(err, gitx.ErrNotFound):
+		return protocol.Errorf(protocol.ErrRevisionNotFound, "revision not found")
+	case errors.Is(err, gitx.ErrRefNotFound):
+		return protocol.Errorf(protocol.ErrRevisionNotFound, "revision not found")
+	case errors.Is(err, gitx.ErrStaleStatus):
+		return protocol.Errorf(protocol.ErrStaleGitStatus, "worktree changed since the snapshot")
+	case errors.Is(err, gitx.ErrUnresolved):
+		return protocol.Errorf(protocol.ErrUnresolvedConflicts, "conflicts must be resolved first")
+	case errors.Is(err, gitx.ErrNothingToCommit):
+		return protocol.Errorf(protocol.ErrNothingToCommit, "there are no staged changes to commit")
+	case errors.Is(err, gitx.ErrNoUpstream):
+		return protocol.Errorf(protocol.ErrNoUpstream, "the branch has no upstream")
+	case errors.Is(err, gitx.ErrNoRemote):
+		return protocol.Errorf(protocol.ErrNoRemote, "no remote is configured")
+	case errors.Is(err, gitx.ErrNonFastForward):
+		return protocol.Errorf(protocol.ErrNonFastForward, "the branch has diverged from its upstream")
+	case errors.Is(err, gitx.ErrNoOperation):
+		return protocol.Errorf(protocol.ErrNoGitOperation, "no Git operation is in progress")
+	case errors.Is(err, gitx.ErrAuth):
+		return protocol.Errorf(protocol.ErrGitAuthRequired, err.Error())
+	case errors.Is(err, gitx.ErrProxy):
+		return protocol.Errorf(protocol.ErrGitProxyFailed, err.Error())
+	case errors.Is(err, gitx.ErrNetwork):
+		return protocol.Errorf(protocol.ErrGitNetworkFailed, err.Error())
+	case errors.Is(err, gitx.ErrGitUnavailable):
+		return protocol.Errorf(protocol.ErrHostUnsupported, "git is unavailable on this host")
+	case errors.Is(err, gitx.ErrIndexLocked):
+		return protocol.Errorf(protocol.ErrIndexLocked, "the Git index is locked")
+	case errors.Is(err, gitx.ErrInvalidArgument):
+		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
+
 	case errors.Is(err, context.DeadlineExceeded):
 		return protocol.RetryableErrorf(protocol.ErrHostTimeout, "host operation timed out")
 	case errors.Is(err, context.Canceled):
@@ -603,6 +1518,10 @@ func hostRPCError(err error) error {
 	if errors.As(err, &launch) {
 		return protocol.Errorf(protocol.ErrLaunchFailed,
 			fmt.Sprintf("session launch failed at %s", launch.Stage))
+	}
+	var gitErr *gitx.CommandError
+	if errors.As(err, &gitErr) {
+		return protocol.Errorf(protocol.ErrGitFailed, gitErr.Error())
 	}
 	return protocol.Errorf(protocol.ErrInternal, "host operation failed")
 }

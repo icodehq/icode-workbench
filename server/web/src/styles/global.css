@@ -33,6 +33,7 @@
   --shadow-card: 0 24px 60px rgba(0, 0, 0, 0.28);
   --shadow-panel: -24px 0 64px rgba(0, 0, 0, 0.14);
   --shadow-sidebar: 1px 0 0 rgba(255, 255, 255, 0.03), 12px 0 32px rgba(0, 0, 0, 0.1);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-workbench: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 28px -12px rgba(0, 0, 0, 0.5);
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -103,6 +104,7 @@ button:disabled {
     --shadow-card: 0 24px 60px rgba(31, 35, 40, 0.12);
     --shadow-panel: -24px 0 64px rgba(31, 35, 40, 0.08);
     --shadow-sidebar: 1px 0 0 rgba(255, 255, 255, 0.9), 12px 0 32px rgba(31, 35, 40, 0.06);
+    --shadow-segment: 0 1px 2px rgba(31, 35, 40, 0.14);
     --shadow-workbench: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(31, 35, 40, 0.06), 0 12px 28px -12px rgba(31, 35, 40, 0.14);
   }
 }
@@ -331,6 +333,165 @@ button:disabled {
   .workbench-sticky::after {
     display: none;
   }
+}
+
+/* -------------------------------------------------- workbench inspector */
+.inspector-segment[aria-pressed="true"] {
+  box-shadow: var(--shadow-segment);
+}
+
+.inspector-backdrop {
+  background: rgb(0 0 0 / 0.32);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+/* The drawer enters and leaves along the same edge. The static column at
+   >=1280px is layout, not a surface arriving, so it never animates. */
+@media (max-width: 1279.98px) {
+  .inspector-backdrop[data-state="open"] {
+    animation: inspector-backdrop-in 200ms ease-out both;
+  }
+  .inspector-backdrop[data-state="closing"] {
+    animation: inspector-backdrop-out 200ms ease-in both;
+  }
+  .inspector-drawer[data-state="open"] {
+    animation: inspector-drawer-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .inspector-drawer[data-state="closing"] {
+    animation: inspector-drawer-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+@keyframes inspector-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes inspector-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes inspector-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes inspector-drawer-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+/* Reduced motion keeps the causal cross-fade, drops the travel. */
+@media (prefers-reduced-motion: reduce) and (max-width: 1279.98px) {
+  .inspector-drawer[data-state="open"] {
+    animation: inspector-fade-in 160ms ease-out both;
+  }
+  .inspector-drawer[data-state="closing"] {
+    animation: inspector-fade-out 160ms ease-in both;
+  }
+}
+
+@keyframes inspector-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes inspector-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .inspector-backdrop {
+    background: rgb(0 0 0 / 0.48);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .inspector-backdrop {
+    background: rgb(0 0 0 / 0.62);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* New file content settles in without a flash; a reload fades again. */
+.file-content-enter {
+  animation: file-content-in 160ms ease-out both;
+}
+
+@keyframes file-content-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-content-enter {
+    animation: none;
+  }
+}
+
+/* Quick diff — Monaco decorations stay translucent over either editor theme. */
+.quick-diff-line-added {
+  background: rgb(63 185 80 / 0.1);
+}
+
+.quick-diff-line-modified {
+  background: rgb(210 153 34 / 0.1);
+}
+
+.quick-diff-gutter {
+  width: 3px !important;
+  margin-left: 3px;
+  border-radius: 2px;
+}
+
+.quick-diff-gutter-added {
+  background: rgb(63 185 80 / 0.8);
+}
+
+.quick-diff-gutter-modified {
+  background: rgb(210 153 34 / 0.8);
+}
+
+.quick-diff-gutter-deleted {
+  background: rgb(248 81 73 / 0.55);
+}
+
+.quick-diff-glyph {
+  position: relative;
+}
+
+.quick-diff-glyph::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 999px;
+  background: rgb(63 185 80 / 0.95);
+}
+
+.quick-diff-glyph-deleted::after {
+  background: rgb(248 81 73 / 0.95);
+}
+
+/* Inline blame floats after the caret line without entering the text. */
+.icode-blame-inline {
+  margin-left: 1.5rem;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-style: italic;
+  color: var(--color-muted);
+  opacity: 0.8;
+  white-space: pre;
+  pointer-events: auto;
 }
 
 .workspace-tabs-scroll {

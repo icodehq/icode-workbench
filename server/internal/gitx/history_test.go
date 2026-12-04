@@ -69,6 +69,62 @@ func TestCommitAndHistory(t *testing.T) {
 	if detail.ParentOID != "" {
 		t.Fatalf("root commit ParentOID = %q, want empty", detail.ParentOID)
 	}
+
+	withParent, err := wt.Repository().CommitDetailWithParent(ctx, commit2.OID, commit.OID)
+	if err != nil {
+		t.Fatalf("CommitDetailWithParent: %v", err)
+	}
+	if withParent.ParentOID != commit.OID {
+		t.Fatalf("explicit parent = %q, want %q", withParent.ParentOID, commit.OID)
+	}
+	rootStyle, err := wt.Repository().CommitDetailWithParent(ctx, commit.OID, EmptyTreeOID)
+	if err != nil {
+		t.Fatalf("CommitDetailWithParent(empty tree): %v", err)
+	}
+	if rootStyle.ParentOID != "" {
+		t.Fatalf("empty-tree parent = %q, want empty", rootStyle.ParentOID)
+	}
+}
+
+func TestCommitDetailMergeParents(t *testing.T) {
+	engine := newTestEngine(t)
+	dir := initRepo(t)
+	writeFile(t, dir, "a.txt", "base\n")
+	commitAll(t, dir, "base")
+	gitRun(t, dir, "checkout", "-b", "side")
+	writeFile(t, dir, "b.txt", "side\n")
+	side := commitAll(t, dir, "side")
+	gitRun(t, dir, "checkout", "main")
+	writeFile(t, dir, "c.txt", "main\n")
+	mainCommit := commitAll(t, dir, "main")
+	gitRun(t, dir, "merge", "--no-ff", "side", "-m", "merge")
+	merge := gitRun(t, dir, "rev-parse", "HEAD")
+
+	wt := openWorktree(t, engine, dir)
+	repo := wt.Repository()
+	ctx := context.Background()
+
+	first, err := repo.CommitDetail(ctx, merge)
+	if err != nil {
+		t.Fatalf("CommitDetail: %v", err)
+	}
+	if first.ParentOID != mainCommit {
+		t.Fatalf("default parent = %q, want %q", first.ParentOID, mainCommit)
+	}
+	if len(first.Files) != 1 || first.Files[0].Path != "b.txt" {
+		t.Fatalf("default parent files = %+v", first.Files)
+	}
+
+	other, err := repo.CommitDetailWithParent(ctx, merge, side)
+	if err != nil {
+		t.Fatalf("CommitDetailWithParent: %v", err)
+	}
+	if other.ParentOID != side {
+		t.Fatalf("explicit parent = %q, want %q", other.ParentOID, side)
+	}
+	if len(other.Files) != 1 || other.Files[0].Path != "c.txt" {
+		t.Fatalf("explicit parent files = %+v", other.Files)
+	}
 }
 
 func TestLogPagination(t *testing.T) {

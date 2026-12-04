@@ -3,6 +3,7 @@ import { ApiError } from '../../../api/client'
 import { browseDirectories } from '../../../api/repos'
 import type { BrowseResult } from '../../../types/onboarding'
 import { Alert, Button, Checkbox, Input } from '../../ui'
+import { translate as tr, useT } from '../../../i18n'
 
 export interface FolderPickerProps {
   hostId: string
@@ -20,7 +21,7 @@ export interface FolderPickerProps {
 }
 
 function errorText(cause: unknown): string {
-  return cause instanceof ApiError ? cause.message : 'Unable to open this folder.'
+  return cause instanceof ApiError ? cause.message : tr('Unable to open this folder.')
 }
 
 /**
@@ -35,7 +36,8 @@ export function FolderPicker({
   browse,
   onSelect,
   onCancel,
-}: FolderPickerProps) {
+}: FolderPickerProps) {  const t = useT()
+
   const [pathInput, setPathInput] = useState(initialPath)
   const [listing, setListing] = useState<BrowseResult | null>(null)
   const [showHidden, setShowHidden] = useState(false)
@@ -93,7 +95,7 @@ export function FolderPicker({
           value={pathInput}
           onChange={(event) => setPathInput(event.target.value)}
           placeholder={`Folder path on ${hostName}`}
-          aria-label="Folder path"
+          aria-label={t('Folder path')}
           spellCheck={false}
           disabled={loading}
         />
@@ -138,7 +140,7 @@ export function FolderPicker({
 
       <div
         className="relative max-h-56 min-h-24 overflow-y-auto rounded-md border border-line bg-canvas"
-        aria-label="Folders"
+        aria-label={t('Folders')}
         aria-busy={loading || undefined}
       >
         {loading && listing === null ? (
@@ -156,8 +158,8 @@ export function FolderPicker({
             <span className="flex h-8 w-8 items-center justify-center rounded-md bg-panel-raised text-muted">
               <FolderIcon className="h-4 w-4" />
             </span>
-            <p className="text-[11.5px] text-ink">No folders here.</p>
-            <p className="text-[10.5px] text-muted">Go up to choose a different folder.</p>
+            <p className="text-[11.5px] text-ink">{t('No folders here.')}</p>
+            <p className="text-[10.5px] text-muted">{t('Go up to choose a different folder.')}</p>
           </div>
         ) : (
           <ul role="list">
@@ -183,7 +185,7 @@ export function FolderPicker({
       </div>
 
       {listing?.truncated === true ? (
-        <p className="text-[10.5px] text-muted">Showing the first 1,000 folders.</p>
+        <p className="text-[10.5px] text-muted">{t('Showing the first 1,000 folders.')}</p>
       ) : null}
       <p className="truncate text-[10.5px] text-muted" title={listing?.path ?? pathInput}>
         {listing?.path ?? pathInput}

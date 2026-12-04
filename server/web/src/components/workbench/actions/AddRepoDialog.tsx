@@ -4,6 +4,7 @@ import { createRepo } from '../../../api/repos'
 import type { Host } from '../../../types/host'
 import type { Repo } from '../../../types/repo'
 import { Alert, Button, Dialog, Field, Input } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface AddRepoDialogProps {
   open: boolean
@@ -13,6 +14,7 @@ export interface AddRepoDialogProps {
 }
 
 export function AddRepoDialog({ open, host, onClose, onCreated }: AddRepoDialogProps) {
+  const t = useT()
   const formId = useId()
   const [path, setPath] = useState('')
   const [name, setName] = useState('')
@@ -44,7 +46,7 @@ export function AddRepoDialog({ open, host, onClose, onCreated }: AddRepoDialogP
     if (saving) return
     const trimmedPath = path.trim()
     if (trimmedPath.length === 0) {
-      setError('Enter the absolute path of the repository on the host.')
+      setError(t('Enter the absolute path of the repository on the host.'))
       return
     }
     setSaving(true)
@@ -57,7 +59,7 @@ export function AddRepoDialog({ open, host, onClose, onCreated }: AddRepoDialogP
       })
       finish(result.repo)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'The repository could not be added.')
+      setError(cause instanceof ApiError ? cause.message : t('The repository could not be added.'))
     } finally {
       setSaving(false)
     }
@@ -66,19 +68,19 @@ export function AddRepoDialog({ open, host, onClose, onCreated }: AddRepoDialogP
   return (
     <Dialog
       open={open}
-      title="Add repository"
+      title={t('Add repository')}
       description={`Register an existing Git checkout on ${host.name}.`}
       onClose={close}
       footer={(
         <>
-          <Button type="text" onClick={close} disabled={saving}>Cancel</Button>
-          <Button htmlType="submit" form={formId} loading={saving}>Add repository</Button>
+          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
+          <Button htmlType="submit" form={formId} loading={saving}>{t('Add repository')}</Button>
         </>
       )}
     >
       <form id={formId} className="space-y-3" onSubmit={(event) => void submit(event)}>
         <Field
-          label="Path"
+          label={t('Path')}
           required
           hint={`Absolute path on ${host.name}; the server has no folder picker.`}
         >
@@ -92,7 +94,7 @@ export function AddRepoDialog({ open, host, onClose, onCreated }: AddRepoDialogP
             disabled={saving}
           />
         </Field>
-        <Field label="Name" hint="Optional display name.">
+        <Field label={t('Name')} hint={t('Optional display name.')}>
           <Input
             size="small"
             value={name}
@@ -101,7 +103,7 @@ export function AddRepoDialog({ open, host, onClose, onCreated }: AddRepoDialogP
             disabled={saving}
           />
         </Field>
-        <Field label="Default branch" hint="Optional; the repository's own default is used otherwise.">
+        <Field label={t('Default branch')} hint={t("Optional; the repository's own default is used otherwise.")}>
           <Input
             size="small"
             value={defaultBranch}

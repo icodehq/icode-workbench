@@ -345,11 +345,13 @@ binaries on the same machine.
 - Roles are `admin` and `member`. Admins manage users, hosts, providers, and
   enrollment tokens; members use the shared host/repo/session routes and may
   read provider metadata (never keys).
+- Every Claude Code session launches with `--dangerously-skip-permissions`;
+  this is not configurable per session, per host, or through the API.
 - `POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions` accepts
   `"approvalMode": "unattended"` (omit it, or send `"default"`, for a normal
-  session). The unattended mode launches the harness's own no-prompt flags;
-  only an admin may create it, and only an admin may restart or resume an
-  existing unattended session. Members receive `403 forbidden`.
+  session). For Codex, OpenCode, and Pi it launches the harness's own no-prompt
+  flags; only an admin may create it, and only an admin may restart or resume
+  an existing unattended session. Members receive `403 forbidden`.
 - First run has no users. The Web setup page requires the local `admin.token`
   and creates the first admin with a username/password. There is no built-in
   default password and no self-signup.
@@ -421,9 +423,10 @@ binaries on the same machine.
   package with its own `pnpm-lock.yaml`. It does not import Electron renderer
   code. Install with `pnpm install --ignore-workspace --frozen-lockfile`
   because pnpm otherwise discovers the Electron root workspace.
-- Screens in this slice: setup, login, forced password change, authenticated
-  shell, Settings → Users (admin), and Account. Hosts/repos/session UI comes in
-  the next slice.
+- The Web client includes setup/login, the host/repo/worktree/session browser,
+  terminals, Files, Search, Changes/SCM, History, Context, and Settings.
+- English and Simplified Chinese are both shipped; the language follows the
+  browser and can be switched from the auth screen or sidebar.
 - Vite proxies `/v1` to `ICODE_API_URL` (default `http://127.0.0.1:8787`) in
   development. Production output is written to `internal/webui/dist`.
 - The Go server builds a placeholder Web UI by default. Build with
@@ -443,6 +446,20 @@ go run ./cmd/icodelet enroll --api https://api.example.com \
   --token ent_... --name workstation
 go run ./cmd/icodelet run
 ```
+
+The API and Web UI accept a URL prefix with `--context-path=/icode` (or
+`ICODE_CONTEXT_PATH`); the Web bundle uses relative assets and discovers the
+prefix at runtime, and `icodelet` preserves it for enrollment and WebSockets.
+
+To produce a self-contained Linux deployment bundle (Web embedded, local host
+auto-enrollment, startup/stop/systemd scripts), run:
+
+```sh
+VERSION=0.47.0 ARCHS="amd64 arm64" make package-web
+```
+
+Archives land in `../dist/`; extraction and configuration are documented in
+`deploy/README.md`.
 
 `icode-api run` prints the admin token path, never the token. On first visit,
 open the Web UI, paste that token into setup, and create the first admin.
@@ -472,6 +489,7 @@ Run from this directory (or use `make -C server ...`):
 ```sh
 make build       # go build ./cmd/... (placeholder Web UI)
 make build-web   # build server/web, then go build -tags webdist ./cmd/...
+make package-web # build deployable Linux tarballs into ../dist
 make web-build   # install and build the Web client only
 make web-test    # Web unit tests
 make test        # go test ./...

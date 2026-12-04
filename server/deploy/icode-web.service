@@ -1,0 +1,21 @@
+[Unit]
+Description=iCode Web workbench
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=icode
+Group=icode
+WorkingDirectory=/opt/icode
+EnvironmentFile=/opt/icode/icode.env
+Environment=ICODE_FOREGROUND=1
+ExecStart=/opt/icode/start.sh
+ExecStop=/opt/icode/stop.sh
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

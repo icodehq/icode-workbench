@@ -3,6 +3,7 @@ import { ApiError } from '../../../api/client'
 import { sshGenerate, sshStatus, sshTest, sshTrust, type SSHScope } from '../../../api/ssh'
 import type { SSHStatus, SSHTestResult } from '../../../types/onboarding'
 import { Alert, Button, Checkbox } from '../../ui'
+import { useT } from '../../../i18n'
 
 export interface SshPanelProps {
   hostId: string
@@ -16,6 +17,7 @@ function errorText(cause: unknown, fallback: string): string {
 }
 
 export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
+  const t = useT()
   const [status, setStatus] = useState<SSHStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -45,7 +47,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
         setPublicKey(next.keys[0]?.publicKey ?? null)
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(errorText(cause, 'Unable to inspect SSH on the host.'))
+        if (!cancelled) setError(errorText(cause, t('Unable to inspect SSH on the host.')))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -69,7 +71,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
       const next = await sshStatus(hostId, scope)
       setStatus(next)
     } catch (cause) {
-      setError(errorText(cause, 'The SSH key could not be generated.'))
+      setError(errorText(cause, t('The SSH key could not be generated.')))
     } finally {
       setGenerating(false)
     }
@@ -85,7 +87,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
       setTest(result)
       onTested(result.status === 'ok')
     } catch (cause) {
-      setError(errorText(cause, 'The SSH connection could not be tested.'))
+      setError(errorText(cause, t('The SSH connection could not be tested.')))
       onTested(false)
     } finally {
       setTesting(false)
@@ -105,7 +107,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
       setTrustChecked(false)
       await runTest()
     } catch (cause) {
-      setError(errorText(cause, 'The host key could not be trusted.'))
+      setError(errorText(cause, t('The host key could not be trusted.')))
     } finally {
       setTrusting(false)
     }
@@ -118,7 +120,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     } catch {
-      setError('Could not copy the public key.')
+      setError(t('Could not copy the public key.'))
     }
   }
 
@@ -135,7 +137,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
     return error !== null ? <Alert type="error" showIcon message={error} /> : null
   }
   if (!status.sshAvailable) {
-    return <Alert type="error" showIcon message="SSH is not available on this host." />
+    return <Alert type="error" showIcon message={t('SSH is not available on this host.')} />
   }
 
   return (
@@ -146,7 +148,7 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
         </span>
         <span className="inline-flex items-center gap-1.5 text-[10px] text-muted">
           <span className={`h-1.5 w-1.5 rounded-full ${status.keyExists ? 'bg-success' : 'bg-line-strong'}`} />
-          {status.keyExists ? 'Repository key ready' : 'No key yet'}
+          {status.keyExists ? t('Repository key ready') : t('No key yet')}
         </span>
       </div>
 
@@ -158,9 +160,9 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
             </pre>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] text-muted">Add it to your Git provider before testing.</p>
+            <p className="text-[10px] text-muted">{t('Add it to your Git provider before testing.')}</p>
             <Button size="small" type="text" onClick={() => void copyKey()}>
-              {copied ? 'Copied' : 'Copy public key'}
+              {copied ? t('Copied') : t('Copy public key')}
             </Button>
           </div>
           <p className="text-[10px] leading-relaxed text-muted">
@@ -212,12 +214,12 @@ export function SshPanel({ hostId, scope, url, onTested }: SshPanelProps) {
               showIcon
               message={
                 test.status === 'host_key_unknown'
-                  ? 'The host key is not trusted yet.'
+                  ? t('The host key is not trusted yet.')
                   : test.status === 'auth_failed'
-                    ? 'The host rejected this key.'
+                    ? t('The host rejected this key.')
                     : test.status === 'ssh_unavailable'
-                      ? 'SSH is unavailable.'
-                      : 'The host could not be reached.'
+                      ? t('SSH is unavailable.')
+                      : t('The host could not be reached.')
               }
               description={test.detail}
             />

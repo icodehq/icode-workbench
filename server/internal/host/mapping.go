@@ -2,6 +2,7 @@ package host
 
 import (
 	"github.com/icodehq/icode-workbench/server/internal/activity"
+	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 	"github.com/icodehq/icode-workbench/server/internal/workspace"
@@ -64,6 +65,29 @@ func toWireWorktree(value workspace.Worktree) protocol.WorktreeSnapshot {
 		StateDetail: value.StateDetail, Locked: value.Locked,
 		CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 	}
+}
+
+func toWireFileListing(value fsx.Listing) protocol.FileListing {
+	entries := make([]protocol.FileEntry, 0, len(value.Entries))
+	for _, entry := range value.Entries {
+		entries = append(entries, protocol.FileEntry{
+			Name: entry.Name, Path: entry.Path, Kind: entry.Kind.String(),
+			Size: entry.Size, ModifiedAtMillis: entry.ModifiedAtMillis,
+		})
+	}
+	return protocol.FileListing{Path: value.Path, Entries: entries, Truncated: value.Truncated}
+}
+
+func toWireFileContent(value fsx.Content) protocol.FileContent {
+	content := protocol.FileContent{
+		Path: value.Path, Size: value.Size, ETag: value.ETag,
+		Binary: value.Binary, TooLarge: value.TooLarge,
+		MissingTrailingNewline: value.MissingTrailingNewline,
+	}
+	if !value.Binary && !value.TooLarge {
+		content.Data = string(value.Data)
+	}
+	return content
 }
 
 func toWireBranch(value workspace.Branch) protocol.BranchSnapshot {

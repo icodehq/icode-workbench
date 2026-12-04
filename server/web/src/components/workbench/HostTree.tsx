@@ -43,6 +43,7 @@ import {
   type WorkbenchSelection,
   type WorktreeSelection,
 } from './tree-model'
+import { translate as tr, useT } from '../../i18n'
 import { buildWorkbenchTreeData } from './tree-view'
 import {
   menuItemsForSelection,
@@ -87,6 +88,9 @@ interface HostTreeProps {
   onWorktreeRemoved?: (host: Host, repo: Repo, worktree: Worktree) => void
   onRepositoryRemoved?: (host: Host, repo: Repo) => void
   onHostRevoked?: (host: Host) => void
+  onOpenFiles?: (selection: WorktreeSelection) => void
+  /** Emits the full active selection for the right inspector. */
+  onSelectionChange?: (selection: WorkbenchSelection | null) => void
 }
 
 const ATTENTION_LIMIT = 5
@@ -99,13 +103,13 @@ interface TreeMenuState {
 
 function describeLoadError(cause: unknown): string {
   if (cause instanceof ApiError) {
-    if (cause.code === 'host_offline') return 'Host is offline or unavailable.'
-    if (cause.code === 'host_timeout') return 'Host request timed out.'
-    if (cause.code === 'repo_not_found') return 'Repository no longer exists.'
-    if (cause.code === 'host_busy') return 'Host is busy. Try again.'
+    if (cause.code === 'host_offline') return tr('Host is offline or unavailable.')
+    if (cause.code === 'host_timeout') return tr('Host request timed out.')
+    if (cause.code === 'repo_not_found') return tr('Repository no longer exists.')
+    if (cause.code === 'host_busy') return tr('Host is busy. Try again.')
     return cause.message
   }
-  return cause instanceof Error ? cause.message : 'Unable to load data.'
+  return cause instanceof Error ? cause.message : tr('Unable to load data.')
 }
 
 function pruneByHost<T>(current: Record<string, T>, activeHosts: Set<string>): Record<string, T> {
@@ -149,7 +153,10 @@ export function HostTree({
   onWorktreeRemoved,
   onRepositoryRemoved,
   onHostRevoked,
+  onOpenFiles,
+  onSelectionChange,
 }: HostTreeProps) {
+  const t = useT()
   const [hosts, setHosts] = useState<Host[]>([])
   const [reposByHost, setReposByHost] = useState<Record<string, Repo[]>>({})
   const [worktreesByRepo, setWorktreesByRepo] = useState<Record<string, Worktree[]>>({})
@@ -175,6 +182,8 @@ export function HostTree({
   const fleetRequest = useRef(0)
   const eventsControllers = useRef<Map<string, HostEventsController>>(new Map())
   const dataRef = useRef<WorkbenchData | null>(null)
+  const onSelectionChangeRef = useRef(onSelectionChange)
+  onSelectionChangeRef.current = onSelectionChange
   const callbacksRef = useRef({
     onSessionAction,
     onWorktreeRemoved,
@@ -203,7 +212,7 @@ export function HostTree({
       setHostError(null)
     } catch (cause) {
       if (request !== hostRequest.current) return
-      setHostError(cause instanceof Error ? cause.message : 'Unable to load hosts.')
+      setHostError(cause instanceof Error ? cause.message : tr('Unable to load hosts.'))
     } finally {
       if (request === hostRequest.current) {
         setInitialLoading(false)
@@ -554,31 +563,31 @@ export function HostTree({
     session: Session,
     cause: unknown,
   ): string {
-    const verb = action === 'stop' ? 'Stop' : action === 'resume' ? 'Resume' : action === 'restart' ? 'Restart' : 'Remove'
+    const verb = action === 'stop' ? tr('Stop') : action === 'resume' ? tr('Resume') : action === 'restart' ? tr('Restart') : tr('Remove…')
     const title = sessionPrimaryLabel(session)
     if (cause instanceof ApiError) {
       switch (cause.code) {
         case 'session_live':
-          return `${verb} “${title}” failed. This session is already running.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session is already running.') })
         case 'session_starting':
-          return `${verb} “${title}” failed. This session is starting. Try again shortly.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session is starting. Try again shortly.') })
         case 'session_not_live':
-          return `${verb} “${title}” failed. This session is not running.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session is not running.') })
         case 'session_not_found':
-          return `${verb} “${title}” failed. This session no longer exists.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session no longer exists.') })
         case 'forbidden':
-          return `${verb} “${title}” failed. Only admins can resume or restart sessions without prompts.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('Only admins can resume or restart sessions without prompts.') })
         case 'host_offline':
-          return `${verb} “${title}” failed. The host is offline or unavailable.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('The host is offline or unavailable.') })
         case 'host_timeout':
-          return `${verb} “${title}” failed. The host request timed out.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('The host request timed out.') })
         case 'host_busy':
-          return `${verb} “${title}” failed. The host is busy. Try again.`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('The host is busy. Try again.') })
         default:
-          return `${verb} “${title}” failed. ${cause.message}`
+          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: cause.message })
       }
     }
-    return `${verb} “${title}” failed. ${cause instanceof Error ? cause.message : 'Unable to reach the host.'}`
+    return `${verb} “${title}” failed. ${cause instanceof Error ? cause.message : tr('Unable to reach the host.')}`
   }
 
   async function runSessionAction(
@@ -678,7 +687,7 @@ export function HostTree({
       await navigator.clipboard.writeText(text)
       setActionNotice(notice)
     } catch {
-      setActionError('Could not copy to the clipboard.')
+      setActionError(tr('Could not copy to the clipboard.'))
     }
   }
 
@@ -701,7 +710,7 @@ export function HostTree({
         setReposByHost((current) => ({ ...current, [host.id]: result.repositories }))
         repo = repos.find((entry) => entry.id === target.repoId) ?? null
       }
-      if (repo === null) throw new Error('The repository no longer exists.')
+      if (repo === null) throw new Error(tr('The repository no longer exists.'))
       const repoKeyValue = repoKey(host.id, repo.id)
       let worktrees = worktreesByRepo[repoKeyValue]
       if (worktrees === undefined) {
@@ -746,6 +755,9 @@ export function HostTree({
         return
       case 'open-worktree':
         onSelect(action.selection)
+        return
+      case 'open-files':
+        onOpenFiles?.(action.selection)
         return
       case 'refresh-host':
         void refreshHost(action.selection)
@@ -861,8 +873,8 @@ export function HostTree({
     }
     setActionNotice(
       repo.preparation?.state === 'preparing'
-        ? 'Repository added. Preparing the first commit…'
-        : 'Repository added.',
+        ? tr('Repository added. Preparing the first commit…')
+        : tr('Repository added.'),
     )
   }
 
@@ -886,7 +898,7 @@ export function HostTree({
         .then((result) => setWorktreesByRepo((current) => ({ ...current, [key]: result.worktrees })))
         .catch(() => undefined)
     }
-    setActionNotice('Worktree created.')
+    setActionNotice(tr('Worktree created.'))
   }
 
   function handleSessionCreated(
@@ -939,7 +951,7 @@ export function HostTree({
     setTruncatedByWorktree((current) => Object.fromEntries(
       Object.entries(current).filter(([key]) => !belongsToRepo(key)),
     ))
-    setActionNotice('Repository removed. Files on disk were kept.')
+    setActionNotice(tr('Repository removed. Files on disk were kept.'))
     onRepositoryRemoved?.(host, repo)
   }
 
@@ -987,8 +999,8 @@ export function HostTree({
     })
     setActionNotice(
       branchDeleteError !== undefined && branchDeleteError.length > 0
-        ? `Worktree removed, but the branch could not be deleted: ${branchDeleteError}`
-        : 'Worktree removed.',
+        ? tr('Worktree removed, but the branch could not be deleted: {error}', { error: branchDeleteError })
+        : tr('Worktree removed.'),
     )
     onWorktreeRemoved?.(host, repo, worktree)
   }
@@ -1042,6 +1054,16 @@ export function HostTree({
     }
   }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
+  useEffect(() => {
+    if (initialLoading) return
+    const snapshot = dataRef.current
+    onSelectionChangeRef.current?.(
+      selectedKey === null || snapshot === null
+        ? null
+        : resolveSelection(selectedKey, snapshot),
+    )
+  }, [hosts, initialLoading, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
+
   const treeData = buildWorkbenchTreeData(buildHostRows(data))
   const visibleAttention = showAllAttention
     ? attentionItems
@@ -1056,10 +1078,10 @@ export function HostTree({
   return (
     <section className="flex min-h-0 flex-col">
       {attentionItems.length > 0 ? (
-        <section className="mb-1" aria-label="Needs attention">
+        <section className="mb-1" aria-label={t('Needs attention')}>
           <div className="flex h-8 items-center justify-between pl-2 pr-1">
             <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
-              Attention
+              {t('Attention')}
             </span>
             <span
               aria-live="polite"
@@ -1097,7 +1119,7 @@ export function HostTree({
                       </span>
                       <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[10.5px] leading-snug">
                         <span className={`shrink-0 font-medium ${attentionTextClass(item.tone)}`}>
-                          {opening ? 'Opening…' : item.label}
+                          {opening ? t('Opening…') : item.label}
                         </span>
                         {attentionHostCount > 1 ? (
                           <span className="truncate text-muted">· {item.host.name}</span>
@@ -1116,15 +1138,15 @@ export function HostTree({
               onClick={() => setShowAllAttention((current) => !current)}
             >
               {showAllAttention
-                ? 'Show less'
-                : `Show ${attentionItems.length - ATTENTION_LIMIT} more`}
+                ? t('Show less')
+                : t('Show {count} more', { count: attentionItems.length - ATTENTION_LIMIT })}
             </button>
           ) : null}
           <div className="mx-2 mt-2 border-t border-line" />
         </section>
       ) : null}
       <div className="workbench-sticky sticky top-0 z-10 flex h-10 shrink-0 items-center justify-between pl-2 pr-1 sm:h-8">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Hosts</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{t('Hosts')}</span>
         <span className="flex items-center gap-1 text-[10px] text-muted">
           {hosts.length}
           <Button
@@ -1132,7 +1154,7 @@ export function HostTree({
             size="small"
             icon={<RefreshIcon />}
             loading={initialLoading || refreshing}
-            aria-label="Refresh hosts"
+            aria-label={t('Refresh hosts')}
             onClick={() => void loadHosts(false)}
           />
         </span>
@@ -1144,7 +1166,7 @@ export function HostTree({
           message={hostError}
           action={(
             <Button size="small" type="text" onClick={() => void loadHosts(hosts.length === 0)}>
-              Retry
+              {t('Retry')}
             </Button>
           )}
         />
@@ -1154,7 +1176,7 @@ export function HostTree({
           type="error"
           showIcon
           message={loadError.message}
-          action={<Button size="small" type="text" onClick={retryLoad}>Retry</Button>}
+          action={<Button size="small" type="text" onClick={retryLoad}>{t('Retry')}</Button>}
         />
       ) : null}
       {actionError ? (
@@ -1181,8 +1203,8 @@ export function HostTree({
         <Alert
           type="warning"
           showIcon
-          message={`Remove “${sessionPrimaryLabel(removal.session)}”?`}
-          description="The session is deleted. Its worktree and files are kept."
+          message={t('Remove “{title}”?', { title: sessionPrimaryLabel(removal.session) })}
+          description={t('The session is deleted. Its worktree and files are kept.')}
           action={(
             <div className="flex items-center gap-1">
               <Button
@@ -1191,7 +1213,7 @@ export function HostTree({
                 disabled={removing}
                 onClick={() => setRemoval(null)}
               >
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button
                 size="small"
@@ -1199,14 +1221,14 @@ export function HostTree({
                 loading={removing}
                 onClick={() => void confirmRemove()}
               >
-                Remove
+                {t('Remove…')}
               </Button>
             </div>
           )}
         />
       ) : null}
       {initialLoading ? (
-        <div className="space-y-1 px-1 py-1" aria-label="Loading hosts">
+        <div className="space-y-1 px-1 py-1" aria-label={t('Loading hosts')}>
           {[0, 1, 2].map((row) => (
             <div key={row} className="h-11 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none sm:h-9" />
           ))}
@@ -1216,8 +1238,8 @@ export function HostTree({
           <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-md bg-panel-raised text-muted">
             <ServerIcon />
           </span>
-          <p className="mt-2 text-[10px] font-medium text-ink">No hosts enrolled</p>
-          <p className="mt-1 text-[9px] leading-relaxed text-muted">Enroll an icodelet host to start.</p>
+          <p className="mt-2 text-[10px] font-medium text-ink">{t('No hosts enrolled')}</p>
+          <p className="mt-1 text-[9px] leading-relaxed text-muted">{t('Enroll an icodelet host to start.')}</p>
         </div>
       ) : (
         <Tree
@@ -1236,7 +1258,7 @@ export function HostTree({
           activeMenuKey={menu?.key ?? null}
           blockNode
           showIcon
-          ariaLabel="Hosts"
+          ariaLabel={t('Hosts')}
         />
       )}
       <Menu
@@ -1244,7 +1266,7 @@ export function HostTree({
         anchor={menu?.anchor ?? null}
         items={menuItems}
         onClose={() => setMenu(null)}
-        ariaLabel={menu ? `Actions for ${nodeMenuLabel(menu.selection)}` : 'Actions'}
+        ariaLabel={menu ? t('Actions for {label}', { label: nodeMenuLabel(menu.selection) }) : t('Actions')}
       />
       <WorkbenchDialogs
         dialog={dialog}

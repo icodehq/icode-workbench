@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAuth } from '../state/AuthProvider'
 import { Alert, Button, Form, Input } from '../components/ui'
 import { ApiError } from '../api/client'
+import { useT } from '../i18n'
 
 interface PasswordValues {
   currentPassword: string
@@ -10,6 +11,7 @@ interface PasswordValues {
 }
 
 export function AccountPage() {
+  const t = useT()
   const { state, changePassword } = useAuth()
   const user = state.phase === 'ready' ? state.user : null
   const [form] = Form.useForm<PasswordValues>()
@@ -24,9 +26,9 @@ export function AccountPage() {
     try {
       await changePassword(values.currentPassword, values.newPassword)
       form.resetFields()
-      setMessage('Password updated.')
+      setMessage(t('Password updated.'))
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Password change failed.')
+      setError(cause instanceof ApiError ? cause.message : t('Password change failed.'))
     } finally {
       setBusy(false)
     }
@@ -41,20 +43,20 @@ export function AccountPage() {
       <div className="rounded-lg border border-line bg-panel p-5">
         <dl className="grid gap-4 sm:grid-cols-2">
           <div>
-            <dt className="text-xs uppercase tracking-wide text-muted">Name</dt>
+            <dt className="text-xs uppercase tracking-wide text-muted">{t('Name')}</dt>
             <dd className="mt-1 text-sm text-ink">{user.name}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-muted">Username</dt>
+            <dt className="text-xs uppercase tracking-wide text-muted">{t('Username')}</dt>
             <dd className="mt-1 text-sm text-ink">{user.username}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-muted">Role</dt>
-            <dd className="mt-1 text-sm capitalize text-ink">{user.role}</dd>
+            <dt className="text-xs uppercase tracking-wide text-muted">{t('Role')}</dt>
+            <dd className="mt-1 text-sm capitalize text-ink">{user.role === 'admin' ? t('Admin') : t('Member')}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-muted">Status</dt>
-            <dd className="mt-1 text-sm capitalize text-ink">{user.status}</dd>
+            <dt className="text-xs uppercase tracking-wide text-muted">{t('Status')}</dt>
+            <dd className="mt-1 text-sm capitalize text-ink">{user.status === 'active' ? t('Active') : t('Disabled')}</dd>
           </div>
         </dl>
       </div>
@@ -67,35 +69,35 @@ export function AccountPage() {
         onFinish={onFinish}
       >
         <div>
-          <h2 className="text-lg font-medium">Change password</h2>
-          <p className="mt-1 text-sm text-muted">Changing your password signs out other sessions.</p>
+          <h2 className="text-lg font-medium">{t('Change password')}</h2>
+          <p className="mt-1 text-sm text-muted">{t('Changing your password signs out other sessions.')}</p>
         </div>
         <Form.Item
           name="currentPassword"
-          label="Current password"
-          rules={[{ required: true, message: 'Enter your current password.' }]}
+          label={t('Current password')}
+          rules={[{ required: true, message: t('Enter your current password.') }]}
         >
           <Input.Password autoComplete="current-password" />
         </Form.Item>
         <Form.Item
           name="newPassword"
-          label="New password"
+          label={t('New password')}
           rules={[
-            { required: true, message: 'Enter a new password.' },
-            { min: 12, message: 'Password must be at least 12 characters.' },
+            { required: true, message: t('Enter a new password.') },
+            { min: 12, message: t('Password must be at least 12 characters.') },
           ]}
-          extra="At least 12 characters."
+          extra={t('At least 12 characters.')}
         >
           <Input.Password autoComplete="new-password" />
         </Form.Item>
         <Form.Item
           name="confirm"
-          label="Confirm new password"
+          label={t('Confirm new password')}
           rules={[
-            { required: true, message: 'Confirm the new password.' },
+            { required: true, message: t('Confirm the new password.') },
             {
               validator: (value, values) =>
-                value === values.newPassword ? undefined : 'Passwords do not match.',
+                value === values.newPassword ? undefined : t('Passwords do not match.'),
             },
           ]}
         >
@@ -105,7 +107,7 @@ export function AccountPage() {
         {message ? <Alert type="success" showIcon message={message} /> : null}
         <div className="flex justify-end">
           <Button type="primary" htmlType="submit" loading={busy}>
-            {busy ? 'Saving…' : 'Update password'}
+            {busy ? t('Saving…') : t('Update password')}
           </Button>
         </div>
       </Form>

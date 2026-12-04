@@ -319,6 +319,34 @@ func TestApprovalModeAddsArgsAndPersists(t *testing.T) {
 	}
 }
 
+func TestClaudeAlwaysBypassesPermissions(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	created, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Session.ApprovalMode != approval.ModeDefault {
+		t.Fatalf("approval mode = %q", created.Session.ApprovalMode)
+	}
+	_, config := spawner.last()
+	if !strings.Contains(strings.Join(config.Argv, " "), "--dangerously-skip-permissions") {
+		t.Fatalf("argv = %v", config.Argv)
+	}
+	if _, err := env.service.Stop(context.Background(), created.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Restart(context.Background(), created.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, config = spawner.last()
+	if !strings.Contains(strings.Join(config.Argv, " "), "--dangerously-skip-permissions") {
+		t.Fatalf("restart argv = %v", config.Argv)
+	}
+}
+
 func TestRelaunchReappliesApprovalArgs(t *testing.T) {
 	spawner := &fakeSpawner{}
 	env := newClaudeEnv(t, spawner)

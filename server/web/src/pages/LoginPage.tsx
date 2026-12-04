@@ -3,6 +3,7 @@ import { AuthLayout } from '../components/auth/AuthLayout'
 import { Alert, Button, Form, Input } from '../components/ui'
 import { useAuth } from '../state/AuthProvider'
 import { ApiError } from '../api/client'
+import { useT } from '../i18n'
 
 interface LoginValues {
   username: string
@@ -10,6 +11,7 @@ interface LoginValues {
 }
 
 export function LoginPage() {
+  const t = useT()
   const { login } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -20,32 +22,32 @@ export function LoginPage() {
     try {
       await login(values.username.trim(), values.password)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Login failed.')
+      setError(cause instanceof ApiError ? cause.message : t('Login failed.'))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <AuthLayout title="Sign in" subtitle="Use your iCode account.">
+    <AuthLayout title={t('Sign in')} subtitle={t('Use your iCode account.')}>
       <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={onFinish}>
         <Form.Item
           name="username"
-          label="Username"
-          rules={[{ required: true, message: 'Enter your username.' }]}
+          label={t('Username')}
+          rules={[{ required: true, message: t('Enter your username.') }]}
         >
           <Input autoComplete="username" spellCheck={false} />
         </Form.Item>
         <Form.Item
           name="password"
-          label="Password"
-          rules={[{ required: true, message: 'Enter your password.' }]}
+          label={t('Password')}
+          rules={[{ required: true, message: t('Enter your password.') }]}
         >
           <Input.Password autoComplete="current-password" />
         </Form.Item>
         {error ? <Alert type="error" showIcon message={error} /> : null}
         <Button type="primary" htmlType="submit" block loading={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy ? t('Signing in…') : t('Sign in')}
         </Button>
       </Form>
     </AuthLayout>

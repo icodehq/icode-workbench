@@ -1,5 +1,6 @@
 import type { Host } from '../../types/host'
 import type { Session } from '../../types/session'
+import { translate as tr } from '../../i18n'
 
 export type AttentionTone = 'danger' | 'warning' | 'success'
 
@@ -27,23 +28,23 @@ export interface AttentionItem {
  */
 export function attentionReason(session: Session): AttentionReason | null {
   if (session.state === 'failed') {
-    return { label: 'Failed', tone: 'danger', priority: 0 }
+    return { label: tr('Failed'), tone: 'danger', priority: 0 }
   }
   const activity = session.activity
   if (activity?.state === 'waiting') {
     if (activity.attentionKind === 'permission') {
-      return { label: 'Needs permission', tone: 'warning', priority: 1 }
+      return { label: tr('Needs permission'), tone: 'warning', priority: 1 }
     }
     if (activity.attentionKind === 'question') {
-      return { label: 'Needs an answer', tone: 'warning', priority: 1 }
+      return { label: tr('Needs an answer'), tone: 'warning', priority: 1 }
     }
-    return { label: 'Waiting for you', tone: 'warning', priority: 1 }
+    return { label: tr('Waiting for you'), tone: 'warning', priority: 1 }
   }
   if (activity?.unread === true) {
     if (activity.outcome === 'failed') {
-      return { label: 'Finished with errors', tone: 'danger', priority: 2 }
+      return { label: tr('Finished with errors'), tone: 'danger', priority: 2 }
     }
-    return { label: 'Finished', tone: 'success', priority: 3 }
+    return { label: tr('Finished'), tone: 'success', priority: 3 }
   }
   if (
     session.state === 'exited'
@@ -51,7 +52,7 @@ export function attentionReason(session: Session): AttentionReason | null {
     && session.exitCode > 0
     && !session.exitRequested
   ) {
-    return { label: `Stopped (exit ${session.exitCode})`, tone: 'warning', priority: 4 }
+    return { label: tr('Stopped (exit {code})', { code: session.exitCode }), tone: 'warning', priority: 4 }
   }
   return null
 }
@@ -87,10 +88,10 @@ export function buildAttentionItems(
 export function relativeAge(at: number, now = Date.now()): string {
   if (!Number.isFinite(at) || at <= 0) return ''
   const seconds = Math.max(0, Math.round((now - at) / 1000))
-  if (seconds < 60) return 'now'
+  if (seconds < 60) return tr('now')
   const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
+  if (minutes < 60) return tr('{n}m', { n: minutes })
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours}h`
-  return `${Math.round(hours / 24)}d`
+  if (hours < 24) return tr('{n}h', { n: hours })
+  return tr('{n}d', { n: Math.round(hours / 24) })
 }

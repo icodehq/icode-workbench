@@ -716,10 +716,11 @@ terminal as usual.
 - The host protocol is NDJSON with a 4 MiB frame limit; malformed, oversized,
   unknown, and identity-colliding frames are rejected.
 - Agent workspace trust for new worktrees is pre-seeded for Claude and Codex,
-  including sessions hosted by the Go server. Standard sessions still use each
-  harness's normal tool approvals. An explicit **Start without prompts** session
-  launches that harness's own non-interactive mode; iCode never answers a
-  permission prompt on your behalf.
+  including sessions hosted by the Go server. Every Claude Code session starts
+  with `--dangerously-skip-permissions`; this is not configurable. For Codex,
+  OpenCode, and Pi, an explicit **Start without prompts** session launches that
+  harness's own non-interactive mode. iCode never answers a permission prompt on
+  your behalf.
 
 </details>
 

@@ -8,6 +8,7 @@ import type { WorkspaceTab } from './workspace-tabs'
 
 function tab(id: string, title: string, state: SessionState = 'live'): WorkspaceTab {
   return {
+    kind: "session",
     key: `session:hst_1:repo_1:wt_main:${id}`,
     hostId: 'hst_1',
     repoId: 'repo_1',
@@ -43,6 +44,32 @@ describe('WorkspaceTabs', () => {
     expect(html).toContain('aria-label="Session B, Stopped"')
     expect(html).toContain('aria-label="Close Session A"')
     expect(html).not.toContain('View only')
+  })
+
+  it('renders a file tab without a lifecycle badge', () => {
+    const file: WorkspaceTab = {
+      kind: 'file',
+      key: 'file:hst_1:repo_1:wt_main:src%2Fmain.ts',
+      hostId: 'hst_1',
+      repoId: 'repo_1',
+      worktreeId: 'wt_main',
+      path: 'src/main.ts',
+      title: 'main.ts',
+      preview: false,
+      pinned: true,
+    }
+    const html = renderToStaticMarkup(
+      createElement(WorkspaceTabs, {
+        tabs: [file],
+        activeKey: file.key,
+        onActivate: () => {},
+        onClose: () => {},
+      }),
+    )
+
+    expect(html).toContain('aria-label="main.ts"')
+    expect(html).toContain('aria-selected="true"')
+    expect(html).not.toContain('Running')
   })
 })
 

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +18,7 @@ import (
 // Options configures the central API server.
 type Options struct {
 	DataDir        string
+	ContextPath    string
 	AdminToken     string
 	MasterKey      []byte
 	Now            func() time.Time
@@ -29,20 +31,21 @@ type Options struct {
 
 // Server is the icode-api control plane.
 type Server struct {
-	opts       Options
-	store      *store
-	keyring    *keyring
-	adminToken string
-	adminPath  string
-	hosts      *hostRegistry
-	providers  *providerStore
-	tickets    *ticketStore
-	auth       *authStore
-	passworder *passwordHasher
-	limiter    *loginLimiter
-	lock       *lockfile.Lock
-	logger     *slog.Logger
-	mux        *http.ServeMux
+	opts        Options
+	store       *store
+	keyring     *keyring
+	adminToken  string
+	adminPath   string
+	hosts       *hostRegistry
+	providers   *providerStore
+	tickets     *ticketStore
+	auth        *authStore
+	passworder  *passwordHasher
+	limiter     *loginLimiter
+	lock        *lockfile.Lock
+	logger      *slog.Logger
+	mux         *http.ServeMux
+	contextPath string
 }
 
 // New opens the central store, loads or creates the master key and admin
@@ -56,6 +59,10 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
+	}
+	contextPath, err := NormalizeContextPath(opts.ContextPath)
+	if err != nil {
+		return nil, err
 	}
 	dataDir := filepath.Clean(opts.DataDir)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -89,6 +96,7 @@ func New(opts Options) (*Server, error) {
 	s := &Server{
 		opts: opts, store: st, keyring: keyring, adminToken: adminToken,
 		adminPath: adminPath, logger: opts.Logger, mux: http.NewServeMux(),
+		contextPath: contextPath,
 	}
 	s.hosts = newHostRegistry(st, opts.Now)
 	s.providers = newProviderStore(st, keyring, opts.Now)
@@ -101,8 +109,53 @@ func New(opts Options) (*Server, error) {
 	return s, nil
 }
 
-// Handler returns the HTTP handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+// Handler returns the HTTP handler. A configured context path mounts the
+// whole API and Web UI below that prefix; the root redirects to it.
+func (s *Server) Handler() http.Handler {
+	if s.contextPath == "" {
+		return s.mux
+	}
+	prefix := s.contextPath + "/"
+	root := http.NewServeMux()
+	root.Handle(prefix, http.StripPrefix(s.contextPath, s.mux))
+	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, prefix, http.StatusFound)
+	})
+	return root
+}
+
+// NormalizeContextPath accepts "", "/", or an absolute path such as "/icode".
+// The returned value has no trailing slash and is empty for the root.
+func NormalizeContextPath(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == "/" {
+		return "", nil
+	}
+	if !strings.HasPrefix(trimmed, "/") {
+		trimmed = "/" + trimmed
+	}
+	if len(trimmed) > 128 {
+		return "", fmt.Errorf("api: context path is too long")
+	}
+	if strings.ContainsAny(trimmed, "?#\\\x00\r\n") || strings.Contains(trimmed, "//") || strings.Contains(trimmed, "..") {
+		return "", fmt.Errorf("api: invalid context path %q", value)
+	}
+	cleaned := path.Clean(trimmed)
+	if cleaned != strings.TrimRight(trimmed, "/") {
+		return "", fmt.Errorf("api: invalid context path %q", value)
+	}
+	if cleaned == "/v1" || strings.HasPrefix(cleaned, "/v1/") {
+		return "", fmt.Errorf("api: context path must not overlap /v1")
+	}
+	return cleaned, nil
+}
+
+// CreateEnrollmentToken creates a one-time host enrollment token. It is used
+// by the deployment bootstrap command before the API starts.
+func (s *Server) CreateEnrollmentToken(label string, ttl time.Duration) (string, error) {
+	_, raw, err := s.hosts.CreateEnrollmentToken(context.Background(), label, ttl)
+	return raw, err
+}
 
 // AdminTokenPath is where the generated admin token lives.
 func (s *Server) AdminTokenPath() string { return s.adminPath }

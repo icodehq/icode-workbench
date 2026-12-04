@@ -1,3 +1,4 @@
+import { apiPath } from './base'
 import { csrfToken } from './csrf'
 
 export const AUTH_EXPIRED_EVENT = 'icode:auth-expired'
@@ -6,13 +7,21 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly requestId?: string
+  readonly details?: Record<string, unknown>
 
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    details?: Record<string, unknown>,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.requestId = requestId
+    this.details = details
   }
 }
 
@@ -37,7 +46,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       headers.set('X-CSRF-Token', csrf)
     }
   }
-  const response = await fetch(path, {
+  const response = await fetch(apiPath(path), {
     method,
     headers,
     credentials: 'same-origin',
@@ -54,12 +63,20 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
   }
   if (!response.ok) {
-    const errorPayload = (payload as { error?: { code?: string; message?: string; requestId?: string } } | null)?.error
+    const errorPayload = (payload as {
+      error?: {
+        code?: string
+        message?: string
+        requestId?: string
+        details?: Record<string, unknown>
+      }
+    } | null)?.error
     const error = new ApiError(
       response.status,
       errorPayload?.code ?? 'request_failed',
       errorPayload?.message ?? response.statusText,
       errorPayload?.requestId,
+      errorPayload?.details,
     )
     if (response.status === 401 && errorPayload?.code === 'unauthorized' && !options.skipAuthEvent) {
       window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))

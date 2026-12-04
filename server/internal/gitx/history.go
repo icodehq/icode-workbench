@@ -198,8 +198,15 @@ func parseAheadBehindCounts(output string) (behind, ahead int) {
 	return behind, ahead
 }
 
-// CommitDetail reads one commit's metadata and files.
+// CommitDetail reads one commit's metadata and files against its first parent.
 func (r *Repository) CommitDetail(ctx context.Context, oid string) (CommitDetail, error) {
+	return r.CommitDetailWithParent(ctx, oid, "")
+}
+
+// CommitDetailWithParent reads one commit's metadata and files against an
+// explicit parent or revision. An empty parent selects the first parent (or the
+// empty tree for a root commit), which is the default history detail.
+func (r *Repository) CommitDetailWithParent(ctx context.Context, oid, parent string) (CommitDetail, error) {
 	if err := validateOID(oid); err != nil {
 		return CommitDetail{}, err
 	}
@@ -214,8 +221,23 @@ func (r *Repository) CommitDetail(ctx context.Context, oid string) (CommitDetail
 		return CommitDetail{}, fmt.Errorf("%w: commit %s", ErrNotFound, oid)
 	}
 	parentOID := EmptyTreeOID
-	if len(meta.Parents) > 0 {
-		parentOID = meta.Parents[0]
+	detailParent := ""
+	switch {
+	case parent == "":
+		if len(meta.Parents) > 0 {
+			parentOID = meta.Parents[0]
+			detailParent = parentOID
+		}
+	case parent == EmptyTreeOID:
+		// Keep the empty tree as the comparison base; ParentOID stays empty so
+		// callers see a root-style comparison.
+	default:
+		resolved, resolveErr := r.ResolveCommit(ctx, parent)
+		if resolveErr != nil {
+			return CommitDetail{}, resolveErr
+		}
+		parentOID = resolved
+		detailParent = resolved
 	}
 	files, err := r.RangeFiles(ctx, parentOID, meta.OID)
 	if err != nil {
@@ -230,12 +252,9 @@ func (r *Repository) CommitDetail(ctx context.Context, oid string) (CommitDetail
 		AuthoredAt:  meta.AuthoredAt,
 		Subject:     meta.Subject,
 		Body:        meta.Body,
-		ParentOID:   parentOID,
+		ParentOID:   detailParent,
 		Files:       files.Files,
 		Truncated:   files.Truncated,
-	}
-	if len(meta.Parents) == 0 {
-		detail.ParentOID = ""
 	}
 	for _, file := range files.Files {
 		if file.Additions != nil {

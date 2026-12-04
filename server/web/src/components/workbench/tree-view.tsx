@@ -12,6 +12,7 @@ import {
   type WorktreeRow,
 } from './tree-model'
 import { BranchIcon, ServerIcon, SessionIcon, WorktreeIcon } from './icons'
+import { translate as tr } from '../../i18n'
 
 export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
   return rows.map((row) => ({
@@ -25,7 +26,7 @@ export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
         <span className="truncate">{row.host.name}</span>
         <Badge
           status={row.host.online ? 'success' : 'default'}
-          text={row.host.online ? 'Online' : 'Offline'}
+          text={row.host.online ? tr('Online') : tr('Offline')}
         />
       </span>
     ),
@@ -34,7 +35,7 @@ export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
       : row.repos.length === 0
         ? [{
             key: emptyHostKey(row.host.id),
-            title: <span className="text-[10.5px] text-muted">No repositories</span>,
+            title: <span className="text-[10.5px] text-muted">{tr('No repositories')}</span>,
             isLeaf: true,
             selectable: false,
           }]
@@ -56,12 +57,12 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
           <span className="min-w-0 truncate text-[11px] text-muted">{repoRow.secondary}</span>
         ) : null}
         {repoRow.repo.preparation?.state === 'preparing'
-          ? <Badge status="processing" text="Preparing" />
+          ? <Badge status="processing" text={tr('Preparing')} />
           : null}
         {repoRow.repo.preparation?.state === 'failed'
-          ? <Badge status="error" text="Preparation failed" />
+          ? <Badge status="error" text={tr('Preparation failed')} />
           : null}
-        {!repoRow.repo.available ? <Badge status="warning" text="Unavailable" /> : null}
+        {!repoRow.repo.available ? <Badge status="warning" text={tr('Unavailable')} /> : null}
       </span>
     ),
     children: repoRow.worktrees === null
@@ -69,21 +70,21 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
       : [
           ...(repoRow.missingPrimary ? [{
             key: missingPrimaryKey(hostRow.host.id, repoRow.repo.id),
-            title: <span className="text-[10.5px] text-warning">Primary checkout not found</span>,
+            title: <span className="text-[10.5px] text-warning">{tr('Primary checkout not found')}</span>,
             isLeaf: true,
             selectable: false,
           }] : []),
           ...(repoRow.emptyWorktrees
             ? [{
                 key: emptyWorktreesKey(hostRow.host.id, repoRow.repo.id),
-                title: <span className="text-[10.5px] text-muted">No worktrees</span>,
+                title: <span className="text-[10.5px] text-muted">{tr('No worktrees')}</span>,
                 isLeaf: true,
                 selectable: false,
               }]
             : repoRow.worktrees.map((worktreeRow) => buildWorktreeNode(hostRow, repoRow, worktreeRow))),
           ...(repoRow.truncatedWorktrees ? [{
             key: truncatedWorktreesKey(hostRow.host.id, repoRow.repo.id),
-            title: <span className="text-[10.5px] text-muted">Showing first 1,000 worktrees</span>,
+            title: <span className="text-[10.5px] text-muted">{tr('Showing first 1,000 worktrees')}</span>,
             isLeaf: true,
             selectable: false,
           }] : []),
@@ -103,7 +104,7 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
         <span className="truncate">{row.label}</span>
         {row.isPrimary ? (
           <span className="shrink-0 text-[9.5px] font-medium tracking-[0.02em] text-muted">
-            Primary
+            {tr('Primary')}
           </span>
         ) : null}
         {row.worktree.state !== 'ready' ? (
@@ -117,7 +118,7 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
           ...(row.emptySessions
             ? [{
                 key: emptySessionsKey(hostRow.host.id, repoRow.repo.id, row.worktree.id),
-                title: <span className="text-[10.5px] text-muted">No sessions</span>,
+                title: <span className="text-[10.5px] text-muted">{tr('No sessions')}</span>,
                 isLeaf: true,
                 selectable: false,
               }]
@@ -125,8 +126,8 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
           ...(row.truncatedSessions ? [{
             key: truncatedSessionsKey(hostRow.host.id, repoRow.repo.id, row.worktree.id),
             title: (
-              <span title="Newer sessions are not shown." className="text-[10.5px] text-muted">
-                Showing oldest 1,000 sessions
+              <span title={tr('Newer sessions are not shown.')} className="text-[10.5px] text-muted">
+                {tr('Showing oldest 1,000 sessions')}
               </span>
             ),
             isLeaf: true,

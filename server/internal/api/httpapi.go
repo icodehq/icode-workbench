@@ -17,7 +17,9 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/webui"
 )
 
-const maxRequestBody = 1 << 20
+const maxRequestBody = 6 << 20
+
+var errRequestBodyTooLarge = errors.New("request body is too large")
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/health", s.handleHealth)
@@ -63,6 +65,50 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktrees))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktreeCreate))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeGet))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/files", s.user(s.handleFileList))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file", s.user(s.handleFileRead))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/write", s.user(s.handleFileWrite))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/stat", s.user(s.handleFileStat))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/create", s.user(s.handleFileCreate))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/rename", s.user(s.handleFileRename))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/move", s.user(s.handleFileMove))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/copy", s.user(s.handleFileCopy))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/copyPaths", s.user(s.handleFileCopyPaths))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/remove", s.user(s.handleFileRemove))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/trash", s.user(s.handleFileTrash))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/trash/restore", s.user(s.handleFileRestoreTrash))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/files/trash", s.user(s.handleFileTrashList))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/search", s.user(s.handleFileSearch))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/search/cancel", s.user(s.handleFileSearchCancel))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/replace", s.user(s.handleFileReplace))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/status", s.user(s.handleGitStatus))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/checkIgnore", s.user(s.handleGitCheckIgnore))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/diff", s.user(s.handleGitDiff))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/fileAtRevision", s.user(s.handleGitFileAtRevision))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/applyPatch", s.user(s.handleGitApplyPatch))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/blame", s.user(s.handleGitBlame))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/log", s.user(s.handleGitLog))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/commitDetail", s.user(s.handleGitCommitDetail))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/revisionFileDiff", s.user(s.handleGitRevisionFileDiff))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/stage", s.user(s.handleGitStage))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/unstage", s.user(s.handleGitUnstage))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/discardPaths", s.user(s.handleGitDiscardPaths))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/resolveConflict", s.user(s.handleGitResolveConflict))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/commit", s.user(s.handleGitCommit))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/amend", s.user(s.handleGitAmend))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/remotes", s.user(s.handleGitRemotes))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/fetch", s.user(s.handleGitFetch))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/pull", s.user(s.handleGitPull))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/push", s.user(s.handleGitPush))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/publish", s.user(s.handleGitPublish))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/pushTo", s.user(s.handleGitPushTo))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/merge", s.user(s.handleGitMerge))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/cherryPick", s.user(s.handleGitCherryPick))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/revert", s.user(s.handleGitRevert))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/reset", s.user(s.handleGitReset))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/operationState", s.user(s.handleGitOperationState))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/continueOperation", s.user(s.handleGitContinueOperation))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/abortOperation", s.user(s.handleGitAbortOperation))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/removalPreview", s.user(s.handleWorktreePreview))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeRemove))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions", s.user(s.handleSessionCreate))
@@ -85,6 +131,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/ws-tickets", s.user(s.handleWSTicket))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/events", s.handleEventsWS)
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repo-operations/ws", s.handleRepoOperationsWS)
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/files/watch", s.handleFilesWatchWS)
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/terminal", s.handleTerminalWS)
 	s.mux.HandleFunc("/v1", s.handleAPINotFound)
 	s.mux.HandleFunc("/v1/", s.handleAPINotFound)
@@ -551,6 +598,814 @@ func (s *Server) handleWorktreeGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"worktree": result})
 }
 
+func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileListParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		Path:       r.URL.Query().Get("path"),
+	}
+	var result protocol.FileListing
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileList, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileRead(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileReadParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		Path:       r.URL.Query().Get("path"),
+	}
+	var result protocol.FileContent
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileRead, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) decodeFileRequest(w http.ResponseWriter, r *http.Request, value any) bool {
+	if err := decodeJSON(r, value); err != nil {
+		status := http.StatusBadRequest
+		code := protocol.ErrInvalidRequest
+		if errors.Is(err, errRequestBodyTooLarge) {
+			status = http.StatusRequestEntityTooLarge
+			code = protocol.ErrFileTooLarge
+		}
+		writeAPIError(w, r, status, code, err.Error())
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleFileWrite(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileWriteParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.Path == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	var result protocol.FileWriteResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileWrite, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileStat(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileStatParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.Path == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	var result protocol.FileStatResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileStat, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileCreate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileCreateParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.Path == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	var result protocol.FileCreateResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileCreate, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileRenameParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.From == "" || params.To == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "from and to are required")
+		return
+	}
+	var result protocol.FileRenameResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileRename, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileTransfer(w http.ResponseWriter, r *http.Request, method string) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FilePairsParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if len(params.Items) == 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "items are required")
+		return
+	}
+	var result protocol.FileBatchResult
+	if err := s.callHost(r.Context(), conn, method, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileMove(w http.ResponseWriter, r *http.Request) {
+	s.handleFileTransfer(w, r, protocol.MethodFileMove)
+}
+
+func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
+	s.handleFileTransfer(w, r, protocol.MethodFileCopy)
+}
+
+func (s *Server) handleFileCopyPaths(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileCopyPathsParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if len(params.Paths) == 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "paths are required")
+		return
+	}
+	var result protocol.FileCopyPathsResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileCopyPaths, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileSearch(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileSearchParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.SearchID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "searchId is required")
+		return
+	}
+	var result protocol.FileSearchResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileSearch, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileSearchCancel(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileSearchCancelParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.SearchID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "searchId is required")
+		return
+	}
+	var result protocol.FileSearchCancelResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileCancelSearch, params, &result, 10*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileReplace(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileReplaceParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.FileReplaceResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileReplace, params, &result, 120*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileRemove(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileRemoveParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if len(params.Paths) == 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "paths are required")
+		return
+	}
+	var result protocol.FileBatchResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileRemove, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileTrash(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileTrashParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if len(params.Paths) == 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "paths are required")
+		return
+	}
+	var result protocol.FileTrashResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileTrash, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileRestoreTrash(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FileRestoreTrashParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	if params.OperationID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "operationId is required")
+		return
+	}
+	var result protocol.FileRestoreTrashResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileRestore, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileTrashList(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileStatParams{WorktreeID: r.PathValue("worktreeId")}
+	var result protocol.FileTrashListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileListTrash, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitStatusParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitStatusResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitStatus, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitCheckIgnore(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitCheckIgnoreParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitCheckIgnoreResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitCheckIgnore, params, &result, 10*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitDiff(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitDiffParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitDiffResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitDiff, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitFileAtRevision(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitFileAtRevisionParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitFileAtRevisionResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitFileAtRevision, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitApplyPatch(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitApplyPatchParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitApplyPatchResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitApplyPatch, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitBlame(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitBlameParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitBlameResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitBlame, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitLog(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitLogParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitLogResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitLog, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitCommitDetail(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitCommitDetailParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitCommitDetailResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitCommitDetail, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitRevisionFileDiff(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitRevisionDiffParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitDiffResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitRevisionDiff, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitStage(w http.ResponseWriter, r *http.Request) {
+	s.handleGitPaths(w, r, protocol.MethodGitStage)
+}
+
+func (s *Server) handleGitUnstage(w http.ResponseWriter, r *http.Request) {
+	s.handleGitPaths(w, r, protocol.MethodGitUnstage)
+}
+
+func (s *Server) handleGitPaths(w http.ResponseWriter, r *http.Request, method string) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitPathsParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitBatchResult
+	if err := s.callHost(r.Context(), conn, method, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitDiscardPaths(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitDiscardParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitBatchResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitDiscardPaths, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitResolveConflict(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitResolveConflictParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result struct{}
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitResolve, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitCommitParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitCommitResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitCommit, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitAmend(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitAmendParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitCommitResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitAmend, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitRemotes(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitOperationParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitRemotesResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitRemotes, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitFetch(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitFetchParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result struct{}
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitFetch, params, &result, 3*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+func (s *Server) handleGitPull(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitPullParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitUpstreamResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitPull, params, &result, 3*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitPush(w http.ResponseWriter, r *http.Request) {
+	s.handleGitPushOperation(w, r, protocol.MethodGitPush)
+}
+
+func (s *Server) handleGitPublish(w http.ResponseWriter, r *http.Request) {
+	s.handleGitPushOperation(w, r, protocol.MethodGitPublish)
+}
+
+func (s *Server) handleGitPushOperation(w http.ResponseWriter, r *http.Request, method string) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitPushParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitUpstreamResult
+	if err := s.callHost(r.Context(), conn, method, params, &result, 3*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitPushTo(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitPushToParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitUpstreamResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitPushTo, params, &result, 3*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitMerge(w http.ResponseWriter, r *http.Request) {
+	s.handleGitIntegration(w, r, protocol.MethodGitMerge)
+}
+
+func (s *Server) handleGitCherryPick(w http.ResponseWriter, r *http.Request) {
+	s.handleGitPick(w, r, protocol.MethodGitCherryPick)
+}
+
+func (s *Server) handleGitRevert(w http.ResponseWriter, r *http.Request) {
+	s.handleGitPick(w, r, protocol.MethodGitRevert)
+}
+
+func (s *Server) handleGitIntegration(w http.ResponseWriter, r *http.Request, method string) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitMergeParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitIntegrationResult
+	if err := s.callHost(r.Context(), conn, method, params, &result, 2*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitPick(w http.ResponseWriter, r *http.Request, method string) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitPickParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitIntegrationResult
+	if err := s.callHost(r.Context(), conn, method, params, &result, 2*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitReset(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitResetParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitResetResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitReset, params, &result, 2*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitOperationState(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitOperationParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitOperationStatusResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitOperationState, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitContinueOperation(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitOperationParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitIntegrationResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitContinue, params, &result, 2*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleGitAbortOperation(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.GitOperationParams
+	if !s.decodeFileRequest(w, r, &params) {
+		return
+	}
+	params.WorktreeID = r.PathValue("worktreeId")
+	var result protocol.GitAbortResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitAbort, params, &result, 2*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) handleWorktreePreview(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
@@ -792,9 +1647,10 @@ func (s *Server) handleProviderProbe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWSTicket(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Purpose   string `json:"purpose"`
-		HostID    string `json:"hostId"`
-		SessionID string `json:"sessionId"`
+		Purpose    string `json:"purpose"`
+		HostID     string `json:"hostId"`
+		SessionID  string `json:"sessionId"`
+		WorktreeID string `json:"worktreeId"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
@@ -804,7 +1660,7 @@ func (s *Server) handleWSTicket(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusServiceUnavailable, protocol.ErrHostOffline, "host is offline")
 		return
 	}
-	token, expires, err := s.tickets.Issue(body.Purpose, body.HostID, body.SessionID)
+	token, expires, err := s.tickets.Issue(body.Purpose, body.HostID, body.SessionID, body.WorktreeID)
 	if err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
@@ -824,7 +1680,7 @@ func decodeJSON(r *http.Request, value any) error {
 		return err
 	}
 	if len(data) > maxRequestBody {
-		return fmt.Errorf("request body exceeds %d bytes", maxRequestBody)
+		return fmt.Errorf("%w: exceeds %d bytes", errRequestBodyTooLarge, maxRequestBody)
 	}
 	if len(strings.TrimSpace(string(data))) == 0 {
 		return fmt.Errorf("request body is empty")
@@ -842,23 +1698,60 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func writeMappedError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code, message := mapAPIError(err)
-	writeAPIError(w, r, status, code, message)
+	status, code, message, details := mapAPIErrorDetails(err)
+	writeAPIErrorDetails(w, r, status, code, message, details)
 }
 
 func writeAPIError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
-	writeJSON(w, status, map[string]any{
-		"error": map[string]any{
-			"code":      code,
-			"message":   message,
-			"requestId": randomHex(8),
-		},
-	})
+	writeAPIErrorDetails(w, r, status, code, message, nil)
+}
+
+func writeAPIErrorDetails(
+	w http.ResponseWriter,
+	r *http.Request,
+	status int,
+	code, message string,
+	details json.RawMessage,
+) {
+	body := map[string]any{
+		"code":      code,
+		"message":   message,
+		"requestId": randomHex(8),
+	}
+	if len(details) > 0 {
+		body["details"] = details
+	}
+	writeJSON(w, status, map[string]any{"error": body})
+}
+
+func mapAPIErrorDetails(err error) (int, string, string, json.RawMessage) {
+	var rpc *protocol.RPCError
+	if errors.As(err, &rpc) {
+		code := protocol.ErrInternal
+		if rpc.Data != nil && rpc.Data.Code != "" {
+			code = rpc.Data.Code
+		}
+		if rpc.Code == protocol.CodeMethodNotFound {
+			return http.StatusBadGateway, protocol.ErrHostUnsupported,
+				"host does not support this operation (upgrade the host)", nil
+		}
+		var details json.RawMessage
+		if rpc.Data != nil {
+			details = rpc.Data.Details
+		}
+		return statusForCode(code), code, rpc.Message, details
+	}
+	status, code, message := mapAPIError(err)
+	return status, code, message, nil
 }
 
 func mapAPIError(err error) (int, string, string) {
 	var rpc *protocol.RPCError
 	if errors.As(err, &rpc) {
+		if rpc.Code == protocol.CodeMethodNotFound {
+			return http.StatusBadGateway, protocol.ErrHostUnsupported,
+				"host does not support this operation (upgrade the host)"
+		}
 		code := protocol.ErrInternal
 		if rpc.Data != nil && rpc.Data.Code != "" {
 			code = rpc.Data.Code
@@ -922,8 +1815,16 @@ func statusForCode(code string) int {
 		return http.StatusTooManyRequests
 	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
 		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
-		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound:
+		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound,
+		protocol.ErrTrashEntryMissing, protocol.ErrRevisionNotFound:
 		return http.StatusNotFound
+	case protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
+		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
+		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,
+		protocol.ErrNonFastForward, protocol.ErrNoGitOperation:
+		return http.StatusConflict
+	case protocol.ErrFileTooLarge:
+		return http.StatusRequestEntityTooLarge
 	case protocol.ErrSessionLive, protocol.ErrSessionStarting, protocol.ErrSessionNotLive,
 		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld,
 		protocol.ErrRepoExists, protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary,
@@ -936,17 +1837,20 @@ func statusForCode(code string) int {
 	case protocol.ErrProviderInvalid, protocol.ErrInvalidRequest, protocol.ErrUnsupportedVersion,
 		protocol.ErrRepoEmpty, protocol.ErrRepoBare, protocol.ErrRepoDetached,
 		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound,
-		protocol.ErrNotDirectory, protocol.ErrInvalidPassword,
+		protocol.ErrNotDirectory, protocol.ErrNotAFile, protocol.ErrInvalidPassword,
 		protocol.ErrGitIdentityMissing, protocol.ErrGitAuthRequired,
-		protocol.ErrCloneInvalidName:
+		protocol.ErrCloneInvalidName, protocol.ErrInvalidQuery:
 		return http.StatusBadRequest
 	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed, protocol.ErrTrustFailed,
 		protocol.ErrGitInitFailed, protocol.ErrGitCommitFailed,
 		protocol.ErrSSHHostKeyUnknown, protocol.ErrSSHTrustFailed,
-		protocol.ErrCredentialPersist:
+		protocol.ErrCredentialPersist, protocol.ErrSymlinkUnsupported,
+		protocol.ErrCrossDevice, protocol.ErrWatchUnsupported, protocol.ErrWatchLimit,
+		protocol.ErrApplyPatchFailed, protocol.ErrGitFailed,
+		protocol.ErrTrashUnavailable:
 		return http.StatusUnprocessableEntity
 	case protocol.ErrRepoUnavailable, protocol.ErrGitNetworkFailed, protocol.ErrGitProxyFailed,
-		protocol.ErrSSHUnavailable:
+		protocol.ErrSSHUnavailable, protocol.ErrHostUnsupported:
 		return http.StatusServiceUnavailable
 	case protocol.ErrInternal:
 		return http.StatusInternalServerError

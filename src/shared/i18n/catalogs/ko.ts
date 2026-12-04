@@ -488,6 +488,7 @@ export const ko = {
   'newSession.startWithoutPrompts': "프롬프트 없이 시작",
   'newSession.startWithoutPromptsHint': "에이전트가 묻지 않고 명령을 실행하고 파일을 편집하며 프로젝트 로컬 에이전트 파일을 불러옵니다.",
   'newSession.startWithoutPromptsWarning': "신뢰하는 코드에만 사용하세요.",
+  'newSession.claudeAlwaysBypasses': "Claude Code는 항상 권한 확인을 우회하여 시작합니다.",
   'newSession.diagnostics': "진단",
   'newSession.diagPath': "경로: {path}",
   'newSession.notResolved': "확인되지 않음",

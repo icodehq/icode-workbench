@@ -101,12 +101,12 @@ func TestAmend(t *testing.T) {
 func TestApplyPatch(t *testing.T) {
 	engine := newTestEngine(t)
 	dir := initRepo(t)
-	writeFile(t, dir, "a.txt", "one\n")
+	writeFile(t, dir, "a.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n")
 	commitAll(t, dir, "base")
 	wt := openWorktree(t, engine, dir)
 	ctx := context.Background()
 
-	patch := "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+patched\n"
+	patch := "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,4 +1,4 @@\n one\n-two\n+TWO\n three\n four\n@@ -7,2 +7,2 @@\n-seven\n+SEVEN\n eight\n"
 	if err := wt.ApplyPatch(ctx, ApplyPatchInput{Path: "a.txt", Patch: patch}); err != nil {
 		t.Fatalf("ApplyPatch: %v", err)
 	}
@@ -114,11 +114,11 @@ func TestApplyPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read a.txt: %v", err)
 	}
-	if string(data) != "patched\n" {
+	if string(data) != "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n" {
 		t.Fatalf("content = %q", data)
 	}
 
-	bad := "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n@@ -2 +2 @@\n-c\n+d\n"
+	bad := "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/b.txt b/b.txt\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-c\n+d\n"
 	if err := wt.ApplyPatch(ctx, ApplyPatchInput{Path: "a.txt", Patch: bad}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("bad patch err = %v, want ErrInvalidArgument", err)
 	}

@@ -3,6 +3,8 @@ package host
 import (
 	"context"
 
+	"github.com/icodehq/icode-workbench/server/internal/fsx"
+	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 	"github.com/icodehq/icode-workbench/server/internal/workspace"
@@ -54,6 +56,49 @@ type Backend interface {
 
 	Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error)
 	Worktree(ctx context.Context, id string) (workspace.Worktree, error)
+	ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error)
+	ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error)
+	WriteFile(ctx context.Context, worktreeID, path string, data []byte, opts fsx.WriteOptions) (fsx.WriteResult, error)
+	StatFile(ctx context.Context, worktreeID, path string) (fsx.Stat, error)
+	CreateFile(ctx context.Context, worktreeID, path string, kind fsx.Kind) (fsx.Stat, error)
+	RenameFile(ctx context.Context, worktreeID, from, to string) error
+	MoveFiles(ctx context.Context, worktreeID string, pairs [][2]string) ([]workspace.FileOpResult, error)
+	CopyFiles(ctx context.Context, worktreeID string, pairs [][2]string) ([]workspace.FileOpResult, error)
+	RemoveFiles(ctx context.Context, worktreeID string, paths []string, missingOK bool) ([]workspace.FileOpResult, error)
+	CopyFilePaths(ctx context.Context, worktreeID string, paths []string, relative bool) ([]string, error)
+	TrashFiles(ctx context.Context, worktreeID string, paths []string, allowPermanentFallback bool) (workspace.TrashResult, error)
+	RestoreTrash(ctx context.Context, worktreeID, operationID string) ([]workspace.TrashItemResult, error)
+	ListTrash(ctx context.Context, worktreeID string) ([]workspace.TrashOperation, error)
+	GitStatus(ctx context.Context, worktreeID string, includeStats bool) (gitx.Status, error)
+	GitCheckIgnore(ctx context.Context, worktreeID string, paths []string) ([]string, error)
+	WatchFiles(ctx context.Context, worktreeID string, roots []string) (*workspace.FileWatch, error)
+	SearchFiles(ctx context.Context, worktreeID string, opts fsx.SearchOptions) (fsx.SearchResult, error)
+	ReplaceFiles(ctx context.Context, worktreeID string, opts fsx.ReplaceOptions) (fsx.ReplaceResult, error)
+	GitDiff(ctx context.Context, worktreeID, path string, scope gitx.DiffScope) (gitx.Diff, error)
+	GitFileAtRevision(ctx context.Context, worktreeID, rev, path string) (gitx.FileContent, error)
+	GitApplyPatch(ctx context.Context, worktreeID, path, patch, mode string) error
+	GitBlame(ctx context.Context, worktreeID, path string) (gitx.BlameResult, error)
+	GitLog(ctx context.Context, worktreeID string, opts gitx.LogOptions) (gitx.LogPage, error)
+	GitCommitDetail(ctx context.Context, worktreeID, oid, parent string) (gitx.CommitDetail, error)
+	GitRevisionFileDiff(ctx context.Context, worktreeID string, in gitx.RevisionDiffInput) (gitx.Diff, error)
+	GitSetPathsStaged(ctx context.Context, worktreeID string, targets []gitx.PathTarget, staged bool) (gitx.BatchResult, error)
+	GitDiscardPaths(ctx context.Context, worktreeID string, targets []gitx.PathTarget, expectedRevision string) (gitx.BatchResult, error)
+	GitResolveConflict(ctx context.Context, worktreeID, path string) error
+	GitCommit(ctx context.Context, worktreeID, message string, opts gitx.CommitOptions) (gitx.CommitResult, error)
+	GitAmend(ctx context.Context, worktreeID, message string, opts gitx.AmendOptions) (gitx.CommitResult, error)
+	GitRemotes(ctx context.Context, worktreeID string) ([]gitx.Remote, error)
+	GitFetch(ctx context.Context, worktreeID, remote string) error
+	GitPull(ctx context.Context, worktreeID string, rebase bool) (gitx.UpstreamResult, error)
+	GitPush(ctx context.Context, worktreeID string) (gitx.UpstreamResult, error)
+	GitPublish(ctx context.Context, worktreeID string) (gitx.UpstreamResult, error)
+	GitPushTo(ctx context.Context, worktreeID string, in gitx.PushToInput) (gitx.UpstreamResult, error)
+	GitMerge(ctx context.Context, worktreeID, ref string) (gitx.IntegrationResult, error)
+	GitCherryPick(ctx context.Context, worktreeID, oid string) (gitx.IntegrationResult, error)
+	GitRevert(ctx context.Context, worktreeID, oid string) (gitx.IntegrationResult, error)
+	GitReset(ctx context.Context, worktreeID, oid, mode string) (gitx.ResetResult, error)
+	GitOperationState(ctx context.Context, worktreeID string) (gitx.OperationKind, error)
+	GitContinueOperation(ctx context.Context, worktreeID string) (gitx.IntegrationResult, error)
+	GitAbortOperation(ctx context.Context, worktreeID string) (gitx.OperationKind, error)
 	AddWorktree(ctx context.Context, req workspace.AddWorktreeRequest) (workspace.Worktree, error)
 	PreviewRemoval(ctx context.Context, id string) (workspace.RemovalPreview, error)
 	RemoveWorktree(ctx context.Context, id string, deleteBranch bool) (workspace.RemoveWorktreeResult, error)
@@ -154,6 +199,178 @@ func (b serviceBackend) Worktrees(ctx context.Context, repoID string) ([]workspa
 
 func (b serviceBackend) Worktree(ctx context.Context, id string) (workspace.Worktree, error) {
 	return b.workspace.GetWorktree(ctx, id)
+}
+
+func (b serviceBackend) ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error) {
+	return b.workspace.ListFiles(ctx, worktreeID, dir)
+}
+
+func (b serviceBackend) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error) {
+	return b.workspace.ReadFile(ctx, worktreeID, path)
+}
+
+func (b serviceBackend) WriteFile(ctx context.Context, worktreeID, path string, data []byte, opts fsx.WriteOptions) (fsx.WriteResult, error) {
+	return b.workspace.WriteFile(ctx, worktreeID, path, data, opts)
+}
+
+func (b serviceBackend) StatFile(ctx context.Context, worktreeID, path string) (fsx.Stat, error) {
+	return b.workspace.StatFile(ctx, worktreeID, path)
+}
+
+func (b serviceBackend) CreateFile(ctx context.Context, worktreeID, path string, kind fsx.Kind) (fsx.Stat, error) {
+	return b.workspace.CreateFile(ctx, worktreeID, path, kind)
+}
+
+func (b serviceBackend) RenameFile(ctx context.Context, worktreeID, from, to string) error {
+	return b.workspace.RenameFile(ctx, worktreeID, from, to)
+}
+
+func (b serviceBackend) MoveFiles(ctx context.Context, worktreeID string, pairs [][2]string) ([]workspace.FileOpResult, error) {
+	return b.workspace.MoveFiles(ctx, worktreeID, pairs)
+}
+
+func (b serviceBackend) CopyFiles(ctx context.Context, worktreeID string, pairs [][2]string) ([]workspace.FileOpResult, error) {
+	return b.workspace.CopyFiles(ctx, worktreeID, pairs)
+}
+
+func (b serviceBackend) RemoveFiles(ctx context.Context, worktreeID string, paths []string, missingOK bool) ([]workspace.FileOpResult, error) {
+	return b.workspace.RemoveFiles(ctx, worktreeID, paths, missingOK)
+}
+
+func (b serviceBackend) CopyFilePaths(ctx context.Context, worktreeID string, paths []string, relative bool) ([]string, error) {
+	return b.workspace.CopyFilePaths(ctx, worktreeID, paths, relative)
+}
+
+func (b serviceBackend) TrashFiles(ctx context.Context, worktreeID string, paths []string, allowPermanentFallback bool) (workspace.TrashResult, error) {
+	return b.workspace.TrashFiles(ctx, worktreeID, paths, allowPermanentFallback)
+}
+
+func (b serviceBackend) RestoreTrash(ctx context.Context, worktreeID, operationID string) ([]workspace.TrashItemResult, error) {
+	return b.workspace.RestoreTrash(ctx, worktreeID, operationID)
+}
+
+func (b serviceBackend) ListTrash(ctx context.Context, worktreeID string) ([]workspace.TrashOperation, error) {
+	return b.workspace.ListTrash(ctx, worktreeID)
+}
+
+func (b serviceBackend) GitStatus(ctx context.Context, worktreeID string, includeStats bool) (gitx.Status, error) {
+	return b.workspace.GitStatus(ctx, worktreeID, includeStats)
+}
+
+func (b serviceBackend) GitCheckIgnore(ctx context.Context, worktreeID string, paths []string) ([]string, error) {
+	return b.workspace.GitCheckIgnore(ctx, worktreeID, paths)
+}
+
+func (b serviceBackend) WatchFiles(ctx context.Context, worktreeID string, roots []string) (*workspace.FileWatch, error) {
+	return b.workspace.WatchFiles(ctx, worktreeID, roots)
+}
+
+func (b serviceBackend) SearchFiles(ctx context.Context, worktreeID string, opts fsx.SearchOptions) (fsx.SearchResult, error) {
+	return b.workspace.SearchFiles(ctx, worktreeID, opts)
+}
+
+func (b serviceBackend) ReplaceFiles(ctx context.Context, worktreeID string, opts fsx.ReplaceOptions) (fsx.ReplaceResult, error) {
+	return b.workspace.ReplaceFiles(ctx, worktreeID, opts)
+}
+
+func (b serviceBackend) GitDiff(ctx context.Context, worktreeID, path string, scope gitx.DiffScope) (gitx.Diff, error) {
+	return b.workspace.GitDiff(ctx, worktreeID, path, scope)
+}
+
+func (b serviceBackend) GitFileAtRevision(ctx context.Context, worktreeID, rev, path string) (gitx.FileContent, error) {
+	return b.workspace.GitFileAtRevision(ctx, worktreeID, rev, path)
+}
+
+func (b serviceBackend) GitApplyPatch(ctx context.Context, worktreeID, path, patch, mode string) error {
+	return b.workspace.GitApplyPatch(ctx, worktreeID, path, patch, mode)
+}
+
+func (b serviceBackend) GitBlame(ctx context.Context, worktreeID, path string) (gitx.BlameResult, error) {
+	return b.workspace.GitBlame(ctx, worktreeID, path)
+}
+
+func (b serviceBackend) GitLog(ctx context.Context, worktreeID string, opts gitx.LogOptions) (gitx.LogPage, error) {
+	return b.workspace.GitLog(ctx, worktreeID, opts)
+}
+
+func (b serviceBackend) GitCommitDetail(ctx context.Context, worktreeID, oid, parent string) (gitx.CommitDetail, error) {
+	return b.workspace.GitCommitDetail(ctx, worktreeID, oid, parent)
+}
+
+func (b serviceBackend) GitRevisionFileDiff(ctx context.Context, worktreeID string, in gitx.RevisionDiffInput) (gitx.Diff, error) {
+	return b.workspace.GitRevisionFileDiff(ctx, worktreeID, in)
+}
+
+func (b serviceBackend) GitSetPathsStaged(ctx context.Context, worktreeID string, targets []gitx.PathTarget, staged bool) (gitx.BatchResult, error) {
+	return b.workspace.GitSetPathsStaged(ctx, worktreeID, targets, staged)
+}
+
+func (b serviceBackend) GitDiscardPaths(ctx context.Context, worktreeID string, targets []gitx.PathTarget, expectedRevision string) (gitx.BatchResult, error) {
+	return b.workspace.GitDiscardPaths(ctx, worktreeID, targets, expectedRevision)
+}
+
+func (b serviceBackend) GitResolveConflict(ctx context.Context, worktreeID, path string) error {
+	return b.workspace.GitResolveConflict(ctx, worktreeID, path)
+}
+
+func (b serviceBackend) GitCommit(ctx context.Context, worktreeID, message string, opts gitx.CommitOptions) (gitx.CommitResult, error) {
+	return b.workspace.GitCommit(ctx, worktreeID, message, opts)
+}
+
+func (b serviceBackend) GitAmend(ctx context.Context, worktreeID, message string, opts gitx.AmendOptions) (gitx.CommitResult, error) {
+	return b.workspace.GitAmend(ctx, worktreeID, message, opts)
+}
+
+func (b serviceBackend) GitRemotes(ctx context.Context, worktreeID string) ([]gitx.Remote, error) {
+	return b.workspace.GitRemotes(ctx, worktreeID)
+}
+
+func (b serviceBackend) GitFetch(ctx context.Context, worktreeID, remote string) error {
+	return b.workspace.GitFetch(ctx, worktreeID, remote)
+}
+
+func (b serviceBackend) GitPull(ctx context.Context, worktreeID string, rebase bool) (gitx.UpstreamResult, error) {
+	return b.workspace.GitPull(ctx, worktreeID, rebase)
+}
+
+func (b serviceBackend) GitPush(ctx context.Context, worktreeID string) (gitx.UpstreamResult, error) {
+	return b.workspace.GitPush(ctx, worktreeID)
+}
+
+func (b serviceBackend) GitPublish(ctx context.Context, worktreeID string) (gitx.UpstreamResult, error) {
+	return b.workspace.GitPublish(ctx, worktreeID)
+}
+
+func (b serviceBackend) GitPushTo(ctx context.Context, worktreeID string, in gitx.PushToInput) (gitx.UpstreamResult, error) {
+	return b.workspace.GitPushTo(ctx, worktreeID, in)
+}
+
+func (b serviceBackend) GitMerge(ctx context.Context, worktreeID, ref string) (gitx.IntegrationResult, error) {
+	return b.workspace.GitMerge(ctx, worktreeID, ref)
+}
+
+func (b serviceBackend) GitCherryPick(ctx context.Context, worktreeID, oid string) (gitx.IntegrationResult, error) {
+	return b.workspace.GitCherryPick(ctx, worktreeID, oid)
+}
+
+func (b serviceBackend) GitRevert(ctx context.Context, worktreeID, oid string) (gitx.IntegrationResult, error) {
+	return b.workspace.GitRevert(ctx, worktreeID, oid)
+}
+
+func (b serviceBackend) GitReset(ctx context.Context, worktreeID, oid, mode string) (gitx.ResetResult, error) {
+	return b.workspace.GitReset(ctx, worktreeID, oid, mode)
+}
+
+func (b serviceBackend) GitOperationState(ctx context.Context, worktreeID string) (gitx.OperationKind, error) {
+	return b.workspace.GitOperationState(ctx, worktreeID)
+}
+
+func (b serviceBackend) GitContinueOperation(ctx context.Context, worktreeID string) (gitx.IntegrationResult, error) {
+	return b.workspace.GitContinueOperation(ctx, worktreeID)
+}
+
+func (b serviceBackend) GitAbortOperation(ctx context.Context, worktreeID string) (gitx.OperationKind, error) {
+	return b.workspace.GitAbortOperation(ctx, worktreeID)
 }
 
 func (b serviceBackend) AddWorktree(ctx context.Context, req workspace.AddWorktreeRequest) (workspace.Worktree, error) {

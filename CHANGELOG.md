@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A per-session **Start without prompts** option for Claude Code, Codex,
-  OpenCode, and Pi. It launches the harness's own non-interactive mode, persists
-  across restart/resume/wake, and is off by default. Claude/Codex workspace trust
-  is pre-seeded for every session on both the desktop and the Go host; standard
-  sessions keep normal tool approvals. The server API accepts
+- Claude Code sessions always start with `--dangerously-skip-permissions`, on
+  the desktop and the Go host, including create, restart, and resume. The
+  per-session **Start without prompts** option remains for Codex, OpenCode, and
+  Pi, persists across restart/resume/wake, and is off by default for those
+  harnesses. Claude/Codex workspace trust is pre-seeded for every session on
+  both the desktop and the Go host. The server API accepts
   `"approvalMode": "unattended"` only from an admin, including restart/resume.
 - Instance-level Web authentication for `icode-api`: first-run admin setup,
   Argon2id passwords, server-side HttpOnly sessions, CSRF protection, login
@@ -65,6 +66,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in, press and focus states are explicit, and the sticky host header uses a
   translucent material that falls back for reduced motion, transparency, and
   higher contrast.
+- A read-only **Files** browser in the Web Inspector and file viewer tabs in the
+  center. **Browse files…** on a ready worktree (or the center's empty state)
+  shows worktree-relative folders and files with sizes and a breadcrumb; clicking
+  a file opens it as a center tab in a read-only Monaco viewer — the desktop
+  client's engine and themes — with syntax highlighting, line numbers, folding,
+  find, and go-to-line for UTF-8 text up to 2 MiB; Monaco loads lazily when the
+  first file opens. Binary and oversized files are reported without data. New
+  host `file.list` / `file.read` methods and API routes sit on the existing
+  path-safe `fsx` workspace reader; `.git` and symlinks stay hidden and paths
+  cannot escape the worktree.
+- A right **Inspector** with **Files** and **Context** modes. Files is the
+  worktree file browser; Context reflects the active host, repository, worktree,
+  or session with status, live activity, provider/model, paths, timestamps, and
+  errors. At 1280px and wider it is a 300–460px column resizable from its left
+  edge; below that it becomes a right-side drawer with a backdrop, and choosing
+  a file closes the drawer. It collapses from its close button or the sidebar
+  footer.
 - Context menus on every Web sidebar row, opened by right-click, touch
   long-press, `Shift+F10`, or the `⋯` trigger. Hosts can refresh, copy their
   ID, add a repository, and — for admins — rename or revoke. Repositories can
@@ -96,6 +114,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one provider selects it silently, several providers show a select initialized
   from the remembered choice, and none explains what to add. Provider keys stay
   encrypted on `icode-api` and are never returned to the browser.
+- The Web file viewer is now an editor. File tabs load into a shared buffer
+  store and save with ETag preconditions through `file.write`; external edits
+  surface as a conflict dialog with Overwrite/Reload, a deleted file can be
+  recreated, and **Keep mine** adopts the current disk ETag. `Ctrl/Cmd+S` saves
+  the active tab, **Save all** handles every dirty buffer, and closing a dirty
+  tab offers Save/Discard/Cancel. The transport budget rose to 6 MiB while the
+  2 MiB file-text cap remains; larger files report without data.
+- The Web Inspector's Files mode is an expandable file manager instead of a
+  one-directory browser: lazy directories, multi-select and range selection,
+  typeahead, keyboard navigation, inline create/rename with validation, context
+  menus, cut/copy/paste, drag-drop move and copy, duplicate, a 20-step undo,
+  git decorations from `git.status`, ignore filters, sort/compact/nesting, and
+  auto-reveal. On Linux, deleting uses XDG trash (`trashx`) with a trash view,
+  restore, and an explicit permanent-delete fallback; other host platforms
+  report trash as unavailable and offer permanent delete directly.
+- The Web workbench now watches open worktrees: one ticket WebSocket drives
+  `file.watch` stream events, expanded directories and open-tab parents form
+  the watched roots, and WSL/unsupported backends fall back to visible 2-second
+  polling. Clean tabs reload silently, dirty tabs show a changed banner and
+  **Keep mine**, deleted tabs show Recreate/Close. Preview file tabs are
+  replaced by the next single-click open and become permanent on double-click
+  or first edit; pinned tabs survive close-all. `Ctrl/Cmd+P` fuzzy quick-open
+  indexes the worktree and accepts `path:line`; IndexedDB hot exit restores
+  file tabs and dirty buffers after a reload, with `beforeunload` protection.
+- The Web Inspector gained **Search** and **History** modes. Search supports
+  literal and Go RE2 regex queries, case/whole-word toggles, include/exclude
+  globs (the new `globx` dialect), grouped results, cancellation/supersede, and
+  literal replace with an explicit confirmation and per-file report. History
+  pages `git.log` for all commits or the session-base range, filters by path,
+  shows refs and merge markers, opens commit detail with per-parent comparison,
+  and opens read-only unified diff tabs from `git.revisionFileDiff`.
+- Quick diff and inline blame in the Web editor. After loading the HEAD
+  baseline, local line changes are marked in the gutter, line background, and
+  overview ruler with `+N −M` counts; clicking a mark opens a peek with the
+  changed lines, Previous/Next, and **Stage**/**Discard** actions built from
+  the file's real Git diff (`git.applyPatch`, with a two-click discard
+  confirm and a reload after discard). If the file already has staged changes
+  or the diff is untracked, the peek explains why actions are unavailable.
+  Blame toggles on the caret line with author, relative time, summary, and a
+  commit hover; it hides while the buffer has unsaved edits.
+- The Web client now has a full **Source Control** surface in the Inspector.
+  **Changes** groups conflicted, staged, unstaged, and untracked paths with
+  per-file and group-level stage/unstage/discard, a draft commit composer with
+  Commit, Commit all, and Amend, and `Ctrl/Cmd+Enter`. Working-tree diff tabs
+  stage, unstage, or discard individual hunks; conflicting files open in the
+  editor and can be marked resolved. The panel fetches, pulls, pushes or
+  publishes, pushes to a chosen remote branch, and merges a local branch;
+  merge/rebase/cherry-pick/revert operations show Continue/Abort and stay
+  blocked until conflicts are resolved. History commit detail adds
+  Cherry-pick, Revert, and soft/mixed/hard Reset. The host exposes the
+  corresponding `git.stage/unstage/discardPaths/resolveConflict/commit/amend/
+  remotes/fetch/pull/push/publish/pushTo/merge/continueOperation/
+  abortOperation/cherryPick/revert/reset` methods over new API routes.
+
+- The Web client is now bilingual. It follows the browser language on first
+  load (Simplified Chinese or English), remembers an explicit choice, and
+  exposes a one-tap language switch on the auth screen and in the sidebar.
+  Chrome, auth, settings, Files, Search, Changes/SCM, History, quick diff,
+  blame, and the workbench dialogs all use one catalog with English fallback.
+
+- iCode Web now ships as a deployable tarball for Linux amd64 and arm64,
+  containing `icode-api`, `icodelet`, the embedded Web client, and
+  `start.sh`/`stop.sh`/`status.sh`. The startup script reads `icode.env`,
+  starts the API and a local host, mints a one-time enrollment token and
+  enrolls the host on first run, waits for health, and writes logs and PID
+  files. `icode-api run --context-path=/icode` (and `ICODE_CONTEXT_PATH`)
+  mounts the UI, API, and WebSockets under a URL prefix; the Web bundle uses
+  relative assets and derives the prefix from the page URL, and `icodelet`
+  keeps the prefix when connecting. A systemd unit and reverse-proxy example
+  ship with the bundle. Build with `make -C server package-web`.
 
 ## [0.46.0] - 2026-11-30
 

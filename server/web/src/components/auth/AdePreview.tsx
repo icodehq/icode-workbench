@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { translate as tr } from '../../i18n'
 
 type GlyphName = 'chevron-down' | 'chevron-right' | 'server' | 'folder-git' | 'branch'
 
@@ -82,11 +83,11 @@ export function AdePreview() {
       <div className="flex h-[30px] items-center gap-2 border-b border-line px-2.5 text-[9px] text-muted">
         <span className="h-1.5 w-1.5 rounded-full bg-line-strong" />
         <span className="font-medium text-ink">iCode</span>
-        <span>Shared workspace</span>
+        <span>{tr('Shared workspace')}</span>
       </div>
       <div className="grid min-h-[176px] grid-cols-[192px_minmax(0,1fr)]">
         <div className="border-r border-line p-2">
-          <div className="px-1 pb-1 text-[8px] font-semibold uppercase tracking-[0.12em] text-muted">Hosts</div>
+          <div className="px-1 pb-1 text-[8px] font-semibold uppercase tracking-[0.12em] text-muted">{tr('Hosts')}</div>
           <PreviewRow glyph="chevron-down" label="dev-wsl" live />
           <PreviewRow depth={1} glyph="folder-git" label="atlas-console" meta="4" />
           <PreviewRow depth={2} active glyph="branch" label="feature/command-palette" meta="1" />

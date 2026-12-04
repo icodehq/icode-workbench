@@ -46,6 +46,14 @@ func (w *Workspace) Close() error {
 	return errors.Join(errs...)
 }
 
+// Invalidate drops cached ETags for paths changed outside fsx (trash, restore,
+// external tools). The next read or stat recomputes them.
+func (w *Workspace) Invalidate(paths ...string) {
+	for _, path := range paths {
+		w.etags().invalidate(path)
+	}
+}
+
 func (w *Workspace) check() error {
 	w.mu.Lock()
 	closed := w.closed

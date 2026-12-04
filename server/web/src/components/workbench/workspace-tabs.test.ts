@@ -11,17 +11,25 @@ import {
   bumpTabAttachRevision,
   centerActionForSelection,
   closeHostTabs,
+  closeFilePaths,
   closeSessionTab,
   closeTab,
   closeRepoTabs,
   closeWorktreeTabs,
   createWorkspaceTabsState,
+  diffTabKey,
+  fileTabKey,
   findSessionTab,
+  openDiffTab,
+  openFileTab,
   openSessionTab,
   relaunchSessionTab,
+  renameFilePaths,
   setTabState,
   syncTabFromSession,
   type SessionSelection,
+  type SessionWorkspaceTab,
+  type WorkspaceTabsState,
   type WorktreeSelection,
 } from './workspace-tabs'
 
@@ -101,6 +109,11 @@ function open(
   return openSessionTab(state, sessionSelection(entry, worktreeEntry))
 }
 
+function sessionTab(state: WorkspaceTabsState): SessionWorkspaceTab | null {
+  const tab = activeTab(state)
+  return tab?.kind === 'session' ? tab : null
+}
+
 describe('workspace tabs model', () => {
   it('opens a session tab and activates its worktree', () => {
     const a = session('ses_a')
@@ -112,7 +125,7 @@ describe('workspace tabs model', () => {
       activeTabKey: 'session:hst_1:repo_1:wt_main:ses_a',
       tabs: [{ sessionId: 'ses_a', title: 'Session ses_a', state: 'live' }],
     })
-    expect(activeTab(state)?.sessionId).toBe('ses_a')
+    expect(sessionTab(state)?.sessionId).toBe('ses_a')
   })
 
   it('focuses an existing tab without duplicating or resetting live state', () => {
@@ -141,14 +154,14 @@ describe('workspace tabs model', () => {
     state = open(state, session('ses_b'), feature)
 
     expect(state.activeWorktreeKey).toBe('worktree:hst_1:repo_1:wt_feature')
-    expect(activeTab(state)?.sessionId).toBe('ses_b')
+    expect(sessionTab(state)?.sessionId).toBe('ses_b')
 
     state = activateWorktree(state, worktreeSelection(main))
     expect(state.activeWorktreeKey).toBe('worktree:hst_1:repo_1:wt_main')
-    expect(activeTab(state)?.sessionId).toBe('ses_a2')
+    expect(sessionTab(state)?.sessionId).toBe('ses_a2')
 
     state = activateWorktree(state, worktreeSelection(feature))
-    expect(activeTab(state)?.sessionId).toBe('ses_b')
+    expect(sessionTab(state)?.sessionId).toBe('ses_b')
   })
 
   it('creates an empty worktree entry when activating an unseen worktree', () => {
@@ -174,7 +187,7 @@ describe('workspace tabs model', () => {
     expect(result).not.toBeNull()
     if (!result) throw new Error('missing activation')
     expect(result.selectedKey).toBe(aKey)
-    expect(activeTab(result.state)?.sessionId).toBe('ses_a')
+    expect(sessionTab(result.state)?.sessionId).toBe('ses_a')
 
     expect(activateTab(state, worktreeKeyValue, 'session:nope')).toBeNull()
   })
@@ -190,7 +203,7 @@ describe('workspace tabs model', () => {
 
     expect(result.activeClosed).toBe(false)
     expect(result.nextSelectionKey).toBeNull()
-    expect(activeTab(result.state)?.sessionId).toBe('ses_b')
+    expect(sessionTab(result.state)?.sessionId).toBe('ses_b')
     expect(result.state.worktrees[worktreeKeyValue]?.tabs).toHaveLength(1)
   })
 
@@ -207,12 +220,12 @@ describe('workspace tabs model', () => {
     const closeB = closeTab(activatedB.state, worktreeKeyValue, bKey)
     expect(closeB.activeClosed).toBe(true)
     expect(closeB.nextSelectionKey).toBe('session:hst_1:repo_1:wt_main:ses_c')
-    expect(activeTab(closeB.state)?.sessionId).toBe('ses_c')
+    expect(sessionTab(closeB.state)?.sessionId).toBe('ses_c')
 
     const cKey = `session:hst_1:repo_1:wt_main:ses_c`
     const closeC = closeTab(closeB.state, worktreeKeyValue, cKey)
     expect(closeC.nextSelectionKey).toBe('session:hst_1:repo_1:wt_main:ses_a')
-    expect(activeTab(closeC.state)?.sessionId).toBe('ses_a')
+    expect(sessionTab(closeC.state)?.sessionId).toBe('ses_a')
   })
 
   it('keeps an empty worktree and selects the worktree after the last tab', () => {
@@ -254,8 +267,8 @@ describe('workspace tabs model', () => {
     if (!tabKey) throw new Error('missing tab')
 
     const updated = setTabState(state, worktreeKeyValue, tabKey, 'exited')
-    expect(activeTab(updated)?.state).toBe('exited')
-    expect(activeTab(state)?.state).toBe('live')
+    expect(sessionTab(updated)?.state).toBe('exited')
+    expect(sessionTab(state)?.state).toBe('live')
     expect(setTabState(updated, worktreeKeyValue, tabKey, 'exited')).toBe(updated)
   })
 
@@ -298,8 +311,8 @@ describe('session tab relaunch and removal', () => {
 
     const bumped = bumpTabAttachRevision(state, sessionSelection(session('ses_a')))
     const tabs = bumped.worktrees['worktree:hst_1:repo_1:wt_main']?.tabs ?? []
-    expect(tabs.find((tab) => tab.sessionId === 'ses_a')?.attachRevision).toBe(1)
-    expect(tabs.find((tab) => tab.sessionId === 'ses_b')?.attachRevision).toBe(0)
+    expect(tabs.find((tab): tab is SessionWorkspaceTab => tab.kind === "session" && tab.sessionId === 'ses_a')?.attachRevision).toBe(1)
+    expect(tabs.find((tab): tab is SessionWorkspaceTab => tab.kind === "session" && tab.sessionId === 'ses_b')?.attachRevision).toBe(0)
 
     expect(bumpTabAttachRevision(state, sessionSelection(session('ses_missing')))).toBe(state)
   })
@@ -328,12 +341,12 @@ describe('session tab relaunch and removal', () => {
     const exited = relaunchSessionTab(state, sessionSelection(session('ses_a', 'exited')), {
       bumpAttach: true,
     })
-    expect(activeTab(exited)?.attachRevision).toBe(0)
+    expect(sessionTab(exited)?.attachRevision).toBe(0)
 
     const noBump = relaunchSessionTab(state, sessionSelection(session('ses_a', 'live')), {
       bumpAttach: false,
     })
-    expect(activeTab(noBump)?.attachRevision).toBe(0)
+    expect(sessionTab(noBump)?.attachRevision).toBe(0)
   })
 
   it('closes a session tab and returns the neighbour for selection', () => {
@@ -345,7 +358,7 @@ describe('session tab relaunch and removal', () => {
     const result = closeSessionTab(state, sessionSelection(session('ses_b')))
     expect(result.activeClosed).toBe(true)
     expect(result.nextSelectionKey).toBe('session:hst_1:repo_1:wt_main:ses_a')
-    expect(activeTab(result.state)?.sessionId).toBe('ses_a')
+    expect(sessionTab(result.state)?.sessionId).toBe('ses_a')
 
     expect(closeSessionTab(state, sessionSelection(session('ses_missing'))).state).toBe(state)
   })
@@ -394,5 +407,133 @@ describe('repository tab removal', () => {
     expect(result.state.worktrees).toEqual({})
 
     expect(closeRepoTabs(state, host.id, 'repo_missing').state).toBe(state)
+  })
+})
+
+describe('file tabs', () => {
+  const identity = { hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_main' }
+  const worktreeKeyValue = 'worktree:hst_1:repo_1:wt_main'
+
+  it('opens one tab per file path and reuses it', () => {
+    let state = openFileTab(createWorkspaceTabsState(), identity, 'src/main.ts')
+    expect(state.activeWorktreeKey).toBe(worktreeKeyValue)
+    expect(activeTab(state)).toMatchObject({
+      kind: 'file',
+      key: fileTabKey(identity, 'src/main.ts'),
+      path: 'src/main.ts',
+      title: 'main.ts',
+    })
+
+    state = openFileTab(state, identity, 'src/main.ts')
+    expect(activeWorktree(state)?.tabs).toHaveLength(1)
+    expect(activeWorktree(state)?.activeTabKey).toBe(fileTabKey(identity, 'src/main.ts'))
+
+    state = openFileTab(state, identity, 'README.md')
+    expect(activeWorktree(state)?.tabs).toHaveLength(2)
+    expect(activeTab(state)).toMatchObject({ kind: 'file', title: 'README.md' })
+  })
+
+  it('keeps a file beside session tabs and selects the worktree on activation', () => {
+    let state = open(createWorkspaceTabsState(), session('ses_a'))
+    state = openFileTab(state, identity, 'README.md')
+    const fileKey = activeTab(state)?.key
+    if (!fileKey) throw new Error('missing file tab')
+    expect(activeWorktree(state)?.tabs.map((tab) => tab.kind)).toEqual(['session', 'file'])
+
+    const activated = activateTab(state, worktreeKeyValue, fileKey)
+    expect(activated?.selectedKey).toBe(worktreeKeyValue)
+    expect(activeTab(activated?.state ?? state)?.kind).toBe('file')
+
+    const closed = closeTab(activated?.state ?? state, worktreeKeyValue, fileKey)
+    expect(closed.activeClosed).toBe(true)
+    expect(closed.nextSelectionKey).toBe('session:hst_1:repo_1:wt_main:ses_a')
+    expect(activeTab(closed.state)?.kind).toBe('session')
+  })
+
+  it('selects the worktree after closing the last file tab', () => {
+    const state = openFileTab(createWorkspaceTabsState(), identity, 'README.md')
+    const fileKey = activeTab(state)?.key
+    if (!fileKey) throw new Error('missing file tab')
+
+    const closed = closeTab(state, worktreeKeyValue, fileKey)
+    expect(closed.nextSelectionKey).toBe(worktreeKeyValue)
+    expect(activeWorktree(closed.state)?.tabs).toEqual([])
+  })
+
+  it('opens one read-only diff tab per revision comparison', () => {
+    let state = openDiffTab(createWorkspaceTabsState(), identity, {
+      from: 'parent1',
+      to: 'commit1',
+      path: 'src/main.ts',
+      revisionLabel: 'abc12345',
+    })
+    expect(activeTab(state)).toMatchObject({
+      kind: 'diff',
+      key: diffTabKey(identity, 'parent1', 'commit1', 'src/main.ts'),
+      from: 'parent1',
+      to: 'commit1',
+      path: 'src/main.ts',
+      title: 'main.ts (abc12345)',
+    })
+    const diffKey = activeTab(state)?.key
+    if (!diffKey) throw new Error('missing diff tab')
+
+    state = openDiffTab(state, identity, {
+      from: 'parent1',
+      to: 'commit1',
+      path: 'src/main.ts',
+      revisionLabel: 'abc12345',
+    })
+    expect(activeWorktree(state)?.tabs).toHaveLength(1)
+
+    const activated = activateTab(state, worktreeKeyValue, diffKey)
+    expect(activated?.selectedKey).toBe(worktreeKeyValue)
+
+    const closed = closeTab(state, worktreeKeyValue, diffKey)
+    expect(closed.activeClosed).toBe(true)
+    expect(closed.nextSelectionKey).toBe(worktreeKeyValue)
+    expect(activeWorktree(closed.state)?.tabs).toEqual([])
+  })
+
+  it('renames open tabs under a moved file or folder', () => {
+    let state = openFileTab(createWorkspaceTabsState(), identity, 'src/main.ts')
+    state = openFileTab(state, identity, 'README.md')
+    const renamed = renameFilePaths(state, identity, 'src', 'app')
+    expect(activeWorktree(renamed)?.tabs.flatMap((tab) => tab.kind === 'file' ? [tab.path] : [])).toEqual([
+      'app/main.ts',
+      'README.md',
+    ])
+    expect(activeWorktree(renamed)?.activeTabKey).toBe(fileTabKey(identity, 'README.md'))
+
+    const activeMain = activateTab(renamed, worktreeKeyValue, fileTabKey(identity, 'app/main.ts'))
+    const renamedActive = renameFilePaths(
+      activeMain?.state ?? renamed,
+      identity,
+      'app/main.ts',
+      'app/index.ts',
+    )
+    const active = activeTab(renamedActive)
+    expect(active?.kind).toBe('file')
+    if (active?.kind === 'file') expect(active.path).toBe('app/index.ts')
+  })
+
+  it('closes tabs under deleted paths and picks the nearest survivor', () => {
+    let state = openFileTab(createWorkspaceTabsState(), identity, 'README.md')
+    state = openFileTab(state, identity, 'src/main.ts')
+    state = openFileTab(state, identity, 'src/ui.ts')
+    state = openFileTab(state, identity, 'package.json')
+    const activated = activateTab(state, worktreeKeyValue, fileTabKey(identity, 'src/ui.ts'))
+    state = activated?.state ?? state
+
+    const result = closeFilePaths(state, identity, ['src'])
+    expect(result.activeClosed).toBe(true)
+    expect(activeWorktree(result.state)?.tabs.flatMap((tab) => tab.kind === 'file' ? [tab.path] : [])).toEqual([
+      'README.md',
+      'package.json',
+    ])
+    const active = activeTab(result.state)
+    expect(active?.kind).toBe('file')
+    if (active?.kind === 'file') expect(active.path).toBe('package.json')
+    expect(result.nextSelectionKey).toBe(fileTabKey(identity, 'package.json'))
   })
 })

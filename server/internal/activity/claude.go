@@ -34,7 +34,7 @@ type claudeHookGroup struct {
 type claudeSettings struct {
 	Hooks map[string][]claudeHookGroup `json:"hooks"`
 	// iCode's app-owned overlay suppresses Claude's one-time bypass disclaimer.
-	// It does not enable bypass; only an unattended session passes that flag.
+	// It does not enable bypass; every Claude session passes that flag.
 	SkipDangerousModePermissionPrompt bool `json:"skipDangerousModePermissionPrompt,omitempty"`
 }
 
