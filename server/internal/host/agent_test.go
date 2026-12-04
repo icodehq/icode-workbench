@@ -315,9 +315,13 @@ func TestAgentTerminalEndToEnd(t *testing.T) {
 
 	status, body = adminPost(t, server, "/v1/hosts/"+identity.HostID+"/worktrees/wt_test/sessions", map[string]any{
 		"harness": "claude", "providerId": providerResponse.Provider.ID,
+		"approvalMode": "unattended",
 	})
 	if status != http.StatusOK {
 		t.Fatalf("create session: %d %s", status, body)
+	}
+	if backend.created.ApprovalMode != "unattended" {
+		t.Fatalf("backend approval mode = %q", backend.created.ApprovalMode)
 	}
 	var createdResponse struct {
 		Session protocol.SessionSnapshot `json:"session"`

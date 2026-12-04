@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ExecutionTarget } from '../../../shared/domain/repository'
 import { WslCommandRunner, type WslProcessLauncher } from '../../wsl/exec'
-import { createWorkspaceTrust } from './workspace-trust'
+import { createWorkspaceTrust, type GuestConfigEnv } from './workspace-trust'
 
 const roots: string[] = []
 const WSL: ExecutionTarget = {
@@ -25,16 +25,25 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-function localService(home: string, platform: NodeJS.Platform = 'linux') {
+function localService(
+  home: string,
+  platform: NodeJS.Platform = 'linux',
+  env: NodeJS.ProcessEnv = {}
+) {
   return createWorkspaceTrust({
     runner: {} as WslCommandRunner,
     localHome: home,
+    env,
     readGuestHome: async () => null,
     platform
   })
 }
 
-function guestService(home: string, files: Map<string, string>) {
+function guestService(
+  home: string,
+  files: Map<string, string>,
+  configEnv: GuestConfigEnv | null = null
+) {
   let calls = 0
   let homeReads = 0
   const launcher: WslProcessLauncher = async (spec) => {
@@ -69,6 +78,8 @@ function guestService(home: string, files: Map<string, string>) {
       homeReads += 1
       return '/home/u'
     },
+    // This fixture exercises config reads/writes; env probing has its own test.
+    readGuestEnv: async () => configEnv,
     platform: 'win32'
   })
   return {
@@ -266,5 +277,37 @@ describe('target routing and unsupported harnesses', () => {
     ).resolves.toEqual({ status: 'unsupported' })
     expect(() => readFileSync(join(home, '.claude.json'))).toThrow()
     expect(() => readFileSync(join(home, '.codex', 'config.toml'))).toThrow()
+  })
+
+  it('honors absolute local config overrides', async () => {
+    const home = tempHome()
+    const claudeDir = join(home, 'claude-config')
+    const codexHome = join(home, 'codex-home')
+    const trust = localService(home, 'linux', {
+      CLAUDE_CONFIG_DIR: claudeDir,
+      CODEX_HOME: codexHome
+    })
+    await expect(
+      trust.prepare({ harness: 'claude', target: LOCAL, worktreePath: '/worktrees/claude' })
+    ).resolves.toEqual({ status: 'trusted' })
+    await expect(
+      trust.prepare({ harness: 'codex', target: LOCAL, worktreePath: '/worktrees/codex' })
+    ).resolves.toEqual({ status: 'trusted' })
+    expect(readFileSync(join(claudeDir, '.claude.json'), 'utf8')).toContain('/worktrees/claude')
+    expect(readFileSync(join(codexHome, 'config.toml'), 'utf8')).toContain('/worktrees/codex')
+    expect(() => readFileSync(join(home, '.claude.json'))).toThrow()
+  })
+
+  it('uses guest config overrides reported by the login shell', async () => {
+    const home = tempHome()
+    const files = new Map<string, string>()
+    const service = guestService(home, files, {
+      claudeConfigDir: '/home/u/custom-claude',
+      codexHome: '/home/u/custom-codex'
+    })
+    await expect(
+      service.trust.prepare({ harness: 'claude', target: WSL, worktreePath: '/home/u/wt' })
+    ).resolves.toEqual({ status: 'trusted' })
+    expect(files.get('/home/u/custom-claude/.claude.json')).toContain('/home/u/wt')
   })
 })

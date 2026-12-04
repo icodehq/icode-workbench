@@ -323,6 +323,7 @@ func (s *Service) snapshot(rec hostdata.Session) Snapshot {
 		Title:           rec.Title,
 		Harness:         rec.Harness,
 		ProviderID:      rec.ProviderID,
+		ApprovalMode:    rec.ApprovalMode,
 		State:           rec.State,
 		IncarnationID:   rec.IncarnationID,
 		ExitCode:        cloneInt(rec.ExitCode),

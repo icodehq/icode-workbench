@@ -18,6 +18,7 @@ describe('app error codes', () => {
       'REPO_PATH_MISSING',
       'HARNESS_UNAVAILABLE',
       'HARNESS_DETECTION_FAILED',
+      'WORKSPACE_TRUST_FAILED',
       'SPAWN_FAILED',
       'CWD_MISSING',
       'HOST_UNREACHABLE',

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
 import type { AppError } from '../../../shared/domain/errors'
+import { supportsStartWithoutPrompts } from '../../../shared/domain/approval-mode'
 import {
   harnessLabel,
   isAgentHarness,
@@ -19,6 +20,7 @@ import { useBranchRefs } from '../state/use-branch-refs'
 import { useT } from '../i18n/use-i18n'
 import Modal from './ui/Modal'
 import { Button } from './ui/Button'
+import { Checkbox } from './ui/Checkbox'
 import { Field } from './ui/Field'
 import { Input } from './ui/Input'
 import { Select } from './ui/Select'
@@ -94,6 +96,9 @@ export default function NewSessionDialog({
   const [title, setTitle] = useState('')
   const [startFrom, setStartFrom] = useState('')
   const [branchName, setBranchName] = useState('')
+  const [startWithoutPrompts, setStartWithoutPrompts] = useState(false)
+  const canStartWithoutPrompts =
+    harness !== null && supportsStartWithoutPrompts(harness)
 
   const branchRefs = useBranchRefs(createsWorktree && repoId.length > 0 ? repoId : null)
   const preparation = selectedRepo === null ? null : repositoryPreparationView(selectedRepo)
@@ -117,6 +122,10 @@ export default function NewSessionDialog({
     setHarness(preferred?.harness ?? launchOptions[0]?.harness ?? null)
   }, [launchOptions, harness])
 
+  useEffect(() => {
+    if (!canStartWithoutPrompts) setStartWithoutPrompts(false)
+  }, [canStartWithoutPrompts])
+
   const submitted = useRef(false)
   const submit = (event: React.FormEvent): void => {
     event.preventDefault()
@@ -132,6 +141,9 @@ export default function NewSessionDialog({
       repoId,
       harness,
       ...(title.trim().length > 0 ? { title: title.trim() } : {}),
+      ...(startWithoutPrompts && canStartWithoutPrompts
+        ? { approvalMode: 'unattended' as const }
+        : {}),
       ...(isDefaultCheckout
         ? { checkout: 'default' as const }
         : worktreeId !== null
@@ -219,6 +231,29 @@ export default function NewSessionDialog({
               ))}
             </Select>
           </Field>
+
+          {canStartWithoutPrompts ? (
+            <div className="space-y-1">
+              <Checkbox
+                checked={startWithoutPrompts}
+                onChange={(event) => setStartWithoutPrompts(event.target.checked)}
+                data-testid="new-session-start-without-prompts"
+              >
+                <span className="text-[11.5px] text-ink">
+                  {t('newSession.startWithoutPrompts')}
+                </span>
+              </Checkbox>
+              <p className="pl-6 text-[10.5px] leading-snug text-muted-foreground">
+                {t('newSession.startWithoutPromptsHint')}
+              </p>
+              {startWithoutPrompts ? (
+                <p className="flex items-start gap-1.5 pl-6 text-[10.5px] leading-snug text-signal">
+                  <AlertTriangle size={11} className="mt-0.5 shrink-0" />
+                  <span>{t('newSession.startWithoutPromptsWarning')}</span>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {createsWorktree ? (
             <>

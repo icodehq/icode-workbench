@@ -65,6 +65,19 @@ describe('session inputs', () => {
     ).toBe(true)
   })
 
+  it('accepts only the two approval modes', () => {
+    const base = { repoId, harness: 'claude', cols: 80, rows: 24 }
+    expect(createSessionInputSchema.safeParse({ ...base, approvalMode: 'unattended' }).success).toBe(
+      true
+    )
+    expect(createSessionInputSchema.safeParse({ ...base, approvalMode: 'default' }).success).toBe(
+      true
+    )
+    expect(createSessionInputSchema.safeParse({ ...base, approvalMode: 'bypass' }).success).toBe(
+      false
+    )
+  })
+
   it('accepts the default checkout mode and rejects unknown checkout values', () => {
     const base = { repoId, harness: 'shell', cols: 80, rows: 24 }
     expect(createSessionInputSchema.safeParse({ ...base, checkout: 'default' }).success).toBe(true)

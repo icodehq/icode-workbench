@@ -11,6 +11,8 @@ export interface Session {
   title: string
   harness: string
   providerId: string
+  /** Absent or "default" means the harness's own prompts; "unattended" is explicit. */
+  approvalMode?: 'default' | 'unattended'
   state: SessionState
   exitCode: number | null
   exitRequested: boolean

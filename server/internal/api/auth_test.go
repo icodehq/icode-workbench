@@ -319,6 +319,41 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
+func TestMemberCannotCreateUnattendedSession(t *testing.T) {
+	app, server, _ := newTestServer(t)
+	adminClient, _ := setupAdmin(t, app, server)
+	status, body := requestJSON(t, adminClient, server, http.MethodPost, "/v1/users",
+		map[string]string{
+			"name": "Member", "username": "member",
+			"password": "temporary password", "role": "member",
+		}, map[string]string{csrfHeaderName: csrfFor(t, adminClient, server)})
+	if status != http.StatusOK {
+		t.Fatalf("create member = %d %s", status, body)
+	}
+	memberClient := newAuthClient()
+	status, body = requestJSON(t, memberClient, server, http.MethodPost, "/v1/auth/login",
+		map[string]string{"username": "member", "password": "temporary password"}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("member login = %d %s", status, body)
+	}
+	status, body = requestJSON(t, memberClient, server, http.MethodPatch, "/v1/auth/password",
+		map[string]string{
+			"currentPassword": "temporary password",
+			"newPassword":     "a much better member password",
+		}, map[string]string{csrfHeaderName: csrfFor(t, memberClient, server)})
+	if status != http.StatusOK {
+		t.Fatalf("member password = %d %s", status, body)
+	}
+	status, body = requestJSON(t, memberClient, server, http.MethodPost,
+		"/v1/hosts/host_test/worktrees/wt_test/sessions",
+		map[string]any{
+			"harness": "claude", "providerId": "prv_test", "approvalMode": "unattended",
+		}, map[string]string{csrfHeaderName: csrfFor(t, memberClient, server)})
+	if status != http.StatusForbidden || !strings.Contains(string(body), "admin role required") {
+		t.Fatalf("member unattended create = %d %s", status, body)
+	}
+}
+
 func TestAuthSessionExpiry(t *testing.T) {
 	app, server, _ := newTestServer(t)
 	now := time.Now().UTC()

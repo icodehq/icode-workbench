@@ -22,6 +22,11 @@ import {
   type HarnessDetectionResult
 } from '../harness/harness-detector'
 import { HARNESS_IDS, type HarnessId } from '../../shared/domain/harness'
+import {
+  DEFAULT_APPROVAL_MODE,
+  startWithoutPromptsArgs,
+  type ApprovalMode
+} from '../../shared/domain/approval-mode'
 import { isProviderHarness } from '../../shared/domain/provider-recipes'
 import { IPC_CHANNELS, type WslDistroListPayload } from '../../shared/schemas/ipc'
 import { discoverWslDistros } from '../wsl/distros'
@@ -761,16 +766,22 @@ export async function startAppRuntime(): Promise<AppRuntime> {
   function launchSpecForHarness(
     id: HarnessId,
     target: ExecutionTarget,
-    detection?: HarnessDetectionResult | null
+    detection?: HarnessDetectionResult | null,
+    approvalMode: ApprovalMode = DEFAULT_APPROVAL_MODE
   ): { args: string[]; env: Record<string, string> } {
     const spec = providerLaunchSpecForHarness(id, target)
+    const approvalArgs = startWithoutPromptsArgs(id, approvalMode)
+    const withApproval =
+      approvalArgs.length === 0
+        ? spec
+        : { ...spec, args: [...spec.args, ...approvalArgs] }
     const version = detection?.state === 'available' ? detection.version : null
-    if (id !== 'opencode' || version === null) return spec
+    if (id !== 'opencode' || version === null) return withApproval
     const api = openCodePluginApi(version)
-    if (api === 'unknown') return spec
+    if (api === 'unknown') return withApproval
     return {
-      ...spec,
-      env: { ...spec.env, ICODE_OPENCODE_PLUGIN_API: api }
+      ...withApproval,
+      env: { ...withApproval.env, ICODE_OPENCODE_PLUGIN_API: api }
     }
   }
 
@@ -837,7 +848,8 @@ export async function startAppRuntime(): Promise<AppRuntime> {
      * Windows; the file is read through `/mnt/<drive>/…`, since a Windows path is
      * not a path inside the distro.
      */
-    launchSpec: (id, target, detection) => launchSpecForHarness(id, target, detection),
+    launchSpec: (id, target, detection, approvalMode) =>
+      launchSpecForHarness(id, target, detection, approvalMode),
     // Path A carries its proxy values in the guest argv built by
     // resolveWslTerminal; putting them in the Windows PTY env would collapse
     // the two spellings and never reach the guest.

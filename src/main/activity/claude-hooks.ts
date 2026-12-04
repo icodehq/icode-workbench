@@ -238,7 +238,11 @@ function buildSettings(
     if (event === 'PermissionRequest') entry.timeout = 130
     hooks[event] = [entry]
   }
-  return `${JSON.stringify({ hooks }, null, 2)}\n`
+  return `${JSON.stringify(
+    { hooks, skipDangerousModePermissionPrompt: true },
+    null,
+    2
+  )}\n`
 }
 
 export function buildClaudeSettings(

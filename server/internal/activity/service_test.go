@@ -359,6 +359,13 @@ func TestStartInstallsAppOwnedAssets(t *testing.T) {
 			t.Fatalf("%s is a directory", relative)
 		}
 	}
+	settings, err := os.ReadFile(filepath.Join(root, "claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(settings), `"skipDangerousModePermissionPrompt": true`) {
+		t.Fatalf("Claude settings missing bypass disclaimer suppression: %s", settings)
+	}
 }
 
 func TestStaleStopPrompt(t *testing.T) {

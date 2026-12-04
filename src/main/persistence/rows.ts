@@ -1,4 +1,5 @@
 import type { AppError } from '../../shared/domain/errors'
+import { APPROVAL_MODES, type ApprovalMode } from '../../shared/domain/approval-mode'
 import { appErrorSchema } from '../../shared/schemas/domain'
 import { HARNESS_IDS, type HarnessId } from '../../shared/domain/harness'
 import {
@@ -208,6 +209,7 @@ export type SessionRow = {
   sleeping_at: unknown
   resume_token: unknown
   role: unknown
+  approval_mode?: unknown
 }
 
 /* App-level validation mirrors the catalog; the database validates via the
@@ -227,6 +229,7 @@ export type StoredSession = {
   harness: HarnessId
   title: string
   role: SessionRole
+  approvalMode: ApprovalMode
   createdAt: number
   lastActiveAt: number
   observation: PersistedSessionObservation
@@ -284,12 +287,20 @@ export function sessionFromRow(row: SessionRow): StoredSession {
   if (typeof role !== 'string' || !SESSION_ROLES.includes(role as SessionRole)) {
     throw rowError('sessions.role', role)
   }
+  const approvalMode = row.approval_mode ?? 'default'
+  if (
+    typeof approvalMode !== 'string' ||
+    !APPROVAL_MODES.includes(approvalMode as ApprovalMode)
+  ) {
+    throw rowError('sessions.approval_mode', approvalMode)
+  }
   return {
     id: parseSessionId(row.id),
     workspaceId: parseWorkspaceId(row.workspace_id),
     harness: harness as HarnessId,
     title: requireString(row.title, 'sessions.title'),
     role: role as SessionRole,
+    approvalMode: approvalMode as ApprovalMode,
     createdAt: requireInteger(row.created_at, 'sessions.created_at'),
     lastActiveAt: requireInteger(row.last_active_at, 'sessions.last_active_at'),
     observation: {

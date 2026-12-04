@@ -187,7 +187,8 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		result, err := a.backend.Create(ctx, session.CreateRequest{
 			WorktreeID: request.WorktreeID, Title: request.Title,
 			Harness: request.Harness, ProviderID: request.ProviderID,
-			Cols: request.Cols, Rows: request.Rows,
+			ApprovalMode: request.ApprovalMode,
+			Cols:         request.Cols, Rows: request.Rows,
 		})
 		if err != nil {
 			return nil, hostRPCError(err)
@@ -403,6 +404,8 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
 	case errors.Is(err, session.ErrProviderUnavailable):
 		return protocol.Errorf(protocol.ErrProviderResolve, "provider is unavailable")
+	case errors.Is(err, session.ErrTrustFailed):
+		return protocol.Errorf(protocol.ErrTrustFailed, err.Error())
 	case errors.Is(err, session.ErrWorktreeNotFound):
 		return protocol.Errorf(protocol.ErrWorktreeNotFound, "worktree not found")
 	case errors.Is(err, session.ErrWorktreeNotReady):

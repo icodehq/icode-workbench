@@ -8,6 +8,11 @@ import type { GitWorktreeService } from '../worktrees/git-worktree-service'
 import { WorktreeHealthService } from '../worktrees/worktree-health'
 import type { BranchService } from '../git/branch-service'
 import { describeWorktree, samePath } from '../worktrees/worktree-status'
+import {
+  DEFAULT_APPROVAL_MODE,
+  supportsStartWithoutPrompts,
+  type ApprovalMode
+} from '../../shared/domain/approval-mode'
 import { branchNameForSession } from '../../shared/domain/worktree'
 import {
   isValidBranchName,
@@ -112,8 +117,10 @@ export type SessionServiceDeps = {
   /**
    * Seeds the harness's per-folder trust record for a new session worktree.
    *
-   * Best-effort: a config that cannot be written must not prevent a session from
-   * starting; the harness may then show its normal trust prompt.
+   * Standard sessions are best-effort: a config that cannot be written must not
+   * prevent a session from starting; the harness may then show its normal trust
+   * prompt. An unattended session is strict: it would stall at that prompt, so
+   * the create/restart fails with WORKSPACE_TRUST_FAILED instead.
    */
   workspaceTrust?: WorkspaceTrustService
   /**
@@ -149,7 +156,8 @@ export type SessionServiceDeps = {
   launchSpec?: (
     harness: HarnessId,
     target: ExecutionTarget,
-    detection?: HarnessDetectionResult | null
+    detection?: HarnessDetectionResult | null,
+    approvalMode?: ApprovalMode
   ) => { args: string[]; env: Record<string, string> }
   /**
    * Proxy environment for a new PTY.
@@ -715,6 +723,27 @@ export class SessionService {
     if (repository.removingAt !== undefined && repository.removingAt !== null) {
       throw new SessionServiceError(repositoryRemovingError(repository.id))
     }
+    const approvalMode = input.approvalMode ?? DEFAULT_APPROVAL_MODE
+    if (approvalMode === 'unattended') {
+      if (options.role !== undefined && options.role !== 'interactive') {
+        throw new SessionServiceError(
+          makeAppError(
+            'INVALID_ARGUMENT',
+            'Only an interactive session can start without prompts.',
+            { context: { role: options.role } }
+          )
+        )
+      }
+      if (!supportsStartWithoutPrompts(input.harness)) {
+        throw new SessionServiceError(
+          makeAppError(
+            'INVALID_ARGUMENT',
+            `${harnessLabel(input.harness)} does not support starting without prompts.`,
+            { context: { harness: input.harness } }
+          )
+        )
+      }
+    }
     const workspace = this.deps.repositories.workspaceForRepo(repository.id)
     if (!workspace) {
       throw new SessionServiceError(
@@ -743,7 +772,7 @@ export class SessionService {
     const detection = pathA ? null : await this.requireHarness(input.harness, target)
     // Resolve the provider before any worktree or session row exists: a broken
     // key or an unreadable selection must not leave a half-created checkout.
-    const launchSpec = this.launchSpecFor(input.harness, target, detection)
+    const launchSpec = this.launchSpecFor(input.harness, target, detection, approvalMode)
     // Path A keeps this explicit check before its preflight so a missing
     // workspace is reported before a distro-shell problem. The combined read
     // below repeats it inside the same guest script at no extra spawn.
@@ -950,6 +979,7 @@ export class SessionService {
         harness: input.harness,
         title,
         role: options.role ?? 'interactive',
+        approvalMode,
         createdAt,
         lastActiveAt: createdAt,
         observation: initial
@@ -1029,7 +1059,12 @@ export class SessionService {
         verifiedAt: this.now(),
         pathALaunch
       })
-      await this.prepareWorkspaceTrust(input.harness, target, worktreePath)
+      await this.prepareWorkspaceTrust(
+        input.harness,
+        target,
+        worktreePath,
+        approvalMode === 'unattended'
+      )
 
       // The prewarm was started before detection; by now it usually has already
       // finished, so this await is normally free.
@@ -1104,6 +1139,7 @@ export class SessionService {
       launchSpec,
       hostPrewarm
     } = context
+    const approvalMode = input.approvalMode ?? DEFAULT_APPROVAL_MODE
     if (
       input.worktreeId !== undefined ||
       input.startFrom !== undefined ||
@@ -1154,6 +1190,7 @@ export class SessionService {
         harness: input.harness,
         title,
         role: options.role ?? 'interactive',
+        approvalMode,
         createdAt,
         lastActiveAt: createdAt,
         observation: initial
@@ -1169,7 +1206,12 @@ export class SessionService {
         }
       : null
     try {
-      await this.prepareWorkspaceTrust(input.harness, target, workspace.path)
+      await this.prepareWorkspaceTrust(
+        input.harness,
+        target,
+        workspace.path,
+        approvalMode === 'unattended'
+      )
       if (hostPrewarm !== null) await hostPrewarm
       return await this.launchPty({
         sessionId,
@@ -1227,6 +1269,7 @@ export class SessionService {
       launchSpec,
       hostPrewarm
     } = context
+    const approvalMode = input.approvalMode ?? DEFAULT_APPROVAL_MODE
     if (
       options.base !== undefined ||
       input.startFrom !== undefined ||
@@ -1331,6 +1374,7 @@ export class SessionService {
         harness: input.harness,
         title,
         role: options.role ?? 'interactive',
+        approvalMode,
         createdAt,
         lastActiveAt: createdAt,
         observation: initial
@@ -1351,7 +1395,12 @@ export class SessionService {
       pathALaunch
     })
     try {
-      await this.prepareWorkspaceTrust(input.harness, target, record.path)
+      await this.prepareWorkspaceTrust(
+        input.harness,
+        target,
+        record.path,
+        approvalMode === 'unattended'
+      )
       if (hostPrewarm !== null) await hostPrewarm
       return await this.launchPty({
         sessionId,
@@ -1719,6 +1768,7 @@ export class SessionService {
   ): Promise<SessionSummary> {
     const row = this.requireRow(sessionId)
     this.assertRepoNotRemoving(row)
+    const approvalMode = row.approvalMode ?? DEFAULT_APPROVAL_MODE
     // A restart re-validates the checkout and may replace the PTY; the create-time
     // grant must not hide a worktree that changed since.
     this.freshCheckouts.delete(sessionId)
@@ -1733,7 +1783,7 @@ export class SessionService {
     // shell is decided inside the guest.
     const detection = pathA === null ? await this.requireHarness(row.harness, target) : null
     const hostTarget = pathA === null ? target : LOCAL_TARGET
-    const launchSpec = this.launchSpecFor(row.harness, target, detection)
+    const launchSpec = this.launchSpecFor(row.harness, target, detection, approvalMode)
     const launchArgs = [
       ...launchSpec.args,
       ...(options.resume === true ? wakePlan(row.harness, row.resumeToken).args : [])
@@ -1746,6 +1796,15 @@ export class SessionService {
         makeAppError('DB_CORRUPT', 'Session repository is missing.', { context: { sessionId } })
       )
     }
+
+    // Prepare trust before stopping the old PTY: a strict unattended failure
+    // must leave the running session intact rather than producing a dead one.
+    await this.prepareWorkspaceTrust(
+      row.harness,
+      target,
+      checkout.path,
+      approvalMode === 'unattended'
+    )
 
     let previous: SessionInfo | undefined
     try {
@@ -1764,7 +1823,6 @@ export class SessionService {
       await this.waitForStop(sessionId, hostTarget)
     }
 
-    await this.prepareWorkspaceTrust(row.harness, target, checkout.path)
     let integrationEnv: Record<string, string> = {}
     if (pathA === null) {
       try {
@@ -2325,27 +2383,56 @@ export class SessionService {
   private launchSpecFor(
     harness: HarnessId,
     target: ExecutionTarget,
-    detection?: HarnessDetectionResult | null
+    detection?: HarnessDetectionResult | null,
+    approvalMode: ApprovalMode = DEFAULT_APPROVAL_MODE
   ): { args: string[]; env: Record<string, string> } {
-    return this.deps.launchSpec?.(harness, target, detection) ?? { args: [], env: {} }
+    return this.deps.launchSpec?.(harness, target, detection, approvalMode) ?? {
+      args: [],
+      env: {}
+    }
   }
 
   /**
-   * Best-effort harness workspace trust for a checkout that is about to run.
+   * Harness workspace trust for a checkout that is about to run.
    *
-   * A failure is deliberately not fatal: some users have read-only or malformed
-   * harness configs, and starting the session with the harness's own prompt is
-   * safer than blocking work. The trust service never throws to the session.
+   * Standard sessions treat a failure as advisory: some users have read-only or
+   * malformed harness configs, and starting with the harness's own prompt is
+   * safer than blocking work. Unattended sessions are strict: a prompt would
+   * stall them, so the failure is returned and no PTY is started.
    */
   private async prepareWorkspaceTrust(
     harness: HarnessId,
     target: ExecutionTarget,
-    worktreePath: string
+    worktreePath: string,
+    strict = false
   ): Promise<void> {
     try {
-      await this.deps.workspaceTrust?.prepare({ harness, target, worktreePath })
-    } catch {
-      // The harness remains usable; its own trust dialog is the fallback.
+      const result = await this.deps.workspaceTrust?.prepare({ harness, target, worktreePath })
+      if (strict && result?.status === 'failed') {
+        throw new SessionServiceError(
+          makeAppError(
+            'WORKSPACE_TRUST_FAILED',
+            `${harnessLabel(harness)} workspace trust could not be prepared.`,
+            {
+              detail: result.detail,
+              context: { harness }
+            }
+          )
+        )
+      }
+    } catch (error) {
+      if (!strict) return
+      if (error instanceof SessionServiceError) throw error
+      throw new SessionServiceError(
+        makeAppError(
+          'WORKSPACE_TRUST_FAILED',
+          `${harnessLabel(harness)} workspace trust could not be prepared.`,
+          {
+            detail: error instanceof Error ? error.message : String(error),
+            context: { harness }
+          }
+        )
+      )
     }
   }
 
@@ -2536,6 +2623,7 @@ export class SessionService {
       title: row.title,
       harness: row.harness,
       role: row.role,
+      approvalMode: row.approvalMode,
       state: reconciled.state,
       authority: reconciled.authority,
       reason: reconciled.reason,

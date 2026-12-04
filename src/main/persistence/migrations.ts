@@ -1941,5 +1941,18 @@ export const MIGRATIONS: readonly Migration[] = [
     statements: [
       `ALTER TABLE assistant_threads ADD COLUMN harness TEXT`
     ]
+  },
+  {
+    version: 40,
+    name: 'session-approval-mode',
+    /**
+     * Per-session "Start without prompts". Existing sessions keep the harness's
+     * normal prompts; only an explicit opt-in stores `unattended`.
+     */
+    statements: [
+      `ALTER TABLE sessions
+         ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'default'
+         CHECK (approval_mode IN ('default', 'unattended'))`
+    ]
   }
 ]

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A per-session **Start without prompts** option for Claude Code, Codex,
+  OpenCode, and Pi. It launches the harness's own non-interactive mode, persists
+  across restart/resume/wake, and is off by default. Claude/Codex workspace trust
+  is pre-seeded for every session on both the desktop and the Go host; standard
+  sessions keep normal tool approvals. The server API accepts
+  `"approvalMode": "unattended"` only from an admin, including restart/resume.
 - Instance-level Web authentication for `icode-api`: first-run admin setup,
   Argon2id passwords, server-side HttpOnly sessions, CSRF protection, login
   rate limiting, and admin-managed users with forced first-login password

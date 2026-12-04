@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/icodehq/icode-workbench/server/internal/approval"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
@@ -163,6 +164,17 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	}
 	providerCfg, providerPlan, err := s.resolveProvider(ctx, rec.Harness, rec.ProviderID)
 	if err != nil {
+		return LaunchResult{}, err
+	}
+	approvalMode := approval.Normalize(rec.ApprovalMode)
+	if !approval.Valid(approvalMode) {
+		return LaunchResult{}, fmt.Errorf("%w: unknown approval mode %q", ErrInvalidRequest, rec.ApprovalMode)
+	}
+	if approvalMode == approval.ModeUnattended && !approval.Supports(rec.Harness) {
+		return LaunchResult{}, fmt.Errorf("%w: %s does not support starting without prompts", ErrInvalidRequest, rec.Harness)
+	}
+	rec.ApprovalMode = approvalMode
+	if err := s.prepareTrust(ctx, rec.Harness, target.Path, approvalMode); err != nil {
 		return LaunchResult{}, err
 	}
 	token := rec.ResumeToken

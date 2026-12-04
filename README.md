@@ -529,7 +529,9 @@ live text draft.
 
 > **iCode is the environment, not the agent.** It does not call model APIs or
 > answer permission prompts. Your harness keeps its TUI, credentials, and
-> permissions; you keep the decisions.
+> permissions; you keep the decisions. Standard sessions keep every harness
+> prompt. A session you explicitly start without prompts uses that harness's own
+> non-interactive mode; iCode itself still does not answer the prompts.
 
 ## Community & support
 
@@ -713,8 +715,11 @@ terminal as usual.
   are rejected in both the parser and the IPC handler.
 - The host protocol is NDJSON with a 4 MiB frame limit; malformed, oversized,
   unknown, and identity-colliding frames are rejected.
-- Agent workspace trust for new worktrees is pre-seeded for Claude and Codex.
-  iCode never answers a harness permission prompt on your behalf.
+- Agent workspace trust for new worktrees is pre-seeded for Claude and Codex,
+  including sessions hosted by the Go server. Standard sessions still use each
+  harness's normal tool approvals. An explicit **Start without prompts** session
+  launches that harness's own non-interactive mode; iCode never answers a
+  permission prompt on your behalf.
 
 </details>
 

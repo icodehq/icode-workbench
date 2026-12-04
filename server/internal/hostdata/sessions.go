@@ -17,12 +17,12 @@ type SessionStore struct {
 func (s SessionStore) Insert(ctx context.Context, session Session) error {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO sessions (
-  id, worktree_id, title, harness, provider_id, state, incarnation_id,
+  id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
   exit_code, exit_requested, error_code, error_message, resume_token,
   created_at, updated_at, started_at, exited_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		session.ID, session.WorktreeID, session.Title, session.Harness,
-		session.ProviderID, string(session.State), nullString(session.IncarnationID),
+		session.ProviderID, approvalModeOrDefault(session.ApprovalMode), string(session.State), nullString(session.IncarnationID),
 		nullInt(session.ExitCode), boolInt(session.ExitRequested),
 		errorCode(session.Error), errorMessage(session.Error),
 		nullString(session.ResumeToken),
@@ -34,7 +34,7 @@ INSERT INTO sessions (
 // Get returns a session by ID.
 func (s SessionStore) Get(ctx context.Context, id string) (Session, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, worktree_id, title, harness, provider_id, state, incarnation_id,
+SELECT id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        created_at, updated_at, started_at, exited_at
 FROM sessions WHERE id = ?`, id)
@@ -48,7 +48,7 @@ FROM sessions WHERE id = ?`, id)
 // ListAll returns every session ordered by creation time.
 func (s SessionStore) ListAll(ctx context.Context) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, worktree_id, title, harness, provider_id, state, incarnation_id,
+SELECT id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        created_at, updated_at, started_at, exited_at
 FROM sessions ORDER BY created_at, id`)
@@ -57,7 +57,7 @@ FROM sessions ORDER BY created_at, id`)
 // ListByWorktree returns the sessions attached to a worktree.
 func (s SessionStore) ListByWorktree(ctx context.Context, worktreeID string) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, worktree_id, title, harness, provider_id, state, incarnation_id,
+SELECT id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        created_at, updated_at, started_at, exited_at
 FROM sessions WHERE worktree_id = ? ORDER BY created_at, id`, worktreeID)
@@ -173,10 +173,20 @@ WHERE state IN ('starting','live')`, epochMillis(now))
 	return result.RowsAffected()
 }
 
+// approvalModeOrDefault keeps the storage layer independent of the approval
+// vocabulary package. The CHECK constraint rejects anything except the two
+// wire values.
+func approvalModeOrDefault(value string) string {
+	if value == "" {
+		return "default"
+	}
+	return value
+}
+
 func scanSession(row rowScanner) (Session, error) {
 	var (
 		session                              Session
-		state                                string
+		state, approvalMode                  string
 		incarnation, errorCode, errorMessage sql.NullString
 		resumeToken                          sql.NullString
 		exitCode                             sql.NullInt64
@@ -185,11 +195,12 @@ func scanSession(row rowScanner) (Session, error) {
 		startedAt, exitedAt                  sql.NullInt64
 	)
 	if err := row.Scan(&session.ID, &session.WorktreeID, &session.Title,
-		&session.Harness, &session.ProviderID, &state, &incarnation,
+		&session.Harness, &session.ProviderID, &approvalMode, &state, &incarnation,
 		&exitCode, &exitRequested, &errorCode, &errorMessage, &resumeToken,
 		&createdAt, &updatedAt, &startedAt, &exitedAt); err != nil {
 		return Session{}, err
 	}
+	session.ApprovalMode = approvalModeOrDefault(approvalMode)
 	session.State = SessionState(state)
 	session.IncarnationID = incarnation.String
 	session.ExitRequested = exitRequested != 0

@@ -22,6 +22,7 @@ var (
 	ErrSessionNotLive       = errors.New("session: session is not live")
 	ErrTerminalUnavailable  = errors.New("session: terminal is unavailable")
 	ErrProviderUnavailable  = errors.New("session: provider is unavailable")
+	ErrTrustFailed          = errors.New("session: workspace trust could not be prepared")
 	ErrInvalidRequest       = errors.New("session: invalid request")
 )
 

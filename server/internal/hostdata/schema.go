@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -60,4 +60,10 @@ CREATE INDEX sessions_worktree_idx ON sessions(worktree_id, created_at, id);
 CREATE INDEX sessions_state_idx ON sessions(state);
 CREATE UNIQUE INDEX sessions_incarnation_idx
   ON sessions(incarnation_id) WHERE incarnation_id IS NOT NULL;
+`
+
+const schemaV2 = `
+ALTER TABLE sessions
+  ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'default'
+  CHECK (approval_mode IN ('default','unattended'));
 `

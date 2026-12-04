@@ -718,3 +718,28 @@ describe('migration 27: group mute', () => {
     expect(columns.map((column) => column.name)).toContain('muted_at')
   })
 })
+
+describe('migration 40: session approval mode', () => {
+  it('adds approval_mode with a safe default to an existing schema', () => {
+    const { path } = tempPath()
+    const before = openDatabase({
+      path,
+      migrations: MIGRATIONS.filter((migration) => migration.version <= 39)
+    })
+    const beforeColumns = before.raw.prepare('PRAGMA table_info(sessions)').all() as Array<{
+      name: string
+    }>
+    expect(beforeColumns.map((column) => column.name)).not.toContain('approval_mode')
+    before.close()
+
+    const after = openDatabase({ path, migrations: MIGRATIONS })
+    closeAfter(after)
+    const afterColumns = after.raw.prepare('PRAGMA table_info(sessions)').all() as Array<{
+      name: string
+      dflt_value: string | null
+    }>
+    expect(afterColumns.find((column) => column.name === 'approval_mode')).toMatchObject({
+      dflt_value: "'default'"
+    })
+  })
+})

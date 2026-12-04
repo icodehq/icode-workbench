@@ -9,7 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
+	"github.com/icodehq/icode-workbench/server/internal/approval"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
@@ -34,6 +36,13 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	if req.WorktreeID == "" || req.Harness == "" || req.ProviderID == "" {
 		return LaunchResult{}, fmt.Errorf("%w: WorktreeID, Harness, and ProviderID are required", ErrInvalidRequest)
 	}
+	approvalMode := approval.Normalize(req.ApprovalMode)
+	if !approval.Valid(approvalMode) {
+		return LaunchResult{}, fmt.Errorf("%w: unknown approval mode %q", ErrInvalidRequest, req.ApprovalMode)
+	}
+	if approvalMode == approval.ModeUnattended && !approval.Supports(req.Harness) {
+		return LaunchResult{}, fmt.Errorf("%w: %s does not support starting without prompts", ErrInvalidRequest, req.Harness)
+	}
 	target, err := s.opts.Worktrees.ResolveForSession(ctx, req.WorktreeID)
 	if err != nil {
 		return LaunchResult{}, err
@@ -47,6 +56,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	}
 	providerCfg, providerPlan, err := s.resolveProvider(ctx, req.Harness, req.ProviderID)
 	if err != nil {
+		return LaunchResult{}, err
+	}
+	if err := s.prepareTrust(ctx, req.Harness, target.Path, approvalMode); err != nil {
 		return LaunchResult{}, err
 	}
 	sessionID := s.opts.NewID("ses_")
@@ -80,7 +92,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	now := s.now()
 	rec := hostdata.Session{
 		ID: sessionID, WorktreeID: target.ID, Title: title, Harness: req.Harness,
-		ProviderID: req.ProviderID, State: hostdata.SessionStateStarting,
+		ProviderID: req.ProviderID, ApprovalMode: approvalMode,
+		State:         hostdata.SessionStateStarting,
 		IncarnationID: incarnationID, ResumeToken: resumeToken,
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -128,7 +141,13 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 		closeProvider()
 		return s.failLaunch(ctx, rec, stageActivity, err)
 	}
-	argv := composeArgs(detection, providerSpec, extraArgs, prepared.Args)
+	argv := composeArgs(
+		detection,
+		providerSpec,
+		approval.Args(rec.Harness, rec.ApprovalMode),
+		extraArgs,
+		prepared.Args,
+	)
 	ptySession, err := s.pty.Create(ptyx.Spec{
 		ID: rec.IncarnationID, Argv: argv, Dir: worktreePath,
 		Env: prepared.Env, Cols: cols, Rows: rows, Observer: prepared.Observer,
@@ -196,6 +215,23 @@ func (s *Service) get(ctx context.Context, id string) (hostdata.Session, error) 
 		return hostdata.Session{}, err
 	}
 	return store.Sessions().Get(ctx, id)
+}
+
+func (s *Service) prepareTrust(ctx context.Context, harness, worktreePath, approvalMode string) error {
+	if s.opts.WorkspaceTrust == nil {
+		return nil
+	}
+	err := s.opts.WorkspaceTrust.Prepare(ctx, trust.Request{
+		Harness: harness, WorktreePath: worktreePath,
+	})
+	if err == nil {
+		return nil
+	}
+	if approvalMode == approval.ModeUnattended {
+		return fmt.Errorf("%w: %v", ErrTrustFailed, err)
+	}
+	s.opts.Warnf("workspace trust: %v", err)
+	return nil
 }
 
 func truncateTitle(title string) string {

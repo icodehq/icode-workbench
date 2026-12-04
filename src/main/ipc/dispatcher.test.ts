@@ -428,6 +428,20 @@ describe('dispatcher validation', () => {
     expect(create).toHaveBeenCalledWith(input)
   })
 
+  it('forwards the approval mode to the session service', async () => {
+    const create = vi.fn(async () => ({}))
+    const dispatch = createDispatcher(services({ sessionsCreate: create }))
+    const input = {
+      repoId,
+      harness: 'claude',
+      cols: 100,
+      rows: 30,
+      approvalMode: 'unattended'
+    }
+    expect(await dispatch(IPC_CHANNELS.sessionsCreate, input)).toMatchObject({ ok: true })
+    expect(create).toHaveBeenCalledWith(input)
+  })
+
   it('requires the incarnation on terminal writes', async () => {
     const write = vi.fn(async () => null)
     const dispatch = createDispatcher(services({ terminalWrite: write }))

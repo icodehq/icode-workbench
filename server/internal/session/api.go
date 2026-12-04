@@ -6,6 +6,7 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 )
@@ -33,6 +34,12 @@ type WorktreeResolver interface {
 	ResolveForSession(ctx context.Context, worktreeID string) (WorktreeTarget, error)
 }
 
+// TrustPreparer seeds the harness's per-folder trust record. It is injected by
+// the host; nil disables seeding so unit tests never touch the real home.
+type TrustPreparer interface {
+	Prepare(ctx context.Context, req trust.Request) error
+}
+
 // Snapshot is the API/UI view of a session.
 type Snapshot struct {
 	ID              string           `json:"id"`
@@ -40,6 +47,7 @@ type Snapshot struct {
 	Title           string           `json:"title"`
 	Harness         string           `json:"harness"`
 	ProviderID      string           `json:"providerId"`
+	ApprovalMode    string           `json:"approvalMode,omitempty"`
 	State           State            `json:"state"`
 	IncarnationID   string           `json:"incarnationId,omitempty"`
 	ExitCode        *int             `json:"exitCode"`
@@ -53,12 +61,13 @@ type Snapshot struct {
 
 // CreateRequest describes one session attached to an existing worktree.
 type CreateRequest struct {
-	WorktreeID string
-	Title      string
-	Harness    string
-	ProviderID string
-	Cols       uint16
-	Rows       uint16
+	WorktreeID   string
+	Title        string
+	Harness      string
+	ProviderID   string
+	ApprovalMode string
+	Cols         uint16
+	Rows         uint16
 }
 
 // LaunchResult is returned by Create, Resume, and Restart.
@@ -121,6 +130,8 @@ type Options struct {
 	ProviderResolver ProviderResolver
 	HarnessDetector  HarnessDetector
 	ProviderFiles    ProviderFiles
+	// WorkspaceTrust seeds Claude/Codex folder trust. Nil disables seeding.
+	WorkspaceTrust TrustPreparer
 
 	Now   func() time.Time
 	NewID func(prefix string) string

@@ -88,10 +88,16 @@ func activityCapabilities(def harness.Definition) activity.Capabilities {
 	}
 }
 
-func composeArgs(detection harness.Detection, providerSpec provider.LaunchSpec, resumeArgs, activityArgs []string) []string {
-	argv := make([]string, 0, len(detection.Argv)+len(providerSpec.Args)+len(resumeArgs)+len(activityArgs))
+func composeArgs(
+	detection harness.Detection,
+	providerSpec provider.LaunchSpec,
+	approvalArgs, resumeArgs, activityArgs []string,
+) []string {
+	argv := make([]string, 0, len(detection.Argv)+len(providerSpec.Args)+len(approvalArgs)+len(resumeArgs)+len(activityArgs))
 	argv = append(argv, detection.Argv...)
 	argv = append(argv, providerSpec.Args...)
+	// Global approval flags must precede a resume/create subcommand (Codex).
+	argv = append(argv, approvalArgs...)
 	argv = append(argv, resumeArgs...)
 	argv = append(argv, activityArgs...)
 	return argv

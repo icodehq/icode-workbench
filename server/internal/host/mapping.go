@@ -11,7 +11,8 @@ func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 	return protocol.SessionSnapshot{
 		ID: value.ID, WorktreeID: value.WorktreeID, Title: value.Title,
 		Harness: value.Harness, ProviderID: value.ProviderID,
-		State: string(value.State), IncarnationID: value.IncarnationID,
+		ApprovalMode: value.ApprovalMode,
+		State:        string(value.State), IncarnationID: value.IncarnationID,
 		ExitCode: value.ExitCode, ExitRequested: value.ExitRequested,
 		Error: toWireError(value.Error), ResumeAvailable: value.ResumeAvailable,
 		CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,

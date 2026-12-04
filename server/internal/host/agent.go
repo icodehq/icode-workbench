@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/lockfile"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
@@ -32,6 +33,9 @@ type Options struct {
 	Logger   *slog.Logger
 	CAFile   string
 	Insecure bool
+	// WorkspaceTrust overrides the default folder-trust seeder. Tests pass a
+	// temp-home seeder (or another no-op) so they never touch the real home.
+	WorkspaceTrust session.TrustPreparer
 }
 
 // Agent runs the host runtime and its outbound control connection.
@@ -142,6 +146,10 @@ func New(opts Options) (*Agent, error) {
 		closeLock()
 		return nil, err
 	}
+	trustPreparer := opts.WorkspaceTrust
+	if trustPreparer == nil {
+		trustPreparer = trust.New(trust.Options{HomeDir: homeDir, Env: detector.Environ()})
+	}
 	service, err := session.New(session.Options{
 		DataDir:          opts.DataDir,
 		Store:            store,
@@ -151,6 +159,7 @@ func New(opts Options) (*Agent, error) {
 		ProviderResolver: agent.resolver,
 		ProviderFiles:    hostMaterializer{m: materializer},
 		HarnessDetector:  detector,
+		WorkspaceTrust:   trustPreparer,
 		Warnf: func(format string, args ...any) {
 			opts.Logger.Warn("session warning", "message", fmt.Sprintf(format, args...))
 		},

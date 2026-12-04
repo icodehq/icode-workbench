@@ -57,6 +57,8 @@ export type CreateSessionRequest = {
   worktreeId?: string
   startFrom?: string
   branchName?: string
+  /** Explicit per-session "Start without prompts"; omitted means default. */
+  approvalMode?: 'default' | 'unattended'
 }
 
 /**
@@ -960,6 +962,7 @@ export function useWorkspace(): {
             : {}),
           ...(input.checkout !== undefined ? { checkout: input.checkout } : {}),
           ...(input.worktreeId !== undefined ? { worktreeId: input.worktreeId } : {}),
+          ...(input.approvalMode !== undefined ? { approvalMode: input.approvalMode } : {}),
           cols: terminalSize.cols,
           rows: terminalSize.rows
         })

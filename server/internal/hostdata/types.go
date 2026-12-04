@@ -99,6 +99,7 @@ type Session struct {
 	Title         string
 	Harness       string
 	ProviderID    string
+	ApprovalMode  string
 	State         SessionState
 	IncarnationID string
 	ExitCode      *int

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/approval"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/webui"
@@ -470,16 +471,34 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
-	conn, ok := s.hostConn(w, r)
-	if !ok {
-		return
-	}
 	var params protocol.SessionCreateParams
 	if err := decodeJSON(r, &params); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
 	params.WorktreeID = r.PathValue("worktreeId")
+	params.ApprovalMode = approval.Normalize(params.ApprovalMode)
+	if !approval.Valid(params.ApprovalMode) {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "unknown approval mode")
+		return
+	}
+	if params.ApprovalMode == approval.ModeUnattended {
+		identity, ok := identityFrom(r.Context())
+		if !ok || identity.User.Role != "admin" {
+			writeAPIError(w, r, http.StatusForbidden, protocol.ErrForbidden,
+				"admin role required to start a session without prompts")
+			return
+		}
+		if !approval.Supports(params.Harness) {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				"this harness does not support starting without prompts")
+			return
+		}
+	}
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
 	cfg, err := s.providers.Get(r.Context(), params.ProviderID)
 	if err != nil {
 		writeMappedError(w, r, err)
@@ -558,6 +577,14 @@ func (s *Server) relaunch(w http.ResponseWriter, r *http.Request, method string)
 		protocol.SessionIDParams{SessionID: sessionID}, &snapshot, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
+	}
+	if snapshot.ApprovalMode == approval.ModeUnattended {
+		identity, ok := identityFrom(r.Context())
+		if !ok || identity.User.Role != "admin" {
+			writeAPIError(w, r, http.StatusForbidden, protocol.ErrForbidden,
+				"admin role required to restart or resume a session without prompts")
+			return
+		}
 	}
 	conn.Grant(snapshot.ProviderID)
 	var result protocol.SessionLaunchResult
@@ -769,7 +796,7 @@ func statusForCode(code string) int {
 		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound,
 		protocol.ErrInvalidPassword:
 		return http.StatusBadRequest
-	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed:
+	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed, protocol.ErrTrustFailed:
 		return http.StatusUnprocessableEntity
 	case protocol.ErrRepoUnavailable:
 		return http.StatusServiceUnavailable

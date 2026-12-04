@@ -38,6 +38,7 @@ type SessionSnapshot struct {
 	Title           string          `json:"title"`
 	Harness         string          `json:"harness"`
 	ProviderID      string          `json:"providerId"`
+	ApprovalMode    string          `json:"approvalMode,omitempty"`
 	State           string          `json:"state"`
 	IncarnationID   string          `json:"incarnationId,omitempty"`
 	ExitCode        *int            `json:"exitCode"`
@@ -220,12 +221,13 @@ type SessionListParams struct {
 }
 
 type SessionCreateParams struct {
-	WorktreeID string `json:"worktreeId"`
-	Title      string `json:"title,omitempty"`
-	Harness    string `json:"harness"`
-	ProviderID string `json:"providerId"`
-	Cols       uint16 `json:"cols,omitempty"`
-	Rows       uint16 `json:"rows,omitempty"`
+	WorktreeID   string `json:"worktreeId"`
+	Title        string `json:"title,omitempty"`
+	Harness      string `json:"harness"`
+	ProviderID   string `json:"providerId"`
+	ApprovalMode string `json:"approvalMode,omitempty"`
+	Cols         uint16 `json:"cols,omitempty"`
+	Rows         uint16 `json:"rows,omitempty"`
 }
 
 type SessionUpdateParams struct {

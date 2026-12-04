@@ -302,6 +302,11 @@ binaries on the same machine.
 - Roles are `admin` and `member`. Admins manage users, hosts, providers, and
   enrollment tokens; members use the shared host/repo/session routes and may
   read provider metadata (never keys).
+- `POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions` accepts
+  `"approvalMode": "unattended"` (omit it, or send `"default"`, for a normal
+  session). The unattended mode launches the harness's own no-prompt flags;
+  only an admin may create it, and only an admin may restart or resume an
+  existing unattended session. Members receive `403 forbidden`.
 - First run has no users. The Web setup page requires the local `admin.token`
   and creates the first admin with a username/password. There is no built-in
   default password and no self-signup.

@@ -117,6 +117,13 @@ export default function SessionDetailsDrawer({
     [t('sessionDetails.updated'), formatDateTime(getLocale(), session.updatedAt)]
   ]
 
+  if (session.approvalMode === 'unattended') {
+    rows.splice(3, 0, [
+      t('sessionDetails.approvals'),
+      t('sessionDetails.approvalsUnattended')
+    ])
+  }
+
   return (
     <div
       className="fixed inset-0 z-[65] bg-black/50"

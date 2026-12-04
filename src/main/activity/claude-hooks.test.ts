@@ -305,6 +305,13 @@ describe.runIf(hasClaude())('shipped hook script with real Claude', () => {
     )
   })
 
+  it('suppresses the bypass disclaimer in the app-owned overlay', () => {
+    const settings = JSON.parse(
+      buildClaudeSettings('/usr/bin/node', '/tmp/hook.cjs', false)
+    ) as { skipDangerousModePermissionPrompt?: boolean }
+    expect(settings.skipDangerousModePermissionPrompt).toBe(true)
+  })
+
   it('uses platform-appropriate lifecycle commands', () => {
     type Settings = { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
     const mac = JSON.parse(

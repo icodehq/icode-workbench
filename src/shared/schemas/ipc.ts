@@ -4,6 +4,7 @@ import { BRANCH_REF_KINDS } from '../domain/branch'
 import { WORKTREE_STATES, WORKTREE_STATUSES } from '../domain/worktree'
 import { MERGE_STATES } from '../domain/merge'
 import { SESSION_ROLES } from '../domain/session'
+import { APPROVAL_MODES } from '../domain/approval-mode'
 import { activitySummarySchema } from './activity'
 import {
   appErrorSchema,
@@ -376,6 +377,8 @@ export const listSessionsInputSchema = z.strictObject({
 
 export const branchNameSchema = z.string().trim().min(1).max(255)
 
+export const approvalModeSchema = z.enum(APPROVAL_MODES)
+
 export const createSessionInputSchema = z.strictObject({
   repoId: repoIdSchema,
   harness: harnessIdSchema,
@@ -400,6 +403,11 @@ export const createSessionInputSchema = z.strictObject({
   startFrom: startRefSchema.optional(),
   /** Optional user-chosen branch name. Absent keeps the generated session name. */
   branchName: branchNameSchema.optional(),
+  /**
+   * `unattended` is the explicit per-session "Start without prompts" choice.
+   * The renderer only offers it for verified harnesses; main validates again.
+   */
+  approvalMode: approvalModeSchema.optional(),
   cols: dimensionSchema,
   rows: dimensionSchema
 })
@@ -648,6 +656,8 @@ export const sessionSummarySchema = z.strictObject({
   title: sessionTitleSchema,
   harness: harnessIdSchema,
   role: sessionRoleSchema.optional(),
+  /** Optional so older persisted summaries remain parseable. */
+  approvalMode: approvalModeSchema.optional(),
   state: z.enum(['starting', 'live', 'exited', 'failed', 'unavailable']),
   authority: z.enum(['host', 'persisted', 'unreachable']),
   reason: reconciliationReasonSchema,

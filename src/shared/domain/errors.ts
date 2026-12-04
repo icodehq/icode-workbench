@@ -17,6 +17,9 @@ export const APP_ERROR_CODES = [
   'REPO_PATH_MISSING',
   'HARNESS_UNAVAILABLE',
   'HARNESS_DETECTION_FAILED',
+  // An unattended session could not have its harness config prepared, so it
+  // would stall at a trust prompt. Standard sessions treat this as advisory.
+  'WORKSPACE_TRUST_FAILED',
   'SPAWN_FAILED',
   'CWD_MISSING',
   'HOST_UNREACHABLE',

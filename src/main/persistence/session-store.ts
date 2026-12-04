@@ -1,6 +1,7 @@
 import type { Database } from './database'
 import { sessionFromRow, type SessionRow, type StoredSession } from './rows'
 import type { AppError } from '../../shared/domain/errors'
+import type { ApprovalMode } from '../../shared/domain/approval-mode'
 import type { HarnessId } from '../../shared/domain/harness'
 import type { PtyIncarnationId, SessionId, WorkspaceId } from '../../shared/domain/ids'
 import type {
@@ -15,6 +16,7 @@ export type SessionMetadataDraft = {
   harness: HarnessId
   title: string
   role?: SessionRole
+  approvalMode?: ApprovalMode
   createdAt: number
   lastActiveAt: number
   observation: PersistedSessionObservation
@@ -22,7 +24,7 @@ export type SessionMetadataDraft = {
 
 const SESSION_COLUMNS = `id, workspace_id, harness, title, role, created_at, last_active_at,
   last_observed_state, last_observed_exit_code, last_observed_error_json,
-  last_observed_incarnation_id, last_observed_at, sleeping_at, resume_token`
+  last_observed_incarnation_id, last_observed_at, sleeping_at, resume_token, approval_mode`
 
 /**
  * Session rows are durable *observations*, not liveness. Work 5 must reconcile
@@ -36,7 +38,7 @@ export class SessionStore {
     this.db.raw
       .prepare(
         `INSERT INTO sessions (${SESSION_COLUMNS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`
       )
       .run(
         draft.id,
@@ -50,7 +52,8 @@ export class SessionStore {
         draft.observation.lastObservedExitCode,
         error ? JSON.stringify(error) : null,
         draft.observation.lastObservedIncarnationId,
-        draft.observation.lastObservedAt
+        draft.observation.lastObservedAt,
+        draft.approvalMode ?? 'default'
       )
   }
 

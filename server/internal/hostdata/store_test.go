@@ -111,13 +111,96 @@ func TestOpenMigratesAndSetsPragmas(t *testing.T) {
 	}
 }
 
+func TestSessionApprovalModeRoundTrip(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	_, primary := seedRepoAndPrimary(t, store)
+	unattended := testSession("ses_unattended", primary.ID, SessionStateStarting)
+	unattended.ApprovalMode = "unattended"
+	if err := store.Sessions().Insert(ctx, unattended); err != nil {
+		t.Fatal(err)
+	}
+	defaulted := testSession("ses_default", primary.ID, SessionStateStarting)
+	if err := store.Sessions().Insert(ctx, defaulted); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Sessions().Get(ctx, unattended.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ApprovalMode != "unattended" {
+		t.Fatalf("approval mode = %q", got.ApprovalMode)
+	}
+	gotDefault, err := store.Sessions().Get(ctx, defaulted.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDefault.ApprovalMode != "default" {
+		t.Fatalf("default approval mode = %q", gotDefault.ApprovalMode)
+	}
+}
+
+func TestMigrateV1AddsApprovalMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var version int
+	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+	rows, err := store.db.Query("PRAGMA table_info(sessions)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			typ       string
+			notnull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dfltValue, &pk); err != nil {
+			t.Fatal(err)
+		}
+		if name == "approval_mode" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("approval_mode column was not added")
+	}
+}
+
 func TestOpenRejectsNewerSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "host.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("PRAGMA user_version = 2"); err != nil {
+	if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

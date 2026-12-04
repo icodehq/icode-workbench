@@ -33,6 +33,9 @@ type claudeHookGroup struct {
 
 type claudeSettings struct {
 	Hooks map[string][]claudeHookGroup `json:"hooks"`
+	// iCode's app-owned overlay suppresses Claude's one-time bypass disclaimer.
+	// It does not enable bypass; only an unattended session passes that flag.
+	SkipDangerousModePermissionPrompt bool `json:"skipDangerousModePermissionPrompt,omitempty"`
 }
 
 func claudeSettingsJSON(endpointURL string) ([]byte, error) {
@@ -54,7 +57,10 @@ func claudeSettingsJSON(endpointURL string) ([]byte, error) {
 		}
 		hooks[string(event)] = []claudeHookGroup{group}
 	}
-	return json.MarshalIndent(claudeSettings{Hooks: hooks}, "", "  ")
+	return json.MarshalIndent(claudeSettings{
+		Hooks:                             hooks,
+		SkipDangerousModePermissionPrompt: true,
+	}, "", "  ")
 }
 
 func installClaudeSettings(root, endpointURL string) (string, error) {

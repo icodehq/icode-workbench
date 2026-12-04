@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/approval"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
+	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
@@ -282,6 +284,132 @@ func TestCreateStopRemove(t *testing.T) {
 	}
 	if _, err := env.service.Get(context.Background(), snapshot.ID); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("Get after remove = %v", err)
+	}
+}
+
+func TestApprovalModeAddsArgsAndPersists(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	result, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+		ApprovalMode: approval.ModeUnattended,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Session.ApprovalMode != approval.ModeUnattended {
+		t.Fatalf("snapshot approval mode = %q", result.Session.ApprovalMode)
+	}
+	_, config := spawner.last()
+	joined := strings.Join(config.Argv, " ")
+	if !strings.Contains(joined, "fake-agent") ||
+		!strings.Contains(joined, "--fake-provider") ||
+		!strings.Contains(joined, "--dangerously-skip-permissions") {
+		t.Fatalf("argv = %v", config.Argv)
+	}
+	if strings.Index(joined, "--dangerously-skip-permissions") < strings.Index(joined, "--fake-provider") {
+		t.Fatalf("approval flag came before provider args: %v", config.Argv)
+	}
+	stored, err := env.store.Sessions().Get(context.Background(), result.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ApprovalMode != approval.ModeUnattended {
+		t.Fatalf("stored approval mode = %q", stored.ApprovalMode)
+	}
+}
+
+func TestRelaunchReappliesApprovalArgs(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	created, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+		ApprovalMode: approval.ModeUnattended,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Stop(context.Background(), created.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := env.service.Restart(context.Background(), created.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.Session.ApprovalMode != approval.ModeUnattended {
+		t.Fatalf("restarted approval mode = %q", restarted.Session.ApprovalMode)
+	}
+	_, config := spawner.last()
+	if !strings.Contains(strings.Join(config.Argv, " "), "--dangerously-skip-permissions") {
+		t.Fatalf("restart argv = %v", config.Argv)
+	}
+}
+
+type fakeTrustPreparer struct {
+	err      error
+	requests []trust.Request
+}
+
+func (f *fakeTrustPreparer) Prepare(_ context.Context, req trust.Request) error {
+	f.requests = append(f.requests, req)
+	return f.err
+}
+
+func TestUnattendedTrustFailureIsFatal(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	env.service.opts.WorkspaceTrust = &fakeTrustPreparer{err: errors.New("config is read-only")}
+	_, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+		ApprovalMode: approval.ModeUnattended,
+	})
+	if !errors.Is(err, ErrTrustFailed) {
+		t.Fatalf("create = %v, want ErrTrustFailed", err)
+	}
+	if len(spawner.configs) != 0 {
+		t.Fatal("session spawned despite trust failure")
+	}
+}
+
+func TestStandardTrustFailureIsAdvisory(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	env.service.opts.WorkspaceTrust = &fakeTrustPreparer{err: errors.New("config is read-only")}
+	result, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+	})
+	if err != nil {
+		t.Fatalf("standard create: %v", err)
+	}
+	if result.Session.State != StateLive || len(spawner.configs) != 1 {
+		t.Fatalf("standard session did not start: %+v", result.Session)
+	}
+}
+
+func TestApprovalModeRejectsUnsupportedHarness(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	_, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "shell", ProviderID: "prv_test",
+		ApprovalMode: approval.ModeUnattended,
+	})
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("create = %v, want ErrInvalidRequest", err)
+	}
+	if len(spawner.configs) != 0 {
+		t.Fatal("unsupported unattended session spawned")
+	}
+}
+
+func TestApprovalModeRejectsUnknownValue(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	_, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+		ApprovalMode: "bypass",
+	})
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("create = %v, want ErrInvalidRequest", err)
 	}
 }
 

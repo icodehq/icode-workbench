@@ -48,6 +48,7 @@ const (
 	ErrBranchExists         = "branch_exists"
 	ErrBranchNotFound       = "branch_not_found"
 	ErrHarnessUnavailable   = "harness_unavailable"
+	ErrTrustFailed          = "trust_failed"
 
 	ErrInvalidCredentials     = "invalid_credentials"
 	ErrAccountDisabled        = "account_disabled"

@@ -321,6 +321,55 @@ describe('session creation', () => {
     expect(f.events.some((event) => event.type === 'state')).toBe(true)
   })
 
+  it('forwards and persists the approval mode', async () => {
+    const modes: Array<string | undefined> = []
+    const f = await withRepo({
+      launchSpec: (_harness, _target, _detection, approvalMode) => {
+        modes.push(approvalMode)
+        return { args: [], env: {} }
+      }
+    })
+    const summary = await f.service.create(createInput(f, { approvalMode: 'unattended' }))
+    expect(modes).toEqual(['unattended'])
+    expect(summary.approvalMode).toBe('unattended')
+    expect(f.stores.sessions.findById(summary.id as never)?.approvalMode).toBe('unattended')
+  })
+
+  it('rejects an unattended start for an unsupported harness', async () => {
+    const f = await withRepo()
+    await expect(
+      f.service.create(createInput(f, { harness: 'shell', approvalMode: 'unattended' }))
+    ).rejects.toMatchObject({ appError: { code: 'INVALID_ARGUMENT' } })
+    expect(f.host.calls.createOrAttach).toHaveLength(0)
+  })
+
+  it('fails closed when unattended trust preparation fails', async () => {
+    const prepare = vi.fn(async () => ({
+      status: 'failed' as const,
+      detail: 'config is read-only'
+    }))
+    const f = await withRepo({
+      workspaceTrust: { prepare, remove: vi.fn(async () => undefined) }
+    })
+    await expect(
+      f.service.create(createInput(f, { approvalMode: 'unattended' }))
+    ).rejects.toMatchObject({ appError: { code: 'WORKSPACE_TRUST_FAILED' } })
+    expect(f.host.calls.createOrAttach).toHaveLength(0)
+  })
+
+  it('treats a trust failure as advisory for a standard session', async () => {
+    const prepare = vi.fn(async () => ({
+      status: 'failed' as const,
+      detail: 'config is read-only'
+    }))
+    const f = await withRepo({
+      workspaceTrust: { prepare, remove: vi.fn(async () => undefined) }
+    })
+    const summary = await f.service.create(createInput(f))
+    expect(summary.state).toBe('live')
+    expect(f.host.calls.createOrAttach).toHaveLength(1)
+  })
+
   it('forwards a host terminal-status event with the session harness', async () => {
     const f = await withRepo()
     const summary = await f.service.create(createInput(f))
@@ -517,6 +566,20 @@ describe('session creation', () => {
     const attach = f.host.calls.createOrAttach.at(-1)!
     expect(attach.attachOnly).toBe(true)
     expect(attach.env).toBeUndefined()
+  })
+
+  it('reuses the stored approval mode on restart', async () => {
+    const modes: Array<string | undefined> = []
+    const f = await withRepo({
+      launchSpec: (_harness, _target, _detection, approvalMode) => {
+        modes.push(approvalMode)
+        return { args: [], env: {} }
+      }
+    })
+    const created = await f.service.create(createInput(f, { approvalMode: 'unattended' }))
+    const restarted = await f.service.restart(created.id)
+    expect(modes).toEqual(['unattended', 'unattended'])
+    expect(restarted.approvalMode).toBe('unattended')
   })
 
   it('adds proxy env to create and restart', async () => {

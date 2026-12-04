@@ -13,7 +13,7 @@
  */
 
 import { promises as fs } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { HarnessId } from '../../../shared/domain/harness'
 import type { ExecutionTarget } from '../../../shared/domain/repository'
 import type { WslCommandRunner, WslExecOutcome } from '../../wsl/exec'
@@ -52,10 +52,19 @@ export interface WorkspaceTrustService {
   remove(request: WorkspaceTrustRequest): Promise<void>
 }
 
+export type GuestConfigEnv = {
+  claudeConfigDir: string | null
+  codexHome: string | null
+}
+
 export type WorkspaceTrustDeps = {
   runner: WslCommandRunner
   localHome: string
   readGuestHome?: (distro: string) => Promise<string | null>
+  /** The environment the local harness inherits; defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv
+  /** Guest login-shell config directories; probed once per distro by default. */
+  readGuestEnv?: (distro: string) => Promise<GuestConfigEnv | null>
   platform?: NodeJS.Platform
 }
 
@@ -188,16 +197,68 @@ function guestSuccess(result: WslExecOutcome, action: string): string {
   return result.stdout
 }
 
-function claudeConfigPath(target: ExecutionTarget, localHome: string, guestHome: string): string {
-  return target.kind === 'local'
-    ? join(localHome, '.claude.json')
-    : `${guestHome.replace(/\/+$/u, '')}/.claude.json`
+const READ_GUEST_TRUST_ENV =
+  'printf "%s\\n%s\\n" "${CLAUDE_CONFIG_DIR-}" "${CODEX_HOME-}"'
+
+function guestEnvValue(value: string | undefined): string | null {
+  return value !== undefined && value.startsWith('/') ? value.replace(/\/+$/u, '') : null
 }
 
-function codexConfigPath(target: ExecutionTarget, localHome: string, guestHome: string): string {
-  return target.kind === 'local'
-    ? join(localHome, '.codex', 'config.toml')
-    : `${guestHome.replace(/\/+$/u, '')}/.codex/config.toml`
+async function readGuestConfigEnv(
+  runner: WslCommandRunner,
+  distro: string
+): Promise<GuestConfigEnv | null> {
+  try {
+    const result = await runner.run({
+      scope: 'guest',
+      label: 'trust-env',
+      distro,
+      argv: ['sh', '-lc', READ_GUEST_TRUST_ENV],
+      timeoutMs: CONFIG_TIMEOUT_MS
+    })
+    if (result.status !== 'ok') return null
+    const [claude, codex] = result.stdout.split(/\r?\n/u)
+    return {
+      claudeConfigDir: guestEnvValue(claude),
+      codexHome: guestEnvValue(codex)
+    }
+  } catch {
+    return null
+  }
+}
+
+function claudeConfigPath(
+  target: ExecutionTarget,
+  localHome: string,
+  guestHome: string,
+  env: NodeJS.ProcessEnv,
+  guestEnv: GuestConfigEnv | null
+): string {
+  if (target.kind === 'local') {
+    const configured = env.CLAUDE_CONFIG_DIR
+    return configured !== undefined && isAbsolute(configured)
+      ? join(configured, '.claude.json')
+      : join(localHome, '.claude.json')
+  }
+  const directory = guestEnv?.claudeConfigDir ?? guestEnvValue(guestHome) ?? ''
+  return `${directory}/.claude.json`
+}
+
+function codexConfigPath(
+  target: ExecutionTarget,
+  localHome: string,
+  guestHome: string,
+  env: NodeJS.ProcessEnv,
+  guestEnv: GuestConfigEnv | null
+): string {
+  if (target.kind === 'local') {
+    const configured = env.CODEX_HOME
+    return configured !== undefined && isAbsolute(configured)
+      ? join(configured, 'config.toml')
+      : join(localHome, '.codex', 'config.toml')
+  }
+  const directory = guestEnv?.codexHome ?? guestEnvValue(guestHome) ?? ''
+  return `${directory}/.codex/config.toml`
 }
 
 function claudeProjectKey(
@@ -404,24 +465,36 @@ const adapters: Partial<Record<HarnessId, Adapter>> = {
 
 export function createWorkspaceTrust(deps: WorkspaceTrustDeps): WorkspaceTrustService {
   const platform = deps.platform ?? process.platform
+  const env = deps.env ?? process.env
   const guestHome = deps.readGuestHome ?? ((distro) => readGuestHome(deps.runner, distro))
+  const readGuestEnv = deps.readGuestEnv ?? ((distro) => readGuestConfigEnv(deps.runner, distro))
+  const guestEnvCache = new Map<string, Promise<GuestConfigEnv | null>>()
+
+  function guestEnvFor(distro: string): Promise<GuestConfigEnv | null> {
+    const cached = guestEnvCache.get(distro)
+    if (cached !== undefined) return cached
+    const pending = readGuestEnv(distro).catch(() => null)
+    guestEnvCache.set(distro, pending)
+    return pending
+  }
 
   async function fileFor(target: ExecutionTarget, kind: 'claude' | 'codex'): Promise<ConfigFile> {
     if (target.kind === 'local') {
       return localConfig(
         kind === 'claude'
-          ? claudeConfigPath(target, deps.localHome, '')
-          : codexConfigPath(target, deps.localHome, '')
+          ? claudeConfigPath(target, deps.localHome, '', env, null)
+          : codexConfigPath(target, deps.localHome, '', env, null)
       )
     }
     const home = await guestHome(target.distro).catch(() => null)
     if (home === null || !home.startsWith('/')) {
       throw new Error(`${target.distro} did not report a home directory.`)
     }
+    const configEnv = await guestEnvFor(target.distro)
     const path =
       kind === 'claude'
-        ? claudeConfigPath(target, deps.localHome, home)
-        : codexConfigPath(target, deps.localHome, home)
+        ? claudeConfigPath(target, deps.localHome, home, env, configEnv)
+        : codexConfigPath(target, deps.localHome, home, env, configEnv)
     return guestConfig(deps.runner, target.distro, path)
   }
 
