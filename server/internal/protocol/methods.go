@@ -22,6 +22,7 @@ const (
 	MethodSessionResume  = "session.resume"
 	MethodSessionRestart = "session.restart"
 	MethodSessionRemove  = "session.remove"
+	MethodSessionRead    = "session.read"
 	MethodTerminalAttach = "terminal.attach"
 	MethodTerminalLease  = "terminal.lease"
 	MethodProviderProbe  = "provider.probe"

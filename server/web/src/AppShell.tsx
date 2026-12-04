@@ -16,6 +16,7 @@ import type { Host } from './types/host'
 import type { Repo } from './types/repo'
 import type { Worktree } from './types/worktree'
 import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
+import { activeTab } from './components/workbench/workspace-tabs'
 import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
 import { AccountPage } from './pages/AccountPage'
 import { ProvidersPage } from './pages/ProvidersPage'
@@ -42,6 +43,9 @@ export function AppShell() {
     ...(isAdmin ? [{ key: 'users', label: 'Users' }] : []),
   ]
   const settingsOpen = view === 'settings'
+  const activeSessionId = settingsOpen
+    ? null
+    : activeTab(workspace.state)?.sessionId ?? null
 
   function closeTab(worktreeKey: string, tabKey: string): void {
     const result = workspace.closeTab(worktreeKey, tabKey)
@@ -132,6 +136,7 @@ export function AppShell() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <HostTree
             selectedKey={selectedKey}
+            activeSessionId={activeSessionId}
             isAdmin={isAdmin}
             onSessionAction={handleSessionAction}
             onWorktreeRemoved={handleWorktreeRemoved}

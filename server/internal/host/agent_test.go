@@ -188,6 +188,7 @@ func (b *fakeBackend) UpdateSession(_ context.Context, _ string, title string) (
 	snapshot.Title = title
 	return snapshot, nil
 }
+func (b *fakeBackend) ClearUnread(string) bool { return true }
 func (b *fakeBackend) Stop(context.Context, string) (session.Snapshot, error) {
 	snapshot := b.snapshot
 	snapshot.State = session.StateExited

@@ -53,6 +53,15 @@ func (s *Service) List(ctx context.Context, worktreeID string) ([]Snapshot, erro
 	return out, nil
 }
 
+// ClearUnread consumes a finished turn's unread marker. It reports whether a
+// marker was actually cleared.
+func (s *Service) ClearUnread(sessionID string) bool {
+	if s.activity == nil {
+		return false
+	}
+	return s.activity.ClearUnread(sessionID)
+}
+
 // Update changes a session's title.
 func (s *Service) Update(ctx context.Context, id, title string) (Snapshot, error) {
 	if ctx == nil {

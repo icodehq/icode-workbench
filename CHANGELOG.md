@@ -52,6 +52,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only while holding it; hiding the tab releases the lease for desktop clients.
   If another client owns the input, the tab stays attached read-only and offers
   **Take over**. Large pastes are chunked under the host's input limit.
+- The Web sidebar now consumes the host events WebSocket. Repositories,
+  worktrees, sessions, preparation progress, removals, and activity update
+  without a refresh; a dropped stream reconnects with backoff and refetches the
+  loaded caches. Repositories also emit a removal event. The 3-second
+  preparation poll is gone.
+- A new **Attention** queue above the Web host tree aggregates needs-you
+  sessions across online hosts: waiting for permission or an answer, failed,
+  finished but unread, and unrequested non-zero exits. Opening a row loads the
+  session's context and opens its tab; finished turns are marked read through a
+  new `POST /v1/hosts/{hostId}/sessions/{sessionId}/read` route. Rows animate
+  in, press and focus states are explicit, and the sticky host header uses a
+  translucent material that falls back for reduced motion, transparency, and
+  higher contrast.
 - Context menus on every Web sidebar row, opened by right-click, touch
   long-press, `Shift+F10`, or the `⋯` trigger. Hosts can refresh, copy their
   ID, add a repository, and — for admins — rename or revoke. Repositories can

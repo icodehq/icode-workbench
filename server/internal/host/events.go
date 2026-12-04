@@ -135,6 +135,9 @@ func (a *Agent) forwardWorkspaceEvent(ctx context.Context, conn *protocol.Conn, 
 		wire := toWireRepo(repo)
 		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
 			protocol.HostEvent{Kind: protocol.HostEventRepoChanged, Repo: &wire})
+	case workspace.EventRepoRemoved:
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{Kind: protocol.HostEventRepoRemoved, RemovedID: event.RemovedID})
 	case workspace.EventWorktreeChanged:
 		worktree, err := a.backend.Worktree(ctx, event.WorktreeID)
 		if err != nil {

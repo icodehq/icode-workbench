@@ -7,11 +7,17 @@ import {
   addRepoToList,
   addSessionToMap,
   addWorktreeToList,
+  removeFleetSession,
   removeSessionFromMap,
   removeWorktreeFromList,
+  removeWorktreeSnapshot,
   renameHostInList,
   renameRepoInList,
   replaceSessionInMap,
+  upsertFleetSession,
+  upsertRepoSnapshot,
+  upsertSessionSnapshot,
+  upsertWorktreeSnapshot,
 } from './tree-mutations'
 
 const host: Host = {
@@ -128,5 +134,53 @@ describe('tree cache mutations', () => {
       renamed,
       { ...host, id: 'hst_2' },
     ])
+  })
+
+  it('applies live session snapshots to the loaded worktree', () => {
+    const key = 'worktree:hst_1:repo_1:wt_1'
+    const current = { [key]: [session('ses_1')] }
+
+    const updated = upsertSessionSnapshot(current, session('ses_1', 'Renamed'))
+    expect(updated[key]?.[0]?.title).toBe('Renamed')
+
+    const created = upsertSessionSnapshot(updated, session('ses_2'))
+    expect(created[key]?.map((entry) => entry.id)).toEqual(['ses_1', 'ses_2'])
+    expect(upsertSessionSnapshot({}, session('ses_3'))).toEqual({})
+  })
+
+  it('applies live repo and worktree snapshots only to loaded parents', () => {
+    const repoCacheKey = 'repo:hst_1:repo_1'
+    const repos = { hst_1: [repo] }
+    expect(upsertRepoSnapshot(repos, 'hst_1', { ...repo, name: 'renamed' })).toEqual({
+      hst_1: [{ ...repo, name: 'renamed' }],
+    })
+    expect(upsertRepoSnapshot(repos, 'hst_2', repo)).toBe(repos)
+
+    const worktrees = { [repoCacheKey]: [worktree] }
+    expect(upsertWorktreeSnapshot(worktrees, 'hst_1', { ...worktree, state: 'creating' }))
+      .toEqual({ [repoCacheKey]: [{ ...worktree, state: 'creating' }] })
+    expect(upsertWorktreeSnapshot(worktrees, 'hst_1', { ...worktree, id: 'wt_2' }))
+      .toEqual({ [repoCacheKey]: [worktree, { ...worktree, id: 'wt_2' }] })
+    expect(upsertWorktreeSnapshot({}, 'hst_1', worktree)).toEqual({})
+
+    expect(removeWorktreeSnapshot(worktrees, 'wt_1')).toEqual({ [repoCacheKey]: [] })
+    expect(removeWorktreeSnapshot(worktrees, 'wt_missing')).toBe(worktrees)
+  })
+
+  it('merges live fleet sessions', () => {
+    const current = { hst_1: [session('ses_1')] }
+    const updated = upsertFleetSession(current, 'hst_1', session('ses_1', 'Renamed'))
+    expect(updated.hst_1?.[0]?.title).toBe('Renamed')
+
+    const created = upsertFleetSession(updated, 'hst_1', session('ses_2'))
+    expect(created.hst_1?.map((entry) => entry.id)).toEqual(['ses_1', 'ses_2'])
+    expect(upsertFleetSession(created, 'hst_2', session('ses_3'))).toEqual({
+      hst_1: created.hst_1,
+      hst_2: [session('ses_3')],
+    })
+
+    expect(removeFleetSession(created, 'ses_2').hst_1?.map((entry) => entry.id))
+      .toEqual(['ses_1'])
+    expect(removeFleetSession(created, 'ses_missing')).toBe(created)
   })
 })

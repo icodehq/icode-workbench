@@ -10,6 +10,7 @@ type EventKind uint8
 
 const (
 	EventRepoChanged EventKind = iota
+	EventRepoRemoved
 	EventWorktreeChanged
 	EventWorktreeRemoved
 	EventLagged
@@ -142,6 +143,10 @@ func (s *Service) Subscribe(buffer int) *Subscription {
 
 func (s *Service) publishRepoChanged(repoID string) {
 	s.events.publish(Event{Kind: EventRepoChanged, RepoID: repoID, At: s.now()})
+}
+
+func (s *Service) publishRepoRemoved(repoID string) {
+	s.events.publish(Event{Kind: EventRepoRemoved, RemovedID: repoID, At: s.now()})
 }
 
 func (s *Service) publishWorktreeChanged(worktreeID string) {

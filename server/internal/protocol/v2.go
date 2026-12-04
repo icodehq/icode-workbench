@@ -68,6 +68,11 @@ type RemoveSessionResult struct {
 	SessionID string `json:"sessionId"`
 }
 
+// SessionReadResult reports whether an unread marker was consumed.
+type SessionReadResult struct {
+	Cleared bool `json:"cleared"`
+}
+
 // RemoveWorktreeResult reports a removed checkout.
 type RemoveWorktreeResult struct {
 	WorktreeID        string `json:"worktreeId"`
@@ -134,6 +139,7 @@ type WorkspaceOverview struct {
 // Host event kinds.
 const (
 	HostEventRepoChanged     = "repo.changed"
+	HostEventRepoRemoved     = "repo.removed"
 	HostEventWorktreeChanged = "worktree.changed"
 	HostEventWorktreeRemoved = "worktree.removed"
 	HostEventSessionChanged  = "session.changed"

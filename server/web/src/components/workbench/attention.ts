@@ -1,0 +1,96 @@
+import type { Host } from '../../types/host'
+import type { Session } from '../../types/session'
+
+export type AttentionTone = 'danger' | 'warning' | 'success'
+
+export interface AttentionReason {
+  label: string
+  tone: AttentionTone
+  /** Lower sorts first. */
+  priority: number
+}
+
+export interface AttentionItem {
+  key: string
+  host: Host
+  session: Session
+  label: string
+  tone: AttentionTone
+  priority: number
+  /** Unix milliseconds used for the age label and tie-break. */
+  at: number
+}
+
+/**
+ * Why this session needs a person right now. Waiting and failures outrank a
+ * finished, unread turn; everything else is running normally.
+ */
+export function attentionReason(session: Session): AttentionReason | null {
+  if (session.state === 'failed') {
+    return { label: 'Failed', tone: 'danger', priority: 0 }
+  }
+  const activity = session.activity
+  if (activity?.state === 'waiting') {
+    if (activity.attentionKind === 'permission') {
+      return { label: 'Needs permission', tone: 'warning', priority: 1 }
+    }
+    if (activity.attentionKind === 'question') {
+      return { label: 'Needs an answer', tone: 'warning', priority: 1 }
+    }
+    return { label: 'Waiting for you', tone: 'warning', priority: 1 }
+  }
+  if (activity?.unread === true) {
+    if (activity.outcome === 'failed') {
+      return { label: 'Finished with errors', tone: 'danger', priority: 2 }
+    }
+    return { label: 'Finished', tone: 'success', priority: 3 }
+  }
+  if (
+    session.state === 'exited'
+    && session.exitCode !== null
+    && session.exitCode > 0
+    && !session.exitRequested
+  ) {
+    return { label: `Stopped (exit ${session.exitCode})`, tone: 'warning', priority: 4 }
+  }
+  return null
+}
+
+export function buildAttentionItems(
+  hosts: Host[],
+  sessionsByHost: Record<string, Session[]>,
+): AttentionItem[] {
+  const items: AttentionItem[] = []
+  for (const host of hosts) {
+    if (!host.online) continue
+    for (const session of sessionsByHost[host.id] ?? []) {
+      const reason = attentionReason(session)
+      if (reason === null) continue
+      items.push({
+        key: `${host.id}:${session.id}`,
+        host,
+        session,
+        label: reason.label,
+        tone: reason.tone,
+        priority: reason.priority,
+        at: session.activity?.since ?? (Date.parse(session.updatedAt) || 0),
+      })
+    }
+  }
+  return items.sort((left, right) => (
+    left.priority - right.priority
+    || right.at - left.at
+    || left.key.localeCompare(right.key)
+  ))
+}
+
+export function relativeAge(at: number, now = Date.now()): string {
+  if (!Number.isFinite(at) || at <= 0) return ''
+  const seconds = Math.max(0, Math.round((now - at) / 1000))
+  if (seconds < 60) return 'now'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  return `${Math.round(hours / 24)}d`
+}

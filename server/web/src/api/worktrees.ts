@@ -14,6 +14,15 @@ export function listWorktrees(
   )
 }
 
+export function getWorktree(
+  hostId: string,
+  worktreeId: string,
+): Promise<{ worktree: Worktree }> {
+  return request<{ worktree: Worktree }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}`,
+  )
+}
+
 export function createWorktree(
   hostId: string,
   repoId: string,

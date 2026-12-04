@@ -63,6 +63,7 @@ type Backend interface {
 	Get(ctx context.Context, id string) (session.Snapshot, error)
 	Create(ctx context.Context, req session.CreateRequest) (session.LaunchResult, error)
 	UpdateSession(ctx context.Context, id, title string) (session.Snapshot, error)
+	ClearUnread(sessionID string) bool
 	Stop(ctx context.Context, id string) (session.Snapshot, error)
 	Resume(ctx context.Context, id string) (session.LaunchResult, error)
 	Restart(ctx context.Context, id string) (session.LaunchResult, error)
@@ -198,6 +199,10 @@ func (b serviceBackend) Create(ctx context.Context, req session.CreateRequest) (
 
 func (b serviceBackend) UpdateSession(ctx context.Context, id, title string) (session.Snapshot, error) {
 	return b.service.Update(ctx, id, title)
+}
+
+func (b serviceBackend) ClearUnread(sessionID string) bool {
+	return b.service.ClearUnread(sessionID)
 }
 
 func (b serviceBackend) Stop(ctx context.Context, id string) (session.Snapshot, error) {

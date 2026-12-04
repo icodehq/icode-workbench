@@ -27,6 +27,21 @@ export function createTerminalTicket(
 }
 
 /**
+ * Issue a single-use host-events ticket. The ticket is consumed by the events
+ * WebSocket handshake.
+ */
+export function createEventsTicket(
+  hostId: string,
+  signal?: AbortSignal,
+): Promise<TerminalTicket> {
+  return request<TerminalTicket>('/v1/ws-tickets', {
+    method: 'POST',
+    signal,
+    body: { purpose: 'events', hostId },
+  })
+}
+
+/**
  * Issue a single-use repository-operation ticket. The ticket is consumed by the
  * repo-operations WebSocket handshake.
  */

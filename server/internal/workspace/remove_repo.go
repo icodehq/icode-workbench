@@ -22,7 +22,7 @@ func (s *Service) RemoveRepository(ctx context.Context, repoID string) error {
 	if repo.Preparation != nil && repo.Preparation.State == hostdata.PreparationPreparing {
 		return fmt.Errorf("%w: preparation is running", ErrRepoNotReady)
 	}
-	return s.store.WithTx(ctx, func(tx *hostdata.Tx) error {
+	err = s.store.WithTx(ctx, func(tx *hostdata.Tx) error {
 		worktrees, err := tx.Worktrees().ListByRepo(ctx, repoID)
 		if err != nil {
 			return err
@@ -44,4 +44,9 @@ func (s *Service) RemoveRepository(ctx context.Context, repoID string) error {
 		}
 		return tx.Repositories().Delete(ctx, repoID)
 	})
+	if err != nil {
+		return err
+	}
+	s.publishRepoRemoved(repoID)
+	return nil
 }

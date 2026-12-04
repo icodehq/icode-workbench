@@ -89,8 +89,8 @@ available to a browser) and inspects the chosen folder: an existing Git
 checkout is registered directly; an unborn repo or plain folder shows the
 author identity fields and starts a background first commit. The dialog closes
 as soon as the repository is registered; the repo row shows `Preparing`, then
-`Ready` or `Preparation failed`. Preparing rows are polled every 3 seconds, and
-failed ones offer Retry.
+`Ready` or `Preparation failed`. Preparing rows update from the host events
+stream, and failed ones offer Retry.
 
 **Clone repository…** takes a URL, an inferred folder name, and a parent folder
 chosen with the same browser. It streams clone progress and can cancel with
@@ -106,8 +106,24 @@ Resume and Restart relaunch the session and open or focus its tab. If the tab
 already existed and the new incarnation is live, the client bumps the tab's
 `attachRevision` so `TerminalPane` remounts and attaches a fresh controller;
 Stop only updates the badge, and Remove closes the tab and moves selection to
-its neighbour. There is no events socket yet, so changes made by other clients
-appear after a refresh or reload.
+its neighbour. Tree rows, preparation state, and session activity update live
+from one events WebSocket per online host. A dropped socket reconnects with
+backoff and refetches the loaded caches; a lagged stream triggers the same
+resynchronization.
+
+## Attention
+
+The sidebar shows an **Attention** queue above Hosts, built from every online
+host's sessions (`GET /v1/hosts/{hostId}/sessions` without a worktree filter).
+Rows appear for failed sessions, waiting agents (permission, question, or plain
+waiting), finished unread turns, and unrequested non-zero exits. Waiting and
+failure outrank finished turns, and each row shows its age and host.
+
+Opening a row loads the missing repo/worktree/session caches and opens the
+session tab. A finished turn is marked read through
+`POST /v1/hosts/{hostId}/sessions/{sessionId}/read`, which clears the host's
+unread marker; the active tab also clears unread as soon as it arrives. At most
+five rows are shown until **Show more** is used.
 
 ## Providers
 

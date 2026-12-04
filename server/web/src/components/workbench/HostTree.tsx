@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { listHosts } from '../../api/hosts'
 import { listRepos } from '../../api/repos'
-import { listWorktrees } from '../../api/worktrees'
+import { getWorktree, listWorktrees } from '../../api/worktrees'
 import {
+  listHostSessions,
   listSessions,
+  markSessionRead,
   removeSession,
   restartSession,
   resumeSession,
@@ -50,18 +52,32 @@ import {
   addRepoToList,
   addSessionToMap,
   addWorktreeToList,
+  removeFleetSession,
   removeSessionFromMap,
   removeWorktreeFromList,
+  removeWorktreeSnapshot,
   renameHostInList,
   renameRepoInList,
   replaceSessionInMap,
+  upsertFleetSession,
+  upsertRepoSnapshot,
+  upsertSessionSnapshot,
+  upsertWorktreeSnapshot,
 } from './tree-mutations'
+import { HostEventsController, type HostEvent } from './host-events-controller'
+import {
+  buildAttentionItems,
+  relativeAge,
+  type AttentionItem,
+  type AttentionTone,
+} from './attention'
 import { WorkbenchDialogs } from './actions/WorkbenchDialogs'
 import type { WorkbenchDialog } from './actions/dialog-types'
 import { RefreshIcon, ServerIcon } from './icons'
 
 interface HostTreeProps {
   selectedKey: string | null
+  activeSessionId?: string | null
   isAdmin: boolean
   onSelect: (selection: WorkbenchSelection | null) => void
   onSessionAction?: (
@@ -72,6 +88,8 @@ interface HostTreeProps {
   onRepositoryRemoved?: (host: Host, repo: Repo) => void
   onHostRevoked?: (host: Host) => void
 }
+
+const ATTENTION_LIMIT = 5
 
 interface TreeMenuState {
   key: string
@@ -99,8 +117,32 @@ function pruneByHost<T>(current: Record<string, T>, activeHosts: Set<string>): R
   )
 }
 
+function findCachedWorktree(
+  worktreesByRepo: Record<string, Worktree[]>,
+  worktreeId: string,
+): Worktree | null {
+  for (const worktrees of Object.values(worktreesByRepo)) {
+    const found = worktrees.find((entry) => entry.id === worktreeId)
+    if (found !== undefined) return found
+  }
+  return null
+}
+
+function attentionDotClass(tone: AttentionTone): string {
+  if (tone === 'danger') return 'bg-danger'
+  if (tone === 'warning') return 'bg-warning'
+  return 'bg-success'
+}
+
+function attentionTextClass(tone: AttentionTone): string {
+  if (tone === 'danger') return 'text-danger'
+  if (tone === 'warning') return 'text-warning'
+  return 'text-success'
+}
+
 export function HostTree({
   selectedKey,
+  activeSessionId = null,
   isAdmin,
   onSelect,
   onSessionAction,
@@ -114,6 +156,7 @@ export function HostTree({
   const [truncatedByRepo, setTruncatedByRepo] = useState<Record<string, boolean>>({})
   const [sessionsByWorktree, setSessionsByWorktree] = useState<Record<string, Session[]>>({})
   const [truncatedByWorktree, setTruncatedByWorktree] = useState<Record<string, boolean>>({})
+  const [fleetSessions, setFleetSessions] = useState<Record<string, Session[]>>({})
   const [initialLoading, setInitialLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [hostError, setHostError] = useState<string | null>(null)
@@ -125,7 +168,19 @@ export function HostTree({
   const [removal, setRemoval] = useState<SessionSelection | null>(null)
   const [removing, setRemoving] = useState(false)
   const [dialog, setDialog] = useState<WorkbenchDialog | null>(null)
+  const [openingAttention, setOpeningAttention] = useState<string | null>(null)
+  const [showAllAttention, setShowAllAttention] = useState(false)
+  const [attentionNow, setAttentionNow] = useState(() => Date.now())
   const hostRequest = useRef(0)
+  const fleetRequest = useRef(0)
+  const eventsControllers = useRef<Map<string, HostEventsController>>(new Map())
+  const dataRef = useRef<WorkbenchData | null>(null)
+  const callbacksRef = useRef({
+    onSessionAction,
+    onWorktreeRemoved,
+    onRepositoryRemoved,
+  })
+  callbacksRef.current = { onSessionAction, onWorktreeRemoved, onRepositoryRemoved }
 
   const loadHosts = useCallback(async (initial: boolean) => {
     const request = ++hostRequest.current
@@ -160,6 +215,231 @@ export function HostTree({
   useEffect(() => {
     void loadHosts(true)
   }, [loadHosts])
+
+  const loadFleet = useCallback(async (hostList: Host[]): Promise<void> => {
+    const request = ++fleetRequest.current
+    const online = hostList.filter((host) => host.online)
+    const results = await Promise.all(online.map(async (host) => {
+      try {
+        const result = await listHostSessions(host.id)
+        return [host.id, result.sessions] as const
+      } catch {
+        return [host.id, null] as const
+      }
+    }))
+    if (request !== fleetRequest.current) return
+    setFleetSessions((current) => {
+      const next = { ...current }
+      for (const [hostId, sessions] of results) {
+        if (sessions !== null) next[hostId] = sessions
+      }
+      return next
+    })
+  }, [])
+
+  const applyHostEvent = useCallback((hostId: string, event: HostEvent): void => {
+    switch (event.kind) {
+      case 'repo.changed': {
+        const repo = event.repo
+        if (repo === null) return
+        setReposByHost((current) => upsertRepoSnapshot(current, hostId, repo))
+        return
+      }
+      case 'repo.removed': {
+        const removedId = event.removedId
+        if (removedId === null) return
+        const snapshot = dataRef.current
+        const host = snapshot?.hosts.find((entry) => entry.id === hostId)
+        const repo = snapshot?.reposByHost[hostId]?.find((entry) => entry.id === removedId)
+        setReposByHost((current) => {
+          const existing = current[hostId]
+          return existing === undefined
+            ? current
+            : { ...current, [hostId]: existing.filter((entry) => entry.id !== removedId) }
+        })
+        const repoKeyValue = repoKey(hostId, removedId)
+        setWorktreesByRepo((current) => {
+          const next = { ...current }
+          delete next[repoKeyValue]
+          return next
+        })
+        setTruncatedByRepo((current) => {
+          const next = { ...current }
+          delete next[repoKeyValue]
+          return next
+        })
+        const prefix = `worktree:${hostId}:${removedId}:`
+        setSessionsByWorktree((current) => Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.startsWith(prefix)),
+        ))
+        setTruncatedByWorktree((current) => Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.startsWith(prefix)),
+        ))
+        if (host !== undefined && repo !== undefined) {
+          callbacksRef.current.onRepositoryRemoved?.(host, repo)
+        }
+        return
+      }
+      case 'worktree.changed': {
+        const worktree = event.worktree
+        if (worktree === null) return
+        setWorktreesByRepo((current) => upsertWorktreeSnapshot(current, hostId, worktree))
+        return
+      }
+      case 'worktree.removed': {
+        const removedId = event.removedId
+        if (removedId === null) return
+        setWorktreesByRepo((current) => removeWorktreeSnapshot(current, removedId))
+        setSessionsByWorktree((current) => Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.endsWith(`:${removedId}`)),
+        ))
+        setTruncatedByWorktree((current) => Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.endsWith(`:${removedId}`)),
+        ))
+        setFleetSessions((current) => Object.fromEntries(
+          Object.entries(current).map(([id, sessions]) => [
+            id,
+            sessions.filter((session) => session.worktreeId !== removedId),
+          ]),
+        ))
+        const snapshot = dataRef.current
+        const host = snapshot?.hosts.find((entry) => entry.id === hostId)
+        const worktree = snapshot === null
+          ? null
+          : findCachedWorktree(snapshot.worktreesByRepo, removedId)
+        const repo = host !== undefined && worktree !== null
+          ? snapshot?.reposByHost[hostId]?.find((entry) => entry.id === worktree.repoId)
+          : undefined
+        if (host !== undefined && worktree !== null && repo !== undefined) {
+          callbacksRef.current.onWorktreeRemoved?.(host, repo, worktree)
+        }
+        return
+      }
+      case 'session.changed':
+      case 'session.activity': {
+        const session = event.session
+        if (session === null) return
+        setSessionsByWorktree((current) => upsertSessionSnapshot(current, session))
+        setFleetSessions((current) => upsertFleetSession(current, hostId, session))
+        return
+      }
+      case 'session.removed': {
+        const removedId = event.removedId
+        if (removedId === null) return
+        setSessionsByWorktree((current) => removeSessionFromMap(current, removedId))
+        setFleetSessions((current) => removeFleetSession(current, removedId))
+        const snapshot = dataRef.current
+        if (snapshot === null) return
+        const host = snapshot.hosts.find((entry) => entry.id === hostId)
+        if (host === undefined) return
+        for (const [key, sessions] of Object.entries(snapshot.sessionsByWorktree)) {
+          const parsed = parseWorkbenchKey(key)
+          if (!parsed || parsed.kind !== 'worktree' || parsed.hostId !== hostId) continue
+          const session = sessions.find((entry) => entry.id === removedId)
+          if (session === undefined) continue
+          const repo = snapshot.reposByHost[hostId]?.find((entry) => entry.id === parsed.repoId)
+          const worktree = snapshot.worktreesByRepo[
+            repoKey(hostId, parsed.repoId)
+          ]?.find((entry) => entry.id === parsed.worktreeId)
+          if (repo !== undefined && worktree !== undefined) {
+            callbacksRef.current.onSessionAction?.('remove', {
+              kind: 'session',
+              host,
+              repo,
+              worktree,
+              session,
+            })
+          }
+          return
+        }
+        return
+      }
+      default:
+        return
+    }
+  }, [])
+
+  const resyncHost = useCallback(async (hostId: string): Promise<void> => {
+    const snapshot = dataRef.current
+    const host = snapshot?.hosts.find((entry) => entry.id === hostId)
+    if (snapshot === null || host === undefined || !host.online) return
+    const tasks: Promise<void>[] = []
+    tasks.push(listHostSessions(hostId)
+      .then((result) => {
+        setFleetSessions((current) => ({ ...current, [hostId]: result.sessions }))
+      })
+      .catch(() => undefined))
+    if (snapshot.reposByHost[hostId] !== undefined) {
+      tasks.push(listRepos(hostId)
+        .then((result) => {
+          setReposByHost((current) => ({ ...current, [hostId]: result.repositories }))
+        })
+        .catch(() => undefined))
+    }
+    for (const key of Object.keys(snapshot.worktreesByRepo)) {
+      const parsed = parseWorkbenchKey(key)
+      if (!parsed || !('repoId' in parsed) || parsed.hostId !== hostId) continue
+      tasks.push(listWorktrees(hostId, parsed.repoId)
+        .then((result) => {
+          setWorktreesByRepo((current) => ({ ...current, [key]: result.worktrees }))
+          setTruncatedByRepo((current) => ({ ...current, [key]: result.truncated }))
+        })
+        .catch(() => undefined))
+    }
+    for (const key of Object.keys(snapshot.sessionsByWorktree)) {
+      const parsed = parseWorkbenchKey(key)
+      if (!parsed || parsed.kind !== 'worktree' || parsed.hostId !== hostId) continue
+      tasks.push(listSessions(hostId, parsed.worktreeId)
+        .then((result) => {
+          setSessionsByWorktree((current) => ({ ...current, [key]: result.sessions }))
+          setTruncatedByWorktree((current) => ({ ...current, [key]: result.truncated }))
+        })
+        .catch(() => undefined))
+    }
+    await Promise.all(tasks)
+  }, [])
+
+  useEffect(() => {
+    if (initialLoading) return
+    void loadFleet(hosts)
+  }, [hosts, initialLoading, loadFleet])
+
+  useEffect(() => {
+    const controllers = eventsControllers.current
+    const online = new Set(hosts.filter((host) => host.online).map((host) => host.id))
+    for (const [hostId, controller] of controllers) {
+      if (online.has(hostId)) continue
+      controller.dispose()
+      controllers.delete(hostId)
+    }
+    for (const host of hosts) {
+      if (!host.online || controllers.has(host.id)) continue
+      const controller = new HostEventsController({
+        hostId: host.id,
+        onEvent: (event) => applyHostEvent(host.id, event),
+        onSync: () => {
+          void resyncHost(host.id)
+        },
+      })
+      controllers.set(host.id, controller)
+      controller.start()
+    }
+  }, [hosts, applyHostEvent, resyncHost])
+
+  useEffect(() => () => {
+    for (const controller of eventsControllers.current.values()) controller.dispose()
+    eventsControllers.current.clear()
+  }, [])
+
+  useEffect(() => {
+    if (activeSessionId === null) return
+    for (const [hostId, sessions] of Object.entries(fleetSessions)) {
+      const session = sessions.find((entry) => entry.id === activeSessionId)
+      if (session?.activity?.unread === true) {
+        void markSessionRead(hostId, session.id).catch(() => undefined)
+      }
+    }
+  }, [activeSessionId, fleetSessions])
 
   const loadRepos = useCallback(async (host: Host) => {
     if (reposByHost[host.id] !== undefined) return
@@ -257,6 +537,17 @@ export function HostTree({
     sessionsByWorktree,
     truncatedByWorktree,
   }
+  dataRef.current = data
+  const attentionItems = useMemo(
+    () => buildAttentionItems(hosts, fleetSessions),
+    [fleetSessions, hosts],
+  )
+
+  useEffect(() => {
+    if (attentionItems.length === 0) return
+    const timer = window.setInterval(() => setAttentionNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [attentionItems.length])
 
   function describeSessionActionError(
     action: SessionActionKind,
@@ -391,10 +682,68 @@ export function HostTree({
     }
   }
 
+  async function openAttention(item: AttentionItem): Promise<void> {
+    if (openingAttention !== null) return
+    setOpeningAttention(item.session.id)
+    setActionError(null)
+    try {
+      const host = item.host
+      let worktree = findCachedWorktree(worktreesByRepo, item.session.worktreeId)
+      if (worktree === null) {
+        worktree = (await getWorktree(host.id, item.session.worktreeId)).worktree
+      }
+      const target = worktree
+      let repos = reposByHost[host.id]
+      let repo = repos?.find((entry) => entry.id === target.repoId) ?? null
+      if (repo === null) {
+        const result = await listRepos(host.id)
+        repos = result.repositories
+        setReposByHost((current) => ({ ...current, [host.id]: result.repositories }))
+        repo = repos.find((entry) => entry.id === target.repoId) ?? null
+      }
+      if (repo === null) throw new Error('The repository no longer exists.')
+      const repoKeyValue = repoKey(host.id, repo.id)
+      let worktrees = worktreesByRepo[repoKeyValue]
+      if (worktrees === undefined) {
+        const result = await listWorktrees(host.id, repo.id)
+        worktrees = result.worktrees
+        setWorktreesByRepo((current) => ({ ...current, [repoKeyValue]: result.worktrees }))
+        setTruncatedByRepo((current) => ({ ...current, [repoKeyValue]: result.truncated }))
+      }
+      const listed = worktrees.find((entry) => entry.id === target.id)
+      if (listed === undefined) {
+        setWorktreesByRepo((current) => upsertWorktreeSnapshot(current, host.id, target))
+      }
+      const sessionWorktree = listed ?? target
+      const sessionsKey = worktreeKey(host.id, repo.id, sessionWorktree.id)
+      let sessions = sessionsByWorktree[sessionsKey]
+      if (sessions === undefined) {
+        const result = await listSessions(host.id, sessionWorktree.id)
+        sessions = result.sessions
+        setSessionsByWorktree((current) => ({ ...current, [sessionsKey]: result.sessions }))
+        setTruncatedByWorktree((current) => ({ ...current, [sessionsKey]: result.truncated }))
+      }
+      const session = sessions.find((entry) => entry.id === item.session.id) ?? item.session
+      setSessionsByWorktree((current) => upsertSessionSnapshot(current, session))
+      void markSessionRead(host.id, session.id).catch(() => undefined)
+      onSelect({ kind: 'session', host, repo, worktree: sessionWorktree, session })
+    } catch (cause) {
+      setActionError(
+        `Could not open “${sessionPrimaryLabel(item.session)}”. ${describeLoadError(cause)}`,
+      )
+    } finally {
+      setOpeningAttention(null)
+    }
+  }
+
   function handleMenuAction(action: NodeMenuAction): void {
     setMenu(null)
     switch (action.kind) {
       case 'open-session':
+        onSelect(action.selection)
+        void markSessionRead(action.selection.host.id, action.selection.session.id)
+          .catch(() => undefined)
+        return
       case 'open-worktree':
         onSelect(action.selection)
         return
@@ -693,29 +1042,11 @@ export function HostTree({
     }
   }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
-  useEffect(() => {
-    const preparing = hosts.filter((host) => (
-      (reposByHost[host.id] ?? []).some((repo) => repo.preparation?.state === 'preparing')
-    ))
-    if (preparing.length === 0) return
-    let cancelled = false
-    const timer = window.setInterval(() => {
-      for (const host of preparing) {
-        void listRepos(host.id)
-          .then((result) => {
-            if (cancelled) return
-            setReposByHost((current) => ({ ...current, [host.id]: result.repositories }))
-          })
-          .catch(() => undefined)
-      }
-    }, 3000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [hosts, reposByHost])
-
   const treeData = buildWorkbenchTreeData(buildHostRows(data))
+  const visibleAttention = showAllAttention
+    ? attentionItems
+    : attentionItems.slice(0, ATTENTION_LIMIT)
+  const attentionHostCount = new Set(attentionItems.map((item) => item.host.id)).size
 
   function retryLoad() {
     if (!loadError) return
@@ -724,7 +1055,75 @@ export function HostTree({
 
   return (
     <section className="flex min-h-0 flex-col">
-      <div className="sticky top-0 z-10 flex h-10 shrink-0 items-center justify-between bg-panel pl-2 pr-1 sm:h-8">
+      {attentionItems.length > 0 ? (
+        <section className="mb-1" aria-label="Needs attention">
+          <div className="flex h-8 items-center justify-between pl-2 pr-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
+              Attention
+            </span>
+            <span
+              aria-live="polite"
+              aria-atomic="true"
+              className="inline-flex min-w-4 items-center justify-center rounded-full border border-line/80 bg-panel-raised px-1.5 py-0.5 text-[9.5px] font-medium tabular-nums text-ink"
+            >
+              {attentionItems.length}
+            </span>
+          </div>
+          <ul>
+            {visibleAttention.map((item) => {
+              const opening = openingAttention === item.session.id
+              return (
+                <li key={item.key}>
+                  <button
+                    type="button"
+                    disabled={openingAttention !== null && !opening}
+                    aria-busy={opening || undefined}
+                    title={`${sessionPrimaryLabel(item.session)} — ${item.label} · ${item.host.name}`}
+                    onClick={() => void openAttention(item)}
+                    className="attention-row flex min-h-11 w-full items-start gap-2 rounded-[3px] px-2 py-1.5 text-left transition-[background-color,transform] duration-150 ease-out hover:bg-panel-raised/70 focus-visible:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.995] active:bg-panel-raised active:duration-75 disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${attentionDotClass(item.tone)} ${opening ? 'animate-pulse motion-reduce:animate-none' : ''}`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2">
+                        <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">
+                          {sessionPrimaryLabel(item.session)}
+                        </span>
+                        <span className="shrink-0 text-[10px] tabular-nums text-muted">
+                          {opening ? '' : relativeAge(item.at, attentionNow)}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[10.5px] leading-snug">
+                        <span className={`shrink-0 font-medium ${attentionTextClass(item.tone)}`}>
+                          {opening ? 'Opening…' : item.label}
+                        </span>
+                        {attentionHostCount > 1 ? (
+                          <span className="truncate text-muted">· {item.host.name}</span>
+                        ) : null}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {attentionItems.length > ATTENTION_LIMIT ? (
+            <button
+              type="button"
+              className="mt-0.5 rounded-[3px] px-2 py-1 text-[10px] font-medium text-muted transition-colors duration-150 hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:text-ink"
+              onClick={() => setShowAllAttention((current) => !current)}
+            >
+              {showAllAttention
+                ? 'Show less'
+                : `Show ${attentionItems.length - ATTENTION_LIMIT} more`}
+            </button>
+          ) : null}
+          <div className="mx-2 mt-2 border-t border-line" />
+        </section>
+      ) : null}
+      <div className="workbench-sticky sticky top-0 z-10 flex h-10 shrink-0 items-center justify-between pl-2 pr-1 sm:h-8">
         <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Hosts</span>
         <span className="flex items-center gap-1 text-[10px] text-muted">
           {hosts.length}
@@ -826,7 +1225,11 @@ export function HostTree({
           selectedKeys={selectedKey ? [selectedKey] : []}
           onSelect={(_keys, info) => {
             const selection = resolveSelection(String(info.node.key), data)
-            onSelect(info.selected ? selection : null)
+            const next = info.selected ? selection : null
+            onSelect(next)
+            if (next !== null && next.kind === 'session') {
+              void markSessionRead(next.host.id, next.session.id).catch(() => undefined)
+            }
           }}
           loadData={loadData}
           onNodeMenu={openNodeMenu}

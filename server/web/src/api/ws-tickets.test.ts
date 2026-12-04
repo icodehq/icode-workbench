@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createTerminalTicket } from './ws-tickets'
+import { createEventsTicket, createTerminalTicket } from './ws-tickets'
 
 function jsonResponse(status: number, value: unknown): Response {
   return new Response(JSON.stringify(value), {
@@ -56,6 +56,22 @@ describe('terminal ticket api', () => {
     await expect(createTerminalTicket('hst_1', 'ses_1')).rejects.toMatchObject({
       status: 503,
       code: 'host_offline',
+    })
+  })
+
+  it('requests an events ticket without a session', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {
+      ticket: 'ws_events',
+      expiresAt: '2026-01-01T00:00:30Z',
+    }))
+
+    await createEventsTicket('hst_1')
+
+    const [path, options] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('/v1/ws-tickets')
+    expect(JSON.parse(String(options.body))).toEqual({
+      purpose: 'events',
+      hostId: 'hst_1',
     })
   })
 })

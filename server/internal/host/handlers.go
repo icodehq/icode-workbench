@@ -310,6 +310,12 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireSession(snapshot), nil
+	case protocol.MethodSessionRead:
+		var request protocol.SessionIDParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid session ID")
+		}
+		return protocol.SessionReadResult{Cleared: a.backend.ClearUnread(request.SessionID)}, nil
 	case protocol.MethodSessionStop:
 		var request protocol.SessionIDParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {

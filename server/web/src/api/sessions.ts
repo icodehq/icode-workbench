@@ -15,6 +15,26 @@ export function listSessions(
   )
 }
 
+/** Every session on a host, for the fleet attention queue. */
+export function listHostSessions(
+  hostId: string,
+): Promise<{ sessions: Session[]; truncated: boolean }> {
+  return request<{ sessions: Session[]; truncated: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions`,
+  )
+}
+
+/** Consume a finished turn's unread marker. */
+export function markSessionRead(
+  hostId: string,
+  sessionId: string,
+): Promise<{ cleared: boolean }> {
+  return request<{ cleared: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/read`,
+    { method: 'POST' },
+  )
+}
+
 export function createSession(
   hostId: string,
   worktreeId: string,

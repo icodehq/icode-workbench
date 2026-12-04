@@ -70,6 +70,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.user(s.handleSessions))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionGet))
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionUpdate))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/read", s.user(s.handleSessionRead))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.user(s.handleSessionStop))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.user(s.handleSessionResume))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.user(s.handleSessionRestart))
@@ -675,6 +676,20 @@ func (s *Server) handleSessionUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": snapshot})
+}
+
+func (s *Server) handleSessionRead(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.SessionReadResult
+	params := protocol.SessionIDParams{SessionID: r.PathValue("sessionId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionRead, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cleared": result.Cleared})
 }
 
 func (s *Server) handleSessionStop(w http.ResponseWriter, r *http.Request) {

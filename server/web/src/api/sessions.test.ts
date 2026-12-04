@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createSession,
+  listHostSessions,
   listSessions,
+  markSessionRead,
   removeSession,
   renameSession,
   restartSession,
@@ -69,6 +71,30 @@ describe('session api', () => {
       status: 503,
       code: 'host_offline',
     })
+  })
+
+  it('lists every session on a host for the attention queue', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { sessions: [session], truncated: false }))
+
+    const result = await listHostSessions('host/one')
+
+    expect(result.sessions).toEqual([session])
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/hosts/host%2Fone/sessions',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    )
+  })
+
+  it('marks a finished turn read', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { cleared: true }))
+
+    const result = await markSessionRead('host/one', 'ses/one')
+
+    expect(result.cleared).toBe(true)
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/host%2Fone/sessions/ses%2Fone/read')
+    expect(init.method).toBe('POST')
+    expect((init.headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
   })
 })
 
