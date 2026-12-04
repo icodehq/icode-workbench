@@ -25,18 +25,22 @@ export interface TerminalStatus {
   /** The PTY grid this terminal was attached to. */
   cols: number | null
   rows: number | null
+  /** This client's input lease. Only the holder may type or resize the PTY. */
+  input: InputLease
 }
 
+export type InputLease = 'none' | 'requesting' | 'held' | 'denied'
+
 /**
- * The terminal is view-only, so the socket abstraction deliberately has no
- * send method. It is impossible for this controller to acquire the input
- * lease, write input, or resize the shared PTY.
+ * The terminal socket. Output is pushed by the server; input, lease changes,
+ * and resizes are client frames over the same connection.
  */
 export interface SocketLike {
   onopen: (() => void) | null
   onmessage: ((event: { data: unknown }) => void) | null
   onerror: (() => void) | null
   onclose: (() => void) | null
+  send: (data: string) => void
   close: (code?: number, reason?: string) => void
 }
 
@@ -64,6 +68,7 @@ const INITIAL_STATUS: TerminalStatus = {
   laggedBytes: 0,
   cols: null,
   rows: null,
+  input: 'none',
 }
 
 function isTerminalState(state: SessionState | null): boolean {
@@ -92,6 +97,19 @@ function decodeBase64(value: string): Uint8Array {
     bytes[index] = binary.charCodeAt(index)
   }
   return bytes
+}
+
+const INPUT_CHUNK_BYTES = 32 << 10
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+function clampDimension(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.max(1, Math.min(1000, Math.floor(value)))
 }
 
 function errorCode(cause: unknown): string | null {
@@ -163,6 +181,55 @@ export class TerminalController {
         if (this.disposed || this.abort.signal.aborted) return
         this.fail(errorMessage(cause), errorCode(cause))
       })
+  }
+
+  /**
+   * Ask the host for the input lease. `takeover` reassigns it from whichever
+   * client currently holds it; otherwise the request is refused politely.
+   */
+  requestControl(takeover = false): void {
+    if (this.disposed || !this.gotAttached || this.terminalAttach) return
+    if (this.status.input === 'held' || this.status.input === 'requesting') return
+    if (!this.sendFrame({ type: 'lease', action: takeover ? 'takeover' : 'acquire' })) {
+      return
+    }
+    this.status = { ...this.status, input: 'requesting' }
+    this.emit()
+  }
+
+  /** Give the lease back so another client can type. */
+  releaseControl(): void {
+    if (this.disposed || this.status.input === 'none') return
+    if (this.status.input === 'held' || this.status.input === 'requesting') {
+      this.sendFrame({ type: 'lease', action: 'release' })
+    }
+    this.status = { ...this.status, input: 'none' }
+    this.emit()
+  }
+
+  /** Send keystrokes or a paste. Returns false when this client lacks control. */
+  sendInput(data: string): boolean {
+    if (this.disposed || this.status.input !== 'held' || data.length === 0) {
+      return false
+    }
+    const bytes = new TextEncoder().encode(data)
+    for (let offset = 0; offset < bytes.length; offset += INPUT_CHUNK_BYTES) {
+      const chunk = bytes.subarray(offset, offset + INPUT_CHUNK_BYTES)
+      if (!this.sendFrame({ type: 'input', dataB64: encodeBase64(chunk) })) {
+        return false
+      }
+    }
+    return true
+  }
+
+  /** Resize the shared PTY. Returns false when this client lacks control. */
+  resize(cols: number, rows: number): boolean {
+    if (this.disposed || this.status.input !== 'held') return false
+    return this.sendFrame({
+      type: 'resize',
+      cols: clampDimension(cols),
+      rows: clampDimension(rows),
+    })
   }
 
   dispose(): void {
@@ -237,14 +304,14 @@ export class TerminalController {
       case 'lagged':
         this.handleLagged(frame)
         break
+      case 'lease':
+        this.handleLease(frame)
+        break
       case 'exit':
         this.handleExit(frame)
         break
       case 'error':
-        this.fail(
-          asString(frame.message) ?? 'The terminal connection failed.',
-          asString(frame.code),
-        )
+        this.handleErrorFrame(frame)
         break
       default:
         break
@@ -260,6 +327,7 @@ export class TerminalController {
     this.status = {
       ...this.status,
       phase: 'attached',
+      input: this.terminalAttach ? 'none' : this.status.input,
       message: null,
       code: null,
       sessionState: sessionState ?? this.status.sessionState,
@@ -314,11 +382,40 @@ export class TerminalController {
     this.emit()
   }
 
+  private handleLease(frame: Record<string, unknown>): void {
+    const acquired = frame.acquired === true
+    this.status = { ...this.status, input: acquired ? 'held' : 'none' }
+    this.emit()
+  }
+
+  private handleErrorFrame(frame: Record<string, unknown>): void {
+    const code = asString(frame.code)
+    if (code === 'input_lease_held') {
+      // Another client owns the input lease. Keep the terminal attached and
+      // let the pane offer an explicit takeover.
+      this.status = { ...this.status, input: 'denied' }
+      this.emit()
+      return
+    }
+    if (this.status.input === 'requesting') {
+      // A failed control request — for example because the session just
+      // exited — must not tear down a healthy terminal view.
+      this.status = { ...this.status, input: 'none' }
+      this.emit()
+      return
+    }
+    this.fail(
+      asString(frame.message) ?? 'The terminal connection failed.',
+      code,
+    )
+  }
+
   private handleExit(frame: Record<string, unknown>): void {
     this.terminalAttach = true
     this.status = {
       ...this.status,
       phase: 'ended',
+      input: 'none',
       sessionState: this.status.sessionState === 'failed' ? 'failed' : 'exited',
       exitCode: asNumber(frame.exitCode),
       exitRequested: frame.requested === true,
@@ -341,11 +438,23 @@ export class TerminalController {
     this.status = {
       ...this.status,
       phase: 'disconnected',
+      input: 'none',
       message: this.gotAttached
         ? 'Connection closed.'
         : 'Unable to connect to the terminal.',
     }
     this.emit()
+  }
+
+  private sendFrame(frame: Record<string, unknown>): boolean {
+    const socket = this.socket
+    if (this.disposed || !socket || !this.gotAttached) return false
+    try {
+      socket.send(JSON.stringify(frame))
+      return true
+    } catch {
+      return false
+    }
   }
 
   private closeSocket(): void {
@@ -366,6 +475,7 @@ export class TerminalController {
     this.status = {
       ...this.status,
       phase: 'error',
+      input: 'none',
       message,
       code,
     }

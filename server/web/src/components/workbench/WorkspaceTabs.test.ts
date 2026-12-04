@@ -26,7 +26,7 @@ const tabs = [
 ]
 
 describe('WorkspaceTabs', () => {
-  it('renders line-tab semantics, close labels, and the view-only marker', () => {
+  it('renders line-tab semantics and close labels', () => {
     const html = renderToStaticMarkup(
       createElement(WorkspaceTabs, {
         tabs,
@@ -42,7 +42,7 @@ describe('WorkspaceTabs', () => {
     expect(html).toContain('aria-label="Session A, Running"')
     expect(html).toContain('aria-label="Session B, Stopped"')
     expect(html).toContain('aria-label="Close Session A"')
-    expect(html).toContain('View only')
+    expect(html).not.toContain('View only')
   })
 })
 

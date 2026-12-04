@@ -43,11 +43,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pages. The tree now acts only as navigation, the center is reserved for
   workspace tabs, and Settings opens from the sidebar footer.
 - Worktree-scoped terminal tabs in the Web workbench. Selecting a session
-  opens a view-only xterm tab for its worktree; tabs stay mounted across
-  worktree and Settings switches and stream the host snapshot and live output
-  through a ticket WebSocket. They never resize the shared PTY or take the
-  input lease, and closing a tab detaches the view without stopping the
+  opens an xterm tab for its worktree; tabs stay mounted across worktree and
+  Settings switches and stream the host snapshot and live output through a
+  ticket WebSocket. Closing a tab detaches the view without stopping the
   session.
+- Web terminal tabs are interactive. A visible tab acquires the session's
+  input lease, sends keyboard and paste input, and fits/resizes the shared PTY
+  only while holding it; hiding the tab releases the lease for desktop clients.
+  If another client owns the input, the tab stays attached read-only and offers
+  **Take over**. Large pastes are chunked under the host's input limit.
 - Context menus on every Web sidebar row, opened by right-click, touch
   long-press, `Shift+F10`, or the `⋯` trigger. Hosts can refresh, copy their
   ID, add a repository, and — for admins — rename or revoke. Repositories can
@@ -72,6 +76,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Repository rows also gained **Remove repository…**, which unregisters the
   repository and its worktrees while leaving the checkout on disk; sessions
   must be removed first.
+- Settings → Providers in the Web client (admins) creates, edits, and removes
+  model providers per agent, with curated presets and Claude Code's bearer-token
+  versus `x-api-key` choice. Each agent has a **For new sessions** default. The
+  New session dialog no longer presents a dead provider picker: an agent with
+  one provider selects it silently, several providers show a select initialized
+  from the remembered choice, and none explains what to add. Provider keys stay
+  encrypted on `icode-api` and are never returned to the browser.
 
 ## [0.46.0] - 2026-11-30
 

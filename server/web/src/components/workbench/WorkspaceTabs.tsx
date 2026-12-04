@@ -149,12 +149,6 @@ export function WorkspaceTabs({
           )
         })}
       </div>
-      <span
-        className="flex shrink-0 items-center px-3 text-[10px] uppercase tracking-[0.08em] text-muted"
-        title="Terminal input is not enabled yet."
-      >
-        View only
-      </span>
     </div>
   )
 }

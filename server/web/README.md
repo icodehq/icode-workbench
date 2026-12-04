@@ -48,13 +48,17 @@ worktree shows its previously opened tabs. Host and repo selection only moves
 the tree highlight. Settings opens from the sidebar footer, not from a global
 tab.
 
-Terminal tabs are view-only. They issue a ticket through `POST /v1/ws-tickets`,
+Terminal tabs are interactive. They issue a ticket through `POST /v1/ws-tickets`,
 open the session's terminal WebSocket, and render the snapshot and live output
-with xterm. They never acquire the input lease, send input, or resize the
-shared PTY; a pane narrower than the session's grid keeps the host size and
-scrolls. Closing a tab detaches the view without stopping the session, and
-open terminals stay mounted across tab, worktree, and Settings switches.
-Input, PTY resize, reconnect, and the file viewer remain later slices.
+with xterm. When the tab is visible it asks the host for the session's input
+lease; only the lease holder sends keystrokes and pastes, or fits and resizes
+the shared PTY. The lease is released when the tab is hidden or closed, so a
+desktop client can type again. If another client holds it, the tab stays
+attached and read-only with a **Take over** action; without the lease a pane
+narrower than the session's grid keeps the host size and scrolls. Closing a tab
+detaches the view without stopping the session, and open terminals stay
+mounted across tab, worktree, and Settings switches. Reconnect and the file
+viewer remain later slices.
 
 ## Sidebar actions
 
@@ -104,3 +108,19 @@ already existed and the new incarnation is live, the client bumps the tab's
 Stop only updates the badge, and Remove closes the tab and moves selection to
 its neighbour. There is no events socket yet, so changes made by other clients
 appear after a refresh or reload.
+
+## Providers
+
+Settings → Providers (admins) manages model providers per agent through
+`POST/PATCH/DELETE /v1/providers`. A provider carries a name, base URL, model,
+key, and — for Claude Code — whether the key is sent as a bearer token or as
+`x-api-key`. Keys are encrypted by `icode-api` and never returned; editing
+without a new key keeps the existing one. Curated presets fill the form but
+stay editable.
+
+Each agent has a **For new sessions** provider. The New session dialog still
+requires a provider because the host cannot launch a model harness without one,
+but it only exposes the choice when it matters: exactly one provider is used
+silently, several show a select initialized from the remembered per-agent
+choice (stored in `localStorage`), and none replaces the picker with an
+explanation of what to add.

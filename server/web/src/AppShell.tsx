@@ -18,10 +18,11 @@ import type { Worktree } from './types/worktree'
 import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
 import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
 import { AccountPage } from './pages/AccountPage'
+import { ProvidersPage } from './pages/ProvidersPage'
 import { UsersPage } from './pages/UsersPage'
 
 type AppView = 'workbench' | 'settings'
-type SettingsView = 'account' | 'users'
+type SettingsView = 'account' | 'providers' | 'users'
 
 export function AppShell() {
   const { state, logout } = useAuth()
@@ -37,7 +38,8 @@ export function AppShell() {
   const isAdmin = user.role === 'admin'
   const settingsItems = [
     { key: 'account', label: 'Account' },
-    ...(user.role === 'admin' ? [{ key: 'users', label: 'Users' }] : []),
+    ...(isAdmin ? [{ key: 'providers', label: 'Providers' }] : []),
+    ...(isAdmin ? [{ key: 'users', label: 'Users' }] : []),
   ]
   const settingsOpen = view === 'settings'
 
@@ -188,7 +190,11 @@ export function AppShell() {
               className="shrink-0 px-3 md:px-7"
             />
             <div className="min-h-0 flex-1 overflow-y-auto p-6 md:p-10">
-              {settingsView === 'users' && user.role === 'admin' ? <UsersPage /> : <AccountPage />}
+              {settingsView === 'users' && isAdmin
+                ? <UsersPage />
+                : settingsView === 'providers' && isAdmin
+                  ? <ProvidersPage />
+                  : <AccountPage />}
             </div>
           </div>
         ) : null}

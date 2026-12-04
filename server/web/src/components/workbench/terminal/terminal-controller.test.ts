@@ -14,6 +14,15 @@ class FakeSocket implements SocketLike {
   onerror: (() => void) | null = null
   onclose: (() => void) | null = null
   closedWith: number | null = null
+  sent: string[] = []
+
+  send(data: string): void {
+    this.sent.push(data)
+  }
+
+  frames(): Record<string, unknown>[] {
+    return this.sent.map((value) => JSON.parse(value) as Record<string, unknown>)
+  }
 
   close(code = 1000): void {
     this.closedWith = code
@@ -39,6 +48,12 @@ const ticket: TerminalTicket = {
 
 function bytes(text: string): number[] {
   return Array.from(new TextEncoder().encode(text))
+}
+
+function base64(text: string): string {
+  let binary = ''
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte)
+  return btoa(binary)
 }
 
 async function setup(options: {
@@ -106,8 +121,8 @@ describe('terminal controller', () => {
     expect(connection.url).toContain('ticket=ws_a%26b')
     expect(connection.url).not.toContain('cols=')
     expect(connection.url).not.toContain('rows=')
-    expect('send' in connection.socket).toBe(false)
     expect(connection.statuses[0]?.phase).toBe('connecting')
+    expect(connection.statuses[0]?.input).toBe('none')
   })
 
   it('buffers snapshots and data until snapshotDone, then flushes in order', async () => {
@@ -230,6 +245,89 @@ describe('terminal controller', () => {
 
     expect(connection.lastStatus().phase).toBe('error')
     expect(connection.lastStatus().message).toBe('Invalid terminal data.')
+  })
+
+  it('acquires the input lease and sends input and resize only while held', async () => {
+    const connection = await setup()
+    expect(connection.controller.sendInput('x')).toBe(false)
+    expect(connection.controller.resize(80, 24)).toBe(false)
+    expect(connection.socket.sent).toEqual([])
+
+    connection.socket.frame({ type: 'attached', state: 'live', cols: 100, rows: 30 })
+    connection.controller.requestControl()
+    expect(connection.lastStatus().input).toBe('requesting')
+    expect(connection.socket.frames()).toEqual([{ type: 'lease', action: 'acquire' }])
+
+    connection.socket.frame({ type: 'lease', acquired: true })
+    expect(connection.lastStatus().input).toBe('held')
+
+    expect(connection.controller.sendInput('hi 你')).toBe(true)
+    expect(connection.controller.resize(120, 40)).toBe(true)
+    expect(connection.socket.frames().slice(-2)).toEqual([
+      { type: 'input', dataB64: base64('hi 你') },
+      { type: 'resize', cols: 120, rows: 40 },
+    ])
+
+    connection.controller.releaseControl()
+    expect(connection.lastStatus().input).toBe('none')
+    expect(connection.socket.frames().at(-1)).toEqual({ type: 'lease', action: 'release' })
+    expect(connection.controller.sendInput('x')).toBe(false)
+    expect(connection.controller.resize(80, 24)).toBe(false)
+  })
+
+  it('chunks large pastes below the host input limit', async () => {
+    const connection = await setup()
+    connection.socket.frame({ type: 'attached', state: 'live' })
+    connection.controller.requestControl()
+    connection.socket.frame({ type: 'lease', acquired: true })
+
+    expect(connection.controller.sendInput('x'.repeat(40 * 1024))).toBe(true)
+    const frames = connection.socket.frames().filter((frame) => frame.type === 'input')
+    expect(frames).toHaveLength(2)
+    expect(atob(String(frames[0]?.dataB64)).length).toBe(32 * 1024)
+    expect(atob(String(frames[1]?.dataB64)).length).toBe(8 * 1024)
+  })
+
+  it('keeps the terminal attached when another client holds the lease', async () => {
+    const connection = await setup()
+    connection.socket.frame({ type: 'attached', state: 'live' })
+    connection.controller.requestControl()
+    connection.socket.frame({
+      type: 'error',
+      code: 'input_lease_held',
+      message: 'input lease is held by another client',
+    })
+
+    expect(connection.lastStatus()).toMatchObject({
+      phase: 'attached',
+      input: 'denied',
+    })
+    expect(connection.socket.closedWith).toBeNull()
+
+    connection.controller.requestControl(true)
+    expect(connection.socket.frames().at(-1)).toEqual({
+      type: 'lease',
+      action: 'takeover',
+    })
+    connection.socket.frame({ type: 'lease', acquired: true })
+    expect(connection.lastStatus().input).toBe('held')
+  })
+
+  it('does not fail the terminal when a control request is refused', async () => {
+    const connection = await setup()
+    connection.socket.frame({ type: 'attached', state: 'live' })
+    connection.controller.requestControl()
+    connection.socket.frame({
+      type: 'error',
+      code: 'session_not_live',
+      message: 'session is not live',
+    })
+
+    expect(connection.lastStatus()).toMatchObject({
+      phase: 'attached',
+      input: 'none',
+    })
+    expect(connection.socket.closedWith).toBeNull()
   })
 
   it('reports ticket failures with the API code', async () => {

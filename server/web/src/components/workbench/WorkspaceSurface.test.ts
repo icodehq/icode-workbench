@@ -86,7 +86,6 @@ describe('WorkspaceSurface', () => {
     expect(panels[0]?.hasAttribute('hidden')).toBe(true)
     expect(panels[1]?.hasAttribute('hidden')).toBe(false)
     expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2)
-    expect(host.textContent).toContain('View only')
     expect(host.textContent).not.toContain('No session open')
   })
 

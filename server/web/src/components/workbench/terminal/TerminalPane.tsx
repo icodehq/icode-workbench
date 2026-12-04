@@ -115,6 +115,7 @@ export function TerminalPane({
 }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const fitRef = useRef<(() => void) | null>(null)
+  const controllerRef = useRef<TerminalController | null>(null)
   const visibleRef = useRef(visible)
   const onSessionStateRef = useRef(onSessionState)
   const [status, setStatus] = useState<TerminalStatus | null>(null)
@@ -126,7 +127,12 @@ export function TerminalPane({
 
   useEffect(() => {
     visibleRef.current = visible
-    if (visible) fitRef.current?.()
+    if (!visible) {
+      controllerRef.current?.releaseControl()
+      return
+    }
+    fitRef.current?.()
+    controllerRef.current?.requestControl(false)
   }, [visible])
 
   useEffect(() => {
@@ -136,11 +142,15 @@ export function TerminalPane({
 
     let disposed = false
     let frame: number | null = null
+    let resizeTimer: number | null = null
     let observer: ResizeObserver | null = null
     let media: MediaQueryList | null = null
     let mediaCleanup: (() => void) | null = null
     let snapshotScrolled = false
     let attachedDims: { cols: number; rows: number } | null = null
+    let controlHeld = false
+    let attachSeen = false
+    let controller: TerminalController | null = null
 
     const themeOptions = terminalThemeOptions(prefersLight())
     const term = new Terminal({
@@ -163,12 +173,24 @@ export function TerminalPane({
     function fitNow(): void {
       if (disposed || !visibleRef.current) return
       if (host.clientWidth <= 0 || host.clientHeight <= 0) return
+      if (controlHeld) {
+        // The input holder owns the shared grid: fit to the pane and report
+        // the settled size to the host.
+        setNarrow(false)
+        try {
+          fitAddon.fit()
+        } catch {
+          // xterm can reject a fit while the element is being laid out.
+        }
+        scheduleResize()
+        return
+      }
       if (attachedDims) {
         const proposed = fitAddon.proposeDimensions()
         if (!proposed) return
         if (proposed.cols < attachedDims.cols || proposed.rows < attachedDims.rows) {
-          // A read-only viewer must not resize the shared PTY. Keep the
-          // host's grid and tell the user when the pane is too small.
+          // Without the lease this viewer must not resize the shared PTY.
+          // Keep the host's grid and tell the user when the pane is too small.
           if (term.cols !== attachedDims.cols || term.rows !== attachedDims.rows) {
             try {
               term.resize(attachedDims.cols, attachedDims.rows)
@@ -186,6 +208,26 @@ export function TerminalPane({
       } catch {
         // xterm can reject a fit while the element is being laid out.
       }
+    }
+
+    function scheduleResize(): void {
+      if (disposed || !controlHeld || !visibleRef.current) return
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = null
+        if (disposed || !controlHeld || !visibleRef.current || controller === null) return
+        if (term.cols <= 0 || term.rows <= 0) return
+        if (
+          attachedDims !== null
+          && term.cols === attachedDims.cols
+          && term.rows === attachedDims.rows
+        ) {
+          return
+        }
+        if (controller.resize(term.cols, term.rows)) {
+          attachedDims = { cols: term.cols, rows: term.rows }
+        }
+      }, 120)
     }
 
     function scheduleFit(): void {
@@ -221,7 +263,7 @@ export function TerminalPane({
       mediaCleanup = () => media?.removeEventListener('change', onTheme)
     }
 
-    const controller = new TerminalController({
+    controller = new TerminalController({
       hostId,
       sessionId,
       onData: (bytes) => {
@@ -229,6 +271,17 @@ export function TerminalPane({
       },
       onStatus: (next) => {
         if (disposed) return
+        const held = next.input === 'held'
+        const gained = held && !controlHeld
+        const lost = !held && controlHeld
+        controlHeld = held
+        term.options.disableStdin = !held
+        term.options.cursorBlink = held
+        if (gained && visibleRef.current) {
+          term.focus()
+          scheduleFit()
+        }
+        if (lost) term.blur()
         setStatus(next)
         if (next.cols !== null && next.rows !== null && next.cols > 0 && next.rows > 0) {
           if (!attachedDims) {
@@ -246,16 +299,33 @@ export function TerminalPane({
           snapshotScrolled = true
           term.scrollToBottom()
         }
+        if (next.phase === 'attached' && !attachSeen) {
+          attachSeen = true
+          if (
+            next.input === 'none'
+            && visibleRef.current
+            && next.sessionState !== 'exited'
+            && next.sessionState !== 'failed'
+            && next.sessionState !== 'unavailable'
+          ) {
+            controller?.requestControl(false)
+          }
+        }
       },
     })
+    controllerRef.current = controller
+    term.onData((data) => controller?.sendInput(data))
 
     controller.start()
     scheduleFit()
 
     return () => {
       disposed = true
-      controller.dispose()
       if (frame !== null) cancelAnimationFrame(frame)
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      controllerRef.current = null
+      controller?.releaseControl()
+      controller?.dispose()
       observer?.disconnect()
       mediaCleanup?.()
       media = null
@@ -292,6 +362,24 @@ export function TerminalPane({
           <span className="min-w-0">{notice.text}</span>
         </div>
       ))}
+      {status?.input === 'denied'
+        && (status.phase === 'attached' || status.phase === 'streaming') ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-warning/30 bg-warning/10 px-3 py-1.5 text-[11px] text-warning"
+        >
+          <span className="min-w-0">
+            Another client is typing in this terminal.
+          </span>
+          <button
+            type="button"
+            className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-warning transition-colors hover:bg-warning/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-warning active:scale-[0.98] motion-reduce:active:scale-100"
+            onClick={() => controllerRef.current?.requestControl(true)}
+          >
+            Take over
+          </button>
+        </div>
+      ) : null}
       <div
         ref={containerRef}
         className={`min-h-0 flex-1 p-2 ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}

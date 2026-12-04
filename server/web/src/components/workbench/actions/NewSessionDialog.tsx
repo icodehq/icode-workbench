@@ -3,6 +3,10 @@ import { ApiError } from '../../../api/client'
 import { listHarnesses } from '../../../api/harnesses'
 import { listProviders } from '../../../api/providers'
 import { createSession } from '../../../api/sessions'
+import {
+  readProviderPreference,
+  rememberProviderPreference,
+} from '../../providers/provider-preference'
 import type { Harness } from '../../../types/harness'
 import type { Host } from '../../../types/host'
 import type { Provider } from '../../../types/provider'
@@ -38,6 +42,18 @@ export interface NewSessionDialogProps {
 
 function errorText(cause: unknown, fallback: string): string {
   return cause instanceof ApiError ? cause.message : fallback
+}
+
+/**
+ * The remembered provider for this agent, or the first one when none has been
+ * chosen (or the remembered one was removed).
+ */
+function defaultProviderId(providers: Provider[], harness: string): string {
+  const matching = providers.filter((entry) => entry.harness === harness)
+  if (matching.length === 0) return ''
+  const remembered = readProviderPreference(harness)
+  if (matching.some((entry) => entry.id === remembered)) return remembered
+  return matching[0]?.id ?? ''
 }
 
 export function NewSessionDialog({
@@ -80,8 +96,7 @@ export function NewSessionDialog({
         const first = available[0]
         if (first) {
           setHarness(first.id)
-          const provider = providerResult.providers.find((entry) => entry.harness === first.id)
-          setProviderId(provider?.id ?? '')
+          setProviderId(defaultProviderId(providerResult.providers, first.id))
         }
       })
       .catch((cause: unknown) => {
@@ -96,6 +111,7 @@ export function NewSessionDialog({
   }, [host.id, open])
 
   const matchingProviders = providers.filter((entry) => entry.harness === harness)
+  const activeHarness = harnesses.find((entry) => entry.id === harness)
   const canStartWithoutPrompts =
     isAdmin && START_WITHOUT_PROMPTS_HARNESSES.has(harness)
   const canSubmit = harness.length > 0 && providerId.length > 0 && !loading && !saving
@@ -117,8 +133,7 @@ export function NewSessionDialog({
   function chooseHarness(next: string): void {
     setHarness(next)
     setApproval(false)
-    const provider = providers.find((entry) => entry.harness === next)
-    setProviderId(provider?.id ?? '')
+    setProviderId(defaultProviderId(providers, next))
   }
 
   async function submit(event: React.FormEvent): Promise<void> {
@@ -189,25 +204,37 @@ export function NewSessionDialog({
             ))}
           </Select>
         </Field>
-        <Field
-          label="Provider"
-          required
-          hint={matchingProviders.length === 0 ? 'No provider is configured for this agent.' : undefined}
-        >
-          <Select
-            size="small"
-            value={providerId}
-            onChange={(event) => setProviderId(event.target.value)}
-            disabled={loading || saving || matchingProviders.length === 0}
-          >
-            {matchingProviders.length === 0 ? <option value="">No provider</option> : null}
-            {matchingProviders.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name} · {entry.model}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {matchingProviders.length > 1 ? (
+          <Field label="Provider">
+            <Select
+              size="small"
+              value={providerId}
+              onChange={(event) => {
+                setProviderId(event.target.value)
+                rememberProviderPreference(harness, event.target.value)
+              }}
+              disabled={loading || saving}
+            >
+              {matchingProviders.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name} · {entry.model}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        {!loading && harness.length > 0 && matchingProviders.length === 0 ? (
+          <Alert
+            type="warning"
+            showIcon
+            message={`No model provider is configured for ${activeHarness?.label ?? harness}.`}
+            description={
+              isAdmin
+                ? 'Add one in Settings → Providers, then start the session.'
+                : 'Ask an administrator to add one in Settings → Providers.'
+            }
+          />
+        ) : null}
         <Field label="Title" hint="Optional.">
           <Input
             size="small"
