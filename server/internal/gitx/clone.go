@@ -11,11 +11,19 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/execx"
 )
 
+// NetworkOptions injects per-operation Git configuration and environment.
+// Credential helpers use it; callers must never put secrets in argv.
+type NetworkOptions struct {
+	GitOptions []string
+	Env        map[string]string
+}
+
 // CloneInput describes a clone onto the local host.
 type CloneInput struct {
-	URL    string
-	Parent string
-	Name   string
+	URL     string
+	Parent  string
+	Name    string
+	Options NetworkOptions
 }
 
 // CloneResult returns both handles for the new checkout.
@@ -54,11 +62,16 @@ func (e *Engine) Clone(ctx context.Context, in CloneInput, progress ProgressFunc
 		return nil, fmt.Errorf("%w: destination path is too long", ErrInvalidArgument)
 	}
 	if _, existsErr := e.opts.Host.Stat(dest); existsErr == nil {
-		return nil, fmt.Errorf("%w: destination %s already exists", ErrInvalidArgument, dest)
+		return nil, fmt.Errorf("%w: destination %s already exists", ErrCloneDestinationExists, dest)
 	}
 
-	cmd := e.withLongPaths(e.cmd(ClassNetwork, "clone", "clone", "--progress", "--", in.URL, dest))
+	args := append([]string{}, in.Options.GitOptions...)
+	args = append(args, "clone", "--progress", "--", in.URL, dest)
+	cmd := e.withLongPaths(e.cmd(ClassNetwork, "clone", args...))
 	cmd.timeout = e.opts.CloneTimeout
+	if len(in.Options.Env) > 0 {
+		cmd.env = in.Options.Env
+	}
 	assembler := newProgressAssembler(progress)
 	_, runErr := e.runStream(ctx, parent, cmd, execx.StreamHandlers{Stderr: assembler.Write})
 	if runErr != nil {
@@ -101,22 +114,22 @@ func validateCloneURL(url string) error {
 
 func validateCloneName(name string) error {
 	if len(name) < 1 || len(name) > 200 {
-		return fmt.Errorf("%w: clone name length", ErrInvalidArgument)
+		return fmt.Errorf("%w: clone name length", ErrCloneInvalidName)
 	}
 	if name != strings.TrimSpace(name) {
-		return fmt.Errorf("%w: clone name has surrounding whitespace", ErrInvalidArgument)
+		return fmt.Errorf("%w: clone name has surrounding whitespace", ErrCloneInvalidName)
 	}
 	if name == "." || name == ".." {
-		return fmt.Errorf("%w: clone name %q", ErrInvalidArgument, name)
+		return fmt.Errorf("%w: clone name %q", ErrCloneInvalidName, name)
 	}
 	if strings.ContainsAny(name, `\/`) || strings.ContainsAny(name, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f") {
-		return fmt.Errorf("%w: clone name contains an invalid character", ErrInvalidArgument)
+		return fmt.Errorf("%w: clone name contains an invalid character", ErrCloneInvalidName)
 	}
 	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
-		return fmt.Errorf("%w: clone name must not end with '.' or a space", ErrInvalidArgument)
+		return fmt.Errorf("%w: clone name must not end with '.' or a space", ErrCloneInvalidName)
 	}
 	if windowsReservedName.MatchString(name) {
-		return fmt.Errorf("%w: clone name %q is reserved on Windows", ErrInvalidArgument, name)
+		return fmt.Errorf("%w: clone name %q is reserved on Windows", ErrCloneInvalidName, name)
 	}
 	return nil
 }
@@ -160,4 +173,23 @@ func cleanupCloneDestination(dest string) {
 	if len(entries) == 0 || (len(entries) == 1 && entries[0].Name() == ".git") {
 		_ = os.RemoveAll(dest)
 	}
+}
+
+// LsRemote checks that a clone URL is reachable with the supplied options.
+// Authenticated clones use it as a preflight so bad credentials fail before a
+// long transfer starts.
+func (e *Engine) LsRemote(ctx context.Context, url string, options NetworkOptions) error {
+	if err := validateCloneURL(url); err != nil {
+		return err
+	}
+	args := append([]string{}, options.GitOptions...)
+	args = append(args, "ls-remote", "--", url, "HEAD")
+	cmd := e.cmd(ClassNetwork, "ls-remote", args...)
+	if len(options.Env) > 0 {
+		cmd.env = options.Env
+	}
+	if _, err := e.run(ctx, e.opts.ProbeDir, cmd); err != nil {
+		return classifyNetworkFailure(err, "ls-remote")
+	}
+	return nil
 }

@@ -12,6 +12,35 @@ type Repository struct {
 	DefaultBranch string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	Preparation   *RepositoryPreparation
+}
+
+// PreparationState is the durable state of a repository's first-commit job.
+type PreparationState string
+
+const (
+	PreparationPreparing PreparationState = "preparing"
+	PreparationReady     PreparationState = "ready"
+	PreparationFailed    PreparationState = "failed"
+)
+
+// RepositoryPreparation persists the first-commit background job so it can be
+// shown to clients, retried, and resumed after a host restart.
+type RepositoryPreparation struct {
+	State         PreparationState
+	Phase         string
+	Detail        string
+	ErrorCode     string
+	ErrorMessage  string
+	IdentityName  string
+	IdentityEmail string
+	Attempts      int
+}
+
+// Ready reports whether a repository can be used for worktrees and sessions.
+// Repositories created before schema v3 have no preparation row and are ready.
+func (r *Repository) Ready() bool {
+	return r.Preparation == nil || r.Preparation.State == PreparationReady
 }
 
 // WorktreeKind distinguishes the repository's primary checkout from managed

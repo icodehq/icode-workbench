@@ -46,7 +46,12 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
   const menuRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef(new Map<string, HTMLButtonElement>())
   const restoreFocus = useRef<HTMLElement | null>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const [position, setPosition] = useState<{
+    left: number
+    top: number
+    originX: number
+    originY: number
+  } | null>(null)
   const [activeKey, setActiveKey] = useState<string | null>(null)
 
   useEffect(() => {
@@ -83,7 +88,11 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
     const top = anchor.y + rect.height > window.innerHeight - VIEWPORT_MARGIN
       ? Math.max(VIEWPORT_MARGIN, anchor.y - rect.height - 4)
       : Math.min(Math.max(anchor.y, VIEWPORT_MARGIN), maxTop)
-    setPosition({ left, top })
+    // Scale from the point that opened the menu, not its center. This keeps the
+    // spatial relationship between the trigger/cursor and the surface obvious.
+    const originX = Math.min(Math.max(anchor.x - left, 0), rect.width)
+    const originY = Math.min(Math.max(anchor.y - top, 0), rect.height)
+    setPosition({ left, top, originX, originY })
   }, [anchor, items, open])
 
   useEffect(() => {
@@ -131,6 +140,9 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
       style={{
         left: position?.left ?? -9999,
         top: position?.top ?? -9999,
+        transformOrigin: position === null
+          ? 'left top'
+          : `${position.originX}px ${position.originY}px`,
         visibility: position === null ? 'hidden' : 'visible',
       }}
       onKeyDown={(event) => {

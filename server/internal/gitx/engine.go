@@ -215,7 +215,8 @@ func (e *Engine) OpenRepository(ctx context.Context, dir string) (*Repository, e
 		return nil, fmt.Errorf("%w: %s is not a directory", ErrNotRepository, dir)
 	}
 
-	res, err := e.run(ctx, abs, e.cmd(ClassObserve, "rev-parse", "rev-parse", "--git-common-dir", "--is-bare-repository"))
+	res, err := e.run(ctx, abs,
+		acceptsCodes(e.cmd(ClassObserve, "rev-parse", "rev-parse", "--git-common-dir", "--is-bare-repository"), 128))
 	if err != nil {
 		return nil, err
 	}

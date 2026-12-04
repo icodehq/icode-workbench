@@ -38,13 +38,22 @@ binaries on the same machine.
   app-owned Claude settings overlay, and the app-owned OpenCode TUI status
   plugin.
 - `internal/hostdata` — the host-local SQLite schema and typed stores for
-  repositories, worktrees, and sessions. It owns transactions, state CAS, and
-  cross-aggregate rules such as “a session requires a ready worktree” and “a
-  worktree with sessions cannot be removed”.
-- `internal/workspace` — repositories, branches, and worktrees: primary
-  checkout registration, managed worktree create/remove, availability and lock
-  inspection, and startup reconcile. It uses gitx and hostdata but never
-  imports session.
+  repositories, worktrees, sessions, and repository preparation jobs (schema
+  v3). It owns transactions, state CAS, and cross-aggregate rules such as “a
+  session requires a ready worktree” and “a worktree with sessions cannot be
+  removed”.
+- `internal/workspace` — repositories, branches, and worktrees: folder
+  inspection, primary checkout registration, durable background first-commit
+  preparation, clone and worktree create/remove, availability and lock
+  inspection, and startup reconcile. It also owns repo-scoped HTTPS/SSH
+  credentials and repository-local helper/SSH configuration. It uses gitx and
+  hostdata but never imports session.
+- `internal/cloneauth` — one-attempt and repo-scoped HTTPS credential bundles:
+  a URL-bound helper script under the repository's `.git/icode/credential`,
+  with no global Git config or `~/.git-credentials` writes.
+- `internal/hostfs` — the host-side directory lister for Web repository
+  onboarding. It returns directory names only, skips symlinks, and caps the
+  result.
 - `internal/session` — the agent runtime: harness/provider/activity/ptyx launch
   composition, durable session state, restart reconciliation, lifecycle
   operations, terminal attach, and event fan-out. It uses a narrow
@@ -65,6 +74,36 @@ binaries on the same machine.
   `internal/webui/dist`.
 - `cmd/icode-api`, `cmd/icodelet` — the two server binaries.
 
+## Repository onboarding
+
+`icode-api` exposes a Web onboarding flow backed by the host:
+
+- Host directory browsing (`fs.browse`) and folder inspection (`repo.inspect`)
+  classify a path as a normal repository, an unborn repository, a non-git
+  folder, or a parent containing repositories.
+- `repo.init` registers an unborn/gitless folder immediately and starts a
+  durable background first commit. The job lives in `repo_preparations`, is
+  resumable after a host restart, and exposes Retry. Dependency directories
+  (`node_modules`, virtualenvs, caches) are excluded by a generated
+  `.gitignore`; the initial commit uses `--allow-empty --no-verify`.
+- `repo.clone` streams `git clone --progress`, supports cancellation with safe
+  cleanup, registers committed checkouts, and returns an unborn checkout to the
+  adoption flow.
+- `repo.remove` unregisters a repository and its worktree rows without deleting
+  the checkout or files on disk. Sessions must be removed first; a running
+  preparation blocks removal.
+- Web clients drive `repo.init`, `repo.preparationRetry`, and `repo.clone` over
+  a single-use-ticket WebSocket (`/v1/hosts/{hostId}/repo-operations/ws`).
+  Progress is advisory; the host operation registry returns the durable
+  terminal status if the stream drops.
+- Credentials and SSH are repo-scoped. A saved HTTPS token lives under the
+  repository's Git common dir (`.git/icode/credential`) and installs a
+  repository-local `credential.helper`; SSH keys and `known_hosts` live under
+  `.git/icode/ssh` with a local `core.sshCommand`. Nothing is written to
+  `~/.git-credentials` or `~/.ssh`. Temporary clone attempts live under the
+  host data dir and are swept after 12 hours. These are shared by everyone who
+  can access the repository, and the token/private key are plaintext on disk.
+
 ## gitx
 
 - Real `git` binary, argv-only, never a shell. Paths are literal pathspecs and
@@ -75,7 +114,11 @@ binaries on the same machine.
   worktree; ref/registry mutations per repository with `update-ref` CAS;
   network operations are long-running and stream progress.
 - Network operations reuse the host's configured Git credential helper / SSH
-  agent. Credential and SSH key management is intentionally not part of gitx.
+  agent by default. Repository onboarding may inject a one-attempt credential
+  helper or an explicit repo-scoped SSH command; that policy lives in
+  `internal/cloneauth` and `internal/workspace`, not in gitx.
+- `gitx.Clone` supports extra `-c` options and `GIT_*` environment overrides,
+  and `gitx.LsRemote` is the authenticated preflight.
 - Product policy (repository registration, primary checkout semantics, managed
   worktree paths, worktree health state machines, session-to-worktree rules)
   belongs above gitx, in `workspace`, `hostdata`, and `session`.

@@ -10,6 +10,7 @@ import {
   activateWorktree as activateWorktreeInState,
   centerActionForSelection,
   closeHostTabs as closeHostTabsInState,
+  closeRepoTabs as closeRepoTabsInState,
   closeSessionTab as closeSessionTabInState,
   closeTab as closeTabInState,
   closeWorktreeTabs as closeWorktreeTabsInState,
@@ -47,6 +48,8 @@ export interface WorkspaceTabsController {
     repoId: string,
     worktreeId: string,
   ) => Omit<CloseTabResult, 'state'>
+  /** Close all tabs for a removed repository. */
+  removeRepo: (hostId: string, repoId: string) => Omit<CloseTabResult, 'state'>
   /** Close all tabs for a revoked host. */
   removeHost: (hostId: string) => Omit<CloseTabResult, 'state'>
 }
@@ -136,6 +139,18 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     }
   }, [state])
 
+  const removeRepo = useCallback((
+    hostId: string,
+    repoId: string,
+  ): Omit<CloseTabResult, 'state'> => {
+    const result = closeRepoTabsInState(state, hostId, repoId)
+    setState(result.state)
+    return {
+      activeClosed: result.activeClosed,
+      nextSelectionKey: result.nextSelectionKey,
+    }
+  }, [state])
+
   const removeHost = useCallback((hostId: string): Omit<CloseTabResult, 'state'> => {
     const result = closeHostTabsInState(state, hostId)
     setState(result.state)
@@ -155,6 +170,7 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     relaunchSession,
     removeSession,
     removeWorktree,
+    removeRepo,
     removeHost,
   }
 }

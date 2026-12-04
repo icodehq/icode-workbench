@@ -29,9 +29,9 @@ func newTicketStore(now func() time.Time, ttl time.Duration) *ticketStore {
 
 func (t *ticketStore) Issue(purpose, hostID, sessionID string) (string, time.Time, error) {
 	switch purpose {
-	case "events":
+	case "events", "repo":
 		if sessionID != "" {
-			return "", time.Time{}, fmt.Errorf("api: events tickets do not name a session")
+			return "", time.Time{}, fmt.Errorf("api: %s tickets do not name a session", purpose)
 		}
 	case "terminal":
 		if sessionID == "" {

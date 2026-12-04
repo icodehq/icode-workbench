@@ -129,6 +129,10 @@ const (
 	StreamTerminalSnapshot     = "terminal.snapshot"
 	StreamTerminalSnapshotDone = "terminal.snapshotDone"
 	StreamTerminalData         = "terminal.data"
+	StreamRepoProgress         = "repo.progress"
+	StreamRepoDone             = "repo.done"
+	StreamRepoFailed           = "repo.failed"
+	StreamRepoCancelled        = "repo.cancelled"
 	StreamTerminalLagged       = "terminal.lagged"
 	StreamTerminalExit         = "terminal.exit"
 

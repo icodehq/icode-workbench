@@ -31,6 +31,9 @@ func (s *Service) AddWorktree(ctx context.Context, req AddWorktreeRequest) (Work
 	if !repo.Available {
 		return Worktree{}, fmt.Errorf("%w: %s", ErrRepoUnavailable, repo.Problem)
 	}
+	if repo.Preparation != nil && repo.Preparation.State != "ready" {
+		return Worktree{}, fmt.Errorf("%w: %s", ErrRepoNotReady, repo.Preparation.State)
+	}
 	engineRepo, err := s.git.OpenRepository(ctx, repo.Path)
 	if err != nil {
 		return Worktree{}, mapRepoOpenError(err)

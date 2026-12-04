@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -66,4 +66,23 @@ const schemaV2 = `
 ALTER TABLE sessions
   ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'default'
   CHECK (approval_mode IN ('default','unattended'));
+`
+
+const schemaV3 = `
+CREATE TABLE repo_preparations (
+  repo_id        TEXT PRIMARY KEY NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  state          TEXT NOT NULL CHECK (state IN ('preparing','ready','failed')),
+  phase          TEXT NOT NULL DEFAULT '',
+  detail         TEXT NOT NULL DEFAULT '',
+  error_code     TEXT NOT NULL DEFAULT '',
+  error_message  TEXT NOT NULL DEFAULT '',
+  identity_name  TEXT NOT NULL DEFAULT '',
+  identity_email TEXT NOT NULL DEFAULT '',
+  attempts       INTEGER NOT NULL DEFAULT 0,
+  started_at     INTEGER,
+  completed_at   INTEGER,
+  updated_at     INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX repo_preparations_state_idx ON repo_preparations(state);
 `

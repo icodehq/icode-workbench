@@ -2,9 +2,12 @@ import { renameHost } from '../../../api/hosts'
 import { renameRepo } from '../../../api/repos'
 import { renameSession } from '../../../api/sessions'
 import type { SessionSelection } from '../tree-model'
-import { AddRepoDialog } from './AddRepoDialog'
+import { CloneRepositoryDialog } from './CloneRepositoryDialog'
 import { NewSessionDialog } from './NewSessionDialog'
+import { OpenFolderDialog } from './OpenFolderDialog'
+import { RetryPreparationDialog } from './RetryPreparationDialog'
 import { NewWorktreeDialog } from './NewWorktreeDialog'
+import { RemoveRepositoryDialog } from './RemoveRepositoryDialog'
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog'
 import { RenameDialog } from './RenameDialog'
 import { RevokeHostDialog } from './RevokeHostDialog'
@@ -23,13 +26,50 @@ export function WorkbenchDialogs({
 }: WorkbenchDialogsProps) {
   if (dialog === null) return null
 
-  if (dialog.kind === 'add-repository') {
+  if (dialog.kind === 'open-folder') {
     return (
-      <AddRepoDialog
+      <OpenFolderDialog
+        open
+        host={dialog.host}
+        initialPath={dialog.initialPath}
+        onClose={callbacks.onClose}
+        onRepositoryChanged={callbacks.onRepositoryUpserted}
+      />
+    )
+  }
+
+  if (dialog.kind === 'clone-repository') {
+    return (
+      <CloneRepositoryDialog
         open
         host={dialog.host}
         onClose={callbacks.onClose}
-        onCreated={(repo) => callbacks.onRepoCreated(dialog.host, repo)}
+        onRepositoryChanged={callbacks.onRepositoryUpserted}
+        onAdopt={callbacks.onOpenFolder}
+      />
+    )
+  }
+
+  if (dialog.kind === 'remove-repository') {
+    return (
+      <RemoveRepositoryDialog
+        open
+        host={dialog.host}
+        repo={dialog.repo}
+        onClose={callbacks.onClose}
+        onRemoved={callbacks.onRepositoryRemoved}
+      />
+    )
+  }
+
+  if (dialog.kind === 'retry-preparation') {
+    return (
+      <RetryPreparationDialog
+        open
+        host={dialog.host}
+        repo={dialog.repo}
+        onClose={callbacks.onClose}
+        onRepositoryChanged={callbacks.onRepositoryUpserted}
       />
     )
   }

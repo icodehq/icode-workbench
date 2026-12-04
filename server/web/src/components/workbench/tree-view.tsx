@@ -55,6 +55,12 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
         {repoRow.secondary ? (
           <span className="min-w-0 truncate text-[11px] text-muted">{repoRow.secondary}</span>
         ) : null}
+        {repoRow.repo.preparation?.state === 'preparing'
+          ? <Badge status="processing" text="Preparing" />
+          : null}
+        {repoRow.repo.preparation?.state === 'failed'
+          ? <Badge status="error" text="Preparation failed" />
+          : null}
         {!repoRow.repo.available ? <Badge status="warning" text="Unavailable" /> : null}
       </span>
     ),

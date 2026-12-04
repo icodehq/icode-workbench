@@ -23,6 +23,7 @@ Current components:
 - `Select` — native select styled like `Input`, with size and status states
 - `Checkbox` — native input plus styled box; controlled or uncontrolled
 - `Field` — label/hint/error/required wrapper shared by the sidebar forms
+- `Progress` — determinate/indeterminate progress bar for background actions
 
 Rules:
 

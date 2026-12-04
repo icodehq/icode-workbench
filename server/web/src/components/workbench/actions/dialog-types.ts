@@ -5,7 +5,10 @@ import type { Worktree } from '../../../types/worktree'
 import type { SessionSelection } from '../tree-model'
 
 export type WorkbenchDialog =
-  | { kind: 'add-repository'; host: Host }
+  | { kind: 'open-folder'; host: Host; initialPath?: string }
+  | { kind: 'clone-repository'; host: Host }
+  | { kind: 'retry-preparation'; host: Host; repo: Repo }
+  | { kind: 'remove-repository'; host: Host; repo: Repo }
   | { kind: 'new-worktree'; host: Host; repo: Repo }
   | { kind: 'new-session'; host: Host; repo: Repo; worktree: Worktree }
   | { kind: 'rename-host'; host: Host }
@@ -22,7 +25,8 @@ export type WorkbenchDialog =
 
 export interface WorkbenchDialogCallbacks {
   onClose: () => void
-  onRepoCreated: (host: Host, repo: Repo) => void
+  onOpenFolder: (host: Host, path?: string) => void
+  onRepositoryUpserted: (host: Host, repo: Repo) => void
   onWorktreeCreated: (host: Host, repo: Repo, worktree: Worktree) => void
   onSessionCreated: (
     selection: SessionSelection,
@@ -31,6 +35,7 @@ export interface WorkbenchDialogCallbacks {
   onHostRenamed: (host: Host) => void
   onRepoRenamed: (host: Host, repo: Repo) => void
   onSessionRenamed: (selection: SessionSelection) => void
+  onRepositoryRemoved: (host: Host, repo: Repo) => void
   onWorktreeRemoved: (
     host: Host,
     repo: Repo,

@@ -181,6 +181,9 @@ func (s *Service) ListBranches(ctx context.Context, repoID string) ([]Branch, er
 	if !repo.Available {
 		return nil, fmt.Errorf("%w: %s", ErrRepoUnavailable, repo.Problem)
 	}
+	if repo.Preparation != nil && repo.Preparation.State != "ready" {
+		return nil, fmt.Errorf("%w: %s", ErrRepoNotReady, repo.Preparation.State)
+	}
 	engineRepo, err := s.git.OpenRepository(ctx, repo.Path)
 	if err != nil {
 		return nil, mapRepoOpenError(err)
@@ -204,6 +207,16 @@ func repositoryView(repo hostdata.Repository) Repository {
 		ID: repo.ID, Path: repo.Path, PathKey: repo.PathKey, Name: repo.Name,
 		DefaultBranch: repo.DefaultBranch, CreatedAt: repo.CreatedAt,
 		UpdatedAt: repo.UpdatedAt, Available: true,
+	}
+	if repo.Preparation != nil {
+		view.Preparation = &PreparationView{
+			State:     string(repo.Preparation.State),
+			Phase:     repo.Preparation.Phase,
+			Detail:    repo.Preparation.Detail,
+			ErrorCode: repo.Preparation.ErrorCode,
+			Error:     repo.Preparation.ErrorMessage,
+			Attempts:  repo.Preparation.Attempts,
+		}
 	}
 	info, err := os.Stat(repo.Path)
 	switch {

@@ -21,10 +21,38 @@ func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 }
 
 func toWireRepo(value workspace.Repository) protocol.RepoSnapshot {
-	return protocol.RepoSnapshot{
+	snapshot := protocol.RepoSnapshot{
 		ID: value.ID, Path: value.Path, Name: value.Name,
 		DefaultBranch: value.DefaultBranch, Available: value.Available,
 		Problem: value.Problem, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
+	}
+	if value.Preparation != nil {
+		snapshot.Preparation = &protocol.RepoPreparationSnapshot{
+			State: value.Preparation.State, Phase: value.Preparation.Phase,
+			Detail: value.Preparation.Detail, Error: value.Preparation.Error,
+			Attempts: value.Preparation.Attempts,
+		}
+	}
+	return snapshot
+}
+
+func toWireInspection(value workspace.Inspection) protocol.RepoInspection {
+	candidates := make([]protocol.RepoPathCandidate, 0, len(value.Repositories))
+	for _, candidate := range value.Repositories {
+		candidates = append(candidates, protocol.RepoPathCandidate{
+			Path: candidate.Path, DisplayName: candidate.DisplayName,
+		})
+	}
+	return protocol.RepoInspection{
+		Kind: value.Kind, Path: value.Path, Root: value.Root,
+		CurrentBranch: value.CurrentBranch, HasCommit: value.HasCommit,
+		Detached: value.Detached, Repositories: candidates,
+		Identity: protocol.RepoIdentityState{
+			Configured: value.Identity.Configured,
+			Name:       value.Identity.Name,
+			Email:      value.Identity.Email,
+		},
+		CanInitialize: value.CanInitialize, BlockedReason: value.BlockedReason,
 	}
 }
 
@@ -121,4 +149,35 @@ func cloneString(value *string) *string {
 	}
 	out := *value
 	return &out
+}
+
+func toWireSSHStatus(value workspace.SSHStatus) protocol.SSHStatus {
+	keys := make([]protocol.SSHKeyInfo, 0, len(value.Keys))
+	for _, key := range value.Keys {
+		keys = append(keys, protocol.SSHKeyInfo{
+			Path: key.Path, Type: key.Type, Fingerprint: key.Fingerprint,
+			PublicKey: key.PublicKey,
+		})
+	}
+	return protocol.SSHStatus{
+		SSHAvailable: value.SSHAvailable, KeygenAvailable: value.KeygenAvailable,
+		KeyscanAvailable: value.KeyscanAvailable, AgentAvailable: value.AgentAvailable,
+		AgentIdentities: value.AgentIdentities, Home: value.Home,
+		KeyPath: value.KeyPath, KnownHostsPath: value.KnownHostsPath,
+		KeyExists: value.KeyExists, Keys: keys,
+		SSHPath: value.SSHPath, KeygenPath: value.KeygenPath, KeyscanPath: value.KeyscanPath,
+	}
+}
+
+func toWireSSHTest(value workspace.SSHTestResult) protocol.SSHTestResult {
+	fingerprints := make([]protocol.SSHFingerprint, 0, len(value.Fingerprints))
+	for _, fingerprint := range value.Fingerprints {
+		fingerprints = append(fingerprints, protocol.SSHFingerprint{
+			Type: fingerprint.Type, Fingerprint: fingerprint.Fingerprint,
+		})
+	}
+	return protocol.SSHTestResult{
+		Status: value.Status, Host: value.Host, Port: value.Port,
+		Fingerprints: fingerprints, Reason: value.Reason, Detail: value.Detail,
+	}
 }

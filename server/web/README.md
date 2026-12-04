@@ -62,9 +62,12 @@ Every host, repository, worktree, and session row has a context menu, opened
 by right-click, a touch long-press, `Shift+F10`/ContextMenu, or the `⋯` button
 shown on hover, keyboard focus, or selection.
 
-- **Host**: Refresh, Copy host ID, Add repository…; admins also get Rename
-  host… and Revoke host….
-- **Repository**: Refresh, Copy path, New worktree…, Rename repository….
+- **Host**: Refresh, Copy host ID, Open folder…, Clone repository…; admins
+  also get Rename host… and Revoke host….
+- **Repository**: Refresh, Copy path, New worktree…, Rename repository…,
+  Retry preparation… after a failed first commit, and Remove repository….
+  Removal only unregisters it from iCode; the checkout stays on disk. Sessions
+  must be removed first, and the action is hidden while preparation runs.
 - **Worktree**: Open workspace, Refresh, Copy path, New session…; managed,
   ready, session-free worktrees can also be removed with a preview of dirty
   files and unmerged commits.
@@ -73,10 +76,27 @@ shown on hover, keyboard focus, or selection.
   Resume/Restart from non-admins.
 
 Actions come from the existing Go routes; the Web client updates its cached
-tree rows from returned snapshots rather than refetching. Creation and rename
-forms (Add repository, New worktree, New session, Rename) run in a single
-centered dialog. Errors stay local: inside the form, or in an Alert above the
-tree. The server stays authoritative for races and permissions.
+tree rows from returned snapshots rather than refetching. Forms run in a single
+centered dialog and errors stay local: inside the form, or in an Alert above
+the tree. The server stays authoritative for races and permissions.
+
+**Open folder…** browses directories on the selected host (no native dialog is
+available to a browser) and inspects the chosen folder: an existing Git
+checkout is registered directly; an unborn repo or plain folder shows the
+author identity fields and starts a background first commit. The dialog closes
+as soon as the repository is registered; the repo row shows `Preparing`, then
+`Ready` or `Preparation failed`. Preparing rows are polled every 3 seconds, and
+failed ones offer Retry.
+
+**Clone repository…** takes a URL, an inferred folder name, and a parent folder
+chosen with the same browser. It streams clone progress and can cancel with
+safe cleanup. An HTTPS authentication prompt appears on `git_auth_required`;
+after a successful authenticated clone the dialog offers to save the token to
+the repository. An SSH URL shows the repo-scoped SSH panel: generate an
+ed25519 key, copy the public key, test the connection, and verify host
+fingerprints. SSH keys and known_hosts are stored under the repository's
+`.git/icode/ssh`, never in `~/.ssh`. An empty remote hands off to the Open
+folder adoption flow.
 
 Resume and Restart relaunch the session and open or focus its tab. If the tab
 already existed and the new incarnation is live, the client bumps the tab's

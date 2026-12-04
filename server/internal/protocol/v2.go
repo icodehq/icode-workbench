@@ -4,14 +4,15 @@ import "time"
 
 // RepoSnapshot is a repository as seen by a client.
 type RepoSnapshot struct {
-	ID            string    `json:"id"`
-	Path          string    `json:"path"`
-	Name          string    `json:"name"`
-	DefaultBranch string    `json:"defaultBranch"`
-	Available     bool      `json:"available"`
-	Problem       string    `json:"problem,omitempty"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ID            string                   `json:"id"`
+	Path          string                   `json:"path"`
+	Name          string                   `json:"name"`
+	DefaultBranch string                   `json:"defaultBranch"`
+	Available     bool                     `json:"available"`
+	Problem       string                   `json:"problem,omitempty"`
+	Preparation   *RepoPreparationSnapshot `json:"preparation,omitempty"`
+	CreatedAt     time.Time                `json:"createdAt"`
+	UpdatedAt     time.Time                `json:"updatedAt"`
 }
 
 // WorktreeSnapshot is one checkout under a repository.

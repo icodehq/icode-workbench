@@ -20,6 +20,11 @@ func (s *Service) Reconcile(ctx context.Context) ([]string, error) {
 	}
 	var warnings []string
 	for _, repo := range repos {
+		// Preparation owns the repository's state until it is ready; the
+		// preparation manager resumes or retries it separately.
+		if repo.Preparation != nil && repo.Preparation.State != hostdata.PreparationReady {
+			continue
+		}
 		records, err := s.store.Worktrees().ListByRepo(ctx, repo.ID)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("repository %s: list worktrees: %v", repo.ID, err))

@@ -4,6 +4,7 @@ import { Button, Tabs } from './components/ui'
 import { Brand } from './components/Brand'
 import { HostTree } from './components/workbench/HostTree'
 import {
+  hostKey,
   repoKey,
   selectionKey,
   sessionKey,
@@ -87,6 +88,19 @@ export function AppShell() {
     workspace.syncSession(selection)
   }
 
+  function handleRepositoryRemoved(host: Host, repo: Repo): void {
+    const result = workspace.removeRepo(host.id, repo.id)
+    const repoPrefix = `repo:${host.id}:${repo.id}`
+    const worktreePrefix = `worktree:${host.id}:${repo.id}:`
+    const sessionPrefix = `session:${host.id}:${repo.id}:`
+    const selectedInRepo = selectedKey === repoPrefix
+      || (selectedKey?.startsWith(worktreePrefix) ?? false)
+      || (selectedKey?.startsWith(sessionPrefix) ?? false)
+    if (result.activeClosed || selectedInRepo) {
+      setSelectedKey(result.nextSelectionKey ?? hostKey(host.id))
+    }
+  }
+
   function handleWorktreeRemoved(host: Host, repo: Repo, worktree: Worktree): void {
     const result = workspace.removeWorktree(host.id, repo.id, worktree.id)
     const worktreeKeyValue = worktreeKey(host.id, repo.id, worktree.id)
@@ -119,6 +133,7 @@ export function AppShell() {
             isAdmin={isAdmin}
             onSessionAction={handleSessionAction}
             onWorktreeRemoved={handleWorktreeRemoved}
+            onRepositoryRemoved={handleRepositoryRemoved}
             onHostRevoked={handleHostRevoked}
             onSelect={(next) => {
               if (next === null) {

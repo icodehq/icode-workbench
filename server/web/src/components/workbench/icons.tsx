@@ -123,3 +123,14 @@ export function CopyIcon() {
     </svg>
   )
 }
+
+export function CloneIcon() {
+  return (
+    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="7" cy="6" r="2.2" />
+      <circle cx="7" cy="18" r="2.2" />
+      <circle cx="17" cy="8" r="2.2" />
+      <path d="M7 8.2v7.6M9.2 6.8 14.8 7.8" />
+    </svg>
+  )
+}

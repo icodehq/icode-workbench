@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import type { MenuItem } from '../ui'
 import {
+  CloneIcon,
   CopyIcon,
   PencilIcon,
   PlusIcon,
@@ -28,11 +29,14 @@ export type NodeMenuAction =
   | { kind: 'refresh-repo'; selection: RepoSelection }
   | { kind: 'refresh-worktree'; selection: WorktreeSelection }
   | { kind: 'copy'; text: string; notice: string }
-  | { kind: 'add-repository'; selection: HostSelection }
+  | { kind: 'open-folder'; selection: HostSelection }
+  | { kind: 'clone-repository'; selection: HostSelection }
   | { kind: 'rename-host'; selection: HostSelection }
   | { kind: 'revoke-host'; selection: HostSelection }
   | { kind: 'new-worktree'; selection: RepoSelection }
   | { kind: 'rename-repo'; selection: RepoSelection }
+  | { kind: 'retry-preparation'; selection: RepoSelection }
+  | { kind: 'remove-repository'; selection: RepoSelection }
   | { kind: 'new-session'; selection: WorktreeSelection }
   | { kind: 'remove-worktree'; selection: WorktreeSelection }
   | { kind: 'rename-session'; selection: SessionSelection }
@@ -90,11 +94,18 @@ export function menuItemsForSelection(
     if (selection.host.online) {
       items.push(
         item(
-          'add-repo',
-          'Add repository…',
-          { kind: 'add-repository', selection },
+          'open-folder',
+          'Open folder…',
+          { kind: 'open-folder', selection },
           options,
           { icon: createElement(PlusIcon), separatorBefore: true },
+        ),
+        item(
+          'clone-repository',
+          'Clone repository…',
+          { kind: 'clone-repository', selection },
+          options,
+          { icon: createElement(CloneIcon) },
         ),
       )
     }
@@ -132,7 +143,9 @@ export function menuItemsForSelection(
         { icon: createElement(CopyIcon) },
       ),
     ]
-    if (selection.repo.available) {
+    const repoReady = selection.repo.preparation === undefined
+      || selection.repo.preparation.state === 'ready'
+    if (selection.repo.available && repoReady) {
       items.push(
         item(
           'new-worktree',
@@ -152,6 +165,28 @@ export function menuItemsForSelection(
         { icon: createElement(PencilIcon) },
       ),
     )
+    if (selection.repo.preparation?.state === 'failed') {
+      items.push(
+        item(
+          'retry-preparation',
+          'Retry preparation…',
+          { kind: 'retry-preparation', selection },
+          options,
+          { icon: createElement(RestartIcon), separatorBefore: true },
+        ),
+      )
+    }
+    if (selection.repo.preparation?.state !== 'preparing') {
+      items.push(
+        item(
+          'remove-repository',
+          'Remove repository…',
+          { kind: 'remove-repository', selection },
+          options,
+          { icon: createElement(RemoveIcon), danger: true, separatorBefore: true },
+        ),
+      )
+    }
     return items
   }
 

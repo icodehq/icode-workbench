@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/hostfs"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
@@ -22,6 +23,102 @@ const (
 
 func (a *Agent) handleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
+	case protocol.MethodFSBrowse:
+		var request protocol.FsBrowseParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid browse request")
+		}
+		if a.browser == nil {
+			return nil, protocol.Errorf(protocol.ErrInternal, "directory browser is unavailable")
+		}
+		result, err := a.browser.Browse(ctx, request.Path, request.ShowHidden)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		entries := make([]protocol.FsEntry, 0, len(result.Entries))
+		for _, entry := range result.Entries {
+			entries = append(entries, protocol.FsEntry{
+				Name: entry.Name, Path: entry.Path, HasGit: entry.HasGit,
+			})
+		}
+		return protocol.FsBrowseResult{
+			Path: result.Path, Parent: result.Parent, Home: result.Home,
+			Entries: entries, Truncated: result.Truncated,
+		}, nil
+	case protocol.MethodRepoInit:
+		return a.handleRepoInit(ctx, params)
+	case protocol.MethodRepoClone:
+		return a.handleRepoClone(ctx, params)
+	case protocol.MethodRepoPreparationRetry:
+		return a.handleRepoRetry(ctx, params)
+	case protocol.MethodRepoOperationStatus:
+		return a.handleRepoOperationStatus(ctx, params)
+	case protocol.MethodRepoCredentialPersist:
+		var request protocol.RepoCredentialPersistParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid credential persist request")
+		}
+		status, err := a.backend.PersistCredential(ctx, workspace.PersistCredentialRequest{
+			OperationID: request.OperationID, RepoID: request.RepoID,
+			Mode: request.Mode, SSHURL: request.SSHURL,
+		})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.RepoCredentialPersistResult{Status: status}, nil
+	case protocol.MethodSSHStatus:
+		var request protocol.SSHScopeParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid SSH status request")
+		}
+		status, err := a.backend.SSHStatus(ctx, request.RepoID, request.AttemptID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireSSHStatus(status), nil
+	case protocol.MethodSSHGenerate:
+		var request protocol.SSHGenerateParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid SSH generate request")
+		}
+		result, err := a.backend.SSHGenerate(ctx, request.RepoID, request.AttemptID, request.Consent)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SSHGenerateResult{
+			Status: result.Status, KeyPath: result.KeyPath, PublicKey: result.PublicKey,
+		}, nil
+	case protocol.MethodSSHTest:
+		var request protocol.SSHTestParams
+		if err := protocol.Decode(params, &request); err != nil || request.URL == "" {
+			return nil, protocol.InvalidParamsError("invalid SSH test request")
+		}
+		result, err := a.backend.SSHTest(ctx, request.RepoID, request.AttemptID, request.URL)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireSSHTest(result), nil
+	case protocol.MethodSSHTrust:
+		var request protocol.SSHTrustParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid SSH trust request")
+		}
+		result, err := a.backend.SSHTrust(ctx, request.RepoID, request.AttemptID,
+			request.Host, request.Port, request.Fingerprints)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SSHTrustResult{Status: result.Status}, nil
+	case protocol.MethodRepoInspect:
+		var request protocol.RepoInspectParams
+		if err := protocol.Decode(params, &request); err != nil || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid repository inspection request")
+		}
+		inspection, err := a.backend.InspectPath(ctx, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireInspection(inspection), nil
 	case protocol.MethodRepoList:
 		repos, err := a.backend.Repositories(ctx)
 		if err != nil {
@@ -64,6 +161,15 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireRepo(repo), nil
+	case protocol.MethodRepoRemove:
+		var request protocol.RepoIDParams
+		if err := protocol.Decode(params, &request); err != nil || request.RepoID == "" {
+			return nil, protocol.InvalidParamsError("invalid repository ID")
+		}
+		if err := a.backend.RemoveRepository(ctx, request.RepoID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.RepoRemoveResult{RepoID: request.RepoID}, nil
 	case protocol.MethodBranchList:
 		var request protocol.BranchListParams
 		if err := protocol.Decode(params, &request); err != nil || request.RepoID == "" {
@@ -413,6 +519,38 @@ func hostRPCError(err error) error {
 	case errors.Is(err, session.ErrWorktreeInconsistent):
 		return protocol.Errorf(protocol.ErrWorktreeInconsistent, "worktree is inconsistent")
 
+	case errors.Is(err, hostfs.ErrPathNotFound), errors.Is(err, workspace.ErrPathNotFound):
+		return protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+	case errors.Is(err, hostfs.ErrNotDirectory), errors.Is(err, workspace.ErrNotDirectory):
+		return protocol.Errorf(protocol.ErrNotDirectory, "path is not a directory")
+	case errors.Is(err, hostfs.ErrInvalidPath):
+		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
+	case errors.Is(err, workspace.ErrCredentialExpired):
+		return protocol.Errorf(protocol.ErrCredentialExpired, "the pending credential expired")
+	case errors.Is(err, workspace.ErrSSHUnavailable):
+		return protocol.Errorf(protocol.ErrSSHUnavailable, "ssh is unavailable")
+	case errors.Is(err, workspace.ErrSSHHostKeyUnknown):
+		return protocol.Errorf(protocol.ErrSSHHostKeyUnknown, err.Error())
+	case errors.Is(err, workspace.ErrSSHTrustFailed):
+		return protocol.Errorf(protocol.ErrSSHTrustFailed, err.Error())
+	case errors.Is(err, workspace.ErrCloneAuthRequired):
+		return protocol.Errorf(protocol.ErrGitAuthRequired, err.Error())
+	case errors.Is(err, workspace.ErrCloneNetwork):
+		return protocol.Errorf(protocol.ErrGitNetworkFailed, err.Error())
+	case errors.Is(err, workspace.ErrCloneDestinationExists):
+		return protocol.Errorf(protocol.ErrCloneDestinationExists, err.Error())
+	case errors.Is(err, workspace.ErrCloneInvalidName):
+		return protocol.Errorf(protocol.ErrCloneInvalidName, err.Error())
+	case errors.Is(err, workspace.ErrGitIdentityMissing):
+		return protocol.Errorf(protocol.ErrGitIdentityMissing, "git author identity is missing")
+	case errors.Is(err, workspace.ErrGitInitFailed):
+		return protocol.Errorf(protocol.ErrGitInitFailed, err.Error())
+	case errors.Is(err, workspace.ErrGitCommitFailed):
+		return protocol.Errorf(protocol.ErrGitCommitFailed, err.Error())
+	case errors.Is(err, workspace.ErrRepoNotReady):
+		return protocol.Errorf(protocol.ErrRepoNotReady, err.Error())
+	case errors.Is(err, workspace.ErrRepoHasSessions):
+		return protocol.Errorf(protocol.ErrRepoHasSessions, err.Error())
 	case errors.Is(err, workspace.ErrRepoNotFound):
 		return protocol.Errorf(protocol.ErrRepoNotFound, "repository not found")
 	case errors.Is(err, workspace.ErrRepoExists):

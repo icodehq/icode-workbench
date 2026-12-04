@@ -17,6 +17,17 @@ type Repository struct {
 	UpdatedAt     time.Time
 	Available     bool
 	Problem       string
+	Preparation   *PreparationView
+}
+
+// PreparationView is a repository's first-commit preparation state.
+type PreparationView struct {
+	State     string
+	Phase     string
+	Detail    string
+	ErrorCode string
+	Error     string
+	Attempts  int
 }
 
 // Worktree is a worktree plus observed Git state.

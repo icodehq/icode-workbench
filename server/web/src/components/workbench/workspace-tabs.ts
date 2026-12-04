@@ -1,5 +1,6 @@
 import type { SessionState } from '../../types/session'
 import {
+  hostKey,
   repoKey,
   sessionKey,
   sessionPrimaryLabel,
@@ -385,6 +386,34 @@ export function closeWorktreeTabs(
     state: next,
     activeClosed,
     nextSelectionKey: activeClosed ? repoKey(hostId, repoId) : null,
+  }
+}
+
+/** Close every tab belonging to a removed repository. */
+export function closeRepoTabs(
+  state: WorkspaceTabsState,
+  hostId: string,
+  repoId: string,
+): CloseTabResult {
+  const removedKeys = new Set(
+    Object.entries(state.worktrees)
+      .filter(([, worktree]) => worktree.hostId === hostId && worktree.repoId === repoId)
+      .map(([key]) => key),
+  )
+  if (removedKeys.size === 0) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+  const activeClosed =
+    state.activeWorktreeKey !== null && removedKeys.has(state.activeWorktreeKey)
+  const worktrees = { ...state.worktrees }
+  for (const key of removedKeys) delete worktrees[key]
+  return {
+    state: {
+      activeWorktreeKey: activeClosed ? null : state.activeWorktreeKey,
+      worktrees,
+    },
+    activeClosed,
+    nextSelectionKey: activeClosed ? hostKey(hostId) : null,
   }
 }
 

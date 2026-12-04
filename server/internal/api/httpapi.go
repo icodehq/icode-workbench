@@ -47,10 +47,18 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/providers/{id}", s.admin(s.handleProviderDelete))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/providers/{providerId}/probe", s.admin(s.handleProviderProbe))
 
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/fs/browse", s.user(s.handleFSBrowse))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos", s.user(s.handleRepos))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/inspect", s.user(s.handleRepoInspect))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/credentialPersist", s.user(s.handleRepoCredentialPersist))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/ssh/status", s.user(s.handleSSHStatus))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/ssh/generate", s.user(s.handleSSHGenerate))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/ssh/test", s.user(s.handleSSHTest))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/ssh/trust", s.user(s.handleSSHTrust))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos", s.user(s.handleRepoCreate))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}", s.user(s.handleRepoGet))
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/repos/{repoId}", s.user(s.handleRepoUpdate))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/repos/{repoId}", s.user(s.handleRepoRemove))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/branches", s.user(s.handleBranches))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktrees))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktreeCreate))
@@ -75,6 +83,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("POST /v1/ws-tickets", s.user(s.handleWSTicket))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/events", s.handleEventsWS)
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/repo-operations/ws", s.handleRepoOperationsWS)
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/terminal", s.handleTerminalWS)
 	s.mux.HandleFunc("/v1", s.handleAPINotFound)
 	s.mux.HandleFunc("/v1/", s.handleAPINotFound)
@@ -304,6 +313,108 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (s *Server) handleFSBrowse(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.FsBrowseParams
+	if err := decodeJSON(r, &params); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	if len(params.Path) > 4096 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is too long")
+		return
+	}
+	var result protocol.FsBrowseResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFSBrowse, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleRepoInspect(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.RepoInspectParams
+	if err := decodeJSON(r, &params); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	if params.Path == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	var result protocol.RepoInspection
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoInspect, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleRepoCredentialPersist(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params protocol.RepoCredentialPersistParams
+	if err := decodeJSON(r, &params); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	var result protocol.RepoCredentialPersistResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoCredentialPersist,
+		params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSSHStatus(w http.ResponseWriter, r *http.Request) {
+	s.sshCall(w, r, protocol.MethodSSHStatus, 15*time.Second)
+}
+
+func (s *Server) handleSSHGenerate(w http.ResponseWriter, r *http.Request) {
+	s.sshCall(w, r, protocol.MethodSSHGenerate, 30*time.Second)
+}
+
+func (s *Server) handleSSHTest(w http.ResponseWriter, r *http.Request) {
+	s.sshCall(w, r, protocol.MethodSSHTest, 60*time.Second)
+}
+
+func (s *Server) handleSSHTrust(w http.ResponseWriter, r *http.Request) {
+	s.sshCall(w, r, protocol.MethodSSHTrust, 30*time.Second)
+}
+
+func (s *Server) sshCall(w http.ResponseWriter, r *http.Request, method string, timeout time.Duration) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var params map[string]any
+	if err := decodeJSON(r, &params); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	var result json.RawMessage
+	if err := s.callHost(r.Context(), conn, method, params, &result, timeout); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if len(result) == 0 {
+		result = json.RawMessage("{}")
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(result)
+}
+
 func (s *Server) handleRepoCreate(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
@@ -334,6 +445,20 @@ func (s *Server) handleRepoGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"repo": result})
+}
+
+func (s *Server) handleRepoRemove(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.RepoIDParams{RepoID: r.PathValue("repoId")}
+	var result protocol.RepoRemoveResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodRepoRemove, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleRepoUpdate(w http.ResponseWriter, r *http.Request) {
@@ -782,23 +907,31 @@ func statusForCode(code string) int {
 		return http.StatusTooManyRequests
 	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
 		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
-		protocol.ErrUserNotFound:
+		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound:
 		return http.StatusNotFound
 	case protocol.ErrSessionLive, protocol.ErrSessionStarting, protocol.ErrSessionNotLive,
 		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld,
 		protocol.ErrRepoExists, protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary,
 		protocol.ErrWorktreeLocked, protocol.ErrWorktreeNotReady, protocol.ErrWorktreeInconsistent,
 		protocol.ErrBranchExists, protocol.ErrSetupRequired, protocol.ErrSetupComplete,
-		protocol.ErrLastAdmin, protocol.ErrUsernameTaken:
+		protocol.ErrLastAdmin, protocol.ErrUsernameTaken, protocol.ErrRepoNotReady,
+		protocol.ErrCloneDestinationExists, protocol.ErrCloneBusy,
+		protocol.ErrCredentialExpired, protocol.ErrRepoHasSessions:
 		return http.StatusConflict
 	case protocol.ErrProviderInvalid, protocol.ErrInvalidRequest, protocol.ErrUnsupportedVersion,
 		protocol.ErrRepoEmpty, protocol.ErrRepoBare, protocol.ErrRepoDetached,
 		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound,
-		protocol.ErrInvalidPassword:
+		protocol.ErrNotDirectory, protocol.ErrInvalidPassword,
+		protocol.ErrGitIdentityMissing, protocol.ErrGitAuthRequired,
+		protocol.ErrCloneInvalidName:
 		return http.StatusBadRequest
-	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed, protocol.ErrTrustFailed:
+	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed, protocol.ErrTrustFailed,
+		protocol.ErrGitInitFailed, protocol.ErrGitCommitFailed,
+		protocol.ErrSSHHostKeyUnknown, protocol.ErrSSHTrustFailed,
+		protocol.ErrCredentialPersist:
 		return http.StatusUnprocessableEntity
-	case protocol.ErrRepoUnavailable:
+	case protocol.ErrRepoUnavailable, protocol.ErrGitNetworkFailed, protocol.ErrGitProxyFailed,
+		protocol.ErrSSHUnavailable:
 		return http.StatusServiceUnavailable
 	case protocol.ErrInternal:
 		return http.StatusInternalServerError

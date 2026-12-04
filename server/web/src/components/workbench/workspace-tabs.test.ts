@@ -13,6 +13,7 @@ import {
   closeHostTabs,
   closeSessionTab,
   closeTab,
+  closeRepoTabs,
   closeWorktreeTabs,
   createWorkspaceTabsState,
   findSessionTab,
@@ -377,5 +378,21 @@ describe('session tab relaunch and removal', () => {
     expect(result.nextSelectionKey).toBeNull()
     expect(result.state.activeWorktreeKey).toBeNull()
     expect(result.state.worktrees).toEqual({})
+  })
+})
+
+describe('repository tab removal', () => {
+  it('closes every tab for a removed repository and falls back to the host', () => {
+    let state = open(createWorkspaceTabsState(), session('ses_a'))
+    state = open(state, session('ses_b'), feature)
+    expect(state.activeWorktreeKey).toBe('worktree:hst_1:repo_1:wt_feature')
+
+    const result = closeRepoTabs(state, host.id, repo.id)
+    expect(result.activeClosed).toBe(true)
+    expect(result.nextSelectionKey).toBe('host:hst_1')
+    expect(result.state.activeWorktreeKey).toBeNull()
+    expect(result.state.worktrees).toEqual({})
+
+    expect(closeRepoTabs(state, host.id, 'repo_missing').state).toBe(state)
   })
 })

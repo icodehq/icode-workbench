@@ -107,11 +107,47 @@ func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, err
 func (b *fakeBackend) Repository(context.Context, string) (workspace.Repository, error) {
 	return workspace.Repository{}, workspace.ErrRepoNotFound
 }
+func (b *fakeBackend) InspectPath(context.Context, string) (workspace.Inspection, error) {
+	return workspace.Inspection{}, workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) PrepareRepository(context.Context, workspace.PreparationRequest) (workspace.Repository, error) {
+	return workspace.Repository{}, workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) RetryPreparation(context.Context, string, *workspace.IdentityInput) (workspace.Repository, error) {
+	return workspace.Repository{}, workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) PreparationStatus(context.Context, string) (workspace.Repository, error) {
+	return workspace.Repository{}, workspace.ErrRepoNotFound
+}
+func (b *fakeBackend) SubscribePreparation(string) (<-chan workspace.PreparationProgress, func(), error) {
+	return nil, nil, fmt.Errorf("not supported")
+}
+func (b *fakeBackend) CloneRepository(context.Context, workspace.CloneRequest, func(workspace.CloneProgress)) (workspace.CloneResult, error) {
+	return workspace.CloneResult{}, workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) PersistCredential(context.Context, workspace.PersistCredentialRequest) (string, error) {
+	return "", workspace.ErrInvalidRequest
+}
+func (b *fakeBackend) SSHStatus(context.Context, string, string) (workspace.SSHStatus, error) {
+	return workspace.SSHStatus{}, workspace.ErrSSHUnavailable
+}
+func (b *fakeBackend) SSHGenerate(context.Context, string, string, bool) (workspace.SSHGenerateResult, error) {
+	return workspace.SSHGenerateResult{}, workspace.ErrSSHUnavailable
+}
+func (b *fakeBackend) SSHTest(context.Context, string, string, string) (workspace.SSHTestResult, error) {
+	return workspace.SSHTestResult{}, workspace.ErrSSHUnavailable
+}
+func (b *fakeBackend) SSHTrust(context.Context, string, string, string, int, []string) (workspace.SSHTrustResult, error) {
+	return workspace.SSHTrustResult{}, workspace.ErrSSHTrustFailed
+}
 func (b *fakeBackend) AddRepository(context.Context, workspace.AddRepositoryRequest) (workspace.Repository, error) {
 	return workspace.Repository{}, workspace.ErrInvalidRequest
 }
 func (b *fakeBackend) UpdateRepository(context.Context, string, string) (workspace.Repository, error) {
 	return workspace.Repository{}, workspace.ErrRepoNotFound
+}
+func (b *fakeBackend) RemoveRepository(context.Context, string) error {
+	return workspace.ErrRepoNotFound
 }
 func (b *fakeBackend) Branches(context.Context, string) ([]workspace.Branch, error) {
 	return nil, nil

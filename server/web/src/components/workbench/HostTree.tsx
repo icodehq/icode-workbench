@@ -69,6 +69,7 @@ interface HostTreeProps {
     selection: SessionSelection,
   ) => void
   onWorktreeRemoved?: (host: Host, repo: Repo, worktree: Worktree) => void
+  onRepositoryRemoved?: (host: Host, repo: Repo) => void
   onHostRevoked?: (host: Host) => void
 }
 
@@ -104,6 +105,7 @@ export function HostTree({
   onSelect,
   onSessionAction,
   onWorktreeRemoved,
+  onRepositoryRemoved,
   onHostRevoked,
 }: HostTreeProps) {
   const [hosts, setHosts] = useState<Host[]>([])
@@ -408,8 +410,25 @@ export function HostTree({
       case 'copy':
         void copyText(action.text, action.notice)
         return
-      case 'add-repository':
-        setDialog({ kind: 'add-repository', host: action.selection.host })
+      case 'open-folder':
+        setDialog({ kind: 'open-folder', host: action.selection.host })
+        return
+      case 'clone-repository':
+        setDialog({ kind: 'clone-repository', host: action.selection.host })
+        return
+      case 'retry-preparation':
+        setDialog({
+          kind: 'retry-preparation',
+          host: action.selection.host,
+          repo: action.selection.repo,
+        })
+        return
+      case 'remove-repository':
+        setDialog({
+          kind: 'remove-repository',
+          host: action.selection.host,
+          repo: action.selection.repo,
+        })
         return
       case 'rename-host':
         setDialog({ kind: 'rename-host', host: action.selection.host })
@@ -474,7 +493,7 @@ export function HostTree({
     setMenu({ key: String(node.key), anchor, selection })
   }
 
-  function handleRepoCreated(host: Host, repo: Repo): void {
+  function handleRepositoryUpserted(host: Host, repo: Repo): void {
     const key = repoKey(host.id, repo.id)
     setReposByHost((current) => {
       const existing = current[host.id]
@@ -491,7 +510,11 @@ export function HostTree({
         .then((result) => setReposByHost((current) => ({ ...current, [host.id]: result.repositories })))
         .catch(() => undefined)
     }
-    setActionNotice('Repository added.')
+    setActionNotice(
+      repo.preparation?.state === 'preparing'
+        ? 'Repository added. Preparing the first commit…'
+        : 'Repository added.',
+    )
   }
 
   function handleWorktreeCreated(host: Host, repo: Repo, worktree: Worktree): void {
@@ -536,6 +559,39 @@ export function HostTree({
         .catch(() => undefined)
     }
     onSelect(selection)
+  }
+
+  function handleRepositoryRemoved(host: Host, repo: Repo): void {
+    const repoKeyValue = repoKey(host.id, repo.id)
+    setReposByHost((current) => {
+      const existing = current[host.id]
+      return existing === undefined
+        ? current
+        : { ...current, [host.id]: existing.filter((entry) => entry.id !== repo.id) }
+    })
+    setWorktreesByRepo((current) => {
+      const next = { ...current }
+      delete next[repoKeyValue]
+      return next
+    })
+    setTruncatedByRepo((current) => {
+      const next = { ...current }
+      delete next[repoKeyValue]
+      return next
+    })
+    const belongsToRepo = (key: string): boolean => {
+      const parsed = parseWorkbenchKey(key)
+      return parsed !== null && 'repoId' in parsed
+        && parsed.hostId === host.id && parsed.repoId === repo.id
+    }
+    setSessionsByWorktree((current) => Object.fromEntries(
+      Object.entries(current).filter(([key]) => !belongsToRepo(key)),
+    ))
+    setTruncatedByWorktree((current) => Object.fromEntries(
+      Object.entries(current).filter(([key]) => !belongsToRepo(key)),
+    ))
+    setActionNotice('Repository removed. Files on disk were kept.')
+    onRepositoryRemoved?.(host, repo)
   }
 
   function handleHostRenamed(host: Host): void {
@@ -636,6 +692,28 @@ export function HostTree({
       onSelect(null)
     }
   }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
+
+  useEffect(() => {
+    const preparing = hosts.filter((host) => (
+      (reposByHost[host.id] ?? []).some((repo) => repo.preparation?.state === 'preparing')
+    ))
+    if (preparing.length === 0) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      for (const host of preparing) {
+        void listRepos(host.id)
+          .then((result) => {
+            if (cancelled) return
+            setReposByHost((current) => ({ ...current, [host.id]: result.repositories }))
+          })
+          .catch(() => undefined)
+      }
+    }, 3000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [hosts, reposByHost])
 
   const treeData = buildWorkbenchTreeData(buildHostRows(data))
 
@@ -770,7 +848,11 @@ export function HostTree({
         isAdmin={isAdmin}
         callbacks={{
           onClose: () => setDialog(null),
-          onRepoCreated: handleRepoCreated,
+          onOpenFolder: (host, path) => setDialog({
+            kind: 'open-folder', host, ...(path !== undefined ? { initialPath: path } : {}),
+          }),
+          onRepositoryUpserted: handleRepositoryUpserted,
+          onRepositoryRemoved: handleRepositoryRemoved,
           onWorktreeCreated: handleWorktreeCreated,
           onSessionCreated: handleSessionCreated,
           onHostRenamed: handleHostRenamed,

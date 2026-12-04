@@ -17,6 +17,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/harness"
 	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
+	"github.com/icodehq/icode-workbench/server/internal/hostfs"
 	"github.com/icodehq/icode-workbench/server/internal/lockfile"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
@@ -44,6 +45,8 @@ type Agent struct {
 	identity  Identity
 	logger    *slog.Logger
 	backend   Backend
+	browser   *hostfs.Browser
+	ops       *operationRegistry
 	store     *hostdata.Store
 	workspace *workspace.Service
 	service   *session.Service
@@ -111,6 +114,8 @@ func New(opts Options) (*Agent, error) {
 	closeLock := func() { _ = lock.Close() }
 	agent := &Agent{
 		opts: opts, identity: identity, logger: opts.Logger, lock: lock,
+		browser:       hostfs.NewBrowser(),
+		ops:           newOperationRegistry(),
 		subscriptions: make(map[string]context.CancelFunc),
 		terminals:     make(map[string]*terminalBridge),
 	}
@@ -190,6 +195,13 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 			for _, warning := range warnings {
 				a.logger.Warn("workspace reconcile", "message", warning)
+			}
+			a.workspace.RepairRepoAuth(ctx)
+			resumed, err := a.workspace.ResumePreparations(ctx)
+			if err != nil {
+				a.logger.Warn("workspace preparation resume", "error", err)
+			} else if len(resumed) > 0 {
+				a.logger.Info("workspace preparation resumed", "repositories", len(resumed))
 			}
 		}
 		if err := a.service.Start(ctx); err != nil {
@@ -343,6 +355,7 @@ func (a *Agent) dropConn(conn *protocol.Conn) {
 		bridge.cancel()
 		_ = bridge.terminal.Close()
 	}
+	a.ops.cancelAll()
 }
 
 func (a *Agent) addSubscription(streamID string, cancel context.CancelFunc) {
@@ -390,6 +403,7 @@ func (a *Agent) cancelStream(streamID string) {
 		terminal.cancel()
 		_ = terminal.terminal.Close()
 	}
+	a.ops.cancelMonitor(streamID)
 }
 
 // Close stops the control connection, streams, and the session service.
@@ -414,6 +428,7 @@ func (a *Agent) Close() error {
 		bridge.cancel()
 		_ = bridge.terminal.Close()
 	}
+	a.ops.cancelAll()
 	if conn != nil {
 		conn.CloseNow()
 	}

@@ -69,7 +69,7 @@ export function Dialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"
+      className="dialog-backdrop fixed inset-0 z-[90] flex items-center justify-center p-4"
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -80,7 +80,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description !== undefined ? descriptionId : undefined}
-        className={`dialog-enter flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-line bg-panel shadow-panel outline-none ${className}`}
+        className={`dialog-enter dialog-panel flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-line bg-panel outline-none ${className}`}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()

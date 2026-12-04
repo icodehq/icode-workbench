@@ -58,6 +58,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Create and rename forms run in a shared dialog; Resume/Restart remount the
   terminal on the new incarnation. New Web UI primitives back the menus and
   forms: `Menu`, `Dialog`, `Select`, `Checkbox`, and `Field`.
+- Web repository onboarding now matches the desktop flow: **Open folder…**
+  browses host directories, inspects the folder (repository, unborn, non-git,
+  or a parent of repositories), and registers or initializes it. Non-git and
+  unborn folders are registered immediately and prepared by a durable
+  background first-commit job with a `Preparing` row, retry, and restart
+  resume. **Clone repository…** streams progress, supports cancellation and
+  safe cleanup, prompts for HTTPS credentials, offers repo-scoped credential
+  saving, and provides a repo-scoped SSH panel (generate key, copy public key,
+  test connection, verify host fingerprints). SSH keys, `known_hosts`, and
+  saved tokens live under the repository's `.git/icode/`, never in `~/.ssh` or
+  `~/.git-credentials`. A `Progress` primitive backs the new dialogs.
+  Repository rows also gained **Remove repository…**, which unregisters the
+  repository and its worktrees while leaving the checkout on disk; sessions
+  must be removed first.
 
 ## [0.46.0] - 2026-11-30
 

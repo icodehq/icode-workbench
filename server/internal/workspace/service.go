@@ -1,13 +1,16 @@
 package workspace
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/cloneauth"
 	"github.com/icodehq/icode-workbench/server/internal/execx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -19,6 +22,7 @@ type Options struct {
 	WorktreeRoot string
 	Store        *hostdata.Store
 	Engine       *gitx.Engine
+	Runner       execx.Runner
 	Now          func() time.Time
 	Warnf        func(format string, args ...any)
 }
@@ -28,7 +32,19 @@ type Service struct {
 	opts   Options
 	store  *hostdata.Store
 	git    *gitx.Engine
+	runner execx.Runner
 	events *eventHub
+
+	pendingMu sync.Mutex
+	pending   map[string]pendingCredential
+
+	prepCtx    context.Context
+	prepCancel context.CancelFunc
+	prepMu     sync.Mutex
+	prepWork   map[string]context.CancelFunc
+	prepSubs   map[string]map[uint64]chan PreparationProgress
+	prepLast   map[string]PreparationProgress
+	prepSeq    uint64
 }
 
 // New validates options and constructs the service.
@@ -54,25 +70,44 @@ func New(opts Options) (*Service, error) {
 	if opts.Warnf == nil {
 		opts.Warnf = func(string, ...any) {}
 	}
-	engine := opts.Engine
-	if engine == nil {
-		runner, err := execx.NewLocal(execx.Options{})
+	runner := opts.Runner
+	if runner == nil {
+		local, err := execx.NewLocal(execx.Options{})
 		if err != nil {
 			return nil, err
 		}
+		runner = local
+	}
+	engine := opts.Engine
+	if engine == nil {
+		var err error
 		engine, err = gitx.New(runner, gitx.Options{ProbeDir: dataDir})
 		if err != nil {
 			return nil, err
 		}
 	}
-	return &Service{opts: opts, store: opts.Store, git: engine, events: newEventHub()}, nil
+	cloneauth.Sweep(dataDir)
+	prepCtx, prepCancel := context.WithCancel(context.Background())
+	return &Service{
+		opts: opts, store: opts.Store, git: engine, runner: runner, events: newEventHub(),
+		pending: make(map[string]pendingCredential),
+		prepCtx: prepCtx, prepCancel: prepCancel,
+		prepWork: make(map[string]context.CancelFunc),
+		prepSubs: make(map[string]map[uint64]chan PreparationProgress),
+		prepLast: make(map[string]PreparationProgress),
+	}, nil
 }
 
 // Close releases service resources. The underlying hostdata.Store is owned by
 // the host and is not closed here.
 func (s *Service) Close() error {
-	if s != nil && s.events != nil {
-		s.events.close()
+	if s != nil {
+		if s.prepCancel != nil {
+			s.prepCancel()
+		}
+		if s.events != nil {
+			s.events.close()
+		}
 	}
 	return nil
 }

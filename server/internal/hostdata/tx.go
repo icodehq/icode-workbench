@@ -22,6 +22,9 @@ func (t *Tx) Worktrees() WorktreeStore { return WorktreeStore{q: t.tx} }
 // Sessions returns the session store backed by the transaction.
 func (t *Tx) Sessions() SessionStore { return SessionStore{q: t.tx} }
 
+// Preparations returns the repository preparation store backed by the transaction.
+func (t *Tx) Preparations() PreparationStore { return PreparationStore{q: t.tx} }
+
 // InsertRepoWithPrimary inserts a repository and its primary worktree in one
 // transaction. The caller usually wraps this in Store.WithTx.
 func (t *Tx) InsertRepoWithPrimary(ctx context.Context, repo Repository, primary Worktree) error {
@@ -35,6 +38,21 @@ func (t *Tx) InsertRepoWithPrimary(ctx context.Context, repo Repository, primary
 		return err
 	}
 	return t.Worktrees().Insert(ctx, primary)
+}
+
+// InsertPreparingRepo inserts a repository, its primary worktree, and its
+// preparation row in one transaction. The caller starts the worker afterwards.
+func (t *Tx) InsertPreparingRepo(
+	ctx context.Context,
+	repo Repository,
+	primary Worktree,
+	prep RepositoryPreparation,
+	now time.Time,
+) error {
+	if err := t.InsertRepoWithPrimary(ctx, repo, primary); err != nil {
+		return err
+	}
+	return t.Preparations().Insert(ctx, repo.ID, prep, now)
 }
 
 // CreateSessionIfWorktreeReady inserts a starting session only when its

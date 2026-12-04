@@ -351,8 +351,32 @@ func TestWorkspaceRoutes(t *testing.T) {
 					}, nil
 				case protocol.MethodRepoList:
 					return protocol.RepoListResult{Repositories: []protocol.RepoSnapshot{repo}}, nil
+				case protocol.MethodFSBrowse:
+					return protocol.FsBrowseResult{
+						Path: "/home", Parent: "/", Home: "/home",
+						Entries: []protocol.FsEntry{{Name: "repo", Path: "/home/repo", HasGit: true}},
+					}, nil
+				case protocol.MethodRepoInspect:
+					return protocol.RepoInspection{
+						Kind: "gitless", Path: "/home/project", CanInitialize: true,
+					}, nil
+				case protocol.MethodRepoCredentialPersist:
+					return protocol.RepoCredentialPersistResult{Status: "skipped"}, nil
+				case protocol.MethodSSHStatus:
+					return protocol.SSHStatus{
+						SSHAvailable: true, KeyExists: true,
+						Keys: []protocol.SSHKeyInfo{{Path: "/repo/.git/icode/ssh/id_ed25519"}},
+					}, nil
+				case protocol.MethodSSHGenerate:
+					return protocol.SSHGenerateResult{Status: "exists", KeyPath: "/key"}, nil
+				case protocol.MethodSSHTest:
+					return protocol.SSHTestResult{Status: "ok"}, nil
+				case protocol.MethodSSHTrust:
+					return protocol.SSHTrustResult{Status: "trusted"}, nil
 				case protocol.MethodRepoAdd:
 					return repo, nil
+				case protocol.MethodRepoRemove:
+					return protocol.RepoRemoveResult{RepoID: "repo_1"}, nil
 				case protocol.MethodWorktreeList:
 					return protocol.WorktreeListResult{Worktrees: []protocol.WorktreeSnapshot{worktree}}, nil
 				case protocol.MethodBranchList:
@@ -395,7 +419,13 @@ func TestWorkspaceRoutes(t *testing.T) {
 	}{
 		{http.MethodGet, "/v1/hosts/" + hostID + "/overview", nil, `"repo_1"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/repos", nil, `"repositories"`},
+		{http.MethodPost, "/v1/hosts/" + hostID + "/fs/browse", map[string]string{"path": "/home"}, `"hasGit":true`},
+		{http.MethodPost, "/v1/hosts/" + hostID + "/repos/inspect", map[string]string{"path": "/home/project"}, `"gitless"`},
+		{http.MethodPost, "/v1/hosts/" + hostID + "/repos/credentialPersist", map[string]string{"mode": "skip"}, `"skipped"`},
+		{http.MethodPost, "/v1/hosts/" + hostID + "/ssh/status", map[string]string{}, `"sshAvailable":true`},
+		{http.MethodPost, "/v1/hosts/" + hostID + "/ssh/test", map[string]string{"url": "git@example.com:x/y"}, `"ok"`},
 		{http.MethodPost, "/v1/hosts/" + hostID + "/repos", map[string]string{"path": "/repo"}, `"repo_1"`},
+		{http.MethodDelete, "/v1/hosts/" + hostID + "/repos/repo_1", nil, `"repo_1"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/repos/repo_1/worktrees", nil, `"wt_1"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/repos/repo_1/branches", nil, `"main"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/sessions?worktreeId=wt_1", nil, `"ses_1"`},

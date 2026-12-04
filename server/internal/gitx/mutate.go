@@ -437,9 +437,11 @@ func validateSingleFilePatch(patch, path string, budget int64) error {
 
 // CommitOptions controls a commit.
 type CommitOptions struct {
-	All     bool
-	SignOff bool
-	Sign    bool
+	All        bool
+	SignOff    bool
+	Sign       bool
+	AllowEmpty bool
+	NoVerify   bool
 }
 
 // CommitResult is the new commit.
@@ -471,7 +473,7 @@ func (w *Worktree) Commit(ctx context.Context, message string, opts CommitOption
 		return CommitResult{}, err
 	}
 	stagedCount := countNonEmptyLines(stagedOut)
-	if stagedCount == 0 && !opts.All {
+	if stagedCount == 0 && !opts.All && !opts.AllowEmpty {
 		return CommitResult{}, ErrNothingToCommit
 	}
 	if opts.All {
@@ -480,7 +482,7 @@ func (w *Worktree) Commit(ctx context.Context, message string, opts CommitOption
 		if allErr != nil {
 			return CommitResult{}, allErr
 		}
-		if stagedCount == 0 && countNonEmptyLines(allOut) == 0 {
+		if stagedCount == 0 && countNonEmptyLines(allOut) == 0 && !opts.AllowEmpty {
 			return CommitResult{}, ErrNothingToCommit
 		}
 	}
@@ -494,6 +496,12 @@ func (w *Worktree) Commit(ctx context.Context, message string, opts CommitOption
 	}
 	if opts.Sign {
 		args = append(args, "-S")
+	}
+	if opts.AllowEmpty {
+		args = append(args, "--allow-empty")
+	}
+	if opts.NoVerify {
+		args = append(args, "--no-verify")
 	}
 	args = append(args, "-m", message)
 	if _, err := w.engine.run(ctx, w.dir, w.engine.cmd(ClassMutate, "commit", args...)); err != nil {

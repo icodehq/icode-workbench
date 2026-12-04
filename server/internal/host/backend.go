@@ -36,8 +36,20 @@ type HarnessInfo struct {
 type Backend interface {
 	Repositories(ctx context.Context) ([]workspace.Repository, error)
 	Repository(ctx context.Context, id string) (workspace.Repository, error)
+	InspectPath(ctx context.Context, path string) (workspace.Inspection, error)
+	PrepareRepository(ctx context.Context, req workspace.PreparationRequest) (workspace.Repository, error)
+	RetryPreparation(ctx context.Context, repoID string, identity *workspace.IdentityInput) (workspace.Repository, error)
+	PreparationStatus(ctx context.Context, repoID string) (workspace.Repository, error)
+	SubscribePreparation(repoID string) (<-chan workspace.PreparationProgress, func(), error)
+	CloneRepository(ctx context.Context, req workspace.CloneRequest, progress func(workspace.CloneProgress)) (workspace.CloneResult, error)
+	PersistCredential(ctx context.Context, req workspace.PersistCredentialRequest) (string, error)
+	SSHStatus(ctx context.Context, repoID, attemptID string) (workspace.SSHStatus, error)
+	SSHGenerate(ctx context.Context, repoID, attemptID string, consent bool) (workspace.SSHGenerateResult, error)
+	SSHTest(ctx context.Context, repoID, attemptID, url string) (workspace.SSHTestResult, error)
+	SSHTrust(ctx context.Context, repoID, attemptID, host string, port int, fingerprints []string) (workspace.SSHTrustResult, error)
 	AddRepository(ctx context.Context, req workspace.AddRepositoryRequest) (workspace.Repository, error)
 	UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error)
+	RemoveRepository(ctx context.Context, id string) error
 	Branches(ctx context.Context, repoID string) ([]workspace.Branch, error)
 
 	Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error)
@@ -75,12 +87,60 @@ func (b serviceBackend) Repository(ctx context.Context, id string) (workspace.Re
 	return b.workspace.GetRepository(ctx, id)
 }
 
+func (b serviceBackend) InspectPath(ctx context.Context, path string) (workspace.Inspection, error) {
+	return b.workspace.InspectPath(ctx, path)
+}
+
+func (b serviceBackend) PrepareRepository(ctx context.Context, req workspace.PreparationRequest) (workspace.Repository, error) {
+	return b.workspace.PrepareRepository(ctx, req)
+}
+
+func (b serviceBackend) RetryPreparation(ctx context.Context, repoID string, identity *workspace.IdentityInput) (workspace.Repository, error) {
+	return b.workspace.RetryPreparation(ctx, repoID, identity)
+}
+
+func (b serviceBackend) PreparationStatus(ctx context.Context, repoID string) (workspace.Repository, error) {
+	return b.workspace.PreparationStatus(ctx, repoID)
+}
+
+func (b serviceBackend) SubscribePreparation(repoID string) (<-chan workspace.PreparationProgress, func(), error) {
+	return b.workspace.SubscribePreparation(repoID)
+}
+
+func (b serviceBackend) CloneRepository(ctx context.Context, req workspace.CloneRequest, progress func(workspace.CloneProgress)) (workspace.CloneResult, error) {
+	return b.workspace.CloneRepository(ctx, req, progress)
+}
+
+func (b serviceBackend) PersistCredential(ctx context.Context, req workspace.PersistCredentialRequest) (string, error) {
+	return b.workspace.PersistCredential(ctx, req)
+}
+
+func (b serviceBackend) SSHStatus(ctx context.Context, repoID, attemptID string) (workspace.SSHStatus, error) {
+	return b.workspace.SSHStatus(ctx, repoID, attemptID)
+}
+
+func (b serviceBackend) SSHGenerate(ctx context.Context, repoID, attemptID string, consent bool) (workspace.SSHGenerateResult, error) {
+	return b.workspace.SSHGenerate(ctx, repoID, attemptID, consent)
+}
+
+func (b serviceBackend) SSHTest(ctx context.Context, repoID, attemptID, url string) (workspace.SSHTestResult, error) {
+	return b.workspace.SSHTest(ctx, repoID, attemptID, url)
+}
+
+func (b serviceBackend) SSHTrust(ctx context.Context, repoID, attemptID, host string, port int, fingerprints []string) (workspace.SSHTrustResult, error) {
+	return b.workspace.SSHTrust(ctx, repoID, attemptID, host, port, fingerprints)
+}
+
 func (b serviceBackend) AddRepository(ctx context.Context, req workspace.AddRepositoryRequest) (workspace.Repository, error) {
 	return b.workspace.AddRepository(ctx, req)
 }
 
 func (b serviceBackend) UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error) {
 	return b.workspace.UpdateRepository(ctx, id, name)
+}
+
+func (b serviceBackend) RemoveRepository(ctx context.Context, id string) error {
+	return b.workspace.RemoveRepository(ctx, id)
 }
 
 func (b serviceBackend) Branches(ctx context.Context, repoID string) ([]workspace.Branch, error) {

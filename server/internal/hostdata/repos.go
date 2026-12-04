@@ -25,8 +25,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 // Get returns a repository by ID.
 func (s RepoStore) Get(ctx context.Context, id string) (Repository, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, path, path_key, name, default_branch, created_at, updated_at
-FROM repositories WHERE id = ?`, id)
+SELECT r.id, r.path, r.path_key, r.name, r.default_branch, r.created_at, r.updated_at,
+       p.state, p.phase, p.detail, p.error_code, p.error_message,
+       p.identity_name, p.identity_email, p.attempts
+FROM repositories r
+LEFT JOIN repo_preparations p ON p.repo_id = r.id
+WHERE r.id = ?`, id)
 	repo, err := scanRepository(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Repository{}, notFound("repository", id)
@@ -37,8 +41,12 @@ FROM repositories WHERE id = ?`, id)
 // GetByPathKey returns a repository by its normalized path key.
 func (s RepoStore) GetByPathKey(ctx context.Context, pathKey string) (Repository, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, path, path_key, name, default_branch, created_at, updated_at
-FROM repositories WHERE path_key = ?`, pathKey)
+SELECT r.id, r.path, r.path_key, r.name, r.default_branch, r.created_at, r.updated_at,
+       p.state, p.phase, p.detail, p.error_code, p.error_message,
+       p.identity_name, p.identity_email, p.attempts
+FROM repositories r
+LEFT JOIN repo_preparations p ON p.repo_id = r.id
+WHERE r.path_key = ?`, pathKey)
 	repo, err := scanRepository(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Repository{}, notFound("repository", pathKey)
@@ -49,8 +57,12 @@ FROM repositories WHERE path_key = ?`, pathKey)
 // List returns every repository ordered by creation time.
 func (s RepoStore) List(ctx context.Context) ([]Repository, error) {
 	rows, err := s.q.QueryContext(ctx, `
-SELECT id, path, path_key, name, default_branch, created_at, updated_at
-FROM repositories ORDER BY created_at, id`)
+SELECT r.id, r.path, r.path_key, r.name, r.default_branch, r.created_at, r.updated_at,
+       p.state, p.phase, p.detail, p.error_code, p.error_message,
+       p.identity_name, p.identity_email, p.attempts
+FROM repositories r
+LEFT JOIN repo_preparations p ON p.repo_id = r.id
+ORDER BY r.created_at, r.id`)
 	if err != nil {
 		return nil, mapSQLError(err)
 	}
@@ -64,6 +76,33 @@ FROM repositories ORDER BY created_at, id`)
 		out = append(out, repo)
 	}
 	return out, mapSQLError(rows.Err())
+}
+
+// Delete removes a repository row. Worktrees and sessions must be deleted
+// first; the foreign keys enforce that.
+func (s RepoStore) Delete(ctx context.Context, id string) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `DELETE FROM repositories WHERE id = ?`, id))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("repository", id)
+	}
+	return nil
+}
+
+// UpdateDefaultBranch sets the repository's observed default branch.
+func (s RepoStore) UpdateDefaultBranch(ctx context.Context, id, branch string, now time.Time) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE repositories SET default_branch = ?, updated_at = ? WHERE id = ?`,
+		branch, epochMillis(now), id))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("repository", id)
+	}
+	return nil
 }
 
 // UpdateName changes a repository's display name.
@@ -86,15 +125,37 @@ type rowScanner interface {
 
 func scanRepository(row rowScanner) (Repository, error) {
 	var (
-		repo      Repository
-		createdAt int64
-		updatedAt int64
+		repo       Repository
+		createdAt  int64
+		updatedAt  int64
+		state      sql.NullString
+		phase      sql.NullString
+		detail     sql.NullString
+		errorCode  sql.NullString
+		errorText  sql.NullString
+		firstName  sql.NullString
+		firstEmail sql.NullString
+		attempts   sql.NullInt64
 	)
 	if err := row.Scan(&repo.ID, &repo.Path, &repo.PathKey, &repo.Name,
-		&repo.DefaultBranch, &createdAt, &updatedAt); err != nil {
+		&repo.DefaultBranch, &createdAt, &updatedAt,
+		&state, &phase, &detail, &errorCode, &errorText,
+		&firstName, &firstEmail, &attempts); err != nil {
 		return Repository{}, err
 	}
 	repo.CreatedAt = timeFromMillis(createdAt)
 	repo.UpdatedAt = timeFromMillis(updatedAt)
+	if state.Valid {
+		repo.Preparation = &RepositoryPreparation{
+			State:         PreparationState(state.String),
+			Phase:         phase.String,
+			Detail:        detail.String,
+			ErrorCode:     errorCode.String,
+			ErrorMessage:  errorText.String,
+			IdentityName:  firstName.String,
+			IdentityEmail: firstEmail.String,
+			Attempts:      int(attempts.Int64),
+		}
+	}
 	return repo, nil
 }

@@ -119,6 +119,22 @@ WHERE id = ? AND state IN (%s)`, placeholders), args...))
 	return ok, err
 }
 
+// UpdateReady marks a worktree ready with its observed branch and base commit.
+func (s WorktreeStore) UpdateReady(ctx context.Context, id, branch, baseRef, baseOID string, now time.Time) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE worktrees
+SET branch = ?, base_ref = ?, base_oid = ?, state = 'ready', state_detail = '', updated_at = ?
+WHERE id = ?`,
+		branch, baseRef, baseOID, epochMillis(now), id))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("worktree", id)
+	}
+	return nil
+}
+
 // UpdateBranch refreshes a worktree's observed branch.
 func (s WorktreeStore) UpdateBranch(ctx context.Context, id, branch string, now time.Time) error {
 	ok, err := rowsAffected(s.q.ExecContext(ctx, `

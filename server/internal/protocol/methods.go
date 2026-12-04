@@ -29,10 +29,22 @@ const (
 
 // API -> host repository/workspace methods.
 const (
+	MethodFSBrowse               = "fs.browse"
 	MethodRepoList               = "repo.list"
 	MethodRepoGet                = "repo.get"
+	MethodRepoInspect            = "repo.inspect"
+	MethodRepoInit               = "repo.init"
+	MethodRepoClone              = "repo.clone"
+	MethodRepoPreparationRetry   = "repo.preparationRetry"
+	MethodRepoOperationStatus    = "repo.operationStatus"
+	MethodRepoCredentialPersist  = "repo.credentialPersist"
+	MethodSSHStatus              = "ssh.status"
+	MethodSSHGenerate            = "ssh.generate"
+	MethodSSHTest                = "ssh.test"
+	MethodSSHTrust               = "ssh.trust"
 	MethodRepoAdd                = "repo.add"
 	MethodRepoUpdate             = "repo.update"
+	MethodRepoRemove             = "repo.remove"
 	MethodWorktreeList           = "worktree.list"
 	MethodWorktreeGet            = "worktree.get"
 	MethodWorktreeAdd            = "worktree.add"

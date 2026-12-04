@@ -96,11 +96,12 @@ function keys(selection: Parameters<typeof menuItemsForSelection>[0], extra: Par
 
 describe('node menu items', () => {
   it('offers host refresh and copy to everyone', () => {
-    expect(keys(hostSelection)).toEqual(['refresh', 'copy-id', 'add-repo'])
+    expect(keys(hostSelection)).toEqual(['refresh', 'copy-id', 'open-folder', 'clone-repository'])
     expect(keys(hostSelection, { isAdmin: true })).toEqual([
       'refresh',
       'copy-id',
-      'add-repo',
+      'open-folder',
+      'clone-repository',
       'rename-host',
       'revoke-host',
     ])
@@ -111,7 +112,8 @@ describe('node menu items', () => {
       kind: 'host',
       host: { ...onlineHost, online: false },
     }
-    expect(keys(offline, { isAdmin: true })).not.toContain('add-repo')
+    expect(keys(offline, { isAdmin: true })).not.toContain('open-folder')
+    expect(keys(offline, { isAdmin: true })).not.toContain('clone-repository')
     expect(keys(offline, { isAdmin: true })).toContain('revoke-host')
   })
 
@@ -122,13 +124,17 @@ describe('node menu items', () => {
   })
 
   it('offers new worktree only for an available repository', () => {
-    expect(keys(repoSelection)).toEqual(['refresh', 'copy-path', 'new-worktree', 'rename-repo'])
+    expect(keys(repoSelection)).toEqual([
+      'refresh', 'copy-path', 'new-worktree', 'rename-repo', 'remove-repository',
+    ])
     const unavailable: RepoSelection = {
       kind: 'repo',
       host: onlineHost,
       repo: { ...repo, available: false },
     }
-    expect(keys(unavailable)).toEqual(['refresh', 'copy-path', 'rename-repo'])
+    expect(keys(unavailable)).toEqual([
+      'refresh', 'copy-path', 'rename-repo', 'remove-repository',
+    ])
   })
 
   it('offers new session and worktree removal on a ready managed worktree', () => {
@@ -140,6 +146,49 @@ describe('node menu items', () => {
       'remove-worktree',
     ])
     expect(keys(worktreeSelection, { knownSessionCount: 2 })).not.toContain('remove-worktree')
+  })
+
+  it('offers retry after a failed preparation and hides creation meanwhile', () => {
+    const failed: RepoSelection = {
+      kind: 'repo',
+      host: onlineHost,
+      repo: {
+        ...repo,
+        preparation: {
+          state: 'failed',
+          phase: 'committing',
+          detail: '',
+          error: 'boom',
+          attempts: 1,
+        },
+      },
+    }
+    expect(keys(failed, { knownSessionCount: 0 })).toEqual([
+      'refresh',
+      'copy-path',
+      'rename-repo',
+      'retry-preparation',
+      'remove-repository',
+    ])
+
+    const preparing: RepoSelection = {
+      kind: 'repo',
+      host: onlineHost,
+      repo: {
+        ...repo,
+        preparation: {
+          state: 'preparing',
+          phase: 'staging',
+          detail: '',
+          attempts: 1,
+        },
+      },
+    }
+    expect(keys(preparing, { knownSessionCount: 0 })).toEqual([
+      'refresh',
+      'copy-path',
+      'rename-repo',
+    ])
   })
 
   it('hides worktree removal for primary and non-ready worktrees', () => {
