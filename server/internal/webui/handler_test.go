@@ -49,8 +49,10 @@ func TestPlaceholderHandler(t *testing.T) {
 
 func TestBundleHandler(t *testing.T) {
 	assets := fstest.MapFS{
-		"index.html":    {Data: []byte("<html>app</html>")},
-		"assets/app.js": {Data: []byte("console.log('app')")},
+		"index.html":           {Data: []byte("<html>app</html>")},
+		"assets/app.js":        {Data: []byte("console.log('app')")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"iCode"}`)},
+		"icons/icon-192.png":   {Data: []byte("png")},
 	}
 	handler := NewHandler(assets, true, nil)
 	server := httptest.NewServer(handler)
@@ -87,6 +89,26 @@ func TestBundleHandler(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("missing asset = %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(server.URL + "/manifest.webmanifest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := readBody(t, resp); resp.StatusCode != http.StatusOK || body != `{"name":"iCode"}` {
+		t.Fatalf("manifest = %d %s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "application/manifest+json" {
+		t.Fatalf("manifest content type = %q", got)
+	}
+
+	resp, err = http.Get(server.URL + "/icons/icon-192.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("icon = %d %v", resp.StatusCode, resp.Header)
 	}
 }
 

@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A phone shell for the Web workbench. It is selected once at boot by width
+  and pointer type (`?ui=mobile` / `?ui=desktop` force either), so keyboard and
+  rotation changes cannot swap the layout mid-task. The phone gets a
+  session-first home with attention and status filters, a full-screen terminal
+  with a thumb key bar and composer, a draggable worktree sheet for Files,
+  Changes, and History, read-only file and unified-diff review, and
+  history-backed back navigation. The Files tab switches between changed files
+  and a drill-down browser of the whole worktree, with git letters on files,
+  change dots on folders, a breadcrumb, and per-folder filtering. The Changes
+  sheet can stage, unstage, resolve, and commit (optionally all changes), and
+  the diff screen offers file- and hunk-level stage/unstage plus confirmed
+  discard. Dialogs present as bottom sheets that follow the visual viewport so
+  a focused field stays above the keyboard, and the worktree sheet hands the
+  finger's release velocity to a spring that can be grabbed again mid-settle.
+  The desktop shell is untouched, and the phone shell loads as a separate lazy
+  chunk.
+- The phone shell can start sessions. **New session** picks from a flat list of
+  ready worktrees across every online host (primary checkouts are marked),
+  then the agent, provider, title, and, where allowed, an unattended start;
+  the new session opens immediately. Session headers also expose a compact
+  action sheet for rename, stop, and remove with confirmation dialogs, and the
+  actions follow the desktop's lifecycle rules: stop while running, remove
+  once the process has ended.
+- The Web build now ships a PWA manifest, maskable icons, an Apple touch icon,
+  safe-area layout, and the correct `application/manifest+json` content type
+  for `.webmanifest`; phones also get an explicit **Use desktop site** link.
+- Web workspace tabs can be reordered by dragging or with `Alt+Left/Right`;
+  a live drop indicator shows the target slot. On narrow viewports the
+  Inspector drawer tracks a rightward swipe 1:1, settles back with a spring
+  when released early, and closes when the projected position passes the
+  threshold. Tabs and rows also gained clearer press and selection feedback.
 - Claude Code sessions always start with `--dangerously-skip-permissions`, on
   the desktop and the Go host, including create, restart, and resume. The
   per-session **Start without prompts** option remains for Codex, OpenCode, and

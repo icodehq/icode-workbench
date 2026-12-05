@@ -582,7 +582,7 @@ export function ChangesPanel({
             const conflictedEntry = entry.area === 'conflicted'
             const stagedEntry = entry.area === 'staged'
             return (
-              <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors hover:bg-panel-raised/60">
+              <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors hover:bg-panel-raised/60 active:bg-panel-raised/80">
                 <button
                   type="button"
                   data-scm-row={entry.path}
@@ -767,7 +767,7 @@ export function ChangesPanel({
           rows={3}
           spellCheck={false}
           aria-label={t('Commit message')}
-          className="w-full resize-none rounded border border-line bg-canvas px-2 py-1.5 text-[11px] leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60"
+          className="w-full resize-none rounded-md border border-line bg-canvas px-2.5 py-2 text-[12px] leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60"
         />
         <div className="mt-1.5 flex items-center gap-1">
           <button
@@ -775,7 +775,7 @@ export function ChangesPanel({
             aria-pressed={amend}
             disabled={busy !== null}
             onClick={() => void toggleAmend()}
-            className={`rounded px-1.5 py-0.5 text-[10px] transition-colors disabled:opacity-40 ${
+            className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors disabled:opacity-40 ${
               amend ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
             }`}
           >
@@ -793,6 +793,7 @@ export function ChangesPanel({
           ) : null}
           <span className="min-w-0 flex-1" />
           <Button
+            type="primary"
             size="small"
             loading={busy === 'commit'}
             disabled={!canCommit || busy !== null}

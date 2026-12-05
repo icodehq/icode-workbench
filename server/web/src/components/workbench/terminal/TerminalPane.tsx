@@ -16,6 +16,16 @@ interface TerminalPaneProps {
   title: string
   visible: boolean
   onSessionState?: (state: SessionState) => void
+  /**
+   * Lets a mobile composer/key bar send bytes without going through xterm's
+   * focus (and the soft keyboard it would open). The callback receives null
+   * when the terminal detaches.
+   */
+  onInputReady?: (send: ((data: string) => boolean) | null) => void
+  /** 'none' | 'requesting' | 'held' | 'denied' as the input lease changes. */
+  onInputStateChange?: (input: TerminalStatus['input']) => void
+  /** Desktop keeps xterm focused on attach; phones should wait for a tap. */
+  autoFocus?: boolean
 }
 
 type NoticeTone = 'muted' | 'warning' | 'danger'
@@ -113,18 +123,27 @@ export function TerminalPane({
   title,
   visible,
   onSessionState,
+  onInputReady,
+  onInputStateChange,
+  autoFocus = true,
 }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const fitRef = useRef<(() => void) | null>(null)
   const controllerRef = useRef<TerminalController | null>(null)
   const visibleRef = useRef(visible)
   const onSessionStateRef = useRef(onSessionState)
+  const onInputReadyRef = useRef(onInputReady)
+  const onInputStateChangeRef = useRef(onInputStateChange)
+  const autoFocusRef = useRef(autoFocus)
   const [status, setStatus] = useState<TerminalStatus | null>(null)
   const [narrow, setNarrow] = useState(false)
 
   useEffect(() => {
     onSessionStateRef.current = onSessionState
-  }, [onSessionState])
+    onInputReadyRef.current = onInputReady
+    onInputStateChangeRef.current = onInputStateChange
+    autoFocusRef.current = autoFocus
+  }, [autoFocus, onInputReady, onInputStateChange, onSessionState])
 
   useEffect(() => {
     visibleRef.current = visible
@@ -279,11 +298,12 @@ export function TerminalPane({
         term.options.disableStdin = !held
         term.options.cursorBlink = held
         if (gained && visibleRef.current) {
-          term.focus()
+          if (autoFocusRef.current) term.focus()
           scheduleFit()
         }
         if (lost) term.blur()
         setStatus(next)
+        onInputStateChangeRef.current?.(next.input)
         if (next.cols !== null && next.rows !== null && next.cols > 0 && next.rows > 0) {
           if (!attachedDims) {
             attachedDims = { cols: next.cols, rows: next.rows }
@@ -316,6 +336,7 @@ export function TerminalPane({
     })
     controllerRef.current = controller
     term.onData((data) => controller?.sendInput(data))
+    onInputReadyRef.current?.((data) => controller?.sendInput(data) ?? false)
 
     controller.start()
     scheduleFit()
@@ -325,6 +346,7 @@ export function TerminalPane({
       if (frame !== null) cancelAnimationFrame(frame)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
       controllerRef.current = null
+      onInputReadyRef.current?.(null)
       controller?.releaseControl()
       controller?.dispose()
       observer?.disconnect()

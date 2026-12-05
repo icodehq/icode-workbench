@@ -1,7 +1,7 @@
 import { act, createElement, useState, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionState } from '../../types/session'
 import { WorkspaceTabs } from './WorkspaceTabs'
 import type { WorkspaceTab } from './workspace-tabs'
@@ -174,6 +174,30 @@ describe('WorkspaceTabs interaction', () => {
 
     await press(tabElements()[2] ?? null, 'Home')
     expect(active()).toBe(tabs[0]?.key)
+  })
+
+  it('reorders with Alt+Arrow while keeping arrow activation intact', async () => {
+    const onReorder = vi.fn()
+    await act(async () => {
+      root.render(createElement(WorkspaceTabs, {
+        tabs,
+        activeKey: tabs[0]?.key ?? null,
+        onActivate: () => {},
+        onReorder,
+        onClose: () => {},
+      }))
+    })
+    const first = tabElements()[0]
+    expect(first).toBeDefined()
+    await act(async () => {
+      first?.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ArrowRight',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    expect(onReorder).toHaveBeenCalledWith(tabs[0]?.key, 1)
   })
 
   it('closes with Delete and activates the right neighbour', async () => {

@@ -338,7 +338,7 @@ export function FileEditorPane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line/70 px-3">
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted" title={path}>
           {path}
         </span>

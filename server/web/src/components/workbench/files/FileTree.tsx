@@ -1048,8 +1048,8 @@ export function FileTree({
                   title={entry.path}
                   className={`flex h-7 cursor-default items-center gap-1 rounded px-1.5 text-[11.5px] outline-none transition-colors ${
                     selected
-                      ? 'bg-accent/15 text-ink shadow-[inset_2px_0_0_var(--color-accent)]'
-                      : 'text-muted hover:bg-panel-raised/70'
+                      ? 'bg-accent/15 text-ink shadow-[inset_2px_0_0_var(--color-accent)] active:bg-accent/20'
+                      : 'text-muted hover:bg-panel-raised/70 active:bg-panel-raised'
                   } ${focused ? 'ring-1 ring-inset ring-accent/50' : ''} ${
                     isDropTarget ? 'ring-1 ring-inset ring-accent' : ''
                   }`}

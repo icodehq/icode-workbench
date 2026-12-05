@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 export interface DialogProps {
@@ -41,6 +41,30 @@ export function Dialog({
   const descriptionId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef<HTMLElement | null>(null)
+  const [viewport, setViewport] = useState<{ top: number; height: number } | null>(null)
+
+  // On phones the keyboard shrinks the visual viewport without shrinking the
+  // layout viewport. Keep the sheet bound to what is actually visible so a
+  // focused field is never hidden behind the keyboard.
+  useEffect(() => {
+    if (!open) {
+      setViewport(null)
+      return
+    }
+    if (document.documentElement.dataset.shell !== 'mobile') return
+    const vv = window.visualViewport
+    if (vv === null) return
+    const sync = (): void => {
+      setViewport({ top: vv.offsetTop, height: vv.height })
+    }
+    sync()
+    vv.addEventListener('resize', sync)
+    vv.addEventListener('scroll', sync)
+    return () => {
+      vv.removeEventListener('resize', sync)
+      vv.removeEventListener('scroll', sync)
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -70,6 +94,7 @@ export function Dialog({
   return createPortal(
     <div
       className="dialog-backdrop fixed inset-0 z-[90] flex items-center justify-center p-4"
+      style={viewport !== null ? { top: viewport.top, height: viewport.height } : undefined}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}

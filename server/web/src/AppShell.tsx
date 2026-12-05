@@ -455,9 +455,9 @@ export function AppShell() {
   }
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-canvas text-ink md:h-screen md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1 md:overflow-hidden">
+    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-canvas text-ink md:h-screen md:grid-cols-[clamp(300px,18vw,360px)_minmax(0,1fr)] md:grid-rows-1 md:overflow-hidden">
       <aside className="workbench-sidebar flex max-h-[50dvh] flex-col border-b border-line bg-panel md:h-screen md:max-h-none md:border-b-0 md:border-r">
-        <div className="border-b border-line px-4 py-4">
+        <div className="flex h-11 shrink-0 items-center border-b border-line px-4">
           <Brand />
         </div>
 
@@ -536,6 +536,7 @@ export function AppShell() {
             state={workspace.state}
             visible={!settingsOpen}
             onActivateTab={activateTab}
+            onReorderTab={workspace.reorderTab}
             onCloseTab={closeTab}
             onTabState={workspace.setTabState}
             onPinTab={workspace.pinTab}

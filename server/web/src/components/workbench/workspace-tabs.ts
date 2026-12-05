@@ -536,6 +536,34 @@ export function activateWorktreeIdentity(
   }
 }
 
+/**
+ * Move a tab to a new index without changing which tab is active. The tree
+ * selection is independent of tab order, so this only touches the tab list.
+ */
+export function reorderTab(
+  state: WorkspaceTabsState,
+  worktreeKeyValue: string,
+  tabKey: string,
+  toIndex: number,
+): WorkspaceTabsState {
+  const worktree = state.worktrees[worktreeKeyValue]
+  const fromIndex = worktree?.tabs.findIndex((tab) => tab.key === tabKey) ?? -1
+  if (!worktree || fromIndex < 0) return state
+  const targetIndex = Math.max(0, Math.min(Math.round(toIndex), worktree.tabs.length - 1))
+  if (targetIndex === fromIndex) return state
+  const tabs = [...worktree.tabs]
+  const [moved] = tabs.splice(fromIndex, 1)
+  if (!moved) return state
+  tabs.splice(targetIndex, 0, moved)
+  return {
+    ...state,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: { ...worktree, tabs },
+    },
+  }
+}
+
 export function activateTab(
   state: WorkspaceTabsState,
   worktreeKeyValue: string,

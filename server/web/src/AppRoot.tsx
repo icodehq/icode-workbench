@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react'
 import { useAuth } from './state/AuthProvider'
 import { Alert } from './components/ui'
 import { Button } from './components/ui'
@@ -5,8 +6,22 @@ import { AppShell } from './AppShell'
 import { ForcePasswordPage } from './pages/ForcePasswordPage'
 import { LoginPage } from './pages/LoginPage'
 import { SetupPage } from './pages/SetupPage'
+import type { Shell } from './shell'
 
-export function App() {
+const MobileWorkbench = lazy(() =>
+  import('./mobile/MobileWorkbench').then((module) => ({
+    default: module.MobileWorkbench,
+  })))
+
+function MobileFallback() {
+  return (
+    <main className="flex h-dvh items-center justify-center bg-canvas">
+      <p className="text-sm text-muted">Loading…</p>
+    </main>
+  )
+}
+
+export function App({ shell }: { shell: Shell }) {
   const { state, bootError, refresh } = useAuth()
 
   if (state.phase === 'booting') {
@@ -34,6 +49,13 @@ export function App() {
   }
   if (state.phase === 'mustChange') {
     return <ForcePasswordPage />
+  }
+  if (shell === 'mobile') {
+    return (
+      <Suspense fallback={<MobileFallback />}>
+        <MobileWorkbench />
+      </Suspense>
+    )
   }
   return <AppShell />
 }

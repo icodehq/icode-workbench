@@ -23,6 +23,7 @@ import {
   pinFileTab,
   relaunchSessionTab,
   renameFilePaths as renameFilePathsInState,
+  reorderTab as reorderTabInState,
   restoreFileTabs as restoreFileTabsInState,
   setTabState as setTabStateInState,
   syncTabFromSession,
@@ -56,6 +57,8 @@ export interface WorkspaceTabsController {
     paths: string[],
   ) => { activeClosed: boolean; nextSelectionKey: string | null }
   activateTab: (worktreeKey: string, tabKey: string) => string | null
+  /** Move a tab within its worktree's tab strip. */
+  reorderTab: (worktreeKey: string, tabKey: string, toIndex: number) => void
   closeTab: (
     worktreeKey: string,
     tabKey: string,
@@ -146,6 +149,14 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     setState(result.state)
     return result.selectedKey
   }, [state])
+
+  const reorderTab = useCallback((
+    worktreeKey: string,
+    tabKey: string,
+    toIndex: number,
+  ): void => {
+    setState((current) => reorderTabInState(current, worktreeKey, tabKey, toIndex))
+  }, [])
 
   const closeTab = useCallback((
     worktreeKey: string,
@@ -242,6 +253,7 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     renameFile,
     closeFilesUnder,
     activateTab,
+    reorderTab,
     closeTab,
     setTabState,
     syncSession,

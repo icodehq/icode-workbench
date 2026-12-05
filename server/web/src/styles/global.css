@@ -50,6 +50,35 @@
   font-optical-sizing: auto;
 }
 
+/* The mobile shell is a touch surface; suppress the grey tap flash and keep
+   the shell's own pressed states as the only feedback. */
+[data-shell="mobile"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A pushed mobile screen enters from the edge it will leave toward. */
+@keyframes mobile-push-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mobile-push-enter {
+  animation: mobile-push-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-push-enter {
+    animation: none;
+  }
+}
+
+
 * {
   box-sizing: border-box;
 }
@@ -202,6 +231,14 @@ button:disabled {
   min-width: 100%;
 }
 
+/* Selection uses the same accent tint as the file tree, so every tree in the
+   workbench reads as one system. The inset bar keeps the row anchored without
+   a layout shift. */
+.tree-row[data-selected="true"] {
+  background: color-mix(in srgb, var(--color-accent) 13%, transparent);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
 .tree-row-menu {
   visibility: hidden;
 }
@@ -274,6 +311,66 @@ button:disabled {
     animation: none;
     transform: none;
     width: 33.333%;
+  }
+}
+
+/* ------------------------------------------------------ phone presentation */
+
+/* A phone dialog is a sheet, not a floating desktop box: it rises from the
+   bottom edge it will dismiss toward, spans the width, and leaves the home
+   indicator room below its footer. */
+@keyframes mobile-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes mobile-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mobile-sheet-enter {
+  animation: mobile-sheet-up 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-shell="mobile"] .dialog-backdrop {
+  align-items: flex-end;
+  justify-content: stretch;
+  padding: 0;
+}
+
+[data-shell="mobile"] .dialog-panel {
+  width: 100%;
+  max-width: none;
+  max-height: min(92dvh, 100%);
+  border-radius: 16px 16px 0 0;
+  border-bottom-width: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+[data-shell="mobile"] .dialog-panel.dialog-enter {
+  animation: mobile-dialog-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-sheet-enter,
+  [data-shell="mobile"] .dialog-panel.dialog-enter {
+    animation: none;
+  }
+  .mobile-sheet-panel {
+    transition: none !important;
   }
 }
 
@@ -360,6 +457,11 @@ button:disabled {
   }
   .inspector-drawer[data-state="closing"] {
     animation: inspector-drawer-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  /* A tracked swipe owns the transform; replaying the CSS keyframes would
+     snap the drawer back to the edge before the release animation. */
+  .inspector-drawer[data-swipe] {
+    animation: none !important;
   }
 }
 

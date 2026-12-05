@@ -25,6 +25,7 @@ import {
   openSessionTab,
   relaunchSessionTab,
   renameFilePaths,
+  reorderTab,
   setTabState,
   syncTabFromSession,
   type SessionSelection,
@@ -190,6 +191,36 @@ describe('workspace tabs model', () => {
     expect(sessionTab(result.state)?.sessionId).toBe('ses_a')
 
     expect(activateTab(state, worktreeKeyValue, 'session:nope')).toBeNull()
+  })
+
+  it('reorders tabs without changing the active tab', () => {
+    let state = open(createWorkspaceTabsState(), session('ses_a'))
+    state = open(state, session('ses_b'))
+    state = open(state, session('ses_c'))
+    const worktreeKeyValue = state.activeWorktreeKey
+    if (!worktreeKeyValue) throw new Error('missing worktree')
+    const aKey = `session:hst_1:repo_1:wt_main:ses_a`
+    const cKey = `session:hst_1:repo_1:wt_main:ses_c`
+
+    const reordered = reorderTab(state, worktreeKeyValue, aKey, 2)
+    const worktree = reordered.worktrees[worktreeKeyValue]
+    expect(worktree?.tabs.map((tab) => tab.kind === 'session' ? tab.sessionId : tab.key))
+      .toEqual(['ses_b', 'ses_c', 'ses_a'])
+    expect(worktree?.activeTabKey).toBe(cKey)
+  })
+
+  it('clamps a reorder target and ignores unknown tabs', () => {
+    let state = open(createWorkspaceTabsState(), session('ses_a'))
+    state = open(state, session('ses_b'))
+    const worktreeKeyValue = state.activeWorktreeKey
+    if (!worktreeKeyValue) throw new Error('missing worktree')
+    const aKey = `session:hst_1:repo_1:wt_main:ses_a`
+
+    const clamped = reorderTab(state, worktreeKeyValue, aKey, 99)
+    expect(clamped.worktrees[worktreeKeyValue]?.tabs.map((tab) =>
+      tab.kind === 'session' ? tab.sessionId : tab.key))
+      .toEqual(['ses_b', 'ses_a'])
+    expect(reorderTab(state, worktreeKeyValue, 'session:nope', 0)).toBe(state)
   })
 
   it('keeps the active tab when closing an inactive tab', () => {

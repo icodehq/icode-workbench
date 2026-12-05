@@ -69,8 +69,18 @@ func serveHTML(w http.ResponseWriter, r *http.Request, data []byte, cache bool) 
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(data))
 }
 
+// Browsers reject a manifest served as application/octet-stream, and the OS
+// MIME tables do not consistently know .webmanifest.
+var extraContentTypes = map[string]string{
+	".webmanifest": "application/manifest+json",
+}
+
 func serveAsset(w http.ResponseWriter, r *http.Request, name string, data []byte) {
-	contentType := mime.TypeByExtension(path.Ext(name))
+	ext := strings.ToLower(path.Ext(name))
+	contentType, known := extraContentTypes[ext]
+	if !known {
+		contentType = mime.TypeByExtension(ext)
+	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Provider } from '../../types/provider'
 import { Badge } from '../ui'
 import { CloseIcon, CopyIcon, FilesIcon, SessionIcon } from './icons'
@@ -63,6 +63,32 @@ const HARNESS_LABELS: Record<string, string> = {
 const INSPECTOR_MIN_WIDTH = 300
 const INSPECTOR_MAX_WIDTH = 460
 const INSPECTOR_WIDTH_KEY = 'icode.web.inspectorWidth'
+const DRAWER_MEDIA = '(max-width: 1279.98px)'
+
+type SwipePhase = 'dragging' | 'settling' | 'closing' | 'idle'
+
+interface SwipeState {
+  phase: SwipePhase
+  offset: number
+}
+
+interface SwipeSession {
+  startX: number
+  startY: number
+  lastX: number
+  lastAt: number
+  velocity: number
+  offset: number
+  pointerId: number
+  dragging: boolean
+}
+
+function defaultInspectorWidth(): number {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return INSPECTOR_MIN_WIDTH
+  }
+  return window.matchMedia('(min-width: 1920px)').matches ? 340 : INSPECTOR_MIN_WIDTH
+}
 
 function readInspectorWidth(): number {
   try {
@@ -73,7 +99,7 @@ function readInspectorWidth(): number {
   } catch {
     // Per-browser layout preference only.
   }
-  return INSPECTOR_MIN_WIDTH
+  return defaultInspectorWidth()
 }
 
 function harnessLabel(id: string): string {
@@ -305,6 +331,108 @@ export function InspectorPane({
   const filesIdentity = identity ?? activeFileIdentity
   const [width, setWidth] = useState(readInspectorWidth)
   const drag = useRef<{ startX: number; startWidth: number } | null>(null)
+  const asideRef = useRef<HTMLElement>(null)
+  const swipeSession = useRef<SwipeSession | null>(null)
+  const [swipe, setSwipe] = useState<SwipeState | null>(null)
+
+  function drawerWidth(): number {
+    return asideRef.current?.getBoundingClientRect().width ?? Math.min(320, window.innerWidth * 0.85)
+  }
+
+  function drawerSwipeEnabled(): boolean {
+    return typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia(DRAWER_MEDIA).matches
+  }
+
+  function startDrawerSwipe(event: React.PointerEvent<HTMLDivElement>): void {
+    if (!drawerSwipeEnabled() || event.button !== 0) return
+    if ((event.target as HTMLElement).closest('button')) return
+    swipeSession.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastAt: typeof performance === 'undefined' ? 0 : performance.now(),
+      velocity: 0,
+      offset: 0,
+      pointerId: event.pointerId,
+      dragging: false,
+    }
+  }
+
+  function moveDrawerSwipe(event: React.PointerEvent<HTMLDivElement>): void {
+    const session = swipeSession.current
+    if (!session || session.pointerId !== event.pointerId) return
+    const dx = event.clientX - session.startX
+    const dy = event.clientY - session.startY
+    if (!session.dragging) {
+      if (dx < 0 && Math.abs(dx) > 6) {
+        swipeSession.current = null
+        return
+      }
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        swipeSession.current = null
+        return
+      }
+      if (dx < 8) return
+      session.dragging = true
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // Pointer capture is best-effort.
+      }
+    }
+    event.preventDefault()
+    const now = typeof performance === 'undefined' ? session.lastAt + 1 : performance.now()
+    const elapsed = Math.max(1, now - session.lastAt)
+    session.velocity = (event.clientX - session.lastX) / elapsed
+    session.lastX = event.clientX
+    session.lastAt = now
+    session.offset = Math.max(0, Math.min(dx, drawerWidth()))
+    setSwipe({ phase: 'dragging', offset: session.offset })
+  }
+
+  function finishDrawerSwipe(event: React.PointerEvent<HTMLDivElement>): void {
+    const session = swipeSession.current
+    if (!session) return
+    if (session.dragging) {
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+      } catch {
+        // The pointer may already be gone.
+      }
+      const idleFor = typeof performance === 'undefined'
+        ? Infinity
+        : performance.now() - session.lastAt
+      const velocity = idleFor > 80 ? 0 : Math.max(0, session.velocity)
+      const projected = session.offset + velocity * 220
+      if (projected > drawerWidth() * 0.42) {
+        const width = drawerWidth()
+        setSwipe({ phase: 'closing', offset: width })
+        onClose()
+      } else {
+        setSwipe({ phase: 'settling', offset: 0 })
+      }
+    }
+    swipeSession.current = null
+  }
+
+  function cancelDrawerSwipe(): void {
+    if (swipeSession.current?.dragging === true) {
+      setSwipe({ phase: 'settling', offset: 0 })
+    }
+    swipeSession.current = null
+  }
+
+  useEffect(() => {
+    if (drawerState !== 'closing') return
+    setSwipe((current) => {
+      if (current === null || current.phase === 'closing') return current
+      return { phase: 'closing', offset: asideRef.current?.getBoundingClientRect().width ?? drawerWidth() }
+    })
+  }, [drawerState])
 
   function clampWidth(next: number): number {
     return Math.min(INSPECTOR_MAX_WIDTH, Math.max(INSPECTOR_MIN_WIDTH, Math.round(next)))
@@ -322,9 +450,37 @@ export function InspectorPane({
 
   return (
     <aside
+      ref={asideRef}
       aria-label={t('Inspector')}
       data-state={drawerState}
-      style={{ '--inspector-width': `${String(width)}px` } as CSSProperties}
+      data-swipe={swipe === null ? undefined : swipe.phase}
+      style={{
+        '--inspector-width': `${String(width)}px`,
+        ...(swipe === null
+          ? {}
+          : {
+              transform: `translateX(${String(swipe.offset)}px)`,
+              willChange: swipe.phase === 'dragging' || swipe.phase === 'closing'
+                ? 'transform'
+                : undefined,
+              transition: swipe.phase === 'dragging'
+                ? 'none'
+                : swipe.phase === 'settling'
+                  ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  : swipe.phase === 'closing'
+                    ? 'transform 180ms cubic-bezier(0.32, 0.72, 0, 1)'
+                    : undefined,
+            }),
+      } as CSSProperties}
+      onTransitionEnd={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          event.propertyName === 'transform' &&
+          swipe?.phase === 'settling'
+        ) {
+          setSwipe({ phase: 'idle', offset: 0 })
+        }
+      }}
       className="inspector-drawer fixed inset-y-0 right-0 z-40 flex w-[320px] max-w-[85vw] flex-col border-l border-line bg-panel shadow-panel xl:static xl:z-auto xl:w-[var(--inspector-width)] xl:max-w-none xl:shadow-none"
     >
       <div
@@ -375,7 +531,14 @@ export function InspectorPane({
           className="h-8 w-0.5 rounded-full bg-line transition-colors group-hover:bg-accent/70 group-focus-visible:bg-accent"
         />
       </div>
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-line pl-4 pr-2">
+      <div
+        className="flex h-11 shrink-0 select-none items-center justify-between border-b border-line pl-4 pr-2"
+        style={{ touchAction: 'pan-y' }}
+        onPointerDown={startDrawerSwipe}
+        onPointerMove={moveDrawerSwipe}
+        onPointerUp={finishDrawerSwipe}
+        onPointerCancel={cancelDrawerSwipe}
+      >
         <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
           {t('Inspector')}
         </span>
@@ -412,9 +575,9 @@ export function InspectorPane({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onModeChange(entry)}
-                className={`inspector-segment flex-1 rounded-[4px] px-1.5 py-1 text-[10.5px] font-medium transition-[background-color,color,transform,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.97] active:duration-75 motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                className={`inspector-segment flex-1 rounded-[5px] px-1.5 py-1.5 text-[11px] font-medium transition-[background-color,color,transform,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.97] active:duration-75 motion-reduce:transition-none motion-reduce:active:scale-100 ${
                   active
-                    ? 'bg-panel-raised text-ink'
+                    ? 'bg-panel-raised text-ink ring-1 ring-inset ring-line/60'
                     : 'text-muted hover:text-ink'
                 }`}
               >

@@ -22,6 +22,7 @@ export interface WorkspaceSurfaceProps {
   state: WorkspaceTabsState
   visible: boolean
   onActivateTab: (worktreeKey: string, tabKey: string) => void
+  onReorderTab?: (worktreeKey: string, tabKey: string, toIndex: number) => void
   onCloseTab: (worktreeKey: string, tabKey: string) => void
   onTabState: (worktreeKey: string, tabKey: string, state: SessionState) => void
   onBrowseFiles?: (identity: WorktreeTabIdentity) => void
@@ -58,6 +59,7 @@ export function WorkspaceSurface({
   state,
   visible,
   onActivateTab,
+  onReorderTab,
   onCloseTab,
   onTabState,
   onBrowseFiles,
@@ -109,6 +111,7 @@ export function WorkspaceSurface({
           activeKey={worktree.activeTabKey}
           dirtyKeys={dirtyKeys}
           onActivate={(tabKey) => onActivateTab(worktree.key, tabKey)}
+          onReorder={(tabKey, toIndex) => onReorderTab?.(worktree.key, tabKey, toIndex)}
           onClose={(tabKey) => onCloseTab(worktree.key, tabKey)}
           onPin={(tabKey) => onPinTab?.(worktree.key, tabKey)}
           onSaveAll={() => void saveAll()}

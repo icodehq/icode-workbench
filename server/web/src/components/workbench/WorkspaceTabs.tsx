@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge } from '../ui'
 import { CloseIcon, FileIcon } from './icons'
 import { sessionStateLabel, sessionStateTone } from './tree-model'
@@ -10,9 +10,28 @@ export interface WorkspaceTabsProps {
   activeKey: string | null
   dirtyKeys?: ReadonlySet<string>
   onActivate: (key: string) => void
+  onReorder?: (key: string, toIndex: number) => void
   onClose: (key: string) => void
   onPin?: (key: string) => void
   onSaveAll?: () => void
+}
+
+interface TabDragState {
+  key: string
+  fromIndex: number
+  targetIndex: number
+  dx: number
+  indicatorLeft: number | null
+}
+
+interface TabDragSession {
+  key: string
+  fromIndex: number
+  targetIndex: number
+  startX: number
+  startY: number
+  pointerId: number
+  dragging: boolean
 }
 
 export function workspaceTabDomId(tabKey: string): string {
@@ -28,6 +47,7 @@ export function WorkspaceTabs({
   activeKey,
   dirtyKeys,
   onActivate,
+  onReorder,
   onClose,
   onPin,
   onSaveAll,
@@ -36,6 +56,9 @@ export function WorkspaceTabs({
   const tabRefs = useRef(new Map<string, HTMLDivElement>())
   const tablistRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
+  const dragSession = useRef<TabDragSession | null>(null)
+  const suppressClick = useRef(false)
+  const [drag, setDrag] = useState<TabDragState | null>(null)
 
   useEffect(() => {
     if (activeKey === null) {
@@ -69,11 +92,124 @@ export function WorkspaceTabs({
     onClose(tabKey)
   }
 
+  function targetIndexFor(clientX: number): number {
+    let target = 0
+    for (let index = 0; index < tabs.length; index += 1) {
+      const element = tabRefs.current.get(tabs[index]?.key ?? '')
+      if (!element) continue
+      const rect = element.getBoundingClientRect()
+      if (clientX >= rect.left + rect.width / 2) target = index + 1
+    }
+    return Math.max(0, Math.min(target, tabs.length - 1))
+  }
+
+  function indicatorLeftFor(targetIndex: number, fromIndex: number): number | null {
+    if (targetIndex === fromIndex) return null
+    const list = tablistRef.current
+    const element = tabRefs.current.get(tabs[targetIndex]?.key ?? '')
+    if (!list || !element) return null
+    const listRect = list.getBoundingClientRect()
+    const rect = element.getBoundingClientRect()
+    const edge = targetIndex > fromIndex ? rect.right : rect.left
+    return edge - listRect.left + list.scrollLeft
+  }
+
+  function startTabDrag(
+    event: React.PointerEvent<HTMLDivElement>,
+    tab: WorkspaceTab,
+    index: number,
+  ): void {
+    if (onReorder === undefined || event.button !== 0 || event.pointerType === 'touch') return
+    if ((event.target as HTMLElement).closest('button')) return
+    dragSession.current = {
+      key: tab.key,
+      fromIndex: index,
+      targetIndex: index,
+      startX: event.clientX,
+      startY: event.clientY,
+      pointerId: event.pointerId,
+      dragging: false,
+    }
+  }
+
+  function moveTabDrag(event: React.PointerEvent<HTMLDivElement>, tab: WorkspaceTab): void {
+    const session = dragSession.current
+    if (!session || session.key !== tab.key || session.pointerId !== event.pointerId) return
+    const dx = event.clientX - session.startX
+    const dy = event.clientY - session.startY
+    if (!session.dragging) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+        dragSession.current = null
+        return
+      }
+      if (Math.abs(dx) < 6) return
+      session.dragging = true
+      suppressClick.current = true
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // Pointer capture is best-effort on synthetic events.
+      }
+    }
+    event.preventDefault()
+    const targetIndex = targetIndexFor(event.clientX)
+    session.targetIndex = targetIndex
+    setDrag({
+      key: session.key,
+      fromIndex: session.fromIndex,
+      targetIndex,
+      dx,
+      indicatorLeft: indicatorLeftFor(targetIndex, session.fromIndex),
+    })
+  }
+
+  function finishTabDrag(event: React.PointerEvent<HTMLDivElement>, tab: WorkspaceTab): void {
+    const session = dragSession.current
+    if (!session || session.key !== tab.key) return
+    if (session.dragging) {
+      if (session.targetIndex !== session.fromIndex) {
+        onReorder?.(tab.key, session.targetIndex)
+      }
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+      } catch {
+        // The pointer may already be gone.
+      }
+      window.setTimeout(() => {
+        suppressClick.current = false
+      }, 0)
+    }
+    dragSession.current = null
+    setDrag(null)
+  }
+
+  function cancelTabDrag(): void {
+    if (dragSession.current?.dragging === true) {
+      window.setTimeout(() => {
+        suppressClick.current = false
+      }, 0)
+    }
+    dragSession.current = null
+    setDrag(null)
+  }
+
   function onTabKeyDown(
     event: React.KeyboardEvent<HTMLDivElement>,
     tab: WorkspaceTab,
     index: number,
   ): void {
+    if (
+      event.altKey &&
+      onReorder !== undefined &&
+      (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
+    ) {
+      event.preventDefault()
+      const toIndex = index + (event.key === 'ArrowRight' ? 1 : -1)
+      if (toIndex >= 0 && toIndex < tabs.length) onReorder(tab.key, toIndex)
+      return
+    }
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault()
       const delta = event.key === 'ArrowRight' ? 1 : -1
@@ -97,14 +233,21 @@ export function WorkspaceTabs({
   }
 
   return (
-    <div className="flex h-11 shrink-0 items-stretch border-b border-line bg-canvas sm:h-10">
+    <div className="flex h-11 shrink-0 items-center border-b border-line bg-canvas">
       <div
         ref={tablistRef}
         role="tablist"
         aria-label={t('Workspace tabs')}
         tabIndex={-1}
-        className="workspace-tabs-scroll flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto px-1 outline-none"
+        className="workspace-tabs-scroll relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1.5 outline-none"
       >
+        {drag !== null && drag.indicatorLeft !== null ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-2 top-2 z-10 w-0.5 rounded-full bg-accent shadow-[0_0_0_2px_var(--color-canvas)] transition-[left] duration-100 ease-out motion-reduce:transition-none"
+            style={{ left: drag.indicatorLeft }}
+          />
+        ) : null}
         {tabs.map((tab, index) => {
           const active = tab.key === activeKey
           const dirty = tab.kind === 'file' && dirtyKeys?.has(tab.key) === true
@@ -127,13 +270,32 @@ export function WorkspaceTabs({
               aria-label={accessibleLabel}
               tabIndex={active ? 0 : -1}
               title={tab.title}
-              className={`group inline-flex h-11 shrink-0 select-none items-center gap-1.5 border-b-2 px-3 text-[12px] outline-none transition-colors active:bg-panel-raised/60 focus-visible:ring-1 focus-visible:ring-accent sm:h-10 ${
+              className={`group inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-md px-2.5 text-[12px] outline-none transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] active:duration-75 focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                drag?.key === tab.key
+                  ? 'relative z-10 cursor-grabbing opacity-95 shadow-card'
+                  : ''
+              } ${
                 active
-                  ? 'border-accent text-ink'
-                  : 'border-transparent text-muted hover:text-ink'
+                  ? 'bg-panel-raised text-ink shadow-segment ring-1 ring-inset ring-line/60'
+                  : 'text-muted hover:bg-panel-raised/55 hover:text-ink'
               }`}
-              onClick={() => onActivate(tab.key)}
+              style={drag?.key === tab.key
+                ? { transform: `translateX(${String(drag.dx)}px) scale(1.02)`, transition: 'none' }
+                : undefined}
+              onPointerDown={(event) => startTabDrag(event, tab, index)}
+              onPointerMove={(event) => moveTabDrag(event, tab)}
+              onPointerUp={(event) => finishTabDrag(event, tab)}
+              onPointerCancel={cancelTabDrag}
+              onLostPointerCapture={cancelTabDrag}
+              onClick={() => {
+                if (suppressClick.current) {
+                  suppressClick.current = false
+                  return
+                }
+                onActivate(tab.key)
+              }}
               onDoubleClick={() => {
+                if (suppressClick.current) return
                 if (preview) onPin?.(tab.key)
               }}
               onKeyDown={(event) => onTabKeyDown(event, tab, index)}
