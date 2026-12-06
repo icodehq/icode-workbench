@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and pointer type (`?ui=mobile` / `?ui=desktop` force either), so keyboard and
   rotation changes cannot swap the layout mid-task. The phone gets a
   session-first home with attention and status filters, a full-screen terminal
-  with a thumb key bar and composer, a draggable worktree sheet for Files,
+  with a thumb key bar and direct terminal input, a draggable worktree sheet for Files,
   Changes, and History, read-only file and unified-diff review, and
   history-backed back navigation. The Files tab switches between changed files
   and a drill-down browser of the whole worktree, with git letters on files,
@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finger's release velocity to a spring that can be grabbed again mid-settle.
   The desktop shell is untouched, and the phone shell loads as a separate lazy
   chunk.
+- Terminal input on the phone is the terminal itself: a short tap focuses
+  xterm and opens the soft keyboard, so typing, backspace, and IME commits go
+  straight to the PTY as on the desktop, with no separate composer. Scroll
+  gestures never summon the keyboard (movement tracking plus any touchmove
+  cancels the tap), and the compact rail above the keyboard still provides
+  Esc, Tab, Ctrl+C, and the arrow keys.
 - The phone shell can start sessions. **New session** picks from a flat list of
   ready worktrees across every online host (primary checkouts are marked),
   then the agent, provider, title, and, where allowed, an unattended start;

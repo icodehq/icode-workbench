@@ -838,4 +838,5 @@ export const zhCN: Record<string, string> = {
   'No worktrees are ready on your hosts.': '你的主机上没有就绪的工作区。',
   'Add a repository from the desktop app, then try again.': '请先在桌面端添加仓库，然后重试。',
   'Removing…': '移除中…',
+  'Tap the terminal to reply.': '点按终端以回复。',
 }

@@ -17,15 +17,19 @@ interface TerminalPaneProps {
   visible: boolean
   onSessionState?: (state: SessionState) => void
   /**
-   * Lets a mobile composer/key bar send bytes without going through xterm's
-   * focus (and the soft keyboard it would open). The callback receives null
-   * when the terminal detaches.
+   * Lets the mobile key bar send bytes and put focus (and the soft keyboard)
+   * on the terminal itself. The callback receives null when it detaches.
    */
-  onInputReady?: (send: ((data: string) => boolean) | null) => void
+  onInputReady?: (handle: TerminalInputHandle | null) => void
   /** 'none' | 'requesting' | 'held' | 'denied' as the input lease changes. */
   onInputStateChange?: (input: TerminalStatus['input']) => void
   /** Desktop keeps xterm focused on attach; phones should wait for a tap. */
   autoFocus?: boolean
+}
+
+export interface TerminalInputHandle {
+  send: (data: string) => boolean
+  focus: () => void
 }
 
 type NoticeTone = 'muted' | 'warning' | 'danger'
@@ -336,7 +340,10 @@ export function TerminalPane({
     })
     controllerRef.current = controller
     term.onData((data) => controller?.sendInput(data))
-    onInputReadyRef.current?.((data) => controller?.sendInput(data) ?? false)
+    onInputReadyRef.current?.({
+      send: (data) => controller?.sendInput(data) ?? false,
+      focus: () => term.focus(),
+    })
 
     controller.start()
     scheduleFit()

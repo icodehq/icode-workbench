@@ -8,7 +8,6 @@ import {
 } from '../api/sessions'
 import { Alert, Button, Dialog } from '../components/ui'
 import {
-  ArrowUpIcon,
   ChevronLeftIcon,
   FilesIcon,
   MoreIcon,
@@ -19,6 +18,7 @@ import {
   sessionPrimaryLabel,
 } from '../components/workbench/tree-model'
 import { TerminalPane } from '../components/workbench/terminal/TerminalPane'
+import type { TerminalInputHandle } from '../components/workbench/terminal/TerminalPane'
 import type { TerminalStatus } from '../components/workbench/terminal/terminal-controller'
 import { useT } from '../i18n'
 import type { Host } from '../types/host'
@@ -74,7 +74,6 @@ export function MobileSession({
   const [inputState, setInputState] = useState<InputState>('none')
   const [liveState, setLiveState] = useState<SessionState>(session.state)
   const [attachKey, setAttachKey] = useState(0)
-  const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState<'resume' | 'restart' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -88,17 +87,14 @@ export function MobileSession({
   const [removeOpen, setRemoveOpen] = useState(false)
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
-  const sendRef = useRef<((data: string) => boolean) | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  // The keyed TerminalPane owns the terminal handle (send/focus): it
+  // registers on mount and clears through onInputReady(null) on unmount.
+  const inputRef = useRef<TerminalInputHandle | null>(null)
+  const tapRef = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null)
 
   useEffect(() => {
     setLiveState(session.state)
   }, [session.id, session.state])
-
-  useEffect(() => {
-    setInputState('none')
-    sendRef.current = null
-  }, [attachKey])
 
   const reason = attentionReason(session)
   const terminalState = liveState === 'exited' || liveState === 'failed' || liveState === 'unavailable'
@@ -117,28 +113,17 @@ export function MobileSession({
           ? reason?.tone === 'warning' ? 'bg-warning' : 'bg-success'
           : 'bg-muted'
 
-  const placeholder = inputState === 'denied'
-    ? t('Another client has control.')
-    : inputState !== 'held'
-      ? t('Connecting…')
-      : liveState === 'starting'
-        ? t('Starting…')
-        : waiting
-          ? t('Reply to the agent…')
-          : t('Message the agent…')
-
   function send(data: string): boolean {
-    return sendRef.current?.(data) ?? false
+    return inputRef.current?.send(data) ?? false
   }
 
-  function submit(event: React.FormEvent<HTMLFormElement>): void {
-    event.preventDefault()
-    const text = draft.trim()
-    if (text === '' || !canType) return
-    if (send(`${text}\r`)) {
-      setDraft('')
-      inputRef.current?.focus()
-    }
+  function tapTerminal(event: React.PointerEvent<HTMLDivElement>): void {
+    const tap = tapRef.current
+    tapRef.current = null
+    if (tap === null || tap.moved || !canType) return
+    if (performance.now() - tap.at > 500) return
+    if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 10) return
+    inputRef.current?.focus()
   }
 
   async function relaunch(): Promise<void> {
@@ -286,11 +271,38 @@ export function MobileSession({
         <div className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-[12px] text-warning">
           <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
           <span className="min-w-0 flex-1 font-medium">{reason.label}</span>
-          <span className="shrink-0 text-[10.5px] text-warning/80">{t('Reply below to continue.')}</span>
+          <span className="shrink-0 text-[10.5px] text-warning/80">{t('Tap the terminal to reply.')}</span>
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1">
+      <div
+        className="min-h-0 flex-1"
+        onPointerDown={(event) => {
+          tapRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+            at: performance.now(),
+            moved: false,
+          }
+        }}
+        onPointerMove={(event) => {
+          const tap = tapRef.current
+          if (tap === null || tap.moved) return
+          if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) tap.moved = true
+        }}
+        onTouchMove={(event) => {
+          // Scrolling must never summon the keyboard, but a finger's natural
+          // jitter should not cancel a tap; use the same 8px threshold.
+          const tap = tapRef.current
+          const touch = event.touches[0]
+          if (tap === null || tap.moved || touch === undefined) return
+          if (Math.hypot(touch.clientX - tap.x, touch.clientY - tap.y) > 8) tap.moved = true
+        }}
+        onPointerUp={tapTerminal}
+        onPointerCancel={() => {
+          tapRef.current = null
+        }}
+      >
         <TerminalPane
           key={attachKey}
           hostId={host.id}
@@ -303,7 +315,7 @@ export function MobileSession({
             onSessionState(next)
           }}
           onInputReady={(next) => {
-            sendRef.current = next
+            inputRef.current = next
             if (next === null) setInputState('none')
           }}
           onInputStateChange={setInputState}
@@ -331,57 +343,27 @@ export function MobileSession({
           </button>
         </div>
       ) : (
-        <>
-          <div
-            className="flex shrink-0 gap-1.5 overflow-x-auto border-t border-line bg-panel px-3 py-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            aria-label={t('Terminal keys')}
-          >
-            {KEYS.map((key) => (
-              <button
-                key={key.label}
-                type="button"
-                disabled={!canType}
-                onClick={() => {
-                  if (!canType) return
-                  send(key.data)
-                  inputRef.current?.focus()
-                }}
-                className="flex h-10 min-w-11 shrink-0 items-center justify-center rounded-[10px] bg-panel-raised px-2.5 text-[12px] text-ink transition-transform active:scale-[0.96] disabled:opacity-40"
-              >
-                {key.label}
-              </button>
-            ))}
-          </div>
-
-          <form
-            onSubmit={submit}
-            className="flex shrink-0 items-center gap-2 border-t border-line bg-panel px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2"
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={placeholder}
-              disabled={!canType}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              enterKeyHint="send"
-              aria-label={t('Message the agent')}
-              className="h-11 min-w-0 flex-1 rounded-full border border-line bg-canvas px-4 text-[16px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/55 disabled:opacity-70"
-            />
+        <div
+          className="flex shrink-0 gap-1.5 overflow-x-auto border-t border-line bg-panel px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          aria-label={t('Terminal keys')}
+        >
+          {KEYS.map((key) => (
             <button
-              type="submit"
-              disabled={!canType || draft.trim() === ''}
-              aria-label={t('Send')}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink transition-transform active:scale-95 disabled:opacity-35"
+              key={key.label}
+              type="button"
+              disabled={!canType}
+              onClick={() => {
+                if (!canType) return
+                send(key.data)
+                // Keep the soft keyboard up and the terminal focused.
+                inputRef.current?.focus()
+              }}
+              className="flex h-10 min-w-11 shrink-0 items-center justify-center rounded-[10px] bg-panel-raised px-2.5 text-[12px] text-ink transition-transform active:scale-[0.96] disabled:opacity-40"
             >
-              <ArrowUpIcon className="h-5 w-5" />
+              {key.label}
             </button>
-          </form>
-        </>
+          ))}
+        </div>
       )}
 
       <MobileWorktreeSheet
