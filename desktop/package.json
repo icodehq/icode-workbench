@@ -1,0 +1,7 @@
+{
+  "name": "icode-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "iCode thin Electron shell (spike)",
+  "main": "main.cjs"
+}
