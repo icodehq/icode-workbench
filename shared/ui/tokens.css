@@ -1,0 +1,197 @@
+/*
+ * iCode design tokens — shared by web/ and desktop/renderer/.
+ *
+ * Values come from the frozen workbench prototype (design/workbench-v2.html).
+ * Components must consume these variables; do not hard-code colours, radii,
+ * shadows or motion values in a component.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --ic-canvas: #121715;
+  --ic-bg: #181d1b;
+  --ic-raised: #1e2421;
+  --ic-surface: #222926;
+  --ic-surface-alt: #29312d;
+  --ic-hover: #252c28;
+  --ic-selected: #28302c;
+  --ic-border: #313a35;
+  --ic-border-strong: #45524b;
+  --ic-text: #e5ebe6;
+  --ic-grey: #c1ccc4;
+  --ic-muted: #96a39b;
+  --ic-faint: #6f7d74;
+
+  --ic-accent: #8fcbb9;
+  --ic-accent-soft: #1d322b;
+  --ic-accent-soft-hover: #253f37;
+  --ic-on-accent: #0f1f1a;
+  --ic-primary: #7dbaa8;
+  --ic-primary-hover: #91c9b8;
+
+  --ic-self-bg: #2f4a41;
+  --ic-self-border: #3b5a4f;
+  --ic-self-fg: #eef5f0;
+
+  --ic-green: #5fc285;
+  --ic-green-soft: #1c3226;
+  --ic-red: #f2737a;
+  --ic-red-soft: #3d2326;
+  --ic-orange: #e6ad55;
+  --ic-orange-soft: #372b18;
+
+  --ic-term-bg: #0c100e;
+  --ic-term-bar: #0a0d0b;
+  --ic-term-text: #d7e0da;
+  --ic-term-muted: #6f7d74;
+  --ic-term-line: #1f2723;
+
+  --ic-add: rgba(95, 194, 133, 0.13);
+  --ic-del: rgba(242, 115, 122, 0.13);
+
+  --ic-shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.045), 0 8px 28px -14px rgba(0, 0, 0, 0.55);
+  --ic-elev-1: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ic-elev-2: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+  --ic-ring: rgba(143, 203, 185, 0.22);
+
+  --ic-radius-xs: 4px;
+  --ic-radius-sm: 6px;
+  --ic-radius: 8px;
+  --ic-radius-lg: 10px;
+  --ic-radius-xl: 12px;
+  --ic-radius-2xl: 14px;
+
+  --ic-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ic-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ic-t-fast: 120ms;
+  --ic-t-med: 180ms;
+  --ic-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ic-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+
+    --ic-canvas: #f0f1ec;
+    --ic-bg: #fbfbf8;
+    --ic-raised: #ffffff;
+    --ic-surface: #f1f2ed;
+    --ic-surface-alt: #e7eae3;
+    --ic-hover: #eef0ea;
+    --ic-selected: #e6efea;
+    --ic-border: #e1e4dc;
+    --ic-border-strong: #cbd0c4;
+    --ic-text: #1b201c;
+    --ic-grey: #424a43;
+    --ic-muted: #59625a;
+    --ic-faint: #8a948c;
+
+    --ic-accent: #2d6a5e;
+    --ic-accent-soft: #e6efea;
+    --ic-accent-soft-hover: #d9e7e0;
+    --ic-on-accent: #ffffff;
+    --ic-primary: #2d6a5e;
+    --ic-primary-hover: #24574d;
+
+    --ic-self-bg: #e3ece4;
+    --ic-self-border: #cfdccf;
+    --ic-self-fg: #18231c;
+
+    --ic-green: #1d7a45;
+    --ic-green-soft: #e7f3eb;
+    --ic-red: #c1353b;
+    --ic-red-soft: #fcecec;
+    --ic-orange: #9a5800;
+    --ic-orange-soft: #fbf2e2;
+
+    --ic-shadow-sheet: 0 0 0 1px rgba(40, 32, 24, 0.05), 0 8px 24px -16px rgba(40, 32, 24, 0.2);
+    --ic-elev-1: 0 0 0 1px rgba(40, 32, 24, 0.07), 0 1px 2px rgba(40, 32, 24, 0.07);
+    --ic-elev-2: 0 0 0 1px rgba(40, 32, 24, 0.07), 0 10px 28px -10px rgba(40, 32, 24, 0.18);
+    --ic-ring: rgba(45, 106, 94, 0.16);
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --ic-canvas: #f0f1ec;
+  --ic-bg: #fbfbf8;
+  --ic-raised: #ffffff;
+  --ic-surface: #f1f2ed;
+  --ic-surface-alt: #e7eae3;
+  --ic-hover: #eef0ea;
+  --ic-selected: #e6efea;
+  --ic-border: #e1e4dc;
+  --ic-border-strong: #cbd0c4;
+  --ic-text: #1b201c;
+  --ic-grey: #424a43;
+  --ic-muted: #59625a;
+  --ic-faint: #8a948c;
+
+  --ic-accent: #2d6a5e;
+  --ic-accent-soft: #e6efea;
+  --ic-accent-soft-hover: #d9e7e0;
+  --ic-on-accent: #ffffff;
+  --ic-primary: #2d6a5e;
+  --ic-primary-hover: #24574d;
+
+  --ic-self-bg: #e3ece4;
+  --ic-self-border: #cfdccf;
+  --ic-self-fg: #18231c;
+
+  --ic-green: #1d7a45;
+  --ic-green-soft: #e7f3eb;
+  --ic-red: #c1353b;
+  --ic-red-soft: #fcecec;
+  --ic-orange: #9a5800;
+  --ic-orange-soft: #fbf2e2;
+
+  --ic-shadow-sheet: 0 0 0 1px rgba(40, 32, 24, 0.05), 0 8px 24px -16px rgba(40, 32, 24, 0.2);
+  --ic-elev-1: 0 0 0 1px rgba(40, 32, 24, 0.07), 0 1px 2px rgba(40, 32, 24, 0.07);
+  --ic-elev-2: 0 0 0 1px rgba(40, 32, 24, 0.07), 0 10px 28px -10px rgba(40, 32, 24, 0.18);
+  --ic-ring: rgba(45, 106, 94, 0.16);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ic-canvas: #121715;
+  --ic-bg: #181d1b;
+  --ic-raised: #1e2421;
+  --ic-surface: #222926;
+  --ic-surface-alt: #29312d;
+  --ic-hover: #252c28;
+  --ic-selected: #28302c;
+  --ic-border: #313a35;
+  --ic-border-strong: #45524b;
+  --ic-text: #e5ebe6;
+  --ic-grey: #c1ccc4;
+  --ic-muted: #96a39b;
+  --ic-faint: #6f7d74;
+
+  --ic-accent: #8fcbb9;
+  --ic-accent-soft: #1d322b;
+  --ic-accent-soft-hover: #253f37;
+  --ic-on-accent: #0f1f1a;
+  --ic-primary: #7dbaa8;
+  --ic-primary-hover: #91c9b8;
+
+  --ic-self-bg: #2f4a41;
+  --ic-self-border: #3b5a4f;
+  --ic-self-fg: #eef5f0;
+
+  --ic-green: #5fc285;
+  --ic-green-soft: #1c3226;
+  --ic-red: #f2737a;
+  --ic-red-soft: #3d2326;
+  --ic-orange: #e6ad55;
+  --ic-orange-soft: #372b18;
+
+  --ic-shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.045), 0 8px 28px -14px rgba(0, 0, 0, 0.55);
+  --ic-elev-1: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ic-elev-2: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+  --ic-ring: rgba(143, 203, 185, 0.22);
+}

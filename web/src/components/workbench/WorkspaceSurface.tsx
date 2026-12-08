@@ -1,0 +1,213 @@
+import { useState, useEffect, type ReactNode } from 'react'
+import type { SessionState } from '@shared/client/types/session'
+import { Alert, Button } from '../ui'
+import {
+  WorkspaceTabs,
+  workspacePanelDomId,
+  workspaceTabDomId,
+} from './WorkspaceTabs'
+import { FilesIcon, SessionIcon } from './icons'
+import {
+  activeTab,
+  type WorkspaceTabsState,
+  type WorktreeTabIdentity,
+} from './workspace-tabs'
+import { TerminalPane } from './terminal/TerminalPane'
+import { FileEditorPane } from './files/FileEditorPane'
+import { DiffPane } from './files/DiffPane'
+import { useT } from '../../i18n'
+import { bufferKey, fileBuffers, isBufferDirty, useFileBufferVersion } from './files/file-buffers'
+
+export interface WorkspaceSurfaceProps {
+  state: WorkspaceTabsState
+  visible: boolean
+  onActivateTab: (worktreeKey: string, tabKey: string) => void
+  onReorderTab?: (worktreeKey: string, tabKey: string, toIndex: number) => void
+  onCloseTab: (worktreeKey: string, tabKey: string) => void
+  onTabState: (worktreeKey: string, tabKey: string, state: SessionState) => void
+  onBrowseFiles?: (identity: WorktreeTabIdentity) => void
+  onPinTab?: (worktreeKey: string, tabKey: string) => void
+  onFilesChanged?: () => void
+  onShowHistory?: (path: string) => void
+  scmRefreshKey?: number
+}
+
+function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string
+  body: string
+  action?: ReactNode
+}) {
+  return (
+    <div className="auth-enter flex min-h-0 flex-1 items-center justify-center p-8">
+      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-panel-raised text-muted">
+          <SessionIcon className="h-[18px] w-[18px]" />
+        </span>
+        <h1 className="text-balance text-xl font-semibold tracking-tight">{title}</h1>
+        <p className="text-pretty text-xs leading-relaxed text-muted">{body}</p>
+        {action}
+      </div>
+    </div>
+  )
+}
+
+export function WorkspaceSurface({
+  state,
+  visible,
+  onActivateTab,
+  onReorderTab,
+  onCloseTab,
+  onTabState,
+  onBrowseFiles,
+  onPinTab,
+  onFilesChanged,
+  onShowHistory,
+  scmRefreshKey = 0,
+}: WorkspaceSurfaceProps) {
+  const t = useT()
+  const bufferVersion = useFileBufferVersion()
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
+  const worktree = state.activeWorktreeKey === null
+    ? null
+    : state.worktrees[state.activeWorktreeKey] ?? null
+  const current = activeTab(state)
+  const empty = worktree === null || worktree.tabs.length === 0 || current === null
+
+  const dirtyKeys = new Set<string>()
+  for (const entry of Object.values(state.worktrees)) {
+    for (const tab of entry.tabs) {
+      if (tab.kind !== 'file') continue
+      const buffer = fileBuffers.get(bufferKey(tab.hostId, tab.repoId, tab.worktreeId, tab.path))
+      if (isBufferDirty(buffer)) dirtyKeys.add(tab.key)
+    }
+  }
+
+  async function saveAll(): Promise<void> {
+    const result = await fileBuffers.saveAll()
+    setSaveNotice(result.message ?? null)
+  }
+
+  // Editing a preview pins it immediately, so the next preview cannot replace
+  // a buffer the user has already changed.
+  useEffect(() => {
+    for (const entry of Object.values(state.worktrees)) {
+      for (const tab of entry.tabs) {
+        if (tab.kind !== 'file' || !tab.preview) continue
+        const buffer = fileBuffers.get(bufferKey(tab.hostId, tab.repoId, tab.worktreeId, tab.path))
+        if (isBufferDirty(buffer)) onPinTab?.(entry.key, tab.key)
+      }
+    }
+  }, [bufferVersion, onPinTab, state])
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col">
+      {worktree && worktree.tabs.length > 0 ? (
+        <WorkspaceTabs
+          tabs={worktree.tabs}
+          activeKey={worktree.activeTabKey}
+          dirtyKeys={dirtyKeys}
+          onActivate={(tabKey) => onActivateTab(worktree.key, tabKey)}
+          onReorder={(tabKey, toIndex) => onReorderTab?.(worktree.key, tabKey, toIndex)}
+          onClose={(tabKey) => onCloseTab(worktree.key, tabKey)}
+          onPin={(tabKey) => onPinTab?.(worktree.key, tabKey)}
+          onSaveAll={() => void saveAll()}
+        />
+      ) : null}
+      {saveNotice !== null ? (
+        <div className="shrink-0 px-3 py-1.5">
+          <Alert
+            type="error"
+            showIcon
+            message={saveNotice}
+            closable
+            onClose={() => setSaveNotice(null)}
+          />
+        </div>
+      ) : null}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {Object.values(state.worktrees).flatMap((entry) => (
+          entry.tabs.map((tab) => {
+            const paneVisible = visible
+              && entry.key === state.activeWorktreeKey
+              && tab.key === entry.activeTabKey
+            return (
+              <div
+                key={tab.key}
+                id={workspacePanelDomId(tab.key)}
+                role="tabpanel"
+                aria-labelledby={workspaceTabDomId(tab.key)}
+                hidden={!paneVisible}
+                className={paneVisible
+                  ? 'absolute inset-0 flex min-h-0 flex-col'
+                  : 'hidden'}
+              >
+                {tab.kind === 'session' ? (
+                  <TerminalPane
+                    key={`${tab.key}:${tab.attachRevision}`}
+                    hostId={tab.hostId}
+                    sessionId={tab.sessionId}
+                    title={tab.title}
+                    visible={paneVisible}
+                    onSessionState={(next) => onTabState(entry.key, tab.key, next)}
+                  />
+                ) : tab.kind === 'diff' ? (
+                  <DiffPane
+                    hostId={tab.hostId}
+                    worktreeId={tab.worktreeId}
+                    path={tab.path}
+                    oldPath={tab.oldPath}
+                    from={tab.from}
+                    to={tab.to}
+                    scope={tab.scope}
+                    revisionLabel={tab.revisionLabel}
+                    refreshKey={tab.scope !== undefined ? scmRefreshKey : 0}
+                    onChanged={onFilesChanged}
+                    onClose={() => onCloseTab(entry.key, tab.key)}
+                  />
+                ) : (
+                  <FileEditorPane
+                    hostId={tab.hostId}
+                    repoId={tab.repoId}
+                    worktreeId={tab.worktreeId}
+                    path={tab.path}
+                    onClose={() => onCloseTab(entry.key, tab.key)}
+                    gotoLine={tab.gotoLine ?? null}
+                    onGitChanged={onFilesChanged}
+                    onShowHistory={onShowHistory}
+                  />
+                )}
+              </div>
+            )
+          })
+        ))}
+        {empty ? (
+          <EmptyState
+            title={worktree === null ? t('No workspace open') : t('No session open')}
+            body={worktree === null
+              ? t('Select a worktree or session in the sidebar.')
+              : worktree.tabs.length === 0
+                ? t('Start a session or browse the files in this worktree.')
+                : t('Select a session or file tab above.')}
+            action={worktree !== null && onBrowseFiles !== undefined ? (
+              <Button
+                size="small"
+                icon={<FilesIcon className="h-3.5 w-3.5" />}
+                onClick={() => onBrowseFiles({
+                  hostId: worktree.hostId,
+                  repoId: worktree.repoId,
+                  worktreeId: worktree.worktreeId,
+                })}
+              >
+                {t('Browse files')}
+              </Button>
+            ) : undefined}
+          />
+        ) : null}
+      </div>
+    </section>
+  )
+}

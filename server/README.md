@@ -70,7 +70,7 @@ binaries on the same machine.
   assembly, RPC handlers, terminal bridge, host event subscriptions, and the
   remote provider resolver.
 - `internal/lockfile` — small cross-platform process lock used by both servers.
-- `web/` — independent React/Vite/Tailwind Web client; builds into
+- `../web/` (top-level) — independent React/Vite/Tailwind Web client; builds into
   `internal/webui/dist`.
 - `cmd/icode-api`, `cmd/icodelet` — the two server binaries.
 
@@ -419,7 +419,7 @@ binaries on the same machine.
 
 ## web
 
-- `server/web` is an independent React 19 + Vite 8 + Tailwind 4 + TypeScript
+- `web` is an independent React 19 + Vite 8 + Tailwind 4 + TypeScript
   package with its own `pnpm-lock.yaml`. It does not import Electron renderer
   code. Install with `pnpm install --ignore-workspace --frozen-lockfile`
   because pnpm otherwise discovers the Electron root workspace.
@@ -488,7 +488,7 @@ Run from this directory (or use `make -C server ...`):
 
 ```sh
 make build       # go build ./cmd/... (placeholder Web UI)
-make build-web   # build server/web, then go build -tags webdist ./cmd/...
+make build-web   # build web, then go build -tags webdist ./cmd/...
 make package-web # build deployable Linux tarballs into ../dist
 make web-build   # install and build the Web client only
 make web-test    # Web unit tests

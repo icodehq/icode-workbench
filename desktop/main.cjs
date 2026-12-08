@@ -8,7 +8,7 @@
  * Go host owns the backend. Do not add business logic here.
  */
 
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, nativeTheme, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -19,6 +19,7 @@ const WEB_URL = process.env.ICODE_WEB_URL || 'http://127.0.0.1:5174';
 const HOST_BIN = process.env.ICODE_HOST_BIN || '';
 const HOST_ARGS = parseArgs(process.env.ICODE_HOST_ARGS);
 const OPEN_DEVTOOLS = process.env.ICODE_DEVTOOLS === '1';
+const THEME = process.env.ICODE_THEME;
 const SMOKE = process.env.ICODE_SMOKE === '1';
 const SCREENSHOT = process.env.ICODE_SCREENSHOT || path.join(os.tmpdir(), 'icode-shell.png');
 
@@ -267,9 +268,11 @@ if (!hasLock) {
       chrome: process.versions.chrome,
       node: process.versions.node,
       webURL: WEB_URL,
+      theme: THEME || nativeTheme.themeSource,
       hostBin: HOST_BIN || null,
       logDir: app.getPath('logs'),
     });
+    if (THEME === 'dark' || THEME === 'light') nativeTheme.themeSource = THEME;
     installMenu();
     startHost();
     createWindow();

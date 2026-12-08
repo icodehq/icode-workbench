@@ -13,13 +13,13 @@ ARCHS="${ARCHS:-amd64}"
 VERSION="${VERSION:-$(node -p "require('$REPO_DIR/package.json').version")-dev}"
 VERSION="${VERSION#v}"
 
-if [[ ! -x "$SERVER_DIR/web/node_modules/.bin/vite" ]]; then
-  echo "Web dependencies are missing; run: (cd server/web && pnpm install --ignore-workspace --frozen-lockfile)" >&2
+if [[ ! -x "$REPO_DIR/web/node_modules/.bin/vite" ]]; then
+  echo "Web dependencies are missing; run: (cd web && pnpm install --ignore-workspace --frozen-lockfile)" >&2
   exit 1
 fi
 
 echo "Building Web client..."
-(cd "$SERVER_DIR/web" && pnpm --ignore-workspace build)
+(cd "$REPO_DIR/web" && pnpm --ignore-workspace build)
 
 mkdir -p "$OUT_DIR"
 for arch in $ARCHS; do
