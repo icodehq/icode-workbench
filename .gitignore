@@ -30,3 +30,6 @@ docs/
 server/**/bin/
 /server/icode-api
 /server/icodelet
+
+# Local design references (prototype, mascot assets). Not versioned.
+design/
