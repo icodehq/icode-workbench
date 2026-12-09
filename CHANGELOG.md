@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The terminal pane no longer clips its last row. The fit addon measures a
+  border-box container, so the padded pane computed one row more than visible
+  and cut off the agent's input box and footer; the inset now sits on a wrapper
+  outside the measured terminal element.
+
 ## [0.47.1] - 2026-12-09
 
 ### Added
