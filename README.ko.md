@@ -11,7 +11,7 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<h3 align="center">에이전트를 어디서든 실행하세요. 모든 변경을 검토하세요. 판단은 직접 유지하세요.</h3>
+<h3 align="center">에이전트 함대를 운영하세요. 판단은 당신에게.</h3>
 
 <p align="center">
   iCode Workbench는 Claude Code, Codex, OpenCode, Pi를 위한 오픈 소스 에이전트

@@ -11,7 +11,7 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<h3 align="center">在任何主机上运行智能体。审查每一处改动。保留判断。</h3>
+<h3 align="center">运行智能体舰队。保留判断。</h3>
 
 <p align="center">
   iCode Workbench 是面向 Claude Code、Codex、OpenCode 和 Pi 的开源智能体开发环境。

@@ -11,7 +11,7 @@
   <strong>Français</strong>
 </p>
 
-<h3 align="center">Exécutez vos agents partout. Relisez chaque changement. Gardez le jugement.</h3>
+<h3 align="center">Faites tourner une flotte d’agents. Gardez le jugement.</h3>
 
 <p align="center">
   iCode Workbench est l’environnement de développement open source pour agents, dédié à

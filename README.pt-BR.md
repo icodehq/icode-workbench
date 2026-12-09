@@ -11,7 +11,7 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<h3 align="center">Execute seus agentes em qualquer host. Revise cada mudança. Mantenha o julgamento.</h3>
+<h3 align="center">Execute uma frota de agentes. Mantenha o julgamento.</h3>
 
 <p align="center">
   O iCode Workbench é o ambiente de desenvolvimento de agentes open source para

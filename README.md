@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <strong>Run your agents anywhere. Review every change. Keep the judgment.</strong><br/>
+  <strong>Run a fleet of agents. Keep the judgment.</strong><br/>
   The open-source agent development environment for Claude Code, Codex, OpenCode, and Pi.<br/>
   Local, WSL, and remote hosts in one workbench, with real terminals, Git worktrees,
   and review in the checkout where the agent worked.

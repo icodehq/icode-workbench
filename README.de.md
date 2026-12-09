@@ -11,7 +11,7 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<h3 align="center">Betreibe deine Agenten überall. Prüfe jede Änderung. Behalte das Urteil.</h3>
+<h3 align="center">Betreibe eine Agentenflotte. Behalte das Urteil.</h3>
 
 <p align="center">
   iCode Workbench ist die Open-Source-Agent-Entwicklungsumgebung für Claude Code, Codex,

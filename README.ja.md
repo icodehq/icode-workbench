@@ -11,7 +11,7 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<h3 align="center">エージェントをどこでも実行。すべての変更をレビュー。判断はあなたの手に。</h3>
+<h3 align="center">エージェントの艦隊を動かす。判断はあなたに。</h3>
 
 <p align="center">
   iCode Workbench は Claude Code、Codex、OpenCode、Pi のためのオープンソースの
