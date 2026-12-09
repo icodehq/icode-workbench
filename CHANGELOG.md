@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Session rows keep one status line. A live session shows what the agent is
+  doing — working, needs you, finished — in place of a separate "Running"
+  line above it.
+
 ## [0.48.4] - 2026-12-09
 
 ### Changed

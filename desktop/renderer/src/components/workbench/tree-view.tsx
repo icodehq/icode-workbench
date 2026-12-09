@@ -189,38 +189,60 @@ function activityDotClass(activity: ActivitySummary): string {
   return 'bg-muted'
 }
 
-function buildSessionNode(row: SessionRow): TreeNode {
-  const activity = row.session.state === 'live' ? row.session.activity : undefined
+interface SessionStatusLine {
+  label: string
+  textClass: string
+  dotClass: string
+  tooltip?: string
+}
+
+/**
+ * One status line per session. A live session shows what the agent is doing
+ * (working, needs you, finished) instead of a redundant "Running" line; a
+ * stopped or failed process shows its lifecycle state.
+ */
+function sessionStatusLine(row: SessionRow): SessionStatusLine {
+  const activity = row.session.activity
   const activityLabel = sessionActivityLabel(row)
+  if (activity !== undefined && activityLabel !== null) {
+    const tooltip = activity.message ?? activity.prompt ?? undefined
+    return {
+      label: activityLabel,
+      textClass: activityToneClass(activity),
+      dotClass: activityDotClass(activity),
+      ...(tooltip !== null && tooltip !== undefined ? { tooltip } : {}),
+    }
+  }
+  return {
+    label: row.stateLabel,
+    textClass: stateToneClass(row),
+    dotClass: stateDotClass(row),
+  }
+}
+
+function buildSessionNode(row: SessionRow): TreeNode {
+  const status = sessionStatusLine(row)
+  const unread = row.session.state === 'live' && row.session.activity?.unread === true
   return {
     key: row.key,
     isLeaf: true,
     menu: true,
     menuLabel: row.label,
     title: (
-      <span className="flex min-w-0 items-center gap-2" title={`${row.label} — ${row.stateLabel}`}>
+      <span className="flex min-w-0 items-center gap-2" title={`${row.label} — ${status.label}`}>
         <HarnessAvatar harness={row.session.harness} size={24} />
         <span className="flex min-w-0 flex-col gap-[1px]">
           <span className="truncate text-[13px] font-medium text-ink">{row.label}</span>
-          <span className={`flex min-w-0 items-center gap-1.5 text-[11px] ${stateToneClass(row)}`}>
+          <span
+            className={`flex min-w-0 items-center gap-1.5 text-[11px] ${status.textClass} ${unread ? 'font-semibold' : ''}`}
+            title={status.tooltip}
+          >
             <span
               aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${stateDotClass(row)}`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`}
             />
-            <span className="truncate">{row.stateLabel}</span>
+            <span className="truncate">{status.label}</span>
           </span>
-          {activity !== undefined && activityLabel !== null ? (
-            <span
-              className={`flex min-w-0 items-center gap-1.5 text-[11px] ${activityToneClass(activity)} ${activity.unread ? 'font-semibold' : ''}`}
-              title={activity.message ?? activity.prompt ?? undefined}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${activityDotClass(activity)}`}
-              />
-              <span className="truncate">{activityLabel}</span>
-            </span>
-          ) : null}
         </span>
       </span>
     ),
