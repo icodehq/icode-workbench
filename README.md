@@ -48,6 +48,14 @@
   <sub>Pre-1.0 · Windows x64 · Linux x64 (WSL2/WSLg) · macOS x64 / arm64</sub>
 </p>
 
+<p align="center">
+  <img src=".github/assets/workbench-048-review.png" alt="The iCode Workbench with a host tree, a worktree's sessions in the sidebar, a source diff in the center, and the Changes inspector on the right" width="960" />
+</p>
+
+<p align="center">
+  <sub>A worktree's sessions in the sidebar, the diff under review, and Changes in the inspector.</sub>
+</p>
+
 ## Privacy by default
 
 iCode is local-first. The app itself collects **no analytics, no telemetry, no
@@ -238,6 +246,14 @@ The full-width editor is Monaco: syntax highlighting, quick diffs, inline blame,
 file history, save, and external-change reload. Search results and quick open
 (`Ctrl/Cmd+P`) open in the center. Unsaved buffers survive an ordinary restart
 through hot exit.
+
+<p align="center">
+  <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />
+</p>
+
+<p align="center">
+  <sub>Files and Monaco in the same worktree, with the diff one tab away.</sub>
+</p>
 
 ### Attention you can act on
 
