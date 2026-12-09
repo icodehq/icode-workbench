@@ -157,7 +157,7 @@ func (s *Service) worktreeInfo(ctx context.Context, repo *gitx.Repository, path 
 		return nil, err
 	}
 	for i := range infos {
-		if samePath(infos[i].Path, path) {
+		if samePathKey(infos[i].Path, path) {
 			return &infos[i], nil
 		}
 	}

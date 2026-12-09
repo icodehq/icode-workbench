@@ -93,7 +93,7 @@ func TestCodexPreservesCommentsAndTables(t *testing.T) {
 	if !strings.Contains(got, "# keep me\r\n") {
 		t.Fatalf("comment lost: %q", got)
 	}
-	if !strings.Contains(got, "[projects.'"+worktree+"']\r\ntrust_level = \"trusted\"") {
+	if !strings.Contains(got, "[projects.'"+codexProjectKey(worktree)+"']\r\ntrust_level = \"trusted\"") {
 		t.Fatalf("trust table missing: %q", got)
 	}
 	if !strings.Contains(got, "[other]\r\nkey = \"value\"") {
@@ -111,7 +111,8 @@ func TestCodexInsertsIntoExistingProjectTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	worktree := "/worktrees/existing"
-	original := "[projects.'" + worktree + "']\nfoo = 1\n\n[other]\nkey = \"value\"\n"
+	key := codexProjectKey(worktree)
+	original := "[projects.'" + key + "']\nfoo = 1\n\n[other]\nkey = \"value\"\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestCodexInsertsIntoExistingProjectTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := readFile(t, path)
-	want := "[projects.'" + worktree + "']\ntrust_level = \"trusted\"\nfoo = 1\n\n[other]\nkey = \"value\"\n"
+	want := "[projects.'" + key + "']\ntrust_level = \"trusted\"\nfoo = 1\n\n[other]\nkey = \"value\"\n"
 	if got != want {
 		t.Fatalf("config = %q, want %q", got, want)
 	}
@@ -142,7 +143,7 @@ func TestEnvOverrides(t *testing.T) {
 	if !strings.Contains(readFile(t, filepath.Join(claudeDir, ".claude.json")), "/wt/c") {
 		t.Fatal("Claude override was not used")
 	}
-	if !strings.Contains(readFile(t, filepath.Join(codexHome, "config.toml")), "/wt/x") {
+	if !strings.Contains(readFile(t, filepath.Join(codexHome, "config.toml")), codexProjectKey("/wt/x")) {
 		t.Fatal("Codex override was not used")
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude.json")); !os.IsNotExist(err) {

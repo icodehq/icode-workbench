@@ -2,6 +2,7 @@ package localcert
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -18,7 +19,8 @@ func TestEnsureCreatesAndReusesCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat key: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		// Windows has no Unix permission bits; Chmod is a no-op there.
 		t.Fatalf("key mode = %o, want 600", info.Mode().Perm())
 	}
 	first, err := os.ReadFile(paths.CA)

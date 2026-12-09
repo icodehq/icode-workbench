@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -27,7 +28,7 @@ func TestPersistCredentialStoreAndSkip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := strings.Join(helpers, "\n")
+	joined := filepath.ToSlash(strings.Join(helpers, "\n"))
 	if !strings.Contains(joined, "icode/credential/helper.sh") {
 		t.Fatalf("credential helpers = %q", helpers)
 	}

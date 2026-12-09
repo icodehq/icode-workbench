@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -18,6 +19,22 @@ func TestTrashAndRestoreFiles(t *testing.T) {
 	file := filepath.Join(worktree.Path, "trash-me.txt")
 	if err := os.WriteFile(file, []byte("trash me\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+
+	if runtime.GOOS != "linux" {
+		// Restorable OS trash is implemented for XDG (Linux) only; other hosts
+		// report trash as unavailable and delete permanently when allowed.
+		result, err := service.TrashFiles(ctx, worktreeID, []string{"trash-me.txt"}, true)
+		if err != nil {
+			t.Fatalf("TrashFiles: %v", err)
+		}
+		if !result.PermanentFallbackUsed || len(result.Results) != 1 || !result.Results[0].OK {
+			t.Fatalf("result = %+v", result)
+		}
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Fatalf("file still exists: %v", err)
+		}
+		return
 	}
 
 	result, err := service.TrashFiles(ctx, worktreeID, []string{"trash-me.txt"}, false)

@@ -203,17 +203,32 @@ func mountPointOf(abs string) (string, error) {
 }
 
 func sameDevice(left, right string) bool {
-	leftInfo, err := os.Stat(left)
-	if err != nil {
-		return false
-	}
-	rightInfo, err := os.Stat(right)
-	if err != nil {
-		return false
-	}
-	leftDevice, leftOK := deviceOf(leftInfo)
-	rightDevice, rightOK := deviceOf(rightInfo)
+	leftDevice, leftOK := deviceOfExistingPath(left)
+	rightDevice, rightOK := deviceOfExistingPath(right)
 	return leftOK && rightOK && leftDevice == rightDevice
+}
+
+// deviceOfExistingPath returns the device of path, or of its nearest existing
+// ancestor when path does not exist yet. The home trash root (and its files
+// directory) is created lazily on the first trash, so comparing against the
+// not-yet-created $XDG_DATA_HOME/Trash/files must not fall back to the
+// top-directory trash just because the path does not exist.
+func deviceOfExistingPath(path string) (uint64, bool) {
+	current := filepath.Clean(path)
+	for {
+		info, err := os.Stat(current)
+		if err == nil {
+			return deviceOf(info)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return 0, false
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return 0, false
+		}
+		current = parent
+	}
 }
 
 func deviceOf(info os.FileInfo) (uint64, bool) {

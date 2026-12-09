@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -113,16 +114,19 @@ func TestSaveCredentialUsesRepoLocalHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	helper := HelperPath(filepath.Join(repoDir, ".git"))
-	if info, err := os.Stat(helper); err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("helper mode = %v err=%v", info, err)
-	}
-	for _, name := range []string{"secret", "host", "path"} {
-		info, err := os.Stat(filepath.Join(filepath.Dir(helper), name))
-		if err != nil {
-			t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		// Windows has no Unix permission bits; Chmod is a no-op there.
+		if info, err := os.Stat(helper); err != nil || info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("helper mode = %v err=%v", info, err)
 		}
-		if info.Mode().Perm()&0o077 != 0 {
-			t.Fatalf("%s mode = %o", name, info.Mode().Perm())
+		for _, name := range []string{"secret", "host", "path"} {
+			info, err := os.Stat(filepath.Join(filepath.Dir(helper), name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm()&0o077 != 0 {
+				t.Fatalf("%s mode = %o", name, info.Mode().Perm())
+			}
 		}
 	}
 
