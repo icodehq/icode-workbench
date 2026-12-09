@@ -7,10 +7,13 @@ Code shared by the two product compositions:
 
 ## Boundaries
 
-- `ui/` — design tokens, primitives (Button, Input, Tree, Tabs, Menu, Dialog,
-  Select, Badge…), and workbench pattern components that are genuinely
-  product-neutral.
-- `client/` — protocol types, HTTP/WebSocket client, domain hooks. No React.
+- `ui/` — design tokens, shared component CSS (`components.css`), primitives
+  (Button, Input, Tree, Tabs, Menu, Dialog, Select, Badge…) and workbench
+  pattern components that are genuinely product-neutral.
+- `client/` — protocol types, HTTP/WebSocket client, provider presets, and the
+  host-events controller. No React.
+- `terminal/` — the xterm pane and ticket-only terminal controller used by both
+  compositions. The pane takes an optional translator and socket origin.
 - Nothing here may import `electron`, `web/src` or `desktop/renderer`.
 - No auth, host-pairing, team or tenancy logic. Those belong to `web`.
 - No desktop-only native calls. Those go through the preload bridge.
@@ -28,6 +31,11 @@ Code shared by the two product compositions:
   through `@shared/ui` (with a compatibility shim at `web/src/components/ui`).
 - `client/` — API client and protocol types moved from `web`. Imports use
   `@shared/client/api/...` and `@shared/client/types/...`.
-- `desktop/renderer` is still a placeholder; it will consume both layers.
+- `client/events/` — host-events subscription shared by both apps; each
+  composition decides how to apply snapshots to its own state.
+- `terminal/` — extracted from `web` when the desktop renderer gained its first
+  live session; both apps import the same controller and pane.
+- `desktop/renderer` consumes all three layers and is the local-first
+  composition.
 
 See `design/README.md` for the frozen visual baseline.

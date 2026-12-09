@@ -1,0 +1,391 @@
+@import 'tailwindcss';
+@source '../../../shared';
+@import '../../../shared/ui/tokens.css';
+@import '../../../shared/ui/theme.css';
+@import '../../../shared/ui/components.css';
+
+:root {
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-optical-sizing: auto;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 960px;
+  min-height: 100vh;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 999px;
+}
+
+/* Frameless window: the title bar is the drag handle; controls opt out. */
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+
+/* Rounded window surface. Native rounded corners handle Windows 11/macOS;
+   Linux (transparent window) and browser preview use the CSS radius. */
+.app-frame {
+  background: var(--color-canvas);
+}
+
+:root[data-shell-platform="linux"] .app-frame,
+:root[data-shell-platform="browser"] .app-frame {
+  border-radius: 12px;
+}
+
+:root[data-window-maximized="true"] .app-frame {
+  border-radius: 0;
+}
+
+/* Motion used by ported workbench surfaces. */
+.auth-enter {
+  animation: auth-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-enter {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------- workbench live queue */
+.workbench-sticky {
+  background: color-mix(in srgb, var(--color-panel) 86%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+
+.workbench-sticky::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -14px;
+  height: 14px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-panel) 30%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+@keyframes attention-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.attention-row {
+  animation: attention-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attention-row {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .workbench-sticky {
+    background: var(--color-panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .workbench-sticky::after {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .workbench-sticky {
+    background: var(--color-panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom: 1px solid var(--color-line-strong);
+  }
+  .workbench-sticky::after {
+    display: none;
+  }
+}
+
+/* -------------------------------------------------- workbench inspector */
+.inspector-segment[aria-pressed="true"] {
+  box-shadow: var(--shadow-segment);
+}
+
+.inspector-backdrop {
+  background: rgb(0 0 0 / 0.32);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+/* The drawer enters and leaves along the same edge. The static column at
+   >=1280px is layout, not a surface arriving, so it never animates. */
+@media (max-width: 1279.98px) {
+  .inspector-backdrop[data-state="open"] {
+    animation: inspector-backdrop-in 200ms ease-out both;
+  }
+  .inspector-backdrop[data-state="closing"] {
+    animation: inspector-backdrop-out 200ms ease-in both;
+  }
+  .inspector-drawer[data-state="open"] {
+    animation: inspector-drawer-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .inspector-drawer[data-state="closing"] {
+    animation: inspector-drawer-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  /* A tracked swipe owns the transform; replaying the CSS keyframes would
+     snap the drawer back to the edge before the release animation. */
+  .inspector-drawer[data-swipe] {
+    animation: none !important;
+  }
+}
+
+@keyframes inspector-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes inspector-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes inspector-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes inspector-drawer-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+/* Reduced motion keeps the causal cross-fade, drops the travel. */
+@media (prefers-reduced-motion: reduce) and (max-width: 1279.98px) {
+  .inspector-drawer[data-state="open"] {
+    animation: inspector-fade-in 160ms ease-out both;
+  }
+  .inspector-drawer[data-state="closing"] {
+    animation: inspector-fade-out 160ms ease-in both;
+  }
+}
+
+@keyframes inspector-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes inspector-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .inspector-backdrop {
+    background: rgb(0 0 0 / 0.48);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .inspector-backdrop {
+    background: rgb(0 0 0 / 0.62);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* New file content settles in without a flash; a reload fades again. */
+.file-content-enter {
+  animation: file-content-in 160ms ease-out both;
+}
+
+@keyframes file-content-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-content-enter {
+    animation: none;
+  }
+}
+
+/* Quick diff — Monaco decorations stay translucent over either editor theme. */
+.quick-diff-line-added {
+  background: rgb(63 185 80 / 0.1);
+}
+
+.quick-diff-line-modified {
+  background: rgb(210 153 34 / 0.1);
+}
+
+.quick-diff-gutter {
+  width: 3px !important;
+  margin-left: 3px;
+  border-radius: 2px;
+}
+
+.quick-diff-gutter-added {
+  background: rgb(63 185 80 / 0.8);
+}
+
+.quick-diff-gutter-modified {
+  background: rgb(210 153 34 / 0.8);
+}
+
+.quick-diff-gutter-deleted {
+  background: rgb(248 81 73 / 0.55);
+}
+
+.quick-diff-glyph {
+  position: relative;
+}
+
+.quick-diff-glyph::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 999px;
+  background: rgb(63 185 80 / 0.95);
+}
+
+.quick-diff-glyph-deleted::after {
+  background: rgb(248 81 73 / 0.95);
+}
+
+/* Inline blame floats after the caret line without entering the text. */
+.icode-blame-inline {
+  margin-left: 1.5rem;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-style: italic;
+  color: var(--color-muted);
+  opacity: 0.8;
+  white-space: pre;
+  pointer-events: auto;
+}
+
+.workspace-tabs-scroll {
+  scrollbar-width: none;
+}
+
+.workspace-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.workbench-sidebar {
+  box-shadow: var(--shadow-sidebar);
+}
+
+.workbench-panel {
+  box-shadow: var(--shadow-workbench);
+}
+
+@media (max-width: 767px) {
+  .workbench-sidebar,
+  .workbench-panel {
+    box-shadow: none;
+  }
+}
+
+/* Desktop workbench shell: porcelain sheets on the stone canvas, matching
+   design/workbench-v2.html. The web composition stays flush for browsers. */
+@media (min-width: 1280px) {
+  .desktop-workbench .inspector-drawer {
+    width: 100% !important;
+    border-left: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.desktop-workbench .desktop-tree .tree-row {
+  min-height: 36px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.desktop-workbench .desktop-tree .tree-row.tree-row {
+  padding-right: 6px;
+}
+
+.desktop-workbench .desktop-tree .tree-row .truncate {
+  line-height: 1.35;
+}
+
+.desktop-workbench .workbench-sticky {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.desktop-workbench .workbench-sticky::after {
+  display: none;
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/space-grotesk-600.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+.wordmark {
+  font-family: "Space Grotesk", var(--font-sans);
+}

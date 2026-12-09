@@ -14,9 +14,14 @@
  * partial download cannot become a published update.
  */
 
-const { resolve } = require('node:path')
+const { existsSync } = require('node:fs')
+const { join, resolve } = require('node:path')
 const { assembleUpdateMetadata } = require('./lib/update-metadata.cjs')
-const { version } = require('../../package.json')
+// New tags package desktop/package.json; older tags only have the root package.
+const productPackage = existsSync(join(__dirname, '..', '..', 'desktop', 'package.json'))
+  ? '../../desktop/package.json'
+  : '../../package.json'
+const { version } = require(productPackage)
 
 function fail(message) {
   process.stderr.write(`[update-metadata] ${message}\n`)

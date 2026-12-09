@@ -23,7 +23,9 @@ func TestInspectPathRepository(t *testing.T) {
 	if inspection.Kind != InspectRepository {
 		t.Fatalf("kind=%q", inspection.Kind)
 	}
-	if inspection.Root != repoPath || inspection.Path != repoPath {
+	// Git reports the canonical path; on macOS temp dirs live under the /var
+	// symlink and Windows temp dirs may use 8.3 short names.
+	if !samePathKey(inspection.Root, repoPath) || !samePathKey(inspection.Path, repoPath) {
 		t.Fatalf("path=%q root=%q", inspection.Path, inspection.Root)
 	}
 	if inspection.CurrentBranch != "main" || !inspection.HasCommit {
@@ -37,7 +39,7 @@ func TestInspectPathRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sub.Kind != InspectRepository || sub.Root != repoPath {
+	if sub.Kind != InspectRepository || !samePathKey(sub.Root, repoPath) {
 		t.Fatalf("subdir kind=%q root=%q", sub.Kind, sub.Root)
 	}
 }
@@ -144,7 +146,11 @@ func TestInspectPathErrors(t *testing.T) {
 }
 
 func TestProtectedInitPath(t *testing.T) {
-	if !protectedInitPath(string(filepath.Separator)) {
+	root := string(filepath.Separator)
+	if runtime.GOOS == "windows" {
+		root = filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
+	}
+	if !protectedInitPath(root) {
 		t.Fatal("filesystem root should be protected")
 	}
 	if runtime.GOOS != "windows" {

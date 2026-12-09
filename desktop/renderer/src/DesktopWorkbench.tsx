@@ -1,0 +1,835 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, Button, Dialog } from './components/ui'
+import { HostTree, type HostTreeApi } from './components/workbench/HostTree'
+import { InspectorPane, type InspectorMode } from './components/workbench/InspectorPane'
+import {
+  hostKey,
+  repoKey,
+  selectionKey,
+  sessionKey,
+  worktreeKey,
+  type SessionActionKind,
+  type SessionSelection,
+  type WorkbenchSelection,
+} from './components/workbench/tree-model'
+import type { Host } from '@shared/client/types/host'
+import type { Provider } from '@shared/client/types/provider'
+import type { Repo } from '@shared/client/types/repo'
+import type { Worktree } from '@shared/client/types/worktree'
+import { listProviders } from '@shared/client/api/providers'
+import { listHosts } from '@shared/client/api/hosts'
+import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
+import { activeTab, type OpenDiffInput, type WorktreeTabIdentity } from './components/workbench/workspace-tabs'
+import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
+import {
+  bufferKey,
+  fileBuffers,
+  isBufferDirty,
+} from './components/workbench/files/file-buffers'
+import {
+  FilesWatchController,
+  type FilesLiveState,
+} from './components/workbench/files/files-watch-controller'
+import { parentPathOf } from './components/workbench/files/file-paths'
+import { useT } from './i18n'
+import { QuickOpenDialog } from './components/workbench/files/QuickOpenDialog'
+import { HotExitKeeper } from './components/workbench/files/HotExitKeeper'
+import type { HistoryFocus } from './components/workbench/files/HistoryPanel'
+import type { RestorableFileTabs } from './components/workbench/workspace-tabs'
+import { TitleBar } from './TitleBar'
+import { GearIcon } from './components/GearIcon'
+import { PanelLeftIcon, PanelRightIcon, SearchIcon } from './components/workbench/icons'
+import { ProvidersDialog } from './ProvidersDialog'
+import { SettingsPage } from './SettingsPage'
+import { CommandPalette, type CommandAction } from './CommandPalette'
+
+export function DesktopWorkbench() {
+  const t = useT()
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [providersOpen, setProvidersOpen] = useState(false)
+  const [providerOptions, setProviderOptions] = useState<{ harness?: string; startAdding?: boolean }>({})
+  const [settingsRefresh, setSettingsRefresh] = useState(0)
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [providerHostId, setProviderHostId] = useState<string | null>(null)
+  const [activeSelection, setActiveSelection] = useState<WorkbenchSelection | null>(null)
+  const [providers, setProviders] = useState<Provider[]>([])
+  const [railOpen, setRailOpen] = useState(true)
+  const [inspectorOpen, setInspectorOpen] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return true
+    }
+    return window.matchMedia('(min-width: 1280px)').matches
+  })
+  const [inspectorMode, setInspectorMode] = useState<InspectorMode>('changes')
+  const [historyFocus, setHistoryFocus] = useState<HistoryFocus | null>(null)
+  const historyNonce = useRef(0)
+  const [inspectorClosing, setInspectorClosing] = useState(false)
+  const inspectorCloseTimer = useRef<number | null>(null)
+  const [pendingClose, setPendingClose] = useState<{
+    worktreeKey: string
+    tabKey: string
+    bufferKey: string
+    path: string
+  } | null>(null)
+  const [closeSaving, setCloseSaving] = useState(false)
+  const [closeError, setCloseError] = useState<string | null>(null)
+  const [treeRoots, setTreeRoots] = useState<string[]>([])
+  const [filesLiveState, setFilesLiveState] = useState<FilesLiveState>('off')
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [globalSaveNotice, setGlobalSaveNotice] = useState<string | null>(null)
+  const [scmRevision, setScmRevision] = useState(0)
+  const watchRef = useRef<FilesWatchController | null>(null)
+  const treeSyncRef = useRef<(() => void) | null>(null)
+  const hostTreeApiRef = useRef<HostTreeApi | null>(null)
+  const workspace = useWorkspaceTabs()
+
+  const watchTab = activeTab(workspace.state)
+  const watchIdentity = watchTab?.kind === 'file'
+    ? {
+        hostId: watchTab.hostId,
+        repoId: watchTab.repoId,
+        worktreeId: watchTab.worktreeId,
+      }
+    : activeSelection !== null &&
+        (activeSelection.kind === 'session' || activeSelection.kind === 'worktree')
+      ? {
+          hostId: activeSelection.host.id,
+          repoId: activeSelection.repo.id,
+          worktreeId: activeSelection.worktree.id,
+        }
+      : null
+  const watchHostId = watchIdentity?.hostId ?? ''
+  const watchRepoId = watchIdentity?.repoId ?? ''
+  const watchWorktreeId = watchIdentity?.worktreeId ?? ''
+  const openFileParents = watchIdentity === null
+    ? []
+    : Object.values(workspace.state.worktrees).flatMap((entry) =>
+        entry.tabs.flatMap((tab) =>
+          tab.kind === 'file' &&
+          tab.hostId === watchIdentity.hostId &&
+          tab.repoId === watchIdentity.repoId &&
+          tab.worktreeId === watchIdentity.worktreeId
+            ? [parentPathOf(tab.path)]
+            : []))
+  const watchRoots = [...new Set(['', ...treeRoots, ...openFileParents])]
+  const watchRootsKey = watchRoots.join('\u0000')
+  const syncFiles = useCallback((): void => {
+    if (watchHostId === '') return
+    void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
+    treeSyncRef.current?.()
+    setScmRevision((current) => current + 1)
+  }, [watchHostId, watchRepoId, watchWorktreeId])
+
+  useEffect(() => {
+    if (watchHostId === '') {
+      setFilesLiveState('off')
+      return
+    }
+    const controller = new FilesWatchController({
+      hostId: watchHostId,
+      worktreeId: watchWorktreeId,
+      onEvent: syncFiles,
+      onSync: syncFiles,
+      onState: setFilesLiveState,
+    })
+    watchRef.current = controller
+    controller.start()
+    return () => {
+      controller.stop()
+      watchRef.current = null
+      setFilesLiveState('off')
+    }
+  }, [syncFiles, watchHostId, watchWorktreeId])
+
+  useEffect(() => {
+    watchRef.current?.setRoots(watchRoots)
+    // The root key is the stable identity of the watched directory set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchRootsKey])
+
+  const handleTreeSyncReady = useCallback((sync: (() => void) | null): void => {
+    treeSyncRef.current = sync
+  }, [])
+
+  const handleHotExitRestore = useCallback((snapshot: RestorableFileTabs): void => {
+    workspace.restoreFileTabs(snapshot)
+    if (snapshot.activeWorktreeKey !== null) setSelectedKey(snapshot.activeWorktreeKey)
+  }, [workspace.restoreFileTabs])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      const command = event.metaKey || event.ctrlKey
+      if (!command || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (!event.shiftKey) {
+        if (key === 'k') {
+          event.preventDefault()
+          setCommandOpen(true)
+          return
+        }
+        if (key !== 'p') return
+        if (watchHostId === '' || watchWorktreeId === '') return
+        event.preventDefault()
+        setQuickOpen(true)
+        return
+      }
+      if (key === 's') {
+        event.preventDefault()
+        void fileBuffers.saveAll().then((result) => {
+          if (result.failedKey !== undefined) {
+            setGlobalSaveNotice(result.message ?? t('Unable to save a file. Fix it and try again.'))
+          }
+        })
+        return
+      }
+      if (key === 'f') {
+        event.preventDefault()
+        setInspectorClosing(false)
+        setInspectorOpen(true)
+        setInspectorMode('search')
+        return
+      }
+      if (key === 'h') {
+        event.preventDefault()
+        const tab = activeTab(workspace.state)
+        if (tab?.kind === 'file') {
+          historyNonce.current += 1
+          setHistoryFocus({ path: tab.path, nonce: historyNonce.current })
+        } else {
+          setHistoryFocus(null)
+        }
+        setInspectorClosing(false)
+        setInspectorOpen(true)
+        setInspectorMode('history')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [watchHostId, watchWorktreeId, workspace.state, t])
+
+  useEffect(() => () => {
+    if (inspectorCloseTimer.current !== null) {
+      window.clearTimeout(inspectorCloseTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    listProviders()
+      .then((result) => {
+        if (!cancelled) setProviders(result.providers)
+      })
+      .catch(() => undefined)
+    listHosts()
+      .then((result) => {
+        if (cancelled) return
+        const online = result.hosts.find((entry) => entry.online) ?? result.hosts[0]
+        setProviderHostId(online?.id ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const activeWorkspaceTab = activeTab(workspace.state)
+  const activeSessionId = activeWorkspaceTab?.kind === 'session'
+    ? activeWorkspaceTab.sessionId
+    : null
+  const activeFilePath = activeWorkspaceTab?.kind === 'file'
+    ? activeWorkspaceTab.path
+    : null
+  const activeFileIdentity: WorktreeTabIdentity | null = activeWorkspaceTab?.kind === 'file'
+    ? {
+        hostId: activeWorkspaceTab.hostId,
+        repoId: activeWorkspaceTab.repoId,
+        worktreeId: activeWorkspaceTab.worktreeId,
+      }
+    : null
+
+  useEffect(() => {
+    setHistoryFocus(null)
+  }, [selectedKey])
+
+  function showHistory(path: string): void {
+    historyNonce.current += 1
+    setHistoryFocus({ path, nonce: historyNonce.current })
+    showInspector()
+    setInspectorMode('history')
+  }
+
+  function openDiff(identity: WorktreeTabIdentity, input: OpenDiffInput): void {
+    setSelectedKey(worktreeKey(identity.hostId, identity.repoId, identity.worktreeId))
+    workspace.openDiff(identity, input)
+    if (!isWideViewport()) closeInspector()
+  }
+
+  function closeTab(worktreeKey: string, tabKey: string): void {
+    const tab = workspace.state.worktrees[worktreeKey]?.tabs.find((entry) => entry.key === tabKey)
+    if (tab?.kind === 'file') {
+      const key = bufferKey(tab.hostId, tab.repoId, tab.worktreeId, tab.path)
+      if (isBufferDirty(fileBuffers.get(key))) {
+        setCloseError(null)
+        setPendingClose({ worktreeKey, tabKey, bufferKey: key, path: tab.path })
+        return
+      }
+      fileBuffers.remove(key)
+    }
+    closeTabImmediately(worktreeKey, tabKey)
+  }
+
+  function closeTabImmediately(worktreeKey: string, tabKey: string): void {
+    const result = workspace.closeTab(worktreeKey, tabKey)
+    if (result.activeClosed && result.nextSelectionKey !== null) {
+      setSelectedKey(result.nextSelectionKey)
+    }
+  }
+
+  async function saveAndCloseTab(): Promise<void> {
+    if (pendingClose === null) return
+    setCloseSaving(true)
+    setCloseError(null)
+    const outcome = await fileBuffers.save(pendingClose.bufferKey)
+    setCloseSaving(false)
+    if (outcome.kind === 'saved' || outcome.kind === 'clean') {
+      fileBuffers.remove(pendingClose.bufferKey)
+      closeTabImmediately(pendingClose.worktreeKey, pendingClose.tabKey)
+      setPendingClose(null)
+      return
+    }
+    if (outcome.kind === 'conflict') {
+      // Keep the tab open; its editor pane owns the conflict dialog.
+      setPendingClose(null)
+      return
+    }
+    setCloseError(outcome.message)
+  }
+
+  function discardAndCloseTab(): void {
+    if (pendingClose === null) return
+    fileBuffers.remove(pendingClose.bufferKey)
+    closeTabImmediately(pendingClose.worktreeKey, pendingClose.tabKey)
+    setPendingClose(null)
+    setCloseError(null)
+  }
+
+  function cancelCloseTab(): void {
+    setPendingClose(null)
+    setCloseError(null)
+  }
+
+  function activateTab(worktreeKey: string, tabKey: string): void {
+    const next = workspace.activateTab(worktreeKey, tabKey)
+    if (next !== null) setSelectedKey(next)
+  }
+
+  function isWideViewport(): boolean {
+    return typeof window === 'undefined'
+      || typeof window.matchMedia !== 'function'
+      || window.matchMedia('(min-width: 1280px)').matches
+  }
+
+  function showInspector(): void {
+    if (inspectorCloseTimer.current !== null) {
+      window.clearTimeout(inspectorCloseTimer.current)
+      inspectorCloseTimer.current = null
+    }
+    setInspectorClosing(false)
+    setInspectorOpen(true)
+  }
+
+  function closeInspector(): void {
+    if (isWideViewport()) {
+      setInspectorOpen(false)
+      return
+    }
+    setInspectorClosing(true)
+    if (inspectorCloseTimer.current !== null) window.clearTimeout(inspectorCloseTimer.current)
+    inspectorCloseTimer.current = window.setTimeout(() => {
+      inspectorCloseTimer.current = null
+      setInspectorClosing(false)
+      setInspectorOpen(false)
+    }, 200)
+  }
+
+  function openFilesBrowser(hostId: string, repoId: string, worktreeId: string): void {
+    setSelectedKey(worktreeKey(hostId, repoId, worktreeId))
+    showInspector()
+    setInspectorMode('files')
+    workspace.activateWorktree({ hostId, repoId, worktreeId })
+  }
+
+  function openFile(
+    identity: WorktreeTabIdentity,
+    path: string,
+    options?: { preview?: boolean; line?: number | null },
+  ): void {
+    setSelectedKey(worktreeKey(identity.hostId, identity.repoId, identity.worktreeId))
+    workspace.openFile(identity, path, options)
+    if (!isWideViewport()) closeInspector()
+  }
+
+  function handleFilePathRenamed(
+    identity: WorktreeTabIdentity,
+    from: string,
+    to: string,
+  ): void {
+    workspace.renameFile(identity, from, to)
+    fileBuffers.rename(identity.hostId, identity.repoId, identity.worktreeId, from, to)
+  }
+
+  function handleFilesRemoved(identity: WorktreeTabIdentity, paths: string[]): void {
+    const result = workspace.closeFilesUnder(identity, paths)
+    fileBuffers.removeUnder(identity.hostId, identity.repoId, identity.worktreeId, paths)
+    if (result.activeClosed && result.nextSelectionKey !== null) {
+      setSelectedKey(result.nextSelectionKey)
+    }
+  }
+
+  function handleSessionAction(
+    action: SessionActionKind | 'rename',
+    selection: SessionSelection,
+  ): void {
+    if (action === 'rename') {
+      workspace.syncSession(selection)
+      return
+    }
+    if (action === 'remove') {
+      const result = workspace.removeSession(selection)
+      const removedKey = sessionKey(
+        selection.host.id,
+        selection.repo.id,
+        selection.worktree.id,
+        selection.session.id,
+      )
+      if (selectedKey === removedKey) {
+        setSelectedKey(
+          result.nextSelectionKey
+            ?? worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id),
+        )
+      } else if (result.activeClosed && result.nextSelectionKey !== null) {
+        setSelectedKey(result.nextSelectionKey)
+      }
+      return
+    }
+    if (action === 'resume' || action === 'restart') {
+      const nextKey = workspace.relaunchSession(selection)
+      setSelectedKey(nextKey)
+      return
+    }
+    workspace.syncSession(selection)
+  }
+
+  function handleRepositoryRemoved(host: Host, repo: Repo): void {
+    const result = workspace.removeRepo(host.id, repo.id)
+    const repoPrefix = `repo:${host.id}:${repo.id}`
+    const worktreePrefix = `worktree:${host.id}:${repo.id}:`
+    const sessionPrefix = `session:${host.id}:${repo.id}:`
+    const selectedInRepo = selectedKey === repoPrefix
+      || (selectedKey?.startsWith(worktreePrefix) ?? false)
+      || (selectedKey?.startsWith(sessionPrefix) ?? false)
+    if (result.activeClosed || selectedInRepo) {
+      setSelectedKey(result.nextSelectionKey ?? hostKey(host.id))
+    }
+  }
+
+  function handleWorktreeRemoved(host: Host, repo: Repo, worktree: Worktree): void {
+    const result = workspace.removeWorktree(host.id, repo.id, worktree.id)
+    const worktreeKeyValue = worktreeKey(host.id, repo.id, worktree.id)
+    const selectedInWorktree = selectedKey === worktreeKeyValue
+      || (selectedKey?.startsWith(`session:${host.id}:${repo.id}:${worktree.id}:`) ?? false)
+    if (result.activeClosed || selectedInWorktree) {
+      setSelectedKey(result.nextSelectionKey ?? repoKey(host.id, repo.id))
+    }
+  }
+
+  function handleHostRevoked(host: Host): void {
+    const result = workspace.removeHost(host.id)
+    const selectedInHost = selectedKey === `host:${host.id}`
+      || (selectedKey?.startsWith(`repo:${host.id}:`) ?? false)
+      || (selectedKey?.startsWith(`worktree:${host.id}:`) ?? false)
+      || (selectedKey?.startsWith(`session:${host.id}:`) ?? false)
+    if (result.activeClosed || selectedInHost) setSelectedKey(null)
+  }
+
+  const railHostLabel = activeSelection === null
+    ? 'Local'
+    : `Local · ${activeSelection.host.name}`
+
+  const commands: CommandAction[] = [
+    {
+      id: 'add-project',
+      label: t('Add project'),
+      run: () => {
+        setCommandOpen(false)
+        setSettingsOpen(false)
+        setRailOpen(true)
+        window.setTimeout(() => hostTreeApiRef.current?.openAddProject(), 0)
+      },
+    },
+    {
+      id: 'refresh-projects',
+      label: t('Refresh projects'),
+      run: () => {
+        setCommandOpen(false)
+        hostTreeApiRef.current?.refresh()
+      },
+    },
+    {
+      id: 'quick-open',
+      label: t('Quick open file'),
+      hint: 'Ctrl+P',
+      run: () => {
+        setCommandOpen(false)
+        if (watchHostId !== '' && watchWorktreeId !== '') setQuickOpen(true)
+      },
+    },
+    {
+      id: 'search',
+      label: t('Search in files'),
+      hint: 'Ctrl+Shift+F',
+      run: () => {
+        setCommandOpen(false)
+        showInspector()
+        setInspectorMode('search')
+      },
+    },
+    {
+      id: 'history',
+      label: t('Open history'),
+      hint: 'Ctrl+Shift+H',
+      run: () => {
+        setCommandOpen(false)
+        if (activeFilePath !== null) showHistory(activeFilePath)
+        else {
+          setHistoryFocus(null)
+          showInspector()
+          setInspectorMode('history')
+        }
+      },
+    },
+    {
+      id: 'save-all',
+      label: t('Save all files'),
+      hint: 'Ctrl+Shift+S',
+      run: () => {
+        setCommandOpen(false)
+        void fileBuffers.saveAll().then((result) => {
+          if (result.failedKey !== undefined) {
+            setGlobalSaveNotice(result.message ?? t('Unable to save a file. Fix it and try again.'))
+          }
+        })
+      },
+    },
+    {
+      id: 'rail',
+      label: railOpen ? t('Collapse projects') : t('Expand projects'),
+      run: () => {
+        setCommandOpen(false)
+        setRailOpen((open) => !open)
+      },
+    },
+    {
+      id: 'inspector',
+      label: inspectorOpen ? t('Collapse inspector') : t('Expand inspector'),
+      run: () => {
+        setCommandOpen(false)
+        if (inspectorOpen) closeInspector()
+        else showInspector()
+      },
+    },
+    {
+      id: 'settings',
+      label: t('Settings'),
+      run: () => {
+        setCommandOpen(false)
+        setSettingsOpen(true)
+      },
+    },
+  ]
+
+  return (
+    <div className="desktop-workbench flex h-full flex-col overflow-hidden bg-canvas text-ink">
+      <TitleBar
+        brandAction={(
+          <button
+            type="button"
+            aria-label={railOpen ? t('Collapse projects') : t('Expand projects')}
+            aria-pressed={railOpen}
+            title={railOpen ? t('Collapse projects') : t('Expand projects')}
+            onClick={() => setRailOpen((open) => !open)}
+            className="grid h-7 w-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <PanelLeftIcon className="h-4 w-4" collapsed={!railOpen} />
+          </button>
+        )}
+        panelActions={(
+          <button
+            type="button"
+            aria-label={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
+            aria-pressed={inspectorOpen}
+            title={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
+            onClick={() => {
+              if (inspectorOpen) closeInspector()
+              else showInspector()
+            }}
+            className="grid h-7 w-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <PanelRightIcon className="h-4 w-4" collapsed={!inspectorOpen} />
+          </button>
+        )}
+      />
+      <div className="flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 pt-2">
+        <aside className={`min-h-0 w-[280px] shrink-0 flex-col overflow-hidden ${railOpen ? 'flex' : 'hidden'}`}>
+          <div className="shrink-0 px-2 pb-2">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="flex h-9 w-full items-center gap-2 rounded-[8px] border border-line/80 bg-raised/55 px-2.5 text-[12.5px] text-muted transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+            >
+              <SearchIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="grow truncate text-left">{t('Search or run a command')}</span>
+              <kbd className="text-[10px] text-faint">Ctrl K</kbd>
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+            <HostTree
+              selectedKey={selectedKey}
+              activeSessionId={activeSessionId}
+              isAdmin={false}
+              onSessionAction={handleSessionAction}
+              onWorktreeRemoved={handleWorktreeRemoved}
+              onRepositoryRemoved={handleRepositoryRemoved}
+              onHostRevoked={handleHostRevoked}
+              onOpenFiles={(selection) => openFilesBrowser(
+                selection.host.id,
+                selection.repo.id,
+                selection.worktree.id,
+              )}
+              onSelectionChange={setActiveSelection}
+              apiRef={hostTreeApiRef}
+              onSelect={(next) => {
+                setSettingsOpen(false)
+                if (next === null) {
+                  setSelectedKey(null)
+                  return
+                }
+                setSelectedKey(selectionKey(next))
+                workspace.handleTreeSelection(next)
+              }}
+            />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 border-t border-line/60 px-3 py-2 text-[11.5px] text-muted">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
+            <span className="min-w-0 truncate" title={railHostLabel}>{railHostLabel}</span>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-label={t('Settings')}
+              aria-pressed={settingsOpen}
+              title={t('Settings')}
+              className={`ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-[9px] transition-colors ${
+                settingsOpen
+                  ? 'bg-panel-raised text-ink'
+                  : 'text-muted hover:bg-panel-raised hover:text-ink'
+              }`}
+            >
+              <GearIcon className="h-5 w-5" />
+            </button>
+          </div>
+        </aside>
+
+        {railOpen ? null : (
+          <div className="flex w-11 shrink-0 flex-col items-center rounded-[14px] border border-line/70 bg-panel text-muted shadow-[var(--ic-shadow-sheet)]">
+            <button
+              type="button"
+              onClick={() => setRailOpen(true)}
+              aria-label={t('Expand projects')}
+              title={t('Expand projects')}
+              className="flex min-h-0 flex-1 flex-col items-center gap-2.5 rounded-[14px] pt-2 transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line/70 bg-panel-raised text-ink">
+                <PanelLeftIcon className="h-5 w-5" collapsed />
+              </span>
+              <span
+                className="text-[10px] font-semibold uppercase tracking-[0.16em]"
+                style={{ writingMode: 'vertical-rl' }}
+              >
+                {t('Projects')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-label={t('Settings')}
+              aria-pressed={settingsOpen}
+              title={t('Settings')}
+              className={`mb-2 grid h-7 w-7 shrink-0 place-items-center rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                settingsOpen
+                  ? 'bg-panel-raised text-ink'
+                  : 'text-muted hover:bg-panel-raised hover:text-ink'
+              }`}
+            >
+              <GearIcon className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <main className="flex min-h-0 min-w-0 flex-1 gap-2 overflow-hidden">
+          {settingsOpen ? (
+            <SettingsPage
+              hostId={providerHostId ?? activeSelection?.host.id ?? null}
+              onOpenProviders={(options) => {
+                setProviderOptions(options ?? {})
+                setProvidersOpen(true)
+              }}
+              providersRefreshKey={settingsRefresh}
+            />
+          ) : (
+            <>
+              <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line/70 bg-panel shadow-[var(--ic-shadow-sheet)]">
+                <HotExitKeeper state={workspace.state} onRestore={handleHotExitRestore} />
+                {globalSaveNotice !== null ? (
+                  <div className="shrink-0 px-3 py-1.5">
+                    <Alert
+                      type="error"
+                      showIcon
+                      message={globalSaveNotice}
+                      closable
+                      onClose={() => setGlobalSaveNotice(null)}
+                    />
+                  </div>
+                ) : null}
+                <WorkspaceSurface
+                  state={workspace.state}
+                  visible
+                  onActivateTab={activateTab}
+                  onReorderTab={workspace.reorderTab}
+                  onCloseTab={closeTab}
+                  onTabState={workspace.setTabState}
+                  onPinTab={workspace.pinTab}
+                  onFilesChanged={syncFiles}
+                  scmRefreshKey={scmRevision}
+                  onShowHistory={showHistory}
+                  onBrowseFiles={(identity) => openFilesBrowser(
+                    identity.hostId,
+                    identity.repoId,
+                    identity.worktreeId,
+                  )}
+                />
+              </section>
+              {inspectorOpen || inspectorClosing ? (
+                <>
+                  <div
+                    aria-hidden="true"
+                    data-state={inspectorClosing ? 'closing' : 'open'}
+                    className="inspector-backdrop fixed inset-0 z-30 xl:hidden"
+                    onClick={closeInspector}
+                  />
+                  <div className="contents min-h-0 xl:block xl:w-[320px] xl:shrink-0 xl:overflow-hidden xl:rounded-[14px] xl:border xl:border-line/70 xl:bg-panel xl:shadow-[var(--ic-shadow-sheet)]">
+                    <InspectorPane
+                      selection={activeSelection}
+                      providers={providers}
+                      mode={inspectorMode}
+                      onModeChange={(mode) => {
+                        setHistoryFocus(null)
+                        setInspectorMode(mode)
+                      }}
+                      onOpenFile={openFile}
+                      onOpenDiff={openDiff}
+                      onShowHistory={showHistory}
+                      historyFocus={historyFocus}
+                      onPathRenamed={handleFilePathRenamed}
+                      onPathsRemoved={handleFilesRemoved}
+                      liveState={filesLiveState}
+                      onRootsChange={setTreeRoots}
+                      onSyncReady={handleTreeSyncReady}
+                      onFilesChanged={syncFiles}
+                      scmRefreshKey={scmRevision}
+                      activeFilePath={activeFilePath}
+                      activeFileIdentity={activeFileIdentity}
+                      drawerState={inspectorClosing ? 'closing' : 'open'}
+                      onClose={closeInspector}
+                    />
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={showInspector}
+                  aria-label={t('Expand inspector')}
+                  title={t('Expand inspector')}
+                  className="flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-[14px] border border-line/70 bg-panel pt-2 text-muted shadow-[var(--ic-shadow-sheet)] transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line/70 bg-panel-raised text-ink">
+                    <PanelRightIcon className="h-5 w-5" collapsed />
+                  </span>
+                  <span
+                    className="text-[10px] font-semibold uppercase tracking-[0.16em]"
+                    style={{ writingMode: 'vertical-rl' }}
+                  >
+                    {t('Review')}
+                  </span>
+                </button>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+      <ProvidersDialog
+        open={providersOpen}
+        hostId={providerHostId ?? activeSelection?.host.id ?? null}
+        initialHarness={providerOptions.harness}
+        startAdding={providerOptions.startAdding}
+        onClose={() => {
+          setProvidersOpen(false)
+          setProviderOptions({})
+          setSettingsRefresh((value) => value + 1)
+        }}
+      />
+      <CommandPalette
+        open={commandOpen}
+        commands={commands}
+        onClose={() => setCommandOpen(false)}
+      />
+      <Dialog
+        open={pendingClose !== null}
+        title={t('Unsaved changes')}
+        description={pendingClose === null
+          ? undefined
+          : t('{path} has unsaved changes.', { path: pendingClose.path })}
+        onClose={cancelCloseTab}
+        footer={(
+          <>
+            <Button type="text" onClick={cancelCloseTab} disabled={closeSaving}>{t('Cancel')}</Button>
+            <Button danger onClick={discardAndCloseTab} disabled={closeSaving}>{t('Discard')}</Button>
+            <Button type="primary" loading={closeSaving} onClick={() => void saveAndCloseTab()}>
+              {t('Save')}
+            </Button>
+          </>
+        )}
+      >
+        {closeError !== null ? (
+          <Alert type="error" showIcon message={closeError} />
+        ) : (
+          <p className="text-[11.5px] leading-relaxed text-muted">
+            {t('Save your changes before closing this tab.')}
+          </p>
+        )}
+      </Dialog>
+      <QuickOpenDialog
+        open={quickOpen}
+        hostId={watchHostId}
+        worktreeId={watchWorktreeId}
+        onOpen={(path, line) => {
+          if (watchIdentity === null) return
+          openFile(watchIdentity, path, { preview: false, line })
+        }}
+        onClose={() => setQuickOpen(false)}
+      />
+    </div>
+  )
+}

@@ -4,32 +4,90 @@
  * iCode thin Electron shell — spike.
  *
  * This process owns only the native shell: window, menu, host supervision,
- * navigation policy and logging. Product UI lives in the web workbench; the
- * Go host owns the backend. Do not add business logic here.
+ * navigation policy and logging. Product UI lives in the desktop renderer;
+ * the Go host owns the backend. Do not add business logic here.
  */
 
-const { app, BrowserWindow, Menu, nativeTheme, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { app, BrowserWindow, clipboard, dialog, Menu, ipcMain, nativeTheme, protocol, session, shell } = require('electron');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
+const crypto = require('node:crypto');
+const https = require('node:https');
+const { Readable } = require('node:stream');
 const os = require('node:os');
 const path = require('node:path');
 
-const APP_NAME = 'iCode Next';
-const WEB_URL = process.env.ICODE_WEB_URL || 'http://127.0.0.1:5174';
+const APP_NAME = 'iCode';
+const IS_MAC = process.platform === 'darwin';
+const WEB_URL = process.env.ICODE_WEB_URL || 'http://127.0.0.1:5175';
 const HOST_BIN = process.env.ICODE_HOST_BIN || '';
 const HOST_ARGS = parseArgs(process.env.ICODE_HOST_ARGS);
 const OPEN_DEVTOOLS = process.env.ICODE_DEVTOOLS === '1';
 const THEME = process.env.ICODE_THEME;
 const SMOKE = process.env.ICODE_SMOKE === '1';
+const UPDATE_E2E = process.env.ICODE_UPDATE_E2E === '1';
+const UPDATE_E2E_RESULT = process.env.ICODE_UPDATE_E2E_RESULT || '';
+const UPDATE_E2E_TARGET = process.env.ICODE_UPDATE_E2E_TARGET || '';
+const UPDATE_E2E_DELAY_MS = Number(process.env.ICODE_UPDATE_E2E_DELAY_MS || 0);
+// The packaged-update E2E serves latest.yml and the installer from a local
+// feed. Only the HTTP(S) form is accepted, same as the public override.
+const UPDATE_FEED_OVERRIDE = process.env.ICODE_UPDATE_FEED_BASE_URL || '';
 const SCREENSHOT = process.env.ICODE_SCREENSHOT || path.join(os.tmpdir(), 'icode-shell.png');
 
+const RUNTIME_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, 'runtime', 'bin')
+  : path.join(__dirname, 'runtime', 'bin');
+const RUNTIME_API = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icode-api.exe' : 'icode-api');
+const RUNTIME_HOST = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icodelet.exe' : 'icodelet');
+const RENDERER_DIR = path.join(__dirname, 'renderer', 'dist');
+const EMBEDDED_PORT_OVERRIDE = Number(process.env.ICODE_EMBEDDED_PORT || 0);
+const EMBEDDED =
+  process.env.ICODE_EMBEDDED === '1' ||
+  (process.env.ICODE_EMBEDDED !== '0' &&
+    !process.env.ICODE_WEB_URL &&
+    fs.existsSync(RUNTIME_API) &&
+    fs.existsSync(RUNTIME_HOST) &&
+    fs.existsSync(path.join(RENDERER_DIR, 'index.html')));
+const APP_ORIGIN = 'icode://app';
+const LOAD_URL = EMBEDDED ? `${APP_ORIGIN}/` : WEB_URL;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'icode',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
+]);
+
 app.setName(APP_NAME);
+
+// Use the legacy app's profile directory in place. The rewrite is an update of
+// the same product, not a sibling app: the old icode.sqlite, worktrees and
+// Chromium profile stay where they are, and the new host/API databases live in
+// the same root. `--user-data-dir` and ICODE_PROFILE_DIR remain explicit
+// developer/test overrides.
+const HAS_USER_DATA_ARG = process.argv.some((arg) => arg.startsWith('--user-data-dir'));
+const PROFILE_DIR = process.env.ICODE_PROFILE_DIR
+  ? path.resolve(process.env.ICODE_PROFILE_DIR)
+  : HAS_USER_DATA_ARG
+    ? app.getPath('userData')
+    : path.join(app.getPath('appData'), 'iCode');
+fs.mkdirSync(PROFILE_DIR, { recursive: true });
+app.setPath('userData', PROFILE_DIR);
+app.setPath('sessionData', PROFILE_DIR);
+// The old app scoped its WSL host and worktree directories this way. Reuse the
+// same scope so an in-place update keeps the existing worktrees.
+const WSL_SCOPE = crypto.createHash('sha256').update(path.resolve(PROFILE_DIR)).digest('hex').slice(0, 12);
 
 let win = null;
 let host = null;
 let logDir = null;
 let errorShown = false;
 let smokeDone = false;
+let runtimeError = null;
+let autoUpdater = null;
+let promptedUpdateVersion = '';
+const embeddedRuntime = { api: null, host: null, wsl: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '' };
 
 function parseArgs(raw) {
   if (!raw) return [];
@@ -88,6 +146,538 @@ function stopHost() {
   host = null;
 }
 
+function spawnRuntime(name, binary, args, env = process.env) {
+  const child = spawn(binary, args, {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  child.stdout.on('data', (chunk) => log(`[${name}]`, chunk.toString().trim()));
+  child.stderr.on('data', (chunk) => log(`[${name}:err]`, chunk.toString().trim()));
+  child.on('error', (error) => log(`${name} error`, error.message));
+  child.on('exit', (code, signal) => log(`${name} exited`, { code, signal }));
+  return child;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
+      server.close(() => {
+        if (port > 0) resolve(port);
+        else reject(new Error('could not allocate a local port'));
+      });
+    });
+  });
+}
+
+async function embeddedPort() {
+  if (Number.isInteger(EMBEDDED_PORT_OVERRIDE) && EMBEDDED_PORT_OVERRIDE > 0 && EMBEDDED_PORT_OVERRIDE < 65536) {
+    return EMBEDDED_PORT_OVERRIDE;
+  }
+  return findFreePort();
+}
+
+function updateHostApiUrl(hostData, port) {
+  const file = path.join(hostData, 'host.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.apiUrl = `https://127.0.0.1:${port}`;
+  fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+}
+
+function apiRequest(pathname, { method = 'GET', headers = {}, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    if (embeddedRuntime.port === 0 || !embeddedRuntime.caPem) {
+      reject(new Error('embedded runtime is not ready'));
+      return;
+    }
+    const request = https.request(
+      {
+        hostname: '127.0.0.1',
+        port: embeddedRuntime.port,
+        path: pathname,
+        method,
+        headers,
+        ca: embeddedRuntime.caPem,
+      },
+      (response) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          }),
+        );
+      },
+    );
+    request.on('error', reject);
+    if (body !== null) request.write(body);
+    request.end();
+  });
+}
+
+async function waitForApi() {
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await apiRequest('/v1/health');
+      if (response.status === 200) return;
+    } catch {
+      // not up yet
+    }
+    await sleep(250);
+  }
+  throw new Error('local API did not become ready');
+}
+
+async function waitForHost() {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await apiRequest('/v1/hosts', {
+        headers: { authorization: `Bearer ${embeddedRuntime.adminToken}` },
+      });
+      if (response.status === 200) {
+        const payload = JSON.parse(response.body.toString('utf8'));
+        if (Array.isArray(payload.hosts) && payload.hosts.some((host) => host.online)) return;
+      }
+    } catch {
+      // host still connecting
+    }
+    await sleep(250);
+  }
+  log('embedded host did not report online before timeout');
+}
+
+function mintEnrollmentToken(apiData) {
+  const result = spawnSync(RUNTIME_API, ['enrollment-token', '--data-dir', apiData], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  if (result.status !== 0) throw new Error('failed to mint the local enrollment token');
+  const token = (result.stdout || '').trim().split(/\s+/).pop();
+  if (!token) throw new Error('local enrollment token was empty');
+  return token;
+}
+
+async function mintRuntimeEnrollmentToken(label) {
+  const body = Buffer.from(JSON.stringify({ label, ttlSeconds: 300 }));
+  const response = await apiRequest('/v1/enrollment-tokens', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${embeddedRuntime.adminToken}`,
+      'content-type': 'application/json',
+      'content-length': String(body.length),
+    },
+    body,
+  });
+  if (response.status !== 200) {
+    throw new Error(`enrollment token request failed (HTTP ${response.status})`);
+  }
+  const payload = JSON.parse(response.body.toString('utf8'));
+  if (typeof payload.token !== 'string' || payload.token === '') {
+    throw new Error('enrollment token response was empty');
+  }
+  return payload.token;
+}
+
+async function startWSLBridge() {
+  if (process.platform !== 'win32' || process.env.ICODE_WSL === '0') return;
+  const guestDir = path.join(RUNTIME_DIR, 'wsl');
+  if (!fs.existsSync(guestDir)) {
+    log('wsl guest binaries are not packaged; skipping WSL bridge');
+    return;
+  }
+  try {
+    const token = await mintRuntimeEnrollmentToken('wsl bridge');
+    const dataRoot = path.join(PROFILE_DIR, 'wsl-guest-hosts');
+    fs.mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
+    const args = [
+      'wsl-bridge',
+      '--api',
+      `https://127.0.0.1:${embeddedRuntime.port}`,
+      '--api-ca',
+      embeddedRuntime.caPath,
+      '--data-root',
+      dataRoot,
+      '--guest-dir',
+      guestDir,
+      '--profile-dir',
+      PROFILE_DIR,
+      '--scope',
+      WSL_SCOPE,
+    ];
+    const legacyDB = path.join(PROFILE_DIR, 'icode.sqlite');
+    if (fs.existsSync(legacyDB)) args.push('--legacy-db', legacyDB);
+    embeddedRuntime.wsl = spawnRuntime('runtime:wsl', RUNTIME_HOST, args, {
+      ...process.env,
+      ICODE_ENROLL_TOKEN: token,
+    });
+  } catch (error) {
+    log('wsl bridge not started', error.message);
+  }
+}
+
+function migrateLocalHost() {
+  const legacyDB = path.join(PROFILE_DIR, 'icode.sqlite');
+  if (!fs.existsSync(legacyDB)) return;
+  const result = spawnSync(
+    RUNTIME_HOST,
+    ['migrate', '--legacy-db', legacyDB, '--data-dir', PROFILE_DIR, '--host-kind', 'local'],
+    { encoding: 'utf8', timeout: 120000 },
+  );
+  if (result.status !== 0) {
+    log('legacy local host migration skipped', (result.stderr || '').trim() || `exit ${result.status}`);
+    return;
+  }
+  const summary = (result.stdout || '').trim();
+  if (summary) log('legacy local host migration', summary);
+}
+
+async function startEmbeddedRuntime() {
+  const root = PROFILE_DIR;
+  const apiData = root;
+  const hostData = root;
+  fs.mkdirSync(apiData, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(hostData, { recursive: true, mode: 0o700 });
+  migrateLocalHost();
+
+  const enrolled = fs.existsSync(path.join(hostData, 'host.json'));
+  const tlsDir = path.join(root, 'tls');
+  const certificates = spawnSync(RUNTIME_API, ['local-cert', '--dir', tlsDir], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  if (certificates.status !== 0) throw new Error('local TLS certificates could not be created');
+  embeddedRuntime.caPath = path.join(tlsDir, 'ca.pem');
+  embeddedRuntime.caPem = fs.readFileSync(embeddedRuntime.caPath);
+  const serverPem = fs.readFileSync(path.join(tlsDir, 'server.pem'), 'utf8');
+  embeddedRuntime.certFingerprint = new crypto.X509Certificate(serverPem).fingerprint256;
+  let enrollmentToken = enrolled ? '' : mintEnrollmentToken(apiData);
+  const port = await embeddedPort();
+  embeddedRuntime.port = port;
+
+  embeddedRuntime.api = spawnRuntime('runtime:api', RUNTIME_API, [
+    'run',
+    '--listen',
+    `127.0.0.1:${port}`,
+    '--tls-cert',
+    path.join(tlsDir, 'server.pem'),
+    '--tls-key',
+    path.join(tlsDir, 'server-key.pem'),
+    '--data-dir',
+    apiData,
+  ]);
+  await waitForApi();
+  embeddedRuntime.adminToken = fs.readFileSync(path.join(apiData, 'admin.token'), 'utf8').trim();
+  if (enrolled) updateHostApiUrl(hostData, port);
+
+  if (!enrolled) {
+    const result = spawnSync(
+      RUNTIME_HOST,
+      [
+        'enroll',
+        '--api',
+        `https://127.0.0.1:${port}`,
+        '--api-ca',
+        embeddedRuntime.caPath,
+        '--token',
+        enrollmentToken,
+        '--name',
+        os.hostname() || 'local',
+        '--data-dir',
+        hostData,
+      ],
+      { encoding: 'utf8', timeout: 60000 },
+    );
+    enrollmentToken = '';
+    if (result.status !== 0) throw new Error('local host enrollment failed');
+  }
+
+  embeddedRuntime.host = spawnRuntime('runtime:host', RUNTIME_HOST, [
+    'run',
+    '--data-dir',
+    hostData,
+    '--api-ca',
+    embeddedRuntime.caPath,
+  ]);
+  await waitForHost();
+  log('embedded runtime ready', {
+    api: `https://127.0.0.1:${port}`,
+    host: os.hostname() || 'local',
+    dataRoot: root,
+  });
+  void startWSLBridge();
+}
+
+function stopEmbeddedRuntime() {
+  for (const [name, child] of [
+    ['wsl', embeddedRuntime.wsl],
+    ['host', embeddedRuntime.host],
+    ['api', embeddedRuntime.api],
+  ]) {
+    if (!child) continue;
+    try {
+      log(`embedded ${name} stopping`);
+      child.kill('SIGTERM');
+    } catch (error) {
+      log(`embedded ${name} stop failed`, error.message);
+    }
+  }
+  embeddedRuntime.host = null;
+  embeddedRuntime.api = null;
+  embeddedRuntime.wsl = null;
+  embeddedRuntime.adminToken = '';
+  embeddedRuntime.port = 0;
+  embeddedRuntime.caPath = '';
+  embeddedRuntime.caPem = null;
+  embeddedRuntime.certFingerprint = '';
+}
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json; charset=utf-8',
+};
+
+function contentType(file) {
+  return MIME_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
+}
+
+async function serveRenderer(url) {
+  const root = path.resolve(RENDERER_DIR);
+  const pathname = decodeURIComponent(url.pathname) || '/';
+  const requested = pathname === '/' ? '/index.html' : pathname;
+  const file = path.resolve(root, `.${requested}`);
+  if (file !== root && !file.startsWith(`${root}${path.sep}`)) {
+    return new Response('Not found', { status: 404 });
+  }
+  try {
+    const data = await fs.promises.readFile(file);
+    const headers = { 'content-type': contentType(file) };
+    if (path.extname(file).toLowerCase() === '.html') {
+      const socketSource = embeddedRuntime.port > 0 ? ` wss://127.0.0.1:${embeddedRuntime.port}` : '';
+      headers['content-security-policy'] =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data:; font-src 'self' data:; " +
+        `connect-src 'self'${socketSource}; ` +
+        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+    }
+    return new Response(data, { headers });
+  } catch {
+    return new Response('Not found', { status: 404 });
+  }
+}
+
+async function proxyApi(request, url) {
+  if (!embeddedRuntime.adminToken || embeddedRuntime.port === 0 || !embeddedRuntime.caPem) {
+    return new Response('Local runtime is not ready', { status: 503 });
+  }
+  const method = request.method.toUpperCase();
+  const headers = {};
+  for (const [name, value] of request.headers.entries()) {
+    if (['host', 'origin', 'referer', 'connection', 'authorization'].includes(name)) continue;
+    headers[name] = value;
+  }
+  headers.authorization = `Bearer ${embeddedRuntime.adminToken}`;
+  const body = ['GET', 'HEAD'].includes(method) ? null : Buffer.from(await request.arrayBuffer());
+
+  return new Promise((resolve) => {
+    const upstream = https.request(
+      {
+        hostname: '127.0.0.1',
+        port: embeddedRuntime.port,
+        path: `${url.pathname}${url.search}`,
+        method,
+        headers,
+        ca: embeddedRuntime.caPem,
+      },
+      (response) => {
+        const responseHeaders = new Headers();
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (value === undefined) continue;
+          if (Array.isArray(value)) {
+            for (const item of value) responseHeaders.append(name, item);
+          } else {
+            responseHeaders.set(name, value);
+          }
+        }
+        const noBody = response.statusCode === 204 || response.statusCode === 304;
+        resolve(
+          new Response(noBody ? null : Readable.toWeb(response), {
+            status: response.statusCode ?? 502,
+            statusText: response.statusMessage,
+            headers: responseHeaders,
+          }),
+        );
+      },
+    );
+    upstream.on('error', (error) => {
+      log('api proxy failed', error.message);
+      resolve(new Response('Local API request failed', { status: 502 }));
+    });
+    if (body !== null) upstream.write(body);
+    upstream.end();
+  });
+}
+
+function registerAppProtocol() {
+  protocol.handle('icode', async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/v1' || url.pathname.startsWith('/v1/')) {
+      return proxyApi(request, url);
+    }
+    return serveRenderer(url);
+  });
+}
+
+function updateFeedURL() {
+  const raw = process.env.ICODE_UPDATE_URL || UPDATE_FEED_OVERRIDE;
+  if (!/^https?:\/\//i.test(raw)) return '';
+  return raw.replace(/\/+$/, '');
+}
+
+function writeUpdateE2EResult(value) {
+  if (!UPDATE_E2E || !UPDATE_E2E_RESULT) return;
+  try {
+    fs.writeFileSync(UPDATE_E2E_RESULT, value, 'utf8');
+  } catch (error) {
+    log('update e2e result write failed', error.message);
+  }
+}
+
+function setupUpdates() {
+  // The relaunched build reports success through the startup hook and quits;
+  // it must not start another update cycle.
+  if (UPDATE_E2E && UPDATE_E2E_TARGET && app.getVersion() === UPDATE_E2E_TARGET) {
+    return;
+  }
+  const e2e = UPDATE_E2E && UPDATE_E2E_TARGET !== '';
+  const feed = updateFeedURL();
+  // electron-builder writes app-update.yml into resources when built with
+  // ICODE_UPDATE_FEED; electron-updater reads it by default.
+  const packagedFeed = app.isPackaged &&
+    fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+  if (!app.isPackaged || (feed.length === 0 && !packagedFeed)) {
+    log('updater disabled', {
+      packaged: app.isPackaged,
+      runtimeFeed: feed.length > 0,
+      packagedFeed,
+    });
+    return;
+  }
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch (error) {
+    log('updater unavailable', error.message);
+    return;
+  }
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  if (feed.length > 0) {
+    autoUpdater.setFeedURL({ provider: 'generic', url: feed });
+  }
+  autoUpdater.logger = {
+    info: (...args) => log('[updates]', ...args),
+    warn: (...args) => log('[updates]', ...args),
+    error: (...args) => log('[updates]', ...args),
+    debug: (...args) => log('[updates]', ...args),
+  };
+  const e2eFail = (error) => {
+    log('update e2e failed', error);
+    writeUpdateE2EResult(`error:${error}`);
+    app.exit(2);
+  };
+  autoUpdater.on('error', (error) => {
+    log('update error', error.message);
+    if (e2e) e2eFail(error.message);
+  });
+  autoUpdater.on('update-not-available', (info) => {
+    log('update not available', info.version);
+    if (e2e) e2eFail(`not-available:${info.version}`);
+  });
+  autoUpdater.on('update-available', (info) => {
+    log('update available', info.version);
+    if (e2e) {
+      if (info.version !== UPDATE_E2E_TARGET) {
+        e2eFail(`available:${info.version}`);
+        return;
+      }
+      autoUpdater.downloadUpdate().catch((error) => e2eFail(`download:${error.message}`));
+      return;
+    }
+    if (promptedUpdateVersion === info.version) return;
+    promptedUpdateVersion = info.version;
+    void promptDownload(info);
+  });
+  autoUpdater.on('download-progress', (progress) => {
+    log('update download', `${Math.round(progress.percent)}%`);
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    log('update downloaded', info.version);
+    if (e2e) {
+      autoUpdater.quitAndInstall(false, true);
+      return;
+    }
+    void promptInstall(info);
+  });
+  const delay = UPDATE_E2E && UPDATE_E2E_TARGET && Number.isFinite(UPDATE_E2E_DELAY_MS) && UPDATE_E2E_DELAY_MS > 0
+    ? UPDATE_E2E_DELAY_MS
+    : 8000;
+  setTimeout(() => {
+    if (!autoUpdater) return;
+    autoUpdater.checkForUpdates().catch((error) => {
+      log('update check failed', error.message);
+      if (e2e) e2eFail(`check:${error.message}`);
+    });
+  }, delay);
+}
+
+async function promptDownload(info) {
+  if (!win || win.isDestroyed()) return;
+  const result = await dialog.showMessageBox(win, {
+    type: 'info',
+    buttons: ['Download', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Update available',
+    message: `iCode ${info.version} is available.`,
+    detail: 'Download it now? The app keeps running until you restart.',
+  });
+  if (result.response !== 0 || !autoUpdater) return;
+  autoUpdater.downloadUpdate().catch((error) => log('update download failed', error.message));
+}
+
+async function promptInstall(info) {
+  if (!win || win.isDestroyed() || !autoUpdater) return;
+  const result = await dialog.showMessageBox(win, {
+    type: 'info',
+    buttons: ['Restart and install', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Update ready',
+    message: `iCode ${info.version} has been downloaded.`,
+    detail: 'Restart now to install it.',
+  });
+  if (result.response === 0) autoUpdater.quitAndInstall(false, true);
+}
+
 function errorPage(title, detail) {
   const logPath = path.join(logDir || '', 'main.log');
   const body = `
@@ -116,9 +706,9 @@ function errorPage(title, detail) {
       <h1>${escapeHtml(title)}</h1>
       <p>iCode could not load the workbench. The shell stayed alive so the error is visible.</p>
       <pre>${escapeHtml(JSON.stringify(detail, null, 2))}</pre>
-      <p>Web URL: <code>${escapeHtml(WEB_URL)}</code></p>
+      <p>Load URL: <code>${escapeHtml(LOAD_URL)}</code></p>
       <p>Log: <code>${escapeHtml(logPath)}</code></p>
-      <p><a href="${escapeHtml(WEB_URL)}">Retry</a></p>
+      <p><a href="${escapeHtml(LOAD_URL)}">Retry</a></p>
     </main>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(body)}`;
 }
@@ -130,6 +720,73 @@ function showError(title, detail) {
   win.loadURL(errorPage(title, detail)).catch((error) => log('error page failed', error.message));
 }
 
+function isShellSender(event) {
+  return Boolean(win && !win.isDestroyed() && event.sender === win.webContents);
+}
+
+ipcMain.on('window:minimize', (event) => {
+  if (isShellSender(event)) win.minimize();
+});
+ipcMain.on('window:toggle-maximize', (event) => {
+  if (!isShellSender(event)) return;
+  if (win.isMaximized()) win.unmaximize();
+  else win.maximize();
+});
+ipcMain.on('window:close', (event) => {
+  if (isShellSender(event)) win.close();
+});
+ipcMain.handle('window:is-maximized', (event) => (isShellSender(event) ? win.isMaximized() : false));
+ipcMain.handle('app:version', (event) => {
+  if (!isShellSender(event)) return '';
+  return app.getVersion();
+});
+ipcMain.on('app:legacy-locale', (event) => {
+  if (!isShellSender(event)) {
+    event.returnValue = '';
+    return;
+  }
+  let locale = '';
+  try {
+    const preferences = JSON.parse(fs.readFileSync(path.join(PROFILE_DIR, 'preferences.json'), 'utf8'));
+    const value = typeof preferences.locale === 'string' ? preferences.locale : '';
+    if (value === 'zh') locale = 'zh-CN';
+    else if (['en', 'zh-CN', 'de', 'es', 'fr', 'ja', 'ko', 'pt-BR'].includes(value)) locale = value;
+  } catch {
+    // No legacy preferences or unreadable JSON: keep the system default.
+  }
+  event.returnValue = locale;
+});
+ipcMain.handle('runtime:info', (event) => {
+  if (!isShellSender(event)) return null;
+  const ready = EMBEDDED && embeddedRuntime.port > 0 && embeddedRuntime.adminToken.length > 0;
+  return {
+    embedded: EMBEDDED,
+    apiOrigin: ready ? `https://127.0.0.1:${embeddedRuntime.port}` : null,
+    wsOrigin: ready ? `wss://127.0.0.1:${embeddedRuntime.port}` : null,
+  };
+});
+ipcMain.handle('clipboard:read-text', (event) => {
+  if (!isShellSender(event)) return '';
+  return clipboard.readText();
+});
+ipcMain.handle('clipboard:write-text', (event, text) => {
+  if (!isShellSender(event) || typeof text !== 'string') return false;
+  clipboard.writeText(text);
+  return true;
+});
+ipcMain.handle('dialog:pick-directory', async (event, options = {}) => {
+  if (!isShellSender(event) || !win || win.isDestroyed()) return null;
+  const defaultPath = typeof options?.defaultPath === 'string' ? options.defaultPath : undefined;
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Add a project',
+    buttonLabel: 'Add project',
+    properties: ['openDirectory'],
+    ...(defaultPath ? { defaultPath } : {}),
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440,
@@ -137,8 +794,14 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#121715',
+    roundedCorners: true,
     title: 'iCode',
+    ...(process.platform === 'linux'
+      ? { transparent: true, backgroundColor: '#00000000' }
+      : { backgroundColor: '#121715' }),
+    ...(IS_MAC
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } }
+      : { frame: false }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -148,10 +811,18 @@ function createWindow() {
     },
   });
 
+  if (!IS_MAC) {
+    win.setAutoHideMenuBar(true);
+    win.setMenuBarVisibility(false);
+  }
+
   win.once('ready-to-show', () => {
     win.show();
     if (OPEN_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
   });
+
+  win.on('maximize', () => win.webContents.send('window:maximized', true));
+  win.on('unmaximize', () => win.webContents.send('window:maximized', false));
 
   win.on('closed', () => {
     win = null;
@@ -163,7 +834,15 @@ function createWindow() {
   });
 
   win.webContents.on('will-navigate', (event, url) => {
-    if (url === WEB_URL || url.startsWith(`${WEB_URL}/`) || url.startsWith('data:') || url.startsWith('file:')) return;
+    if (
+      url === LOAD_URL ||
+      url.startsWith(`${LOAD_URL}/`) ||
+      url.startsWith(`${APP_ORIGIN}/`) ||
+      url.startsWith('data:') ||
+      url.startsWith('file:')
+    ) {
+      return;
+    }
     event.preventDefault();
     if (/^https?:/i.test(url)) void shell.openExternal(url);
   });
@@ -194,21 +873,24 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     const loaded = win.webContents.getURL();
     log('did-finish-load', loaded);
-    if (loaded === WEB_URL || loaded.startsWith(`${WEB_URL}/`)) errorShown = false;
+    if (loaded === LOAD_URL || loaded.startsWith(`${LOAD_URL}/`) || loaded.startsWith(`${APP_ORIGIN}/`)) {
+      errorShown = false;
+    }
     if (SMOKE) void captureAndQuit();
   });
 
-  log('loading', WEB_URL);
-  win.loadURL(WEB_URL).catch((error) => {
+  log('loading', LOAD_URL);
+  win.loadURL(LOAD_URL).catch((error) => {
     log('loadURL failed', error.message);
-    showError('The workbench could not be loaded', { message: error.message, url: WEB_URL });
+    showError('The workbench could not be loaded', { message: error.message, url: LOAD_URL });
   });
 }
 
 async function captureAndQuit() {
   if (smokeDone) return;
   smokeDone = true;
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const delay = Number(process.env.ICODE_SMOKE_DELAY || 1500);
+  await new Promise((resolve) => setTimeout(resolve, Number.isFinite(delay) ? delay : 1500));
   try {
     if (win && !win.isDestroyed()) {
       const image = await win.webContents.capturePage();
@@ -254,19 +936,23 @@ if (!hasLock) {
     contents.on('will-attach-webview', (attachEvent) => attachEvent.preventDefault());
   });
 
-  app.on('before-quit', stopHost);
-  app.on('window-all-closed', () => {
+  app.on('before-quit', () => {
     stopHost();
+    stopEmbeddedRuntime();
+  });
+  app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     log('shell starting', {
       app: APP_NAME,
       version: app.getVersion(),
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       node: process.versions.node,
+      loadURL: LOAD_URL,
+      embedded: EMBEDDED,
       webURL: WEB_URL,
       theme: THEME || nativeTheme.themeSource,
       hostBin: HOST_BIN || null,
@@ -274,8 +960,41 @@ if (!hasLock) {
     });
     if (THEME === 'dark' || THEME === 'light') nativeTheme.themeSource = THEME;
     installMenu();
-    startHost();
+    if (EMBEDDED) {
+      registerAppProtocol();
+      try {
+        await startEmbeddedRuntime();
+        session.defaultSession.setCertificateVerifyProc((request, callback) => {
+          try {
+            if (
+              request.hostname === '127.0.0.1' &&
+              embeddedRuntime.certFingerprint.length > 0 &&
+              new crypto.X509Certificate(request.certificate.data).fingerprint256 === embeddedRuntime.certFingerprint
+            ) {
+              callback(0);
+              return;
+            }
+          } catch {
+            // Fall through to Chromium's verification.
+          }
+          callback(-3);
+        });
+      } catch (error) {
+        runtimeError = error;
+        log('embedded runtime failed', error.message);
+      }
+    } else {
+      startHost();
+    }
     createWindow();
+    if (UPDATE_E2E && UPDATE_E2E_TARGET && app.getVersion() === UPDATE_E2E_TARGET) {
+      writeUpdateE2EResult(app.getVersion());
+      setTimeout(() => app.quit(), 1000);
+    }
+    if (runtimeError) {
+      showError('The local runtime failed to start', { message: runtimeError.message });
+    }
+    setupUpdates();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -13,9 +13,14 @@
  * architecture's zip exactly once; the release job merges the two files.
  */
 
+const { existsSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const { verifyMetadata } = require('./lib/update-metadata.cjs')
-const { version } = require('../../package.json')
+// New tags package desktop/package.json; older tags only have the root package.
+const productPackage = existsSync(join(__dirname, '..', '..', 'desktop', 'package.json'))
+  ? '../../desktop/package.json'
+  : '../../package.json'
+const { version } = require(productPackage)
 
 const PLATFORMS = new Set(['linux', 'win', 'mac'])
 const ARCHES = new Set(['x64', 'arm64'])

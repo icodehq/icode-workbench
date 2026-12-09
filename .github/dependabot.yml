@@ -23,6 +23,28 @@ updates:
       production:
         dependency-type: production
 
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      development:
+        dependency-type: development
+      production:
+        dependency-type: production
+
+  - package-ecosystem: npm
+    directory: /desktop/renderer
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      development:
+        dependency-type: development
+      production:
+        dependency-type: production
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -26,6 +26,8 @@ type EnrollOptions struct {
 	DataDir  string
 	CAFile   string
 	Version  string
+	Platform string
+	Arch     string
 	Insecure bool
 	Client   *http.Client
 }
@@ -49,11 +51,19 @@ func Enroll(ctx context.Context, opts EnrollOptions) (Identity, error) {
 			return Identity{}, err
 		}
 	}
+	platform := strings.TrimSpace(opts.Platform)
+	if platform == "" {
+		platform = runtime.GOOS
+	}
+	arch := strings.TrimSpace(opts.Arch)
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
 	body, err := json.Marshal(map[string]string{
 		"enrollmentToken": opts.Token,
 		"name":            opts.Name,
-		"platform":        runtime.GOOS,
-		"arch":            runtime.GOARCH,
+		"platform":        platform,
+		"arch":            arch,
 		"version":         opts.Version,
 	})
 	if err != nil {

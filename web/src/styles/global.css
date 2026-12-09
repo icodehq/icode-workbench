@@ -1,5 +1,8 @@
 @import 'tailwindcss';
+@source '../../../shared';
 @import '../../../shared/ui/tokens.css';
+@import '../../../shared/ui/theme.css';
+@import '../../../shared/ui/components.css';
 
 @font-face {
   font-family: 'IBM Plex Sans';
@@ -17,30 +20,7 @@
   font-display: swap;
 }
 
-@theme {
-  --color-canvas: var(--ic-canvas);
-  --color-panel: var(--ic-bg);
-  --color-panel-raised: var(--ic-raised);
-  --color-line: var(--ic-border);
-  --color-line-strong: var(--ic-border-strong);
-  --color-ink: var(--ic-text);
-  --color-muted: var(--ic-muted);
-  --color-accent: var(--ic-accent);
-  --color-accent-ink: var(--ic-on-accent);
-  --color-brand: var(--ic-green);
-  --color-danger: var(--ic-red);
-  --color-warning: var(--ic-orange);
-  --color-success: var(--ic-green);
-  --shadow-card: var(--ic-elev-2);
-  --shadow-panel: var(--ic-elev-2);
-  --shadow-sidebar: var(--ic-elev-1);
-  --shadow-segment: var(--ic-elev-1);
-  --shadow-workbench: var(--ic-elev-2);
-  --font-sans: var(--ic-font-ui);
-  --font-mono: var(--ic-font-mono);
-  --radius-md: var(--ic-radius-sm);
-  --radius-lg: var(--ic-radius);
-}
+
 
 :root {
   background: var(--color-canvas);
@@ -134,21 +114,12 @@ button:disabled {
 }
 
 /* ---------------------------------------------------------------- motion */
-@keyframes auth-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 .auth-enter {
   animation: auth-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .auth-enter-delayed {
   animation-delay: 70ms;
-}
-
-.alert-enter {
-  animation: auth-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -180,116 +151,6 @@ button:disabled {
   }
 }
 
-
-.terminal-host-scroll {
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
-}
-
-.terminal-host-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.terminal-host-scroll::-webkit-scrollbar-track,
-.terminal-host-scroll::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.terminal-host-scroll::-webkit-scrollbar-thumb {
-  background: var(--color-line-strong);
-  border-radius: 999px;
-}
-
-/* Let a narrow pane pan the host-sized grid rather than clipping it. */
-.terminal-host-scroll .xterm {
-  width: max-content;
-  min-width: 100%;
-}
-
-/* Selection uses the same accent tint as the file tree, so every tree in the
-   workbench reads as one system. The inset bar keeps the row anchored without
-   a layout shift. */
-.tree-row[data-selected="true"] {
-  background: color-mix(in srgb, var(--color-accent) 13%, transparent);
-  box-shadow: inset 2px 0 0 var(--color-accent);
-}
-
-.tree-row-menu {
-  visibility: hidden;
-}
-
-.tree-row:hover .tree-row-menu,
-.tree-row:focus-within .tree-row-menu,
-.tree-row[data-selected="true"] .tree-row-menu {
-  visibility: visible;
-}
-
-.menu-enter {
-  animation: menu-in 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.dialog-enter {
-  animation: dialog-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.progress-indeterminate {
-  animation: progress-sweep 1.4s cubic-bezier(0.44, 0.05, 0.55, 0.95) infinite;
-}
-
-@keyframes progress-sweep {
-  from { transform: translateX(-120%); }
-  to { transform: translateX(320%); }
-}
-
-.dialog-backdrop {
-  background: rgb(0 0 0 / 0.45);
-  backdrop-filter: blur(3px) saturate(1.04);
-}
-
-.dialog-panel {
-  box-shadow: var(--shadow-panel), 0 0 0 1px rgb(255 255 255 / 0.04);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .dialog-backdrop {
-    background: rgb(0 0 0 / 0.62);
-    backdrop-filter: none;
-  }
-}
-
-@media (prefers-contrast: more) {
-  .dialog-backdrop {
-    background: rgb(0 0 0 / 0.72);
-    backdrop-filter: none;
-  }
-  .dialog-panel {
-    border-color: color-mix(in oklab, var(--color-line) 65%, var(--color-ink));
-  }
-}
-
-@keyframes dialog-in {
-  from { opacity: 0; transform: translateY(4px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes menu-in {
-  from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu-enter,
-  .dialog-enter {
-    animation: none;
-  }
-  .progress-indeterminate {
-    animation: none;
-    transform: none;
-    width: 33.333%;
-  }
-}
 
 /* ------------------------------------------------------ phone presentation */
 

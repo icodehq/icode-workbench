@@ -2,7 +2,9 @@ name: Release
 
 # A tag push builds every installer and attaches it to that tag's GitHub
 # Release. Run this manually to backfill a release for an existing tag — the
-# tagged commit is checked out, not the branch that started the run.
+# tagged commit is checked out, not the branch that started the run. Tags from
+# before the desktop rewrite (v0.46 and older) must be backfilled with the
+# workflow file from that tag; these jobs package desktop/.
 
 on:
   push:
@@ -33,6 +35,8 @@ jobs:
     secrets: inherit
     with:
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      # Exercise the shipped 0.46 updater against this build before publishing.
+      update_e2e: true
 
   publish:
     name: Publish GitHub Release
@@ -69,7 +73,7 @@ jobs:
           esac
           git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
             { echo "::error::tag does not exist in this checkout: $tag"; exit 1; }
-          version=$(node -p "require('./package.json').version")
+          version=$(node -p "require('./desktop/package.json').version")
           if [ "$tag" != "v$version" ]; then
             echo "::error::tag $tag does not match package.json version $version"
             exit 1
@@ -96,26 +100,16 @@ jobs:
 
       - name: Install metadata tooling
         run: |
-          if [ -f config/scripts/merge-update-metadata.cjs ]; then
-            pnpm install --frozen-lockfile --prod --ignore-scripts
-          else
-            echo "Legacy tag predates update metadata."
-          fi
+          cd desktop
+          pnpm install --ignore-workspace --frozen-lockfile --prod --ignore-scripts
 
       - name: Assemble update metadata
         id: metadata
         run: |
           set -euo pipefail
-          # A backfill of a tag that predates in-app updates has no updater
-          # dependency and no metadata; publish its installers as before.
-          if node -e "process.exit(require('./package.json').dependencies?.['electron-updater'] ? 0 : 1)"; then
-            node config/scripts/merge-update-metadata.cjs \
-              --root release-assets --output release-assets/metadata
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Legacy tag predates in-app updates; publishing installers only."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
+          node desktop/scripts/merge-update-metadata.cjs \
+            --root release-assets --output release-assets/metadata
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Assemble release notes
         env:

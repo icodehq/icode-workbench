@@ -1,0 +1,467 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { listHarnesses } from '@shared/client/api/harnesses'
+import { listHosts } from '@shared/client/api/hosts'
+import { listProviders } from '@shared/client/api/providers'
+import type { Harness } from '@shared/client/types/harness'
+import type { Host } from '@shared/client/types/host'
+import type { Provider } from '@shared/client/types/provider'
+import { Button, Checkbox } from './components/ui'
+import { GearIcon } from './components/GearIcon'
+import { setLocale, useLocale, useT, type Locale } from './i18n'
+import {
+  readThemePreference,
+  setThemePreference,
+  type ThemePreference,
+} from './theme'
+import {
+  DEFAULT_WORKBENCH_PREFERENCES,
+  updateWorkbenchPreferences,
+  useWorkbenchPreferences,
+} from './workbench-preferences'
+
+interface SettingsPageProps {
+  hostId: string | null
+  onOpenProviders: (options?: { harness?: string; startAdding?: boolean }) => void
+  providersRefreshKey?: number
+}
+
+const LANGUAGES: Array<{ value: Locale; label: string }> = [
+  { value: 'en', label: 'English' },
+  { value: 'zh-CN', label: '中文' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'es', label: 'Español' },
+  { value: 'fr', label: 'Français' },
+  { value: 'ja', label: '日本語' },
+  { value: 'ko', label: '한국어' },
+  { value: 'pt-BR', label: 'Português (Brasil)' },
+]
+
+const BLAME_KEY = 'icode.web.inlineBlame'
+
+function Card({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string
+  description?: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="rounded-[12px] border border-line/70 bg-panel-raised/35 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[13px] font-semibold tracking-[-0.005em] text-ink">{title}</h2>
+          {description !== undefined ? (
+            <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{description}</p>
+          ) : null}
+        </div>
+        {action}
+      </div>
+      <div className="mt-3">{children}</div>
+    </section>
+  )
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-line/50 py-1.5 text-[11.5px] last:border-b-0">
+      <span className="shrink-0 text-muted">{label}</span>
+      <span className="min-w-0 truncate text-right text-ink">{children}</span>
+    </div>
+  )
+}
+
+function readBlamePreference(): boolean {
+  try {
+    return window.localStorage.getItem(BLAME_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+function statusTone(status: Harness['status']): string {
+  if (status === 'available') return 'bg-success'
+  if (status === 'detection_failed') return 'bg-warning'
+  return 'bg-faint'
+}
+
+export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 }: SettingsPageProps) {
+  const t = useT()
+  const locale = useLocale()
+  const workbench = useWorkbenchPreferences()
+  const [theme, setTheme] = useState<ThemePreference>(readThemePreference)
+  const [hosts, setHosts] = useState<Host[]>([])
+  const [providers, setProviders] = useState<Provider[]>([])
+  const [harnesses, setHarnesses] = useState<Harness[]>([])
+  const [harnessesLoading, setHarnessesLoading] = useState(false)
+  const [harnessesError, setHarnessesError] = useState<string | null>(null)
+  const [appVersion, setAppVersion] = useState('')
+  const [runtime, setRuntime] = useState<{ embedded: boolean; apiOrigin: string | null } | null>(null)
+  const [blame, setBlame] = useState(readBlamePreference)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  const activeHost = hosts.find((entry) => entry.id === hostId)
+    ?? hosts.find((entry) => entry.online)
+    ?? hosts[0]
+    ?? null
+
+  useEffect(() => {
+    let cancelled = false
+    listProviders()
+      .then((result) => {
+        if (!cancelled) setProviders(result.providers)
+      })
+      .catch(() => undefined)
+    listHosts()
+      .then((result) => {
+        if (!cancelled) setHosts(result.hosts)
+      })
+      .catch(() => undefined)
+    window.icodeShell?.appVersion()
+      .then((version) => {
+        if (!cancelled) setAppVersion(version)
+      })
+      .catch(() => undefined)
+    window.icodeShell?.runtime.info()
+      .then((info) => {
+        if (!cancelled && info !== null) {
+          setRuntime({ embedded: info.embedded, apiOrigin: info.apiOrigin })
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [providersRefreshKey])
+
+  useEffect(() => {
+    if (activeHost === null) {
+      setHarnesses([])
+      return
+    }
+    let cancelled = false
+    setHarnessesLoading(true)
+    setHarnessesError(null)
+    listHarnesses(activeHost.id)
+      .then((result) => {
+        if (!cancelled) setHarnesses(result.harnesses)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setHarnessesError(cause instanceof Error ? cause.message : t('Unable to load agents.'))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHarnessesLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeHost?.id, refreshKey, t])
+
+  function chooseTheme(next: ThemePreference): void {
+    setTheme(next)
+    setThemePreference(next)
+  }
+
+  function resetRecommendedDefaults(): void {
+    updateWorkbenchPreferences(DEFAULT_WORKBENCH_PREFERENCES)
+    chooseBlame(true)
+  }
+
+  function chooseBlame(next: boolean): void {
+    setBlame(next)
+    try {
+      if (next) window.localStorage.removeItem(BLAME_KEY)
+      else window.localStorage.setItem(BLAME_KEY, 'off')
+    } catch {
+      // Per-window preference only.
+    }
+    window.dispatchEvent(new Event('icode:files-settings-change'))
+  }
+
+  const themeOptions: Array<{ value: ThemePreference; label: string }> = [
+    { value: 'system', label: t('System') },
+    { value: 'dark', label: t('Dark') },
+    { value: 'light', label: t('Light') },
+  ]
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line/70 bg-panel shadow-[var(--ic-shadow-sheet)]">
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line/70 px-5">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[11px] bg-panel-raised text-muted">
+          <GearIcon className="h-6 w-6" />
+        </span>
+        <div className="min-w-0">
+          <h1 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">{t('Settings')}</h1>
+          <p className="truncate text-[11px] text-muted">
+            {t('Host and workbench preferences.')}
+          </p>
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto grid w-full max-w-[1100px] gap-4 px-6 py-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <Card
+              title={t('Appearance')}
+              description={t('Choose how iCode follows the operating system theme.')}
+            >
+              <div className="inline-flex flex-wrap gap-1 rounded-[8px] border border-line bg-canvas p-1">
+                {themeOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={theme === option.value}
+                    onClick={() => chooseTheme(option.value)}
+                    className={`h-8 rounded-[6px] px-2.5 text-[11.5px] transition-colors ${
+                      theme === option.value
+                        ? 'bg-panel-raised text-ink shadow-[var(--ic-elev-1)]'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            <Card title={t('Language')} description={t('The interface language is remembered per window.')}>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {LANGUAGES.map((language) => (
+                  <button
+                    key={language.value}
+                    type="button"
+                    aria-pressed={locale === language.value}
+                    onClick={() => setLocale(language.value)}
+                    className={`flex h-9 items-center justify-between rounded-[7px] border px-2.5 text-[11.5px] transition-colors ${
+                      locale === language.value
+                        ? 'border-accent/60 bg-accent-soft text-ink'
+                        : 'border-line bg-canvas text-muted hover:border-line-strong hover:text-ink'
+                    }`}
+                  >
+                    <span className="truncate">{language.label}</span>
+                    {locale === language.value ? <span className="text-accent">✓</span> : null}
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            <Card
+              title={t('Agents & Providers')}
+              description={activeHost === null
+                ? t('No host is connected.')
+                : t('Detected agents and the model endpoints used by new sessions.')}
+              action={(
+                <div className="flex items-center gap-1">
+                  <Button
+                    size="small"
+                    type="text"
+                    loading={harnessesLoading}
+                    disabled={activeHost === null}
+                    onClick={() => setRefreshKey((value) => value + 1)}
+                  >
+                    {t('Refresh')}
+                  </Button>
+                  <Button size="small" type="text" onClick={() => onOpenProviders()}>{t('Manage')}</Button>
+                </div>
+              )}
+            >
+              {harnessesError !== null ? (
+                <p className="text-[11px] text-danger">{harnessesError}</p>
+              ) : harnesses.length === 0 ? (
+                <p className="text-[11px] text-muted">
+                  {harnessesLoading ? t('Checking agents…') : t('No agents detected.')}
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {providers.length === 0 ? (
+                    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[7px] border border-warning/40 bg-warning/5 px-2.5 py-2">
+                      <span className="min-w-0 flex-1 text-[10.5px] leading-snug text-warning">
+                        {t('No model provider configured. New sessions cannot start until you add one.')}
+                      </span>
+                      <Button
+                        size="small"
+                        type="primary"
+                        onClick={() => onOpenProviders({ harness: harnesses[0]?.id, startAdding: true })}
+                      >
+                        {t('Set up')}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {harnesses.map((harness) => {
+                    const harnessProviders = providers.filter((provider) => provider.harness === harness.id)
+                    return (
+                      <div
+                        key={harness.id}
+                        className="rounded-[7px] border border-line/60 bg-canvas/60 px-2.5 py-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusTone(harness.status)}`} aria-hidden="true" />
+                          <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{harness.label}</span>
+                          {harness.version !== undefined ? (
+                            <span className="shrink-0 font-mono text-[10px] text-muted">{harness.version}</span>
+                          ) : null}
+                          <span className="shrink-0 text-[10px] text-muted">
+                            {harness.status === 'available' ? t('Available') : t('Unavailable')}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1 pl-3.5">
+                          {harnessProviders.length === 0 ? (
+                            <span className="text-[10.5px] text-faint">{t('No provider configured.')}</span>
+                          ) : (
+                            harnessProviders.map((provider) => (
+                              <span
+                                key={provider.id}
+                                title={`${provider.baseUrl} · ${provider.model}`}
+                                className="inline-flex min-w-0 items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[10.5px] text-muted"
+                              >
+                                <span className="truncate text-ink">{provider.name}</span>
+                                <span className="shrink-0 text-faint">{provider.model}</span>
+                              </span>
+                            ))
+                          )}
+                          {harnessProviders.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProviders({ harness: harness.id, startAdding: true })}
+                              className="rounded-full border border-dashed border-line px-2 py-0.5 text-[10.5px] text-muted transition-colors hover:border-accent hover:text-accent"
+                            >
+                              {t('Set up provider')}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProviders({ harness: harness.id })}
+                              className="rounded-full border border-dashed border-line px-2 py-0.5 text-[10.5px] text-muted transition-colors hover:border-accent hover:text-accent"
+                            >
+                              {t('Manage')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </Card>
+
+            <Card
+              title={t('Files')}
+              description={t('File tree and editor behavior.')}
+              action={(
+                <Button size="small" type="text" onClick={resetRecommendedDefaults}>
+                  {t('Recommended defaults')}
+                </Button>
+              )}
+            >
+              <div className="space-y-2.5">
+                <p className="text-[10.5px] leading-relaxed text-muted">
+                  {t('Recommended defaults are on. Adjust only what you need.')}
+                </p>
+                <Checkbox
+                  checked={workbench.compactTree}
+                  onChange={(event) => updateWorkbenchPreferences({ compactTree: event.target.checked })}
+                >
+                  {t('Compact file tree rows')}
+                </Checkbox>
+                <Checkbox
+                  checked={workbench.showDecorations}
+                  onChange={(event) => updateWorkbenchPreferences({ showDecorations: event.target.checked })}
+                >
+                  {t('Show Git status decorations')}
+                </Checkbox>
+                <Checkbox
+                  checked={workbench.autoReveal}
+                  onChange={(event) => updateWorkbenchPreferences({ autoReveal: event.target.checked })}
+                >
+                  {t('Reveal the active file in the tree')}
+                </Checkbox>
+                <Checkbox
+                  checked={workbench.deleteToTrash}
+                  onChange={(event) => updateWorkbenchPreferences({ deleteToTrash: event.target.checked })}
+                >
+                  {t('Move deleted files to the OS trash')}
+                </Checkbox>
+                <div className="flex items-center justify-between gap-3 border-t border-line/50 pt-2.5">
+                  <span className="text-[11.5px] text-muted">{t('Editor font size')}</span>
+                  <select
+                    value={workbench.editorFontSize}
+                    aria-label={t('Editor font size')}
+                    onChange={(event) => updateWorkbenchPreferences({ editorFontSize: Number(event.target.value) })}
+                    className="h-8 rounded-[6px] border border-line bg-canvas px-2 text-[11.5px] text-ink"
+                  >
+                    {[11, 12, 13, 14, 15, 16].map((size) => (
+                      <option key={size} value={size}>{size}px</option>
+                    ))}
+                  </select>
+                </div>
+                <Checkbox
+                  checked={workbench.wordWrap}
+                  onChange={(event) => updateWorkbenchPreferences({ wordWrap: event.target.checked })}
+                >
+                  {t('Wrap long editor lines')}
+                </Checkbox>
+                <Row label={t('Hot exit')}>{t('Open file tabs are restored after a reload')}</Row>
+                <Row label={t('Large files')}>{t('Files over 1 MB open read-only')}</Row>
+              </div>
+            </Card>
+
+            <Card title={t('Source control')} description={t('Diff and blame behavior.')}>
+              <div className="space-y-2.5">
+                <Checkbox checked={blame} onChange={(event) => chooseBlame(event.target.checked)}>
+                  {t('Show inline blame on the caret line')}
+                </Checkbox>
+                <Checkbox
+                  checked={workbench.quickDiffDecorations}
+                  onChange={(event) => updateWorkbenchPreferences({ quickDiffDecorations: event.target.checked })}
+                >
+                  {t('Show quick-diff gutter decorations')}
+                </Checkbox>
+              </div>
+            </Card>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-4">
+            <Card title={t('Host runtime')}>
+              {activeHost === null ? (
+                <p className="text-[11px] text-muted">{t('No host is connected.')}</p>
+              ) : (
+                <div>
+                  <Row label={t('Host')}>{activeHost.name}</Row>
+                  <Row label={t('Platform')}>{activeHost.platform} / {activeHost.arch}</Row>
+                  <Row label={t('Agent version')}>{activeHost.version || '—'}</Row>
+                  <Row label={t('Status')}>{activeHost.online ? t('Online') : t('Offline')}</Row>
+                  <Row label={t('Runtime')}>
+                    {runtime === null ? '—' : runtime.embedded ? t('Embedded local API') : t('External API')}
+                  </Row>
+                </div>
+              )}
+            </Card>
+
+            <Card title={t('Updates')}>
+              <div>
+                <Row label={t('Current version')}>{appVersion || '—'}</Row>
+                <Row label={t('Update feed')}>{t('Configured at package time')}</Row>
+                <Row label={t('Auto-check')}>{t('Release builds only')}</Row>
+              </div>
+              <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+                {t('Development builds do not auto-update. Release builds check the configured generic feed and prompt before downloading.')}
+              </p>
+            </Card>
+
+            <Card title={t('Network')}>
+              <Row label={t('Proxy')}>{t('System')}</Row>
+              <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+                {t('Manual HTTP/HTTPS proxy settings will land with the network plumbing. The host currently uses the operating system proxy.')}
+              </p>
+            </Card>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
