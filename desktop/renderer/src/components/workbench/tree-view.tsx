@@ -1,4 +1,5 @@
 import { Badge, type TreeNode } from '../ui'
+import type { ActivitySummary } from '@shared/client/types/session'
 import {
   emptyHostKey,
   emptySessionsKey,
@@ -11,6 +12,7 @@ import {
   type SessionRow,
   type WorktreeRow,
 } from './tree-model'
+import { attentionReason } from './attention'
 import { BranchIcon, ServerIcon, WorktreeIcon } from './icons'
 import { HarnessAvatar } from './harness-avatar'
 import { translate as tr } from '../../i18n'
@@ -138,11 +140,58 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
 function stateToneClass(row: SessionRow): string {
   if (row.stateTone === 'error') return 'text-danger'
   if (row.stateTone === 'warning') return 'text-warning'
+  if (row.stateTone === 'processing') return 'text-warning'
   if (row.stateTone === 'success') return 'text-success'
   return 'text-muted'
 }
 
+function stateDotClass(row: SessionRow): string {
+  if (row.stateTone === 'error') return 'bg-danger'
+  if (row.stateTone === 'warning') return 'bg-warning'
+  if (row.stateTone === 'processing') return 'bg-warning animate-pulse motion-reduce:animate-none'
+  if (row.stateTone === 'success') return 'bg-success'
+  return 'bg-muted'
+}
+
+/** What the agent is doing, for a live session; null when there is nothing to add. */
+function sessionActivityLabel(row: SessionRow): string | null {
+  const activity = row.session.activity
+  if (row.session.state !== 'live' || activity === undefined) return null
+  switch (activity.state) {
+    case 'working':
+      return activity.toolName === null
+        ? tr('Working')
+        : `${tr('Working')} · ${activity.toolName}`
+    case 'waiting':
+      return attentionReason(row.session)?.label ?? tr('Needs you')
+    case 'idle':
+      if (activity.outcome === 'failed') return tr('Finished with errors')
+      if (activity.outcome === 'completed') return tr('Finished')
+      return tr('Idle')
+    default:
+      return null
+  }
+}
+
+function activityToneClass(activity: ActivitySummary): string {
+  if (activity.state === 'working') return 'text-accent'
+  if (activity.state === 'waiting') return 'text-warning'
+  if (activity.outcome === 'failed') return 'text-danger'
+  if (activity.outcome === 'completed') return 'text-success'
+  return 'text-muted'
+}
+
+function activityDotClass(activity: ActivitySummary): string {
+  if (activity.state === 'working') return 'bg-accent animate-pulse motion-reduce:animate-none'
+  if (activity.state === 'waiting') return 'bg-warning animate-pulse motion-reduce:animate-none'
+  if (activity.outcome === 'failed') return 'bg-danger'
+  if (activity.outcome === 'completed') return 'bg-success'
+  return 'bg-muted'
+}
+
 function buildSessionNode(row: SessionRow): TreeNode {
+  const activity = row.session.state === 'live' ? row.session.activity : undefined
+  const activityLabel = sessionActivityLabel(row)
   return {
     key: row.key,
     isLeaf: true,
@@ -153,9 +202,25 @@ function buildSessionNode(row: SessionRow): TreeNode {
         <HarnessAvatar harness={row.session.harness} size={24} />
         <span className="flex min-w-0 flex-col gap-[1px]">
           <span className="truncate text-[13px] font-medium text-ink">{row.label}</span>
-          <span className={`truncate text-[11px] ${stateToneClass(row)}`}>
-            {row.stateLabel}
+          <span className={`flex min-w-0 items-center gap-1.5 text-[11px] ${stateToneClass(row)}`}>
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${stateDotClass(row)}`}
+            />
+            <span className="truncate">{row.stateLabel}</span>
           </span>
+          {activity !== undefined && activityLabel !== null ? (
+            <span
+              className={`flex min-w-0 items-center gap-1.5 text-[11px] ${activityToneClass(activity)} ${activity.unread ? 'font-semibold' : ''}`}
+              title={activity.message ?? activity.prompt ?? undefined}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${activityDotClass(activity)}`}
+              />
+              <span className="truncate">{activityLabel}</span>
+            </span>
+          ) : null}
         </span>
       </span>
     ),

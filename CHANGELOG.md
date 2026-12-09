@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Sidebar session rows show a colored state dot again, plus the agent's
+  activity — working, needs you, finished, or finished with errors — as a
+  third line for live sessions. This restores the at-a-glance state the
+  pre-rewrite sidebar had.
+
 ## [0.48.3] - 2026-12-09
 
 ### Fixed
