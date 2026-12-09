@@ -4,7 +4,7 @@
  * Assembles the update channel files attached to a GitHub Release.
  *
  * Usage:
- *   node config/scripts/merge-update-metadata.cjs \
+ *   node desktop/scripts/merge-update-metadata.cjs \
  *     [--root release-assets] [--output release-assets/metadata]
  *
  * The two macOS jobs each produce a `latest-mac.yml` with the same filename.

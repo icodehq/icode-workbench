@@ -41,6 +41,18 @@ contextBridge.exposeInMainWorld(
     }),
     window: windowControls,
     appVersion: () => ipcRenderer.invoke('app:version'),
+    updates: Object.freeze({
+      state: () => ipcRenderer.invoke('updates:state'),
+      check: () => ipcRenderer.invoke('updates:check'),
+      download: () => ipcRenderer.invoke('updates:download'),
+      install: () => ipcRenderer.invoke('updates:install'),
+      setAutoCheck: (enabled) => ipcRenderer.invoke('updates:set-auto-check', Boolean(enabled)),
+      onState: (callback) => {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('updates:state', listener);
+        return () => ipcRenderer.removeListener('updates:state', listener);
+      },
+    }),
     runtime: Object.freeze({
       info: () => ipcRenderer.invoke('runtime:info'),
     }),

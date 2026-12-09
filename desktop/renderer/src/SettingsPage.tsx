@@ -7,7 +7,9 @@ import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import { Button, Checkbox } from './components/ui'
 import { GearIcon } from './components/GearIcon'
-import { setLocale, useLocale, useT, type Locale } from './i18n'
+import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
+import type { UpdateState } from './shell'
+import { useUpdates } from './use-updates'
 import {
   readThemePreference,
   setThemePreference,
@@ -37,6 +39,21 @@ const LANGUAGES: Array<{ value: Locale; label: string }> = [
 ]
 
 const BLAME_KEY = 'icode.web.inlineBlame'
+
+function updateStatusText(state: UpdateState | null, t: Translator): string {
+  if (state === null) return t('Not checked yet')
+  switch (state.status) {
+    case 'disabled': return t('Updates are unavailable in this build.')
+    case 'idle': return t('Not checked yet')
+    case 'checking': return t('Checking…')
+    case 'not-available': return t('Up to date')
+    case 'available': return t('Version {version} is available', { version: state.version ?? '' })
+    case 'downloading': return t('Downloading {percent}%', { percent: state.percent ?? 0 })
+    case 'downloaded': return t('Version {version} is ready to install', { version: state.version ?? '' })
+    case 'error': return state.message ?? t('iCode could not check for updates.')
+    default: return t('Not checked yet')
+  }
+}
 
 function Card({
   title,
@@ -92,6 +109,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
   const t = useT()
   const locale = useLocale()
   const workbench = useWorkbenchPreferences()
+  const updates = useUpdates()
   const [theme, setTheme] = useState<ThemePreference>(readThemePreference)
   const [hosts, setHosts] = useState<Host[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
@@ -281,7 +299,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                   {providers.length === 0 ? (
                     <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[7px] border border-warning/40 bg-warning/5 px-2.5 py-2">
                       <span className="min-w-0 flex-1 text-[10.5px] leading-snug text-warning">
-                        {t('No model provider configured. New sessions cannot start until you add one.')}
+                        {t('No provider configured. Sessions use the machine’s own CLI configuration.')}
                       </span>
                       <Button
                         size="small"
@@ -445,12 +463,54 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
             <Card title={t('Updates')}>
               <div>
                 <Row label={t('Current version')}>{appVersion || '—'}</Row>
-                <Row label={t('Update feed')}>{t('Configured at package time')}</Row>
-                <Row label={t('Auto-check')}>{t('Release builds only')}</Row>
+                <Row label={t('Status')}>{updateStatusText(updates.state, t)}</Row>
               </div>
-              <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-                {t('Development builds do not auto-update. Release builds check the configured generic feed and prompt before downloading.')}
-              </p>
+              {updates.state?.supported === true ? (
+                <>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3">
+                    <Checkbox
+                      checked={updates.state.autoCheck}
+                      onChange={(event) => updates.setAutoCheck(event.target.checked)}
+                    >
+                      {t('Check for updates automatically')}
+                    </Checkbox>
+                    {updates.state.status === 'available' ? (
+                      <Button size="small" type="primary" onClick={updates.download}>
+                        {t('Download')}
+                      </Button>
+                    ) : updates.state.status === 'downloaded' ? (
+                      <Button size="small" type="primary" onClick={updates.install}>
+                        {t('Restart & install')}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="small"
+                        type="text"
+                        loading={updates.state.status === 'checking'}
+                        disabled={updates.state.status === 'downloading'}
+                        onClick={updates.check}
+                      >
+                        {t('Check now')}
+                      </Button>
+                    )}
+                  </div>
+                  {updates.state.status === 'downloading' && updates.state.percent !== undefined ? (
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line/60">
+                      <div
+                        className="h-full rounded-full bg-accent transition-[width] duration-200"
+                        style={{ width: `${Math.max(0, Math.min(100, updates.state.percent))}%` }}
+                      />
+                    </div>
+                  ) : null}
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted">
+                    {t('Checks shortly after launch and every six hours. Downloads always require your action.')}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+                  {t('Development builds do not auto-update. Release builds check the configured generic feed and prompt before downloading.')}
+                </p>
+              )}
             </Card>
 
             <Card title={t('Network')}>

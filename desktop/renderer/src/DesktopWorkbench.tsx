@@ -42,9 +42,11 @@ import { PanelLeftIcon, PanelRightIcon, SearchIcon } from './components/workbenc
 import { ProvidersDialog } from './ProvidersDialog'
 import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
+import { useUpdates } from './use-updates'
 
 export function DesktopWorkbench() {
   const t = useT()
+  const updates = useUpdates()
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [providersOpen, setProvidersOpen] = useState(false)
@@ -691,6 +693,36 @@ export function DesktopWorkbench() {
           ) : (
             <>
               <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line/70 bg-panel shadow-[var(--ic-shadow-sheet)]">
+                {updates.state !== null && (
+                  updates.state.status === 'available'
+                  || updates.state.status === 'downloading'
+                  || updates.state.status === 'downloaded'
+                ) ? (
+                  <div className="flex shrink-0 items-center gap-2 border-b border-line/60 px-3 py-1.5 text-[11px]">
+                    <span className="min-w-0 flex-1 truncate text-muted">
+                      {updates.state.status === 'available'
+                        ? t('iCode {version} is available', { version: updates.state.version ?? '' })
+                        : updates.state.status === 'downloaded'
+                          ? t('Update {version} is ready to install', { version: updates.state.version ?? '' })
+                          : t('Downloading update…')}
+                    </span>
+                    {updates.state.status === 'downloading' ? (
+                      <span className="shrink-0 text-[10.5px] tabular-nums text-muted">
+                        {updates.state.percent ?? 0}%
+                      </span>
+                    ) : null}
+                    {updates.state.status === 'available' ? (
+                      <Button size="small" type="primary" onClick={updates.download}>
+                        {t('Download')}
+                      </Button>
+                    ) : null}
+                    {updates.state.status === 'downloaded' ? (
+                      <Button size="small" type="primary" onClick={updates.install}>
+                        {t('Restart & install')}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
                 <HotExitKeeper state={workspace.state} onRestore={handleHotExitRestore} />
                 {globalSaveNotice !== null ? (
                   <div className="shrink-0 px-3 py-1.5">

@@ -210,6 +210,10 @@ export const zhCN: Record<string, string> = {
   'Loading agents and providers…': '正在加载智能体和模型提供商…',
   'No agent available': '没有可用的智能体',
   'No model provider is configured for {name}.': '未为 {name} 配置模型提供商。',
+  'Machine configuration': '机器配置',
+  'Machine configuration uses this host’s own CLI login and settings.': '机器配置使用该主机上 CLI 自身的登录和设置。',
+  'Unavailable provider': '提供商不可用',
+  'Dismiss': '忽略',
   'Add one in Settings → Providers, then start the session.': '请在“设置 → 模型提供商”中添加，然后启动会话。',
   'Ask an administrator to add one in Settings → Providers.': '请管理员在“设置 → 模型提供商”中添加。',
   'Title': '标题',
@@ -928,7 +932,7 @@ export const zhCN: Record<string, string> = {
   'Recommended defaults': '推荐默认值',
   'Recommended defaults are on. Adjust only what you need.': '已启用推荐默认值，只调整你需要的项。',
 
-  'No model provider configured. New sessions cannot start until you add one.': '未配置模型提供商。添加之前无法启动新会话。',
+  'No provider configured. Sessions use the machine’s own CLI configuration.': '未配置模型提供商。会话将使用机器上 CLI 自身的配置。',
   'Set up': '设置',
 
 

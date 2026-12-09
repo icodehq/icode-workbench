@@ -6,11 +6,13 @@ overviews; when they disagree with English, English wins.
 These translations are currently AI-assisted and have not been reviewed by native
 speakers. Corrections and native review are welcome.
 
-The application UI uses the same eight languages but has its own catalogs under
-[`src/shared/i18n/catalogs`](src/shared/i18n/catalogs); see
-[`src/shared/i18n/README.md`](src/shared/i18n/README.md) for its scope, status
-and contribution rules. Application translations are also AI-assisted and marked
-for native review.
+The application UI uses the same eight languages. The desktop catalogs live in
+[`desktop/renderer/src/i18n`](desktop/renderer/src/i18n): `catalog.ts` holds the
+new UI strings (zh-CN) and `legacy-catalog.ts` carries the 0.46 catalogs for the
+remaining languages. The Web client catalog lives in
+[`web/src/i18n/catalog.ts`](web/src/i18n/catalog.ts). Untranslated strings fall
+back to English. Application translations are AI-assisted and marked for native
+review.
 
 | Language | File | Status | Notes |
 | --- | --- | --- | --- |

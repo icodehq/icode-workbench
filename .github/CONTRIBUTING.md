@@ -5,218 +5,122 @@ Participation in this project is governed by the [Code of Conduct](../CODE_OF_CO
 ## Prerequisites
 
 - Node 24.x (`.nvmrc` pins 24.15.0) and Corepack with pnpm 11.16.0.
-- Linux or WSL2 for development; WSLg for the GUI on Windows.
-- Docker for building the WSL Host artifacts.
+- Go 1.26 for the host and API.
+- Linux or WSL2 for development; WSLg for the desktop GUI on Windows.
+
+Packages install independently; run `pnpm install` inside each directory that
+has a `package.json` (`web`, `desktop/renderer`, `desktop`):
 
 ```bash
-pnpm install
+(cd web && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 ```
 
-`pnpm install` runs `config/scripts/rebuild-native.cjs`. On Linux it rebuilds
-`node-pty` against the pinned Electron ABI; Windows and macOS use node-pty's
-Node-API prebuilds and skip the rebuild. The packaged Linux artifact is staged
-separately against glibc 2.35.
+`web` and `desktop/renderer` build with Vite. `desktop` is the thin Electron
+shell plus electron-builder packaging; it ships the Go runtime built from
+`server/`.
 
 ## Repository layout
 
 | Path | Responsibility |
 |---|---|
-| `src/` | Application: `main`, `host`, `preload`, `renderer`, `shared` |
-| `config/` | Tooling configuration: TypeScript, Vitest, electron-builder |
-| `config/scripts/` | Native rebuild, Host bundle, brand guard |
-| `config/scripts/wsl/` | WSL Host artifact build, verify, and prepare scripts |
-| `resources/build/` | Packaging assets: application icons |
-| `tests/compat/` | Compatibility gates and UI/feature smoke tests |
-| `tests/wsl/` | WSL Host artifact selftests and smokes |
-| `out/`, `dist/`, `artifacts/` | Generated output and machine-local evidence; never committed |
+| `desktop/` | Electron shell (`main.cjs`, `preload.cjs`), packaging, update metadata |
+| `desktop/renderer/` | Desktop workbench UI (React + Vite) |
+| `web/` | Web workbench client served by `icode-api` |
+| `server/` | Go host (`icodelet`) and API (`icode-api`) |
+| `shared/` | Shared UI, client API, terminal, and i18n code used by both clients |
+| `resources/build/` | Installer icons and signing entitlements |
+| `tests/release/` | Release and packaged-update end-to-end scripts |
+| `desktop/release/`, `out/`, `dist/`, `artifacts/` | Generated output and machine-local evidence; never committed |
 
-Invoke package scripts from the repository root. A few harnesses resolve
-`artifacts/...` from the current working directory, and the packaging scripts
-resolve the repository from their own location.
+The desktop and web workbenches share `shared/`. When you change a component
+used by both, run both typechecks (`web` and `desktop/renderer`) before sending
+the change.
 
 ## Everyday commands
 
-```bash
-pnpm dev
-pnpm typecheck
-pnpm test
-pnpm test:watch
-pnpm perf:scm
-pnpm build          # typecheck + electron-vite + detached Host bundle
-pnpm build:app
-pnpm build:host
-pnpm check:brand
-```
-
-`pnpm test` uses `config/vitest.config.mts`; its root is pinned to the repository
-root so the config works from any working directory.
-
-## Gates and smokes
-
-| Command | Proves | Prerequisites |
-|---|---|---|
-| `pnpm gate:sqlite` | SQLite transaction, rollback, and WAL behavior in Electron main | build |
-| `pnpm gate:pty` | Real `node-pty` shell under Electron-as-Node | build |
-| `pnpm gate:host:start` | Host and PTY survive the app exiting | build |
-| `pnpm gate:host:verify` | Reattach to the same session and PTY | running host from `gate:host:start` |
-| `pnpm gate:reattach` | Fresh app reattaches without a duplicate process | build |
-| `pnpm gate:host:stop` | Stops the gate host and cleans evidence | host from `gate:host:start` |
-| `pnpm gate:packaged` | Packaged binary runs from `/tmp` with SQLite, native PTY, and unpacked Host | `package:dir` |
-| `pnpm smoke:ui` | Packaged UI smoke | packaged build, WSLg |
-| `pnpm smoke:claude` | Real Claude Code TUI in a session | packaged build, Claude Code |
-| `pnpm smoke:worktree` | Two isolated sessions, relaunch, discard | packaged build, Git |
-| `pnpm smoke:features` | Changes view, stage, commit, amend | packaged build |
-| `pnpm smoke:projects` | Project onboarding | packaged build |
-| `pnpm smoke:scm` | Source Control parity | packaged build |
-| `pnpm smoke:activity` | Hook overlay, real Claude, ordering, unread | packaged build, Claude Code |
-
-## Brand guard
+From the repository root:
 
 ```bash
-pnpm check:brand
+pnpm dev:renderer       # Vite dev server for desktop/renderer (127.0.0.1:5175)
+pnpm build:renderer     # typecheck + production renderer bundle
+pnpm typecheck:renderer
+pnpm dev:web            # Vite dev server for the Web client
+pnpm test:web
+pnpm typecheck:web
+pnpm build:web          # embeds the Web bundle into server/internal/webui
+pnpm package:desktop    # electron-builder packaging via desktop/scripts
 ```
 
-The guard scans `src/`, `config/`, `tests/`, `package.json`, `README.md`,
-`NOTICE`, `LICENSE`, and this file for legacy brand tokens. A declared scan root
-that does not exist is a hard failure, so moving directories cannot silently
-shrink coverage. The guard's own file is allow-listed.
-
-## WSL Host artifacts
+Go tests and builds run in `server/`:
 
 ```bash
-pnpm build:wsl-host
-pnpm verify:wsl-host
-pnpm selftest:wsl-host
-pnpm selftest:wsl-prepare
-pnpm smoke:wsl-host
-pnpm smoke:wsl-host-baselines
+cd server && go test ./... && go build ./...
 ```
 
-The artifact tree at `artifacts/wsl-host/linux-x64` contains the Host bundle, a
-pinned Node runtime, and `node-pty` compiled against the declared glibc baseline.
-Build inputs are pinned by version and checksum; the native artifact is built
-twice in independent containers and both hashes must match. Docker is required.
-`verify:wsl-host` verifies the tree at `artifacts/wsl-host/linux-x64`; the
-selftests and smokes exercise the verifier's rejection paths and a materialized
-copy outside the repository.
+The desktop shell is plain CommonJS; check it with `node --check desktop/main.cjs`
+and `node --check desktop/preload.cjs`.
+
+## CI
+
+`.github/workflows/ci.yml` is the source of truth. It runs:
+
+- Web: dependency install, typecheck, tests, and the production build.
+- Go: embedded-Web tests plus the host/API test suite on Linux, Windows, and macOS.
+- Desktop renderer: typecheck and production build.
+- Desktop shell: syntax checks and a packaging smoke for each platform.
+- Installer packaging: AppImage/deb/rpm, NSIS, and dmg/zip with release-metadata
+  verification.
+
+The Windows job can optionally run the packaged-update E2E
+(`tests/release/update-e2e-win.cjs`) against the published 0.46 installer; pass
+`update_e2e: true` when dispatching the workflow.
 
 ## Versioning and changelog
 
 iCode uses [Semantic Versioning](https://semver.org/). Before 1.0, each shipped
-iteration bumps the minor version (`0.2.0`, `0.3.0`, …) and a fix-only release
-bumps the patch version. `package.json` is the single source of truth: Electron's
-`app.getVersion()` and the NSIS/DMG artifact names read it, so never duplicate the
-version in source.
+iteration bumps the minor version (`0.47.0`, `0.48.0`, …) and a fix-only release
+bumps the patch version. `desktop/package.json` is the release version source:
+the Release workflow checks the pushed tag against it, and electron-builder
+reads it for artifact names. The root `package.json` mirrors the version for
+convenience but is not the release source.
 
 Every user-visible change updates `CHANGELOG.md` in the same commit, under
 `## [Unreleased]`, using Keep a Changelog headings (`Added`, `Changed`,
-`Deprecated`, `Removed`, `Fixed`, `Security`). The iteration flow is:
+`Deprecated`, `Removed`, `Fixed`, `Security`).
 
-1. Bump `version` in `package.json` when starting an iteration.
-2. Accumulate changes under `[Unreleased]` as they land.
-3. On release, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, add a fresh
-   `[Unreleased]`, tag the release commit `vX.Y.Z`, and bump `package.json` to the
-   next iteration.
+The release flow is:
 
-Pushing the tag starts the Release workflow: it runs the same build and
-packaging jobs as CI for the tagged commit, then attaches the Linux, Windows,
-and macOS installers to the GitHub Release. The workflow can also be dispatched
-manually with an existing tag to backfill a release whose tag predates its
-introduction.
-
-The guest Host protocol version (`HOST_VERSION` in `src/host/server.ts`) is
-independent of the product version; bump it only when the Host wire protocol
-changes.
+1. Bump `version` in `desktop/package.json` (and the root mirror) and move
+   `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
+2. Commit, tag `vX.Y.Z`, and push the tag.
+3. The Release workflow builds the same jobs as CI for the tagged commit and
+   attaches the Linux, Windows, and macOS installers and update metadata to the
+   GitHub Release. It can also be dispatched with an existing tag to backfill a
+   release.
 
 ## Packaging
 
 ```bash
-pnpm install
-pnpm build
-pnpm package:dir      # current platform, unpacked
-pnpm package:linux    # AppImage, deb, rpm
-pnpm package:win      # NSIS installer
-pnpm package:mac      # dmg + zip; pass -- --x64 or -- --arm64
-pnpm verify:package   # inspect the produced directory
+node desktop/scripts/package.cjs --platform linux --arch x64 --installer
+node desktop/scripts/package.cjs --platform win --arch x64 --installer
+node desktop/scripts/package.cjs --platform mac --arch arm64 --installer
+node desktop/scripts/verify-release-metadata.cjs --platform linux --dir desktop/release --arch x64
 ```
 
-Platform configs live in `config/electron-builder.{base,linux,win,mac}.cjs`;
-`config/scripts/package.cjs` selects the right one. MSI is removed; NSIS is the
-Windows target.
+Configurations live in `desktop/electron-builder.cjs`; release metadata merging
+lives in `desktop/scripts/merge-update-metadata.cjs`. Signing is inert without
+credentials: macOS Developer ID/notarization and Windows Authenticode activate
+from the standard environment variables used by CI.
 
-The WSL Host tree is required **only** for Windows packaging. CI builds and
-verifies it once on Linux, and the Windows job downloads it.
-`config/scripts/wsl/prepare-artifacts.cjs --verify-only` (the packaging default)
-never invokes Docker; `--build-if-missing` is the local convenience, and
-`--rebuild` replaces a tree deliberately. Linux and macOS packages never ship the
-WSL tree.
+**Packaging on DrvFs.** `electron-builder` scans the module tree while packaging.
+On a `/mnt/d` checkout that scan can take far longer than on ext4. If packaging
+stalls, stage the checkout on a Linux filesystem and package there.
 
-Linux packaging stages node-pty in the pinned Ubuntu 22.04 (glibc 2.35) image
-before electron-builder; `pnpm package:linux` runs
-`config/scripts/native/prepare-linux-pty.cjs` automatically. Pass
-`--artifact <dir>` to reuse a cached container build, or set
-`ICODE_SKIP_NATIVE_STAGE=1` for a local directory build that will not be
-shipped. A development `pnpm install` rebuilds node-pty for the workstation
-glibc, so packaging always restages the baseline artifact.
-
-Signing is inert without credentials: macOS Developer ID/notarization and Windows
-Authenticode/SignPath activate from standard environment variables. Unsigned
-builds still produce artifacts and skip those steps.
-
-**Packaging on DrvFs.** `electron-builder` scans pnpm's module tree while
-packaging. On a `/mnt/d` checkout that scan did not complete in 20+ minutes;
-the same source tree packages in about one minute on ext4. If `pnpm package:dir`
-stalls after `searching for node modules`, stage the checkout on a Linux
-filesystem (for example `~/src/icode`) or package there and point the gate at the
-result:
-
-```bash
-ICODE_GATE_PACKAGED_DIR=/path/to/dist/linux-unpacked pnpm gate:packaged
-```
-
-`tests/compat/packaged-smoke.cjs` verifies the packaged binary from `/tmp`:
-WAL SQLite, the bundled native PTY, and the unpacked Host starting a real session.
-
-`pnpm package:win` produces the Windows NSIS installer on a Windows host. CI
-builds it after downloading the verified WSL tree, then runs
-`verify-package` and the Windows packaged smoke (`tests/compat/packaged-smoke-win.cjs`),
-which covers SQLite, a native PowerShell ConPTY session, the named-pipe Host, and
-shutdown.
-
-`node config/scripts/package.cjs mac --x64` (or `--arm64`) produces the dmg and
-zip on macOS. CI builds both architectures, runs `verify-package`, then runs
-`tests/compat/packaged-smoke-mac.cjs`, which covers the Finder-launched login
-environment, harness discovery through the login shell, a real PTY, Host
-start/reattach, and the packaged turn-end hook. The artifacts are unsigned until
-`CSC_*`/`APPLE_*` credentials are supplied.
-
-## Packaged Linux acceptance
-
-```bash
-export XDG_CONFIG_HOME=/tmp/icode-work9/profile
-export XDG_RUNTIME_DIR=/tmp/icode-work9/runtime   # chmod 700
-./dist/linux-unpacked/icode
-```
-
-This keeps repositories and sessions out of your normal profile. To clean up,
-stop each test session in the UI, quit iCode, then verify the run's Host has exited
-(`<profile>/run/meta.json` records its PID) and delete only the temporary
-XDG directories. Never delete `~/.config/iCode` unless you intend to remove your
-real iCode data.
-
-The packaged acceptance harness runs the Claude TUI smoke in packaged mode:
-
-```bash
-ICODE_SMOKE_TARGET=packaged \
-ICODE_SMOKE_EXECUTABLE=$PWD/dist/linux-unpacked/icode \
-ICODE_SMOKE_ARTIFACTS=$PWD/artifacts/work9 \
-node tests/compat/claude-tui-smoke.cjs
-```
-
-It checks the visible WSLg window, default first-run profile, real Claude Code
-TUI interaction, quit/relaunch with the same incarnation and one PTY spawn,
-stop, and cleanup. `node tests/compat/wslg-window-probe.cjs --match iCode`
-prints the mapped windows on the WSLg display without any X11 utilities.
+The desktop update check reads the feed embedded at package time
+(`ICODE_UPDATE_FEED`); released builds update over the same GitHub feed as 0.46.
+Development builds never auto-update.
 
 ## Evidence
 
@@ -234,9 +138,8 @@ under the project license. Do not submit code you cannot license this way.
 ## Before sending a change
 
 ```bash
-pnpm typecheck && pnpm test && pnpm check:brand
-pnpm build
+pnpm typecheck:web && pnpm test:web && pnpm build:web
+pnpm typecheck:renderer && pnpm build:renderer
+(cd server && go test ./...)
+node --check desktop/main.cjs && node --check desktop/preload.cjs
 ```
-
-Run the gate or smoke that covers the area you changed. For packaging changes,
-run `pnpm package:dir` and `pnpm gate:packaged`.

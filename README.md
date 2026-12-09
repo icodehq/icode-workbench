@@ -103,30 +103,29 @@ between releases.
 <summary><strong>Build from source</strong></summary>
 
 **Requirements:** Node 24.x (`.nvmrc` pins 24.15.0), Corepack with pnpm 11.16.0,
-Git, and at least one harness on `PATH`. Linux also needs `build-essential` and
-`python3`; macOS needs Xcode Command Line Tools.
+Go 1.26, Git, and at least one harness on `PATH`. Linux also needs
+`build-essential` and `python3`; macOS needs Xcode Command Line Tools.
 
 ```bash
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-pnpm install
-pnpm dev
+(cd web && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
+(cd server && go build ./...)
+node desktop/scripts/package.cjs --platform linux --arch x64   # or win / mac
 ```
-
-`pnpm install` rebuilds `node-pty` against Electron's ABI on Linux; Windows and
-macOS use Node-API prebuilds.
 
 | Command | Output |
 |---|---|
-| `pnpm package:linux` | AppImage, deb, rpm |
-| `pnpm package:win` | NSIS installer (run on Windows) |
-| `pnpm package:mac -- --x64` | macOS x64 dmg / zip |
-| `pnpm package:mac -- --arm64` | macOS arm64 dmg / zip |
+| `node desktop/scripts/package.cjs --platform linux --arch x64 --installer` | AppImage, deb, rpm |
+| `node desktop/scripts/package.cjs --platform win --arch x64 --installer` | NSIS installer (run on Windows) |
+| `node desktop/scripts/package.cjs --platform mac --arch x64 --installer` | macOS x64 dmg / zip |
+| `node desktop/scripts/package.cjs --platform mac --arch arm64 --installer` | macOS arm64 dmg / zip |
 
-Windows packaging requires the verified WSL host artifact tree at
-`artifacts/wsl-host/linux-x64`. CI builds it once on Linux and passes it to the
-Windows job; locally, `pnpm build:wsl-host` requires Docker.
+CI builds the WSL runtime for Windows packaging; no Docker is required locally.
+See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for the development flow.
 
 </details>
 
@@ -547,15 +546,14 @@ live text draft.
 ## Developing
 
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for prerequisites,
-repository layout, compatibility gates, packaging, and the versioning convention.
+repository layout, CI, packaging, and the versioning convention.
 
 Before sending a change:
 
 ```bash
-pnpm typecheck
-pnpm test
-pnpm check:brand
-pnpm build
+pnpm typecheck:web && pnpm test:web && pnpm build:web
+pnpm typecheck:renderer && pnpm build:renderer
+(cd server && go test ./...)
 ```
 
 <details>
@@ -565,15 +563,13 @@ pnpm build
 
 | Path | Responsibility |
 |---|---|
-| `src/main` | Electron main: windows, gates, persistence, host supervisor/client |
-| `src/host` | Detached terminal host: PTYs, NDJSON protocol, token auth |
-| `src/watch` | Off-main filesystem watcher |
-| `src/preload` | Frozen typed bridge; context isolation on, Node off, sandbox on |
-| `src/renderer` | Terminal workspace and product UI |
-| `src/shared` | Domain model, Zod boundary contracts, host protocol |
-| `config` | TypeScript, Vitest, electron-builder, build scripts |
-| `tests/compat` | Compatibility gates and packaged smokes |
-| `tests/wsl` | WSL host artifact selftests and smokes |
+| `desktop/` | Electron shell: windows, embedded runtime, updater, packaging |
+| `desktop/renderer` | Desktop workbench UI: sessions, tabs, inspector, review |
+| `web/` | Web workbench client served by `icode-api` |
+| `server/` | Go host (`icodelet`) and API (`icode-api`): PTYs, Git, files, sessions |
+| `shared/` | Shared UI, typed client API, terminal, and i18n code |
+| `resources/build` | Installer icons and signing entitlements |
+| `tests/release` | Packaged-update end-to-end scripts |
 
 ### Bot chat: native conversation, typed control plane
 

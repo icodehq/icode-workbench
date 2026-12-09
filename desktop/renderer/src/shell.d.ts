@@ -1,5 +1,26 @@
 export {}
 
+export type UpdateStatus =
+  | 'disabled'
+  | 'idle'
+  | 'checking'
+  | 'not-available'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+
+export interface UpdateState {
+  status: UpdateStatus
+  autoCheck: boolean
+  supported: boolean
+  currentVersion: string
+  version?: string
+  percent?: number
+  message?: string
+  checkedAt?: number | null
+}
+
 declare global {
   interface Window {
     icodeShell?: {
@@ -10,6 +31,14 @@ declare global {
         node: string
       }
       appVersion: () => Promise<string>
+      updates: {
+        state: () => Promise<UpdateState | null>
+        check: () => Promise<UpdateState | null>
+        download: () => Promise<UpdateState | null>
+        install: () => Promise<boolean>
+        setAutoCheck: (enabled: boolean) => Promise<UpdateState | null>
+        onState: (callback: (state: UpdateState) => void) => () => void
+      }
       runtime: {
         info: () => Promise<{
           embedded: boolean

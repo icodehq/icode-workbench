@@ -58,6 +58,7 @@ const HARNESS_LABELS: Record<string, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   pi: 'Pi',
+  shell: 'Shell',
 }
 
 const INSPECTOR_MIN_WIDTH = 300
@@ -266,7 +267,9 @@ function SessionBody({
         <Detail label={t('Agent')}>{harnessLabel(session.harness)}</Detail>
         <Detail label={t('Provider')} mono={provider === undefined}>
           {provider === undefined
-            ? session.providerId || t('None')
+            ? session.providerId === ''
+              ? t('Machine configuration')
+              : t('Unavailable provider')
             : `${provider.name} · ${provider.model}`}
         </Detail>
         <Detail label={t('Worktree')}>{worktreeKindLabel(worktree)}</Detail>

@@ -46,15 +46,15 @@ function errorText(cause: unknown, fallback: string): string {
 }
 
 /**
- * The remembered provider for this agent, or the first one when none has been
- * chosen (or the remembered one was removed).
+ * The remembered provider for this agent, or machine configuration when none
+ * has been explicitly chosen. Never pick a provider just because it exists.
  */
 function defaultProviderId(providers: Provider[], harness: string): string {
-  const matching = providers.filter((entry) => entry.harness === harness)
-  if (matching.length === 0) return ''
   const remembered = readProviderPreference(harness)
-  if (matching.some((entry) => entry.id === remembered)) return remembered
-  return matching[0]?.id ?? ''
+  if (remembered === '') return ''
+  return providers.some((entry) => entry.id === remembered && entry.harness === harness)
+    ? remembered
+    : ''
 }
 
 export function NewSessionDialog({
@@ -113,13 +113,12 @@ export function NewSessionDialog({
   }, [host.id, open])
 
   const matchingProviders = providers.filter((entry) => entry.harness === harness)
-  const activeHarness = harnesses.find((entry) => entry.id === harness)
   const canStartWithoutPrompts =
     isAdmin &&
     harness !== 'claude' &&
     START_WITHOUT_PROMPTS_HARNESSES.has(harness)
   const alwaysBypassesPermissions = harness === 'claude'
-  const canSubmit = harness.length > 0 && providerId.length > 0 && !loading && !saving
+  const canSubmit = harness.length > 0 && !loading && !saving
 
   function reset(): void {
     setHarness('')
@@ -209,8 +208,11 @@ export function NewSessionDialog({
             ))}
           </Select>
         </Field>
-        {matchingProviders.length > 1 ? (
-          <Field label={t('Provider')}>
+        {!loading && harness.length > 0 ? (
+          <Field
+            label={t('Provider')}
+            hint={t('Machine configuration uses this host’s own CLI login and settings.')}
+          >
             <Select
               size="small"
               value={providerId}
@@ -220,6 +222,7 @@ export function NewSessionDialog({
               }}
               disabled={loading || saving}
             >
+              <option value="">{t('Machine configuration')}</option>
               {matchingProviders.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.name} · {entry.model}
@@ -227,18 +230,6 @@ export function NewSessionDialog({
               ))}
             </Select>
           </Field>
-        ) : null}
-        {!loading && harness.length > 0 && matchingProviders.length === 0 ? (
-          <Alert
-            type="warning"
-            showIcon
-            message={t('No model provider is configured for {name}.', { name: activeHarness?.label ?? harness })}
-            description={
-              isAdmin
-                ? t('Add one in Settings → Providers, then start the session.')
-                : t('Ask an administrator to add one in Settings → Providers.')
-            }
-          />
         ) : null}
         <Field label={t('Title')} hint={t('Optional.')}>
           <Input

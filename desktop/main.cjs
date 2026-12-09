@@ -86,7 +86,12 @@ let errorShown = false;
 let smokeDone = false;
 let runtimeError = null;
 let autoUpdater = null;
-let promptedUpdateVersion = '';
+let updateAutoCheck = true;
+let updateCheckTimer = null;
+let updateIntervalTimer = null;
+let updateState = { status: 'disabled', checkedAt: null };
+const UPDATE_PREFS_FILE = path.join(PROFILE_DIR, 'desktop-updates.json');
+const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const embeddedRuntime = { api: null, host: null, wsl: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '' };
 
 function parseArgs(raw) {
@@ -562,6 +567,82 @@ function writeUpdateE2EResult(value) {
   }
 }
 
+function readUpdatePreferences() {
+  try {
+    const value = JSON.parse(fs.readFileSync(UPDATE_PREFS_FILE, 'utf8'));
+    return { autoCheck: value.autoCheck !== false };
+  } catch {
+    return { autoCheck: true };
+  }
+}
+
+function writeUpdatePreferences() {
+  try {
+    fs.mkdirSync(path.dirname(UPDATE_PREFS_FILE), { recursive: true });
+    fs.writeFileSync(UPDATE_PREFS_FILE, JSON.stringify({ autoCheck: updateAutoCheck }), 'utf8');
+  } catch (error) {
+    log('update preference write failed', error.message);
+  }
+}
+
+function updateSnapshot() {
+  return {
+    ...updateState,
+    autoCheck: updateAutoCheck,
+    currentVersion: app.getVersion(),
+    supported: autoUpdater !== null,
+  };
+}
+
+function broadcastUpdateState() {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('updates:state', updateSnapshot());
+  }
+}
+
+function setUpdateState(patch) {
+  updateState = { ...updateState, ...patch };
+  broadcastUpdateState();
+}
+
+function runUpdateCheck() {
+  if (!autoUpdater) return;
+  setUpdateState({ status: 'checking', message: undefined, percent: undefined });
+  autoUpdater.checkForUpdates().catch((error) => {
+    log('update check failed', error.message);
+    setUpdateState({ status: 'error', message: error.message });
+  });
+}
+
+function downloadUpdate() {
+  if (!autoUpdater) return false;
+  setUpdateState({ status: 'downloading', percent: 0, message: undefined });
+  autoUpdater.downloadUpdate().catch((error) => {
+    log('update download failed', error.message);
+    setUpdateState({ status: 'error', message: error.message });
+  });
+  return true;
+}
+
+function installUpdate() {
+  if (!autoUpdater) return false;
+  autoUpdater.quitAndInstall(false, true);
+  return true;
+}
+
+function scheduleUpdateChecks(delayMs) {
+  if (updateCheckTimer !== null) clearTimeout(updateCheckTimer);
+  if (updateIntervalTimer !== null) clearInterval(updateIntervalTimer);
+  updateCheckTimer = null;
+  updateIntervalTimer = null;
+  if (!autoUpdater || !updateAutoCheck) return;
+  updateCheckTimer = setTimeout(() => {
+    updateCheckTimer = null;
+    runUpdateCheck();
+  }, delayMs);
+  updateIntervalTimer = setInterval(() => runUpdateCheck(), UPDATE_CHECK_INTERVAL_MS);
+}
+
 function setupUpdates() {
   // The relaunched build reports success through the startup hook and quits;
   // it must not start another update cycle.
@@ -569,6 +650,8 @@ function setupUpdates() {
     return;
   }
   const e2e = UPDATE_E2E && UPDATE_E2E_TARGET !== '';
+  const prefs = readUpdatePreferences();
+  updateAutoCheck = prefs.autoCheck;
   const feed = updateFeedURL();
   // electron-builder writes app-update.yml into resources when built with
   // ICODE_UPDATE_FEED; electron-updater reads it by default.
@@ -580,12 +663,16 @@ function setupUpdates() {
       runtimeFeed: feed.length > 0,
       packagedFeed,
     });
+    updateState = { status: 'disabled', checkedAt: null };
+    broadcastUpdateState();
     return;
   }
   try {
     ({ autoUpdater } = require('electron-updater'));
   } catch (error) {
     log('updater unavailable', error.message);
+    updateState = { status: 'disabled', checkedAt: null, message: error.message };
+    broadcastUpdateState();
     return;
   }
   autoUpdater.autoDownload = false;
@@ -604,13 +691,23 @@ function setupUpdates() {
     writeUpdateE2EResult(`error:${error}`);
     app.exit(2);
   };
+  autoUpdater.on('checking-for-update', () => {
+    setUpdateState({ status: 'checking', message: undefined, percent: undefined });
+  });
   autoUpdater.on('error', (error) => {
     log('update error', error.message);
     if (e2e) e2eFail(error.message);
+    setUpdateState({ status: 'error', message: error.message });
   });
   autoUpdater.on('update-not-available', (info) => {
     log('update not available', info.version);
     if (e2e) e2eFail(`not-available:${info.version}`);
+    setUpdateState({
+      status: 'not-available',
+      version: info.version,
+      percent: undefined,
+      checkedAt: Date.now(),
+    });
   });
   autoUpdater.on('update-available', (info) => {
     log('update available', info.version);
@@ -619,15 +716,19 @@ function setupUpdates() {
         e2eFail(`available:${info.version}`);
         return;
       }
-      autoUpdater.downloadUpdate().catch((error) => e2eFail(`download:${error.message}`));
+      downloadUpdate();
       return;
     }
-    if (promptedUpdateVersion === info.version) return;
-    promptedUpdateVersion = info.version;
-    void promptDownload(info);
+    setUpdateState({
+      status: 'available',
+      version: info.version,
+      percent: undefined,
+      checkedAt: Date.now(),
+    });
   });
   autoUpdater.on('download-progress', (progress) => {
     log('update download', `${Math.round(progress.percent)}%`);
+    setUpdateState({ status: 'downloading', percent: Math.round(progress.percent) });
   });
   autoUpdater.on('update-downloaded', (info) => {
     log('update downloaded', info.version);
@@ -635,47 +736,31 @@ function setupUpdates() {
       autoUpdater.quitAndInstall(false, true);
       return;
     }
-    void promptInstall(info);
+    setUpdateState({
+      status: 'downloaded',
+      version: info.version,
+      percent: 100,
+      checkedAt: Date.now(),
+    });
   });
+  updateState = { status: 'idle', checkedAt: null };
+  broadcastUpdateState();
   const delay = UPDATE_E2E && UPDATE_E2E_TARGET && Number.isFinite(UPDATE_E2E_DELAY_MS) && UPDATE_E2E_DELAY_MS > 0
     ? UPDATE_E2E_DELAY_MS
     : 8000;
-  setTimeout(() => {
-    if (!autoUpdater) return;
-    autoUpdater.checkForUpdates().catch((error) => {
-      log('update check failed', error.message);
-      if (e2e) e2eFail(`check:${error.message}`);
-    });
-  }, delay);
-}
-
-async function promptDownload(info) {
-  if (!win || win.isDestroyed()) return;
-  const result = await dialog.showMessageBox(win, {
-    type: 'info',
-    buttons: ['Download', 'Later'],
-    defaultId: 0,
-    cancelId: 1,
-    title: 'Update available',
-    message: `iCode ${info.version} is available.`,
-    detail: 'Download it now? The app keeps running until you restart.',
-  });
-  if (result.response !== 0 || !autoUpdater) return;
-  autoUpdater.downloadUpdate().catch((error) => log('update download failed', error.message));
-}
-
-async function promptInstall(info) {
-  if (!win || win.isDestroyed() || !autoUpdater) return;
-  const result = await dialog.showMessageBox(win, {
-    type: 'info',
-    buttons: ['Restart and install', 'Later'],
-    defaultId: 0,
-    cancelId: 1,
-    title: 'Update ready',
-    message: `iCode ${info.version} has been downloaded.`,
-    detail: 'Restart now to install it.',
-  });
-  if (result.response === 0) autoUpdater.quitAndInstall(false, true);
+  if (e2e) {
+    // The packaged-update E2E must check regardless of the saved preference.
+    setTimeout(() => {
+      if (!autoUpdater) return;
+      setUpdateState({ status: 'checking', message: undefined, percent: undefined });
+      autoUpdater.checkForUpdates().catch((error) => {
+        log('update check failed', error.message);
+        e2eFail(`check:${error.message}`);
+      });
+    }, delay);
+  } else {
+    scheduleUpdateChecks(delay);
+  }
 }
 
 function errorPage(title, detail) {
@@ -739,6 +824,29 @@ ipcMain.handle('window:is-maximized', (event) => (isShellSender(event) ? win.isM
 ipcMain.handle('app:version', (event) => {
   if (!isShellSender(event)) return '';
   return app.getVersion();
+});
+ipcMain.handle('updates:state', (event) => (isShellSender(event) ? updateSnapshot() : null));
+ipcMain.handle('updates:check', (event) => {
+  if (!isShellSender(event)) return null;
+  runUpdateCheck();
+  return updateSnapshot();
+});
+ipcMain.handle('updates:download', (event) => {
+  if (!isShellSender(event)) return null;
+  downloadUpdate();
+  return updateSnapshot();
+});
+ipcMain.handle('updates:install', (event) => {
+  if (!isShellSender(event)) return false;
+  return installUpdate();
+});
+ipcMain.handle('updates:set-auto-check', (event, enabled) => {
+  if (!isShellSender(event)) return null;
+  updateAutoCheck = Boolean(enabled);
+  writeUpdatePreferences();
+  scheduleUpdateChecks(8000);
+  broadcastUpdateState();
+  return updateSnapshot();
 });
 ipcMain.on('app:legacy-locale', (event) => {
   if (!isShellSender(event)) {

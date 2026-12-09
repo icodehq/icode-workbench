@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The desktop app has update controls again. Settings → Updates shows the
+  current version and live status, a **Check for updates automatically** toggle,
+  **Check now**, **Download**, and **Restart & install**, plus download
+  progress; an in-app banner also offers Download and Restart & install while an
+  update is pending. Release builds check shortly after launch and every six
+  hours, still require an explicit download, and never auto-install on quit.
+
+### Changed
+
+- Session creation no longer requires a model provider. A session without a
+  provider runs on the host machine's own CLI configuration — its login,
+  settings and environment — as the pre-rewrite app did. A provider is an
+  explicit per-session override: New Session defaults to **Machine
+  configuration** and remembers a provider only when one is explicitly chosen,
+  and the session inspector shows which source is in use. Provider-backed
+  sessions whose provider was removed now fail with a clear "provider is no
+  longer available" message instead of a generic host error.
+- Migrated sessions store an absent provider as NULL instead of an empty
+  string, so sessions imported from the old app resume and restart again on
+  their machine configuration.
+- The attention queue only lists work that needs a person now. Signal exits
+  (128+N, such as the SIGHUP a shutdown or update produces) no longer raise
+  attention, and failed or unexpected exits carry a real exit time instead of
+  a synthetic "now". Terminal items can be dismissed with ×, opening one
+  acknowledges it, and the host acknowledges everything that already ended
+  before it started, so migrated history does not flood the queue on upgrade.
+  Reading a waiting or unread live session still clears it as before.
+- Session rows show a real status: a non-signal abnormal exit (1–127) reads
+  **Stopped (exit N)** with a warning tone, while signal exits (128+N) and
+  requested stops read a plain **Stopped**. The harness name is not repeated in
+  the status text, and the shell agent label is capitalized as **Shell**.
+- Session rows identify their agent with the harness's own mark — Claude and
+  Codex use their brand icons, OpenCode, Pi and Shell use compact glyphs, and
+  unknown harnesses keep the letter tile. Marks are used only to identify the
+  supported tools (see NOTICE). The desktop workbench carries the same provider,
+  attention, status and avatar behavior as the Web client.
+- The desktop app is the only desktop client: the repository no longer builds
+  the legacy Electron application. `desktop/package.json` is the release
+  version source; CI typechecks and builds the desktop renderer and packages the
+  Linux, Windows, and macOS installers.
+
+### Removed
+
+- The legacy Electron application, its build configuration, compatibility
+  gates, and WSL host artifact scripts (`src/`, `config/`,
+  `electron.vite.config.ts`, the legacy tests and root package scripts) are
+  removed from the repository. `desktop/` and `web/` remain, sharing `shared/`;
+  local design references stay untracked.
+
 ## [0.47.0] - 2026-12-09
 
 ### Added
@@ -242,35 +293,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relative assets and derives the prefix from the page URL, and `icodelet`
   keeps the prefix when connecting. A systemd unit and reverse-proxy example
   ship with the bundle. Build with `make -C server package-web`.
-
-### Changed
-
-- Session creation no longer requires a model provider. A session without a
-  provider runs on the host machine's own CLI configuration — its login,
-  settings and environment — as the pre-rewrite app did. A provider is an
-  explicit per-session override: New Session defaults to **Machine
-  configuration** and remembers a provider only when one is explicitly chosen,
-  and the session inspector shows which source is in use. Provider-backed
-  sessions whose provider was removed now fail with a clear "provider is no
-  longer available" message instead of a generic host error.
-- Migrated sessions store an absent provider as NULL instead of an empty
-  string, so sessions imported from the old app resume and restart again on
-  their machine configuration.
-- The attention queue only lists work that needs a person now. Signal exits
-  (128+N, such as the SIGHUP a shutdown or update produces) no longer raise
-  attention, and failed or unexpected exits carry a real exit time instead of
-  a synthetic "now". Terminal items can be dismissed with ×, opening one
-  acknowledges it, and the host acknowledges everything that already ended
-  before it started, so migrated history does not flood the queue on upgrade.
-  Reading a waiting or unread live session still clears it as before.
-- Session rows show a real status: a non-signal abnormal exit (1–127) reads
-  **Stopped (exit N)** with a warning tone, while signal exits (128+N) and
-  requested stops read a plain **Stopped**. The harness name is not repeated in
-  the status text, and the shell agent label is capitalized as **Shell**.
-- Session rows identify their agent with the harness's own mark — Claude and
-  Codex use their brand icons, OpenCode, Pi and Shell use compact glyphs, and
-  unknown harnesses keep the letter tile. Marks are used only to identify the
-  supported tools (see NOTICE).
 
 ## [0.46.0] - 2026-11-30
 

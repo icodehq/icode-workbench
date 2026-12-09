@@ -4,7 +4,7 @@
  * Verifies the update metadata a package job just produced.
  *
  * Usage:
- *   node config/scripts/verify-release-metadata.cjs \
+ *   node desktop/scripts/verify-release-metadata.cjs \
  *     --platform linux|win|mac [--dir desktop/release] [--arch x64|arm64]
  *
  * Every referenced installer must exist, match its size, and match its

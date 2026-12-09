@@ -12,6 +12,7 @@ import {
   type WorktreeRow,
 } from './tree-model'
 import { BranchIcon, ServerIcon, WorktreeIcon } from './icons'
+import { HarnessAvatar } from './harness-avatar'
 import { translate as tr } from '../../i18n'
 
 export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
@@ -134,43 +135,26 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
   }
 }
 
-function harnessTone(harness: string): { background: string; letter: string; label: string } {
-  switch (harness) {
-    case 'claude': return { background: '#d97757', letter: 'C', label: 'Claude Code' }
-    case 'codex': return { background: '#7a9dff', letter: 'X', label: 'Codex' }
-    case 'opencode': return { background: '#9a86ff', letter: 'O', label: 'OpenCode' }
-    case 'pi': return { background: '#62b89a', letter: 'P', label: 'Pi' }
-    default: return { background: 'var(--ic-muted)', letter: (harness.charAt(0) || '?').toUpperCase(), label: harness }
-  }
-}
-
-function HarnessAvatar({ harness }: { harness: string }) {
-  const tone = harnessTone(harness)
-  return (
-    <span
-      aria-hidden="true"
-      className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] text-[10px] font-semibold text-white"
-      style={{ background: tone.background }}
-    >
-      {tone.letter}
-    </span>
-  )
+function stateToneClass(row: SessionRow): string {
+  if (row.stateTone === 'error') return 'text-danger'
+  if (row.stateTone === 'warning') return 'text-warning'
+  if (row.stateTone === 'success') return 'text-success'
+  return 'text-muted'
 }
 
 function buildSessionNode(row: SessionRow): TreeNode {
-  const tone = harnessTone(row.session.harness)
   return {
     key: row.key,
     isLeaf: true,
     menu: true,
     menuLabel: row.label,
     title: (
-      <span className="flex min-w-0 items-center gap-2" title={`${row.label} · ${tone.label}`}>
-        <HarnessAvatar harness={row.session.harness} />
+      <span className="flex min-w-0 items-center gap-2" title={`${row.label} — ${row.stateLabel}`}>
+        <HarnessAvatar harness={row.session.harness} size={24} />
         <span className="flex min-w-0 flex-col gap-[1px]">
           <span className="truncate text-[13px] font-medium text-ink">{row.label}</span>
-          <span className="truncate text-[11px] text-muted">
-            {row.stateLabel} · {tone.label}
+          <span className={`truncate text-[11px] ${stateToneClass(row)}`}>
+            {row.stateLabel}
           </span>
         </span>
       </span>
