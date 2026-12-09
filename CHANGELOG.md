@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.7] - 2026-12-10
+
 ### Changed
 
-- The desktop title bar shows the full **iCode Workbench** wordmark beside the
-  brand mark, with the **i** in brand green.
+- The desktop title bar shows the full **iCode Workbench** wordmark beside a
+  padded brand mark, with the **i** in brand green. The bar is 44px tall, so
+  the lockup no longer sits tight against the window edge.
 
 ## [0.48.6] - 2026-12-09
 
