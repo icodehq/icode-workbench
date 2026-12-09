@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-12-09
+
 ### Fixed
 
 - The terminal pane no longer clips its last row. The fit addon measures a
