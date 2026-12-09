@@ -53,9 +53,21 @@ const hostTarget = platform === hostPlatform && arch === hostArch
 const runtimeRelative = hostTarget ? path.join('runtime', 'bin') : path.join('runtime', `${goos}-${goarch}`, 'bin')
 const runtime = path.join(desktop, runtimeRelative)
 
+function quoteShellArg(value) {
+  return /[\s"]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+}
+
 function run(command, args, cwd, env = process.env) {
   console.log(`[package] ${command} ${args.join(' ')}`)
-  const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' })
+  // Node cannot start a .cmd/.bat shim directly on Windows (spawn EINVAL);
+  // pnpm is installed as pnpm.cmd there, so route it through cmd.exe.
+  const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)
+  const result = spawnSync(command, shell ? args.map(quoteShellArg) : args, {
+    cwd,
+    env,
+    stdio: 'inherit',
+    shell,
+  })
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
