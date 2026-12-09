@@ -11,102 +11,109 @@
   <strong>Français</strong>
 </p>
 
-<h3 align="center">Faites tourner une flotte d’agents. Mettez les bots au travail. Gardez le jugement.</h3>
+<h3 align="center">Exécutez vos agents partout. Relisez chaque changement. Gardez le jugement.</h3>
 
 <p align="center">
-  iCode Workbench est l’environnement de développement pour les flottes d’agents : 44
-  agents CLI exécutables travaillent en parallèle, chacun dans son propre worktree Git.
-  Les bots voient les projets, les tâches, les sessions et les décisions de revue, et ne
-  s’arrêtent pas à une réponse de chat : ils font avancer le travail via la file de tâches
-  et s’arrêtent à votre revue. Relisez les changements dans le checkout où l’agent a
-  travaillé et gardez le terminal actif lorsque l’application redémarre.
+  iCode Workbench est l’environnement de développement open source pour agents, dédié à
+  Claude Code, Codex, OpenCode et Pi. Les hôtes locaux, WSL et distants partagent un même
+  workbench, avec de vrais terminaux, des worktrees Git et la revue dans le checkout où
+  l’agent a travaillé. Le terminal est détenu par un host détaché : fermer la fenêtre ou
+  quitter l’application n’arrête pas les agents.
 </p>
 
 <p align="center">
-  <strong>Pas de télémétrie. Pas de compte. Pas d’analyse.</strong><br/>
-  iCode n’appelle pas d’API de modèle depuis l’application ; le trafic de modèle appartient
-  à votre harness. Aucun compte à hacher, aucune donnée à envoyer.
-  <a href="PRIVACY.md">Vérifier →</a>
-</p>
-
-<p align="center">
-  <img src=".github/assets/workbench-1127-shell.png" alt="Le workbench iCode avec Bots, projets et worktrees dans la barre latérale, un terminal en direct, un onglet de diff ouvert et l’inspecteur Source Control avec les changements du worktree" width="960" />
+  <strong>Pas de télémétrie. Pas de compte cloud. Pas d’analyse.</strong><br/>
+  iCode n’a ni service hébergé, ni identifiant d’installation, ni point de terminaison
+  d’analyse ; l’application n’appelle pas non plus d’API de modèle.
+  <a href="PRIVACY.md">Voir tous les appels sortants →</a>
 </p>
 
 ## Pourquoi iCode Workbench ?
 
-- **44 agents CLI exécutables.** 21 avec des hooks de statut gérés, et Claude Code, Codex
-  et OpenCode avec injection native de fournisseur. Chaque agent peut tourner en parallèle
-  dans son propre worktree Git.
-- **Toutes les plateformes.** Linux (WSL2/WSLg), Windows x64 et macOS x64 / arm64.
-- **Isolation par défaut.** Chaque session directe lancée depuis un nouvel espace de
-  travail isolé dispose de sa propre branche et de son worktree. Le dossier du projet est
-  le checkout principal du dépôt ; seules les sessions qui le choisissent explicitement
-  le partagent, avec un avertissement permanent.
-- **Un worktree est un espace de travail.** Les onglets de la barre de titre réunissent
-  terminaux, fichiers et diffs ; les divisions s’imbriquent et l’inspecteur permanent
-  propose Files, Search et Source Control.
-- **Des bots entre les projets (25 modèles officiels, dont Yarcy).** Chaque bot a son Home
-  Chat, sa mémoire, ses compétences et ses automatisations, et peut rejoindre des salles de
-  groupe avec fils, modes de réponse et relais par @mention. Ils créent, annulent, relancent
-  et archivent des tâches, mais s’arrêtent à votre revue : ils ne peuvent pas approuver une
-  revue, fusionner ni pousser.
-- **Relire là où l’agent a travaillé.** Accepter une revue enregistre le jugement et ne
-  commit, fusionne, pousse ou supprime jamais rien. **Accept & merge…** accepte d’abord,
-  puis ouvre le sélecteur de fusion pour confirmer la fusion comme un acte séparé.
-- **Une barre latérale, deux surfaces.** Bots, projets et sessions épinglés et l’arbre
-  Projects partagent une barre latérale ; la cloche needs-you est la file inter-projets.
-  Un projet ouvre son espace Sessions ou l’atelier de tâches ; Bots, Réglages et
-  Planifications s’ouvrent en onglets auxiliaires.
-- **Des terminaux qui survivent à l’application.** Un host indépendant possède les PTY ;
-  fermer la fenêtre ou quitter iCode n’arrête pas les agents.
-- **Local-first.** L’état vit dans SQLite sur votre machine ; pas de télémétrie, pas de
-  service hébergé et pas d’appels de modèle depuis l’application.
+- **Tous les hôtes, un seul workbench.** Un hôte local, une machine invitée WSL gérée et
+  des machines distantes enregistrées avec `icodelet` partagent la même barre latérale.
+  Les agents s’exécutent là où se trouve le code.
+- **Le worktree est l’unité de travail.** Chaque dépôt possède un checkout principal et
+  autant de worktrees Git gérés que nécessaire ; sessions, fichiers, diffs et historique
+  sont rattachés au worktree ouvert, donc le travail parallèle ne modifie jamais le même
+  checkout.
+- **De vrais terminaux, pas une réécriture en chat.** Chaque session est le TUI propre au
+  harness, exécuté dans un vrai PTY, avec le défilement, les couleurs, les liens et les
+  invites de permission préservés. Le host détaché possède le processus ; fermer la
+  fenêtre ne l’arrête pas.
+- **Relire là où l’agent a travaillé.** L’inspecteur permanent affiche Changes, Files et
+  History ; les diffs s’ouvrent dans des onglets centraux à côté du terminal, et vous
+  pouvez indexer, désindexer, abandonner, committer, amender, tirer, pousser, publier et
+  résoudre les conflits sans quitter le workbench.
+- **Un état sans scraping d’écran.** Les hooks Claude Code, le plugin TUI géré
+  d’OpenCode et l’OSC 7501 natif de Codex/Pi fournissent l’activité : en cours, besoin de
+  vous, besoin de permission, terminé, arrêté ou échoué. Les lignes de session affichent
+  un point d’état et une ligne de statut ; la liste Attention regroupe les sessions à
+  traiter.
+- **Local-first, auto-hébergé.** L’état vit dans SQLite sur chaque hôte ; pas de service
+  hébergé, pas de télémétrie, et iCode n’appelle jamais d’API de modèle. Votre harness
+  conserve ses identifiants et parle à l’endpoint que vous avez configuré.
+- **Bureau et navigateur, mêmes données.** L’application de bureau intègre le host et
+  l’API ; le même client web peut être servi par `icode-api`, avec connexion dans le
+  navigateur, mise en page mobile et rôles administrateur/membre.
 
-<p align="center">
-  <a href=".github/assets/workbench-1127-bots.png"><img src=".github/assets/workbench-1127-bots.png" alt="La salle de groupe Atlas crew avec une question du propriétaire, la réponse de Yarcy, le panneau Items à droite et le compositeur du groupe" width="100%" /></a>
-</p>
+## Harness pris en charge
 
-*Une salle de groupe : mentionnez un bot, recevez une réponse en streaming et gardez le
-travail en attente dans le panneau Items.*
+| Harness | Source d’activité | Reprise |
+|---|---|---|
+| **Claude Code** | Hooks gérés, OSC 7501, titre du terminal | `--resume` / `--continue` |
+| **Codex** | OSC 7501, titre du terminal | `resume` / `resume --last` |
+| **OpenCode** | Plugin TUI géré | `--session` / `--continue` |
+| **Pi** | OSC 7501, titre du terminal | `--session` |
 
-<p align="center">
-  <a href=".github/assets/workbench-1127-session-menu.png"><img src=".github/assets/workbench-1127-session-menu.png" alt="Menu contextuel d’une ligne de session avec Détails de la session, Mettre la session en veille, Redémarrer la session, Épingler en haut et Supprimer la session" width="100%" /></a>
-</p>
+La détection est tri-état et consciente de la cible : disponible, indisponible après une
+vraie sonde, ou échec de détection réessayable. Un CLI installé sous Windows mais absent
+dans une distribution WSL est correctement signalé. Une session démarrée explicitement
+avec **Start without prompts** utilise le mode non interactif propre à ce harness ; iCode
+ne répond jamais à une invite de permission.
 
-*Chaque ligne de session porte tout son cycle de vie, même lorsqu’elle n’est pas ouverte.*
+## Installation
 
-## Prise en charge actuelle
+Téléchargez le dernier installateur depuis la
+[page Releases](https://github.com/icodehq/icode-workbench/releases/latest) :
 
-- **Agents exécutables :** 44 agents CLI (dont Claude Code, Codex et OpenCode).
-- **Injection native de fournisseur + conversation de bots :** Claude Code, Codex et
-  OpenCode.
-- **Hooks de statut gérés :** 21 harnesses qui affichent travail, attente et fin dans la
-  barre latérale.
-- **Plateformes :** Linux (WSL2/WSLg), Windows x64, macOS x64 / arm64.
+| Plateforme | Artefacts |
+|---|---|
+| **Windows x64** | Installateur NSIS (`.exe`) |
+| **Linux x64** | AppImage, deb, rpm |
+| **macOS x64 / arm64** | dmg ou zip |
+
+Paramètres → Mises à jour permet de vérifier, télécharger et installer une nouvelle
+version ; sous Windows, la mise à jour s’installe silencieusement et relance iCode. iCode
+est encore en pre-1.0 : fonctionnalités et schémas de stockage peuvent changer d’une
+version à l’autre.
 
 ## Compiler depuis les sources
 
-**Prérequis :** Node 24.x (`.nvmrc` épingle 24.15.0), Corepack avec pnpm 11.16.0, Git et
-au moins un harness dans le `PATH`. Linux a aussi besoin de `build-essential` et
+**Prérequis :** Node 24.x (`.nvmrc` épingle 24.15.0), Corepack avec pnpm 11.16.0, Go 1.26,
+Git, et au moins un harness dans le `PATH`. Linux a aussi besoin de `build-essential` et
 `python3` ; macOS a besoin des Xcode Command Line Tools.
 
 ```bash
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-pnpm install
-pnpm dev
+(cd web && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
+(cd server && go build ./...)
+node desktop/scripts/package.cjs --platform linux --arch x64   # ou win / mac
 ```
 
 ## Statut
 
-iCode Workbench est en développement expérimental précoce et évolue rapidement. Les
-fonctionnalités, les schémas de stockage et le packaging peuvent changer d’une version à
-l’autre. Appliquez les bonnes pratiques Git sur du vrai travail et consultez le
+iCode Workbench est en développement actif et évolue rapidement. Les fonctionnalités, les
+schémas de stockage et le packaging peuvent changer d’une version à l’autre. Appliquez les
+bonnes pratiques Git sur du vrai travail et consultez le
 [journal des modifications](CHANGELOG.md) avant de mettre à jour.
 
-> Ceci est une présentation traduite. Le [README anglais](README.md) fait foi.
+> Ceci est une présentation traduite. Le [README anglais](README.md) fait foi ; la version
+> anglaise contient tous les détails.
 
-[English README](README.md) · [Contribuer](.github/CONTRIBUTING.md) ·
+[README anglais](README.md) · [Contribuer](.github/CONTRIBUTING.md) ·
 [Sécurité](SECURITY.md) · [Traductions](TRANSLATIONS.md) · [Journal des modifications](CHANGELOG.md)

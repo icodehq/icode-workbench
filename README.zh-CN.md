@@ -11,80 +11,87 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<h3 align="center">运行智能体舰队。让 Bot 投入工作。保留判断。</h3>
+<h3 align="center">在任何主机上运行智能体。审查每一处改动。保留判断。</h3>
 
 <p align="center">
-  iCode Workbench 是面向多智能体的开发环境：44 个可启动的 CLI 智能体在各自独立的
-  Git 工作树中并行工作。Bot 能看到项目、任务、会话和评审状态，通过任务队列推进工作，
-  并在评审处停下。在智能体工作的 checkout 中审查改动，应用重启后终端仍然存活。
+  iCode Workbench 是面向 Claude Code、Codex、OpenCode 和 Pi 的开源智能体开发环境。
+  本地、WSL 和远程主机统一在一个工作台中；使用真实终端和 Git 工作树，并在智能体
+  工作的地方完成评审。终端由独立 host 持有，关闭窗口或退出应用都不会停止智能体。
 </p>
 
 <p align="center">
-  <strong>无遥测。无账号。无分析。</strong><br/>
-  iCode 不在应用内调用模型 API；模型流量属于你的 harness。没有账号可哈希，也没有
-  任何数据需要上传。<a href="PRIVACY.md">自行验证 →</a>
-</p>
-
-<p align="center">
-  <img src=".github/assets/workbench-1127-shell.png" alt="iCode Workbench：侧边栏中的 Bots、项目与工作树，实时终端、已打开的 diff 标签，以及右侧列出工作树改动的 Source Control 检查器" width="960" />
+  <strong>无遥测。无云端账号。无分析。</strong><br/>
+  iCode 没有托管服务、安装 ID 或分析端点；应用内也不会调用模型 API。
+  <a href="PRIVACY.md">查看所有对外请求 →</a>
 </p>
 
 ## 为什么选择 iCode Workbench？
 
-- **44 个可启动的 CLI 智能体。** 其中 21 个带托管状态钩子，Claude Code、Codex 和
-  OpenCode 支持原生 provider 注入。每个智能体可以并行运行在自己的 Git 工作树中。
-- **所有平台。** Linux（WSL2/WSLg）、Windows x64、macOS x64 / arm64。
-- **默认隔离。** 从“新建隔离工作区”启动的直接会话都有自己的分支和工作树。项目文件夹是仓库的主 checkout，
-  只有显式选择的会话会在其中共享运行，并持续显示共享警告。
-- **一个工作树就是一座工作区。** 标题栏中的标签页统一承载终端、文件和 diff；分屏可以
-  嵌套，常驻检查器提供 Files、Search 和 Source Control。
-- **Bot 跨项目工作（25 个官方模板，含 Yarcy）。** 每个 Bot 有自己的 Home Chat、记忆、
-  技能和自动化，也可以进入带线程、回复模式和 @mention 接力的群组房间。Bot 能创建、
-  取消、重试和归档任务，但会在评审处停下：不能批准评审、合并或推送。
-- **在智能体工作的地方评审。** 接受评审只记录你的判断，绝不提交、合并、推送或删除；
-  **接受并合并…** 会先接受，再打开合并选择器进行独立的合并确认。
-- **一个侧边栏，两个工作面。** Bots、固定项目/会话和 Projects 树共享侧边栏；
-  needs-you 铃铛是跨项目队列。项目打开 Sessions 工作区或任务工作台，Bots、设置和
-  计划以辅助标签页打开。
-- **终端比应用活得久。** 独立 host 持有 PTY，关闭窗口或退出 iCode 不会停止智能体。
-- **本地优先。** 状态保存在本机 SQLite；没有遥测、没有托管服务、没有应用内模型调用。
+- **所有主机，一个工作台。** 本地主机、托管 WSL 客户机和通过 `icodelet` 注册的
+  远程机器共享同一个侧边栏。智能体在代码所在的地方运行。
+- **以工作树为单位。** 每个仓库有一个主 checkout 和任意数量的托管 Git 工作树；
+  会话、文件、diff 和历史都绑定到当前工作树，并行工作不会改到同一个 checkout。
+- **真实终端，不是聊天界面重写。** 每个会话都是 harness 自己的 TUI，运行在真实
+  PTY 中，保留滚动回放、颜色、链接和权限提示。host 独立持有进程，窗口关闭后
+  会话继续运行。
+- **在智能体工作的地方评审。** 检查器常驻 Changes、Files、History；diff 在终端旁
+  的中央标签页打开，可在工作台内暂存、取消暂存、丢弃、提交、修补、拉取、推送、
+  发布和处理合并冲突。
+- **不靠屏幕抓取的状态。** Claude Code hooks、OpenCode 的托管 TUI 插件，以及
+  Codex/Pi 原生的 OSC 7501 共同提供活动状态：工作中、需要你、需要权限、已完成、
+  已停止或失败。会话行显示状态色点和单行状态，Attention 列表汇总需要处理的会话。
+- **本地优先，自托管。** 状态保存在各主机的 SQLite 中；没有托管服务、没有遥测，
+  iCode 也不调用模型 API。harness 保留自己的凭据，并连接你配置的端点。
+- **桌面与浏览器，同一份数据。** 桌面应用内嵌 host 与 API；同一个 Web 客户端也可由
+  `icode-api` 提供，支持浏览器登录、移动端布局以及管理员/成员角色。
 
-<p align="center">
-  <a href=".github/assets/workbench-1127-bots.png"><img src=".github/assets/workbench-1127-bots.png" alt="Atlas crew 群组房间：所有者提问、Yarcy 的回复、右侧的 Items 栏和群组输入框" width="100%" /></a>
-</p>
+## 支持的 harness
 
-*群组房间：@ 一个 Bot，得到流式回复，并在旁边的 Items 栏中跟踪需要你处理的工作。*
+| Harness | 活动来源 | 恢复 |
+|---|---|---|
+| **Claude Code** | 托管 hooks、OSC 7501、终端标题 | `--resume` / `--continue` |
+| **Codex** | OSC 7501、终端标题 | `resume` / `resume --last` |
+| **OpenCode** | 托管 TUI 插件 | `--session` / `--continue` |
+| **Pi** | OSC 7501、终端标题 | `--session` |
 
-<p align="center">
-  <a href=".github/assets/workbench-1127-session-menu.png"><img src=".github/assets/workbench-1127-session-menu.png" alt="会话行右键菜单：会话详情、休眠会话、重启会话、固定到顶部、移除会话" width="100%" /></a>
-</p>
+检测是目标感知的三态结果：可用、探测后确认不可用，或可重试的检测失败。在 Windows
+上安装但 WSL 发行版内没有的 CLI 会被正确区分。显式选择 **Start without prompts**
+的会话会使用该 harness 自己的非交互模式；iCode 本身不会替你回答权限提示。
 
-*即使没有打开会话，它的整行也承载完整的生命周期操作。*
+## 安装
 
-## 当前支持
+从 [Releases 页面](https://github.com/icodehq/icode-workbench/releases/latest)
+下载最新安装包：
 
-- **可启动智能体：** 44 个 CLI 智能体（包括 Claude Code、Codex、OpenCode）。
-- **原生 provider 注入 + Bot 对话：** Claude Code、Codex、OpenCode。
-- **托管状态钩子：** 21 个 harness，把工作、等待和完成状态显示在侧边栏。
-- **平台：** Linux（WSL2/WSLg）、Windows x64、macOS x64 / arm64。
+| 平台 | 产物 |
+|---|---|
+| **Windows x64** | NSIS 安装包（`.exe`） |
+| **Linux x64** | AppImage、deb、rpm |
+| **macOS x64 / arm64** | dmg 或 zip |
+
+设置 → 更新 中可以检查、下载并安装新版本；Windows 上更新会静默安装并自动重启。
+iCode 仍处于 pre-1.0，功能和存储结构可能随版本变化。
 
 ## 从源码构建
 
-**要求：** Node 24.x（`.nvmrc` 固定 24.15.0）、Corepack 与 pnpm 11.16.0、Git，
-以及 `PATH` 中至少一个 harness。Linux 还需要 `build-essential` 和 `python3`；
+**要求：** Node 24.x（`.nvmrc` 固定 24.15.0）、Corepack 与 pnpm 11.16.0、Go 1.26、
+Git，以及 `PATH` 中至少一个 harness。Linux 还需要 `build-essential` 和 `python3`；
 macOS 需要 Xcode Command Line Tools。
 
 ```bash
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-pnpm install
-pnpm dev
+(cd web && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
+(cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
+(cd server && go build ./...)
+node desktop/scripts/package.cjs --platform linux --arch x64   # 或 win / mac
 ```
 
 ## 状态
 
-iCode Workbench 处于早期实验阶段，迭代很快。功能、存储结构和打包方式可能随版本
+iCode Workbench 处于活跃开发阶段，迭代很快。功能、存储结构和打包方式可能随版本
 变化。请在真实项目中使用正常的 Git 工作习惯，并在升级前查看
 [更新日志](CHANGELOG.md)。
 
