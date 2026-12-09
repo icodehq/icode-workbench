@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.4] - 2026-12-09
+
 ### Changed
 
 - Sidebar session rows show a colored state dot again, plus the agent's
