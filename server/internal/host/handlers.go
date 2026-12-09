@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/execx"
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostfs"
@@ -1527,6 +1528,12 @@ func hostRPCError(err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return protocol.RetryableErrorf(protocol.ErrHostTimeout, "host operation timed out")
 	case errors.Is(err, context.Canceled):
+		return protocol.Errorf(protocol.ErrStreamCanceled, "operation canceled")
+	case errors.Is(err, execx.ErrTimeout):
+		// A read command such as `git status` can exhaust its class budget on
+		// slow network mounts; report that instead of a generic internal error.
+		return protocol.RetryableErrorf(protocol.ErrHostTimeout, "the Git command timed out")
+	case errors.Is(err, execx.ErrCanceled):
 		return protocol.Errorf(protocol.ErrStreamCanceled, "operation canceled")
 	}
 	var launch *session.LaunchError

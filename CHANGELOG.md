@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A Git read command that exceeds its time budget — for example `git status` on
+  a slow drive — now reports that the Git command timed out instead of a
+  generic "host operation failed".
+
 ## [0.48.2] - 2026-12-09
 
 ### Fixed
