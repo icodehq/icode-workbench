@@ -192,8 +192,9 @@ type WorktreeAddParams struct {
 }
 
 type WorktreeRemoveParams struct {
-	WorktreeID   string `json:"worktreeId"`
-	DeleteBranch bool   `json:"deleteBranch"`
+	WorktreeID     string `json:"worktreeId"`
+	DeleteBranch   bool   `json:"deleteBranch"`
+	RemoveSessions bool   `json:"removeSessions"`
 }
 
 // WorktreeRemovalPreview describes what removing a worktree would discard.
@@ -204,6 +205,7 @@ type WorktreeRemovalPreview struct {
 	UnmergedCommits int    `json:"unmergedCommits"`
 	Branch          string `json:"branch"`
 	BranchExists    bool   `json:"branchExists"`
+	SessionCount    int    `json:"sessionCount"`
 }
 
 type BranchListParams struct {

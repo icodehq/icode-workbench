@@ -101,7 +101,7 @@ type Backend interface {
 	GitAbortOperation(ctx context.Context, worktreeID string) (gitx.OperationKind, error)
 	AddWorktree(ctx context.Context, req workspace.AddWorktreeRequest) (workspace.Worktree, error)
 	PreviewRemoval(ctx context.Context, id string) (workspace.RemovalPreview, error)
-	RemoveWorktree(ctx context.Context, id string, deleteBranch bool) (workspace.RemoveWorktreeResult, error)
+	RemoveWorktree(ctx context.Context, id string, deleteBranch, removeSessions bool) (workspace.RemoveWorktreeResult, error)
 	Harnesses(ctx context.Context) ([]HarnessInfo, error)
 
 	List(ctx context.Context, worktreeID string) ([]session.Snapshot, error)
@@ -382,7 +382,27 @@ func (b serviceBackend) PreviewRemoval(ctx context.Context, id string) (workspac
 	return b.workspace.PreviewRemoval(ctx, id)
 }
 
-func (b serviceBackend) RemoveWorktree(ctx context.Context, id string, deleteBranch bool) (workspace.RemoveWorktreeResult, error) {
+func (b serviceBackend) RemoveWorktree(ctx context.Context, id string, deleteBranch, removeSessions bool) (workspace.RemoveWorktreeResult, error) {
+	if !removeSessions {
+		return b.workspace.RemoveWorktree(ctx, id, deleteBranch)
+	}
+	// A worktree is the unit the person picked, so live sessions are stopped
+	// rather than blocking the removal. Sessions are deleted before the
+	// checkout so the workspace layer no longer sees dependants.
+	sessions, err := b.service.List(ctx, id)
+	if err != nil {
+		return workspace.RemoveWorktreeResult{}, err
+	}
+	for _, snapshot := range sessions {
+		if snapshot.State.Active() {
+			if _, err := b.service.Stop(ctx, snapshot.ID); err != nil {
+				return workspace.RemoveWorktreeResult{}, err
+			}
+		}
+		if _, err := b.service.Remove(ctx, snapshot.ID); err != nil {
+			return workspace.RemoveWorktreeResult{}, err
+		}
+	}
 	return b.workspace.RemoveWorktree(ctx, id, deleteBranch)
 }
 

@@ -295,7 +295,7 @@ func (b *fakeBackend) AddWorktree(context.Context, workspace.AddWorktreeRequest)
 func (b *fakeBackend) PreviewRemoval(context.Context, string) (workspace.RemovalPreview, error) {
 	return workspace.RemovalPreview{}, workspace.ErrWorktreeNotFound
 }
-func (b *fakeBackend) RemoveWorktree(context.Context, string, bool) (workspace.RemoveWorktreeResult, error) {
+func (b *fakeBackend) RemoveWorktree(context.Context, string, bool, bool) (workspace.RemoveWorktreeResult, error) {
 	return workspace.RemoveWorktreeResult{}, workspace.ErrWorktreeNotFound
 }
 func (b *fakeBackend) Harnesses(context.Context) ([]HarnessInfo, error) {

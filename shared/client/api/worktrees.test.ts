@@ -105,6 +105,7 @@ describe('worktree mutation api', () => {
       unmergedCommits: 1,
       branch: 'feature/x',
       branchExists: true,
+      sessionCount: 2,
     }
     fetchMock.mockResolvedValue(jsonResponse(200, preview))
 
@@ -116,16 +117,20 @@ describe('worktree mutation api', () => {
     expect(init.method).toBe('GET')
   })
 
-  it('removes a worktree with a deleteBranch query', async () => {
+  it('removes a worktree with deleteBranch and removeSessions queries', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(200, {
       result: { worktreeId: 'wt_1', branchDeleted: true },
     }))
 
     await removeWorktree('host_1', 'wt_1', true)
-    expect(call(0)[0]).toBe('/v1/hosts/host_1/worktrees/wt_1?deleteBranch=true')
+    expect(call(0)[0]).toBe(
+      '/v1/hosts/host_1/worktrees/wt_1?deleteBranch=true&removeSessions=false',
+    )
     expect(call(0)[1].method).toBe('DELETE')
 
-    await removeWorktree('host_1', 'wt_1', false)
-    expect(call(1)[0]).toBe('/v1/hosts/host_1/worktrees/wt_1?deleteBranch=false')
+    await removeWorktree('host_1', 'wt_1', false, true)
+    expect(call(1)[0]).toBe(
+      '/v1/hosts/host_1/worktrees/wt_1?deleteBranch=false&removeSessions=true',
+    )
   })
 })

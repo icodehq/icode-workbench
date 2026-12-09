@@ -1203,16 +1203,6 @@ export function HostTree({
     onHostRevoked?.(host)
   }
 
-  const knownSessionCount = menu?.selection.kind === 'worktree'
-    ? sessionsByWorktree[
-        worktreeKey(
-          menu.selection.host.id,
-          menu.selection.repo.id,
-          menu.selection.worktree.id,
-        )
-      ]?.length
-    : undefined
-
   const menuReorder = menu === null
     ? undefined
     : reorderAvailability(menu.selection, reorderEntries)
@@ -1222,7 +1212,6 @@ export function HostTree({
     : menuItemsForSelection(menu.selection, {
         isAdmin,
         pending: pendingAction !== null || removing,
-        ...(knownSessionCount !== undefined ? { knownSessionCount } : {}),
         ...(menuReorder !== undefined ? { reorder: menuReorder } : {}),
         onAction: handleMenuAction,
       })

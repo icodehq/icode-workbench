@@ -52,8 +52,6 @@ export type NodeMenuAction =
 export interface NodeMenuOptions {
   isAdmin: boolean
   pending: boolean
-  /** Loaded session count, when the worktree's sessions cache is known. */
-  knownSessionCount?: number
   onAction: (action: NodeMenuAction) => void
 }
 
@@ -231,8 +229,7 @@ export function menuItemsForSelection(
         ),
       )
     }
-    const hasKnownSessions = options.knownSessionCount !== undefined && options.knownSessionCount > 0
-    if (worktree.kind === 'managed' && worktree.state === 'ready' && !hasKnownSessions) {
+    if (worktree.kind === 'managed' && worktree.state === 'ready') {
       items.push(
         item(
           'remove-worktree',

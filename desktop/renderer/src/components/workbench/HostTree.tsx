@@ -1280,16 +1280,6 @@ export function HostTree({
     onHostRevoked?.(host)
   }
 
-  const knownSessionCount = menu?.selection.kind === 'worktree'
-    ? sessionsByWorktree[
-        worktreeKey(
-          menu.selection.host.id,
-          menu.selection.repo.id,
-          menu.selection.worktree.id,
-        )
-      ]?.length
-    : undefined
-
   const fullTreeData = buildWorkbenchTreeData(buildHostRows(data))
   const treeData = applySidebarPrefs(
     hosts.length === 1 && fullTreeData.length === 1
@@ -1416,7 +1406,6 @@ export function HostTree({
     : menuItemsForSelection(menu.selection, {
         isAdmin,
         pending: pendingAction !== null || removing,
-        ...(knownSessionCount !== undefined ? { knownSessionCount } : {}),
         onAction: handleMenuAction,
       })
   const menuSibling = menu === null ? null : findSiblingGroup(treeData, menu.key)

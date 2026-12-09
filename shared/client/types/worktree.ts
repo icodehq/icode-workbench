@@ -29,6 +29,8 @@ export interface WorktreeRemovalPreview {
   unmergedCommits: number
   branch: string
   branchExists: boolean
+  /** Sessions attached to the worktree; removing it deletes them too. */
+  sessionCount: number
 }
 
 export interface WorktreeRemovalResult {

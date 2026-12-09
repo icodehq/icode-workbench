@@ -65,7 +65,7 @@ export function RemoveWorktreeDialog({
     setRemoving(true)
     setError(null)
     try {
-      const result = await removeWorktree(host.id, worktree.id, deleteBranch)
+      const result = await removeWorktree(host.id, worktree.id, deleteBranch, true)
       onRemoved(result.result.branchDeleteError)
       onClose()
     } catch (cause) {
@@ -121,7 +121,16 @@ export function RemoveWorktreeDialog({
               <span className="text-muted">{t('Unmerged commits')}</span>
               <span className="text-ink">{unmerged}</span>
             </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-muted">{t('Sessions')}</span>
+              <span className="text-ink">{preview.sessionCount}</span>
+            </div>
           </div>
+        ) : null}
+        {preview !== null && preview.sessionCount > 0 ? (
+          <p className="text-[11px] leading-relaxed text-warning">
+            {t('Removing the worktree also deletes its sessions. Running sessions are stopped first.')}
+          </p>
         ) : null}
         <p className="text-[11px] leading-relaxed text-muted">
           Removing the worktree deletes its checkout. It does not remove the repository.

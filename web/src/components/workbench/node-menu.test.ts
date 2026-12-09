@@ -138,7 +138,7 @@ describe('node menu items', () => {
   })
 
   it('offers new session and worktree removal on a ready managed worktree', () => {
-    expect(keys(worktreeSelection, { knownSessionCount: 0 })).toEqual([
+    expect(keys(worktreeSelection)).toEqual([
       'open',
       'refresh',
       'copy-path',
@@ -146,7 +146,9 @@ describe('node menu items', () => {
       'new-session',
       'remove-worktree',
     ])
-    expect(keys(worktreeSelection, { knownSessionCount: 2 })).not.toContain('remove-worktree')
+    // Removal stays offered even while sessions are attached; the dialog
+    // reports them and the host stops and deletes them with the worktree.
+    expect(keys(worktreeSelection)).toContain('remove-worktree')
   })
 
   it('offers retry after a failed preparation and hides creation meanwhile', () => {
@@ -164,7 +166,7 @@ describe('node menu items', () => {
         },
       },
     }
-    expect(keys(failed, { knownSessionCount: 0 })).toEqual([
+    expect(keys(failed)).toEqual([
       'refresh',
       'copy-path',
       'rename-repo',
@@ -185,7 +187,7 @@ describe('node menu items', () => {
         },
       },
     }
-    expect(keys(preparing, { knownSessionCount: 0 })).toEqual([
+    expect(keys(preparing)).toEqual([
       'refresh',
       'copy-path',
       'rename-repo',
@@ -199,7 +201,7 @@ describe('node menu items', () => {
       repo,
       worktree: { ...worktree, kind: 'primary' },
     }
-    expect(keys(primary, { knownSessionCount: 0 })).not.toContain('remove-worktree')
+    expect(keys(primary)).not.toContain('remove-worktree')
 
     const creating: WorktreeSelection = {
       kind: 'worktree',
@@ -207,7 +209,7 @@ describe('node menu items', () => {
       repo,
       worktree: { ...worktree, state: 'creating' },
     }
-    expect(keys(creating, { knownSessionCount: 0 })).toEqual([
+    expect(keys(creating)).toEqual([
       'open',
       'refresh',
       'copy-path',

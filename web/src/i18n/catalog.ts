@@ -241,6 +241,7 @@ export const zhCN: Record<string, string> = {
   'Checking the worktree…': '正在检查工作区…',
   'Uncommitted files': '未提交的文件',
   'Unmerged commits': '未合并的提交',
+  'Removing the worktree also deletes its sessions. Running sessions are stopped first.': '移除工作区也会删除它的会话。运行中的会话会先被停止。',
   'Remove': '移除',
   'The host could not be revoked.': '无法撤销主机。',
   'Revoke host': '撤销主机',

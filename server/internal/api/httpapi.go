@@ -1427,8 +1427,10 @@ func (s *Server) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deleteBranch, _ := strconv.ParseBool(r.URL.Query().Get("deleteBranch"))
+	removeSessions, _ := strconv.ParseBool(r.URL.Query().Get("removeSessions"))
 	params := protocol.WorktreeRemoveParams{
 		WorktreeID: r.PathValue("worktreeId"), DeleteBranch: deleteBranch,
+		RemoveSessions: removeSessions,
 	}
 	var result protocol.RemoveWorktreeResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodWorktreeRemove, params, &result, 180*time.Second); err != nil {

@@ -47,8 +47,12 @@ export function removeWorktree(
   hostId: string,
   worktreeId: string,
   deleteBranch: boolean,
+  removeSessions = false,
 ): Promise<{ result: WorktreeRemovalResult }> {
-  const query = new URLSearchParams({ deleteBranch: String(deleteBranch) })
+  const query = new URLSearchParams({
+    deleteBranch: String(deleteBranch),
+    removeSessions: String(removeSessions),
+  })
   return request<{ result: WorktreeRemovalResult }>(
     `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}?${query.toString()}`,
     { method: 'DELETE' },

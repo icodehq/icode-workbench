@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A worktree can be removed from its context menu again even while sessions are
+  attached. The confirmation reports how many sessions will be deleted; running
+  sessions are stopped first, matching the pre-rewrite behaviour.
+
 ## [0.48.0] - 2026-12-09
 
 ### Added

@@ -246,17 +246,22 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
+		sessions, err := a.backend.List(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
 		return protocol.WorktreeRemovalPreview{
 			PathExists: preview.PathExists, DirtyFiles: preview.DirtyFiles,
 			DirtyExact: preview.DirtyExact, UnmergedCommits: preview.UnmergedCommits,
 			Branch: preview.Branch, BranchExists: preview.BranchExists,
+			SessionCount: len(sessions),
 		}, nil
 	case protocol.MethodWorktreeRemove:
 		var request protocol.WorktreeRemoveParams
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
 			return nil, protocol.InvalidParamsError("invalid worktree remove request")
 		}
-		result, err := a.backend.RemoveWorktree(ctx, request.WorktreeID, request.DeleteBranch)
+		result, err := a.backend.RemoveWorktree(ctx, request.WorktreeID, request.DeleteBranch, request.RemoveSessions)
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
