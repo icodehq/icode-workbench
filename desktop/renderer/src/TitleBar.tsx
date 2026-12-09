@@ -33,17 +33,18 @@ function CloseIcon() {
 
 function BrandMark() {
   return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 128 128"
-      aria-hidden="true"
-      focusable="false"
-      className="shrink-0"
-    >
-      <path d="M34 30 L70 64 L34 98 L46 108 L94 64 L46 20 Z" fill="var(--ic-green)" />
-      <rect x="74" y="86" width="34" height="14" rx="7" fill="var(--ic-muted)" />
-    </svg>
+    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] bg-brand/10">
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 128 128"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M34 30 L70 64 L34 98 L46 108 L94 64 L46 20 Z" fill="var(--ic-green)" />
+        <rect x="74" y="86" width="34" height="14" rx="7" fill="var(--ic-muted)" />
+      </svg>
+    </span>
   )
 }
 
@@ -79,11 +80,11 @@ export function TitleBar({
 
   return (
     <header
-      className="drag-region flex h-9 shrink-0 select-none items-center gap-2 bg-canvas pl-4 pr-2 text-ink"
+      className="drag-region flex h-11 shrink-0 select-none items-center gap-2 bg-canvas pl-4 pr-2 text-ink"
       style={isMac ? { paddingLeft: 80 } : undefined}
       onDoubleClick={shell && !isMac ? () => shell.window.toggleMaximize() : undefined}
     >
-      <span className="wordmark flex shrink-0 items-center gap-1.5 text-[19px] font-semibold tracking-[-0.04em]">
+      <span className="wordmark flex shrink-0 items-center gap-3 text-[17px] font-semibold tracking-[-0.035em]">
         <BrandMark />
         <span><span className="text-brand">i</span>Code Workbench</span>
       </span>
@@ -99,7 +100,7 @@ export function TitleBar({
       ) : null}
 
       {shell && !isMac ? (
-        <div className="no-drag -mr-2 flex h-9 items-stretch">
+        <div className="no-drag -mr-2 flex h-full items-stretch">
           <button
             type="button"
             className="grid w-10 place-items-center text-muted hover:bg-panel-raised hover:text-ink"
