@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The desktop title bar shows the full **iCode Workbench** wordmark instead of
-  the short iCode mark.
+- The desktop title bar shows the full **iCode Workbench** wordmark beside the
+  brand mark, with the **i** in brand green.
 
 ## [0.48.6] - 2026-12-09
 

@@ -31,6 +31,22 @@ function CloseIcon() {
   )
 }
 
+function BrandMark() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 128 128"
+      aria-hidden="true"
+      focusable="false"
+      className="shrink-0"
+    >
+      <path d="M34 30 L70 64 L34 98 L46 108 L94 64 L46 20 Z" fill="var(--ic-green)" />
+      <rect x="74" y="86" width="34" height="14" rx="7" fill="var(--ic-muted)" />
+    </svg>
+  )
+}
+
 export function TitleBar({
   brandAction,
   action,
@@ -67,7 +83,10 @@ export function TitleBar({
       style={isMac ? { paddingLeft: 80 } : undefined}
       onDoubleClick={shell && !isMac ? () => shell.window.toggleMaximize() : undefined}
     >
-      <span className="wordmark shrink-0 text-[19px] font-semibold tracking-[-0.04em]">iCode Workbench</span>
+      <span className="wordmark flex shrink-0 items-center gap-1.5 text-[19px] font-semibold tracking-[-0.04em]">
+        <BrandMark />
+        <span><span className="text-brand">i</span>Code Workbench</span>
+      </span>
       {brandAction ? <span className="no-drag flex items-center">{brandAction}</span> : null}
       {action ? <span className="no-drag ml-auto flex items-center">{action}</span> : <span className="ml-auto" />}
       {panelActions ? (
