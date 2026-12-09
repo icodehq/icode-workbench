@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.3] - 2026-12-09
+
 ### Fixed
 
 - A Git read command that exceeds its time budget — for example `git status` on
