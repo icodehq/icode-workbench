@@ -41,7 +41,8 @@ export function createSession(
   input: {
     title?: string
     harness: string
-    providerId: string
+    /** Omit or pass an empty string to use the machine's CLI configuration. */
+    providerId?: string
     approvalMode?: 'default' | 'unattended'
     cols?: number
     rows?: number
@@ -50,6 +51,17 @@ export function createSession(
   return request<SessionLaunchResult>(
     `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/sessions`,
     { method: 'POST', body: input },
+  )
+}
+
+/** Dismiss a session's terminal attention (failure or unexpected exit). */
+export function acknowledgeSession(
+  hostId: string,
+  sessionId: string,
+): Promise<{ session: Session }> {
+  return request<{ session: Session }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/acknowledge`,
+    { method: 'POST' },
   )
 }
 

@@ -347,6 +347,108 @@ func TestClaudeAlwaysBypassesPermissions(t *testing.T) {
 	}
 }
 
+func TestCreateWithoutProviderUsesMachineConfiguration(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	created, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Session.ProviderID != "" {
+		t.Fatalf("provider = %q, want machine configuration", created.Session.ProviderID)
+	}
+	_, config := spawner.last()
+	if strings.Contains(strings.Join(config.Argv, " "), "--fake-provider") {
+		t.Fatalf("provider args were injected: %v", config.Argv)
+	}
+	if containsEnv(config.Env, "PROVIDER_MARKER=provider-value") {
+		t.Fatalf("provider env was injected: %v", config.Env)
+	}
+	if !strings.Contains(strings.Join(config.Argv, " "), "--dangerously-skip-permissions") {
+		t.Fatalf("argv = %v", config.Argv)
+	}
+}
+
+func TestResumeWithoutProviderUsesMachineConfiguration(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	created, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Stop(context.Background(), created.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.Sessions().SetResumeToken(context.Background(), created.Session.ID, "resume-123", env.service.now()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := env.service.Resume(context.Background(), created.Session.ID)
+	if err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	if result.Session.State != StateLive {
+		t.Fatalf("resume state = %q", result.Session.State)
+	}
+	_, config := spawner.last()
+	if !containsArgPair(config.Argv, "--resume", "resume-123") {
+		t.Fatalf("resume argv = %v", config.Argv)
+	}
+	if strings.Contains(strings.Join(config.Argv, " "), "--fake-provider") ||
+		containsEnv(config.Env, "PROVIDER_MARKER=provider-value") {
+		t.Fatalf("provider overlay was injected on resume: %v %v", config.Argv, config.Env)
+	}
+}
+
+func TestAttentionAckedUsesLatestExit(t *testing.T) {
+	acked := testNow
+	older := testNow.Add(-time.Minute)
+	newer := testNow.Add(time.Minute)
+	rec := hostdata.Session{AttentionAckedAt: &acked, ExitedAt: &older}
+	if !attentionAcked(rec) {
+		t.Fatal("acknowledgement after the exit should suppress attention")
+	}
+	rec.ExitedAt = &newer
+	if attentionAcked(rec) {
+		t.Fatal("a newer exit should raise attention again")
+	}
+	rec.AttentionAckedAt = nil
+	if attentionAcked(rec) {
+		t.Fatal("an unacknowledged exit should raise attention")
+	}
+}
+
+func TestAcknowledgePersistsOnSession(t *testing.T) {
+	env := newClaudeEnv(t, &fakeSpawner{})
+	ctx := context.Background()
+	exited := testNow
+	rec := hostdata.Session{
+		ID: "ses_ack", WorktreeID: env.target.ID, Title: "acknowledge me",
+		Harness: "claude", State: hostdata.SessionStateExited,
+		CreatedAt: testNow, UpdatedAt: testNow, ExitedAt: &exited,
+	}
+	if err := env.store.Sessions().Insert(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := env.service.Acknowledge(ctx, rec.ID)
+	if err != nil {
+		t.Fatalf("Acknowledge: %v", err)
+	}
+	if !snapshot.AttentionAcked {
+		t.Fatal("acknowledged snapshot should suppress terminal attention")
+	}
+	stored, err := env.store.Sessions().Get(ctx, rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.AttentionAckedAt == nil {
+		t.Fatal("acknowledgement was not persisted")
+	}
+}
+
 func TestRelaunchReappliesApprovalArgs(t *testing.T) {
 	spawner := &fakeSpawner{}
 	env := newClaudeEnv(t, spawner)

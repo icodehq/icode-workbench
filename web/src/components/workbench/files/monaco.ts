@@ -10,8 +10,9 @@ import 'monaco-editor/features/hover/register'
 import 'monaco-editor/features/links/register'
 import 'monaco-editor/features/wordHighlighter/register'
 // Monaco's export map only exposes JS subpaths, so the codicon sheet that the
-// find widget's buttons draw from is imported by path.
-import '../../../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css'
+// find widget's buttons draw from is imported by path from the hoisted
+// workspace node_modules (five levels above web/src/components/workbench/files).
+import '../../../../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 
 /**

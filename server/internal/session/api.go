@@ -42,28 +42,34 @@ type TrustPreparer interface {
 
 // Snapshot is the API/UI view of a session.
 type Snapshot struct {
-	ID              string           `json:"id"`
-	WorktreeID      string           `json:"worktreeId"`
-	Title           string           `json:"title"`
-	Harness         string           `json:"harness"`
-	ProviderID      string           `json:"providerId"`
-	ApprovalMode    string           `json:"approvalMode,omitempty"`
-	State           State            `json:"state"`
-	IncarnationID   string           `json:"incarnationId,omitempty"`
-	ExitCode        *int             `json:"exitCode"`
-	ExitRequested   bool             `json:"exitRequested"`
-	Error           *SessionError    `json:"error"`
-	ResumeAvailable bool             `json:"resumeAvailable"`
-	CreatedAt       time.Time        `json:"createdAt"`
-	UpdatedAt       time.Time        `json:"updatedAt"`
-	Activity        activity.Summary `json:"activity"`
+	ID              string        `json:"id"`
+	WorktreeID      string        `json:"worktreeId"`
+	Title           string        `json:"title"`
+	Harness         string        `json:"harness"`
+	ProviderID      string        `json:"providerId"`
+	ApprovalMode    string        `json:"approvalMode,omitempty"`
+	State           State         `json:"state"`
+	IncarnationID   string        `json:"incarnationId,omitempty"`
+	ExitCode        *int          `json:"exitCode"`
+	ExitRequested   bool          `json:"exitRequested"`
+	Error           *SessionError `json:"error"`
+	ResumeAvailable bool          `json:"resumeAvailable"`
+	// ExitedAt is the last terminal transition, for attention ages.
+	ExitedAt *time.Time `json:"exitedAt"`
+	// AttentionAcked suppresses terminal attention (failed / unexpected exit)
+	// that a person already acknowledged.
+	AttentionAcked bool             `json:"attentionAcked"`
+	CreatedAt      time.Time        `json:"createdAt"`
+	UpdatedAt      time.Time        `json:"updatedAt"`
+	Activity       activity.Summary `json:"activity"`
 }
 
 // CreateRequest describes one session attached to an existing worktree.
 type CreateRequest struct {
-	WorktreeID   string
-	Title        string
-	Harness      string
+	WorktreeID string
+	Title      string
+	Harness    string
+	// ProviderID is optional; empty uses the machine's own CLI configuration.
 	ProviderID   string
 	ApprovalMode string
 	Cols         uint16

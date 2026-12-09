@@ -77,7 +77,7 @@ describe('ProvidersPage', () => {
     expect(document.body.textContent).toContain('Relay One')
     expect(document.body.textContent).toContain('Direct')
     expect(document.body.textContent).toContain('For new sessions')
-    expect(document.body.textContent).toContain('No provider yet')
+    expect(document.body.textContent).toContain('No provider configured')
   })
 
   it('remembers a different provider for new sessions', async () => {

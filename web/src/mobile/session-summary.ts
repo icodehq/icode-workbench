@@ -21,6 +21,7 @@ const HARNESS_LABELS: Record<string, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   pi: 'Pi',
+  shell: 'Shell',
 }
 
 export function harnessLabel(harness: string): string {

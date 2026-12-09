@@ -9,6 +9,10 @@ export interface AttentionReason {
   tone: AttentionTone
   /** Lower sorts first. */
   priority: number
+  /** Terminal states can be dismissed; live waiting states cannot. */
+  dismissible: boolean
+  /** Unix milliseconds of the event that raised this reason. */
+  at: number
 }
 
 export interface AttentionItem {
@@ -18,41 +22,74 @@ export interface AttentionItem {
   label: string
   tone: AttentionTone
   priority: number
+  dismissible: boolean
   /** Unix milliseconds used for the age label and tie-break. */
   at: number
+}
+
+function updatedAt(session: Session): number {
+  return Date.parse(session.updatedAt) || 0
+}
+
+/** Terminal attention ages by the exit, never by a synthetic activity clock. */
+function exitedAt(session: Session): number {
+  return (session.exitedAt !== undefined && session.exitedAt !== null
+    ? Date.parse(session.exitedAt)
+    : Number.NaN) || updatedAt(session)
 }
 
 /**
  * Why this session needs a person right now. Waiting and failures outrank a
  * finished, unread turn; everything else is running normally.
+ *
+ * Acknowledged failures and unexpected exits are history, and signal exits
+ * (128+N: SIGHUP, SIGINT, SIGTERM, ...) are how terminals and hosts close a
+ * process, not agent failures. Neither raises attention.
  */
 export function attentionReason(session: Session): AttentionReason | null {
   if (session.state === 'failed') {
-    return { label: tr('Failed'), tone: 'danger', priority: 0 }
+    if (session.attentionAcked === true) return null
+    return {
+      label: tr('Failed'),
+      tone: 'danger',
+      priority: 0,
+      dismissible: true,
+      at: exitedAt(session),
+    }
   }
   const activity = session.activity
   if (activity?.state === 'waiting') {
+    const at = activity.since > 0 ? activity.since : updatedAt(session)
     if (activity.attentionKind === 'permission') {
-      return { label: tr('Needs permission'), tone: 'warning', priority: 1 }
+      return { label: tr('Needs permission'), tone: 'warning', priority: 1, dismissible: false, at }
     }
     if (activity.attentionKind === 'question') {
-      return { label: tr('Needs an answer'), tone: 'warning', priority: 1 }
+      return { label: tr('Needs an answer'), tone: 'warning', priority: 1, dismissible: false, at }
     }
-    return { label: tr('Waiting for you'), tone: 'warning', priority: 1 }
+    return { label: tr('Waiting for you'), tone: 'warning', priority: 1, dismissible: false, at }
   }
   if (activity?.unread === true) {
+    const at = activity.since > 0 ? activity.since : updatedAt(session)
     if (activity.outcome === 'failed') {
-      return { label: tr('Finished with errors'), tone: 'danger', priority: 2 }
+      return { label: tr('Finished with errors'), tone: 'danger', priority: 2, dismissible: false, at }
     }
-    return { label: tr('Finished'), tone: 'success', priority: 3 }
+    return { label: tr('Finished'), tone: 'success', priority: 3, dismissible: false, at }
   }
   if (
     session.state === 'exited'
     && session.exitCode !== null
     && session.exitCode > 0
+    && session.exitCode < 128
     && !session.exitRequested
   ) {
-    return { label: tr('Stopped (exit {code})', { code: session.exitCode }), tone: 'warning', priority: 4 }
+    if (session.attentionAcked === true) return null
+    return {
+      label: tr('Stopped (exit {code})', { code: session.exitCode }),
+      tone: 'warning',
+      priority: 4,
+      dismissible: true,
+      at: exitedAt(session),
+    }
   }
   return null
 }
@@ -74,7 +111,8 @@ export function buildAttentionItems(
         label: reason.label,
         tone: reason.tone,
         priority: reason.priority,
-        at: session.activity?.since ?? (Date.parse(session.updatedAt) || 0),
+        dismissible: reason.dismissible,
+        at: reason.at,
       })
     }
   }

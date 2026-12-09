@@ -18,14 +18,14 @@ func (s SessionStore) Insert(ctx context.Context, session Session) error {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO sessions (
   id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
-  exit_code, exit_requested, error_code, error_message, resume_token,
+  exit_code, exit_requested, error_code, error_message, resume_token, attention_acked_at,
   created_at, updated_at, started_at, exited_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		session.ID, session.WorktreeID, session.Title, session.Harness,
-		session.ProviderID, approvalModeOrDefault(session.ApprovalMode), string(session.State), nullString(session.IncarnationID),
+		nullString(session.ProviderID), approvalModeOrDefault(session.ApprovalMode), string(session.State), nullString(session.IncarnationID),
 		nullInt(session.ExitCode), boolInt(session.ExitRequested),
 		errorCode(session.Error), errorMessage(session.Error),
-		nullString(session.ResumeToken),
+		nullString(session.ResumeToken), nullTime(session.AttentionAckedAt),
 		epochMillis(session.CreatedAt), epochMillis(session.UpdatedAt),
 		nullTime(session.StartedAt), nullTime(session.ExitedAt))
 	return mapSQLError(err)
@@ -34,9 +34,9 @@ INSERT INTO sessions (
 // Get returns a session by ID.
 func (s SessionStore) Get(ctx context.Context, id string) (Session, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
+SELECT id, worktree_id, title, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
-       created_at, updated_at, started_at, exited_at
+       attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions WHERE id = ?`, id)
 	session, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -48,18 +48,18 @@ FROM sessions WHERE id = ?`, id)
 // ListAll returns every session ordered by creation time.
 func (s SessionStore) ListAll(ctx context.Context) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
+SELECT id, worktree_id, title, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
-       created_at, updated_at, started_at, exited_at
+       attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions ORDER BY created_at, id`)
 }
 
 // ListByWorktree returns the sessions attached to a worktree.
 func (s SessionStore) ListByWorktree(ctx context.Context, worktreeID string) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, worktree_id, title, harness, provider_id, approval_mode, state, incarnation_id,
+SELECT id, worktree_id, title, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
-       created_at, updated_at, started_at, exited_at
+       attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions WHERE worktree_id = ? ORDER BY created_at, id`, worktreeID)
 }
 
@@ -132,6 +132,34 @@ UPDATE sessions SET resume_token = ?, updated_at = ? WHERE id = ?`,
 	return nil
 }
 
+// SetAttentionAcked records that a person acknowledged a session's terminal
+// attention (failure or unexpected exit).
+func (s SessionStore) SetAttentionAcked(ctx context.Context, id string, at time.Time) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE sessions SET attention_acked_at = ? WHERE id = ?`,
+		epochMillis(at), id))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("session", id)
+	}
+	return nil
+}
+
+// AcknowledgeTerminal marks every already-ended session as acknowledged. The
+// host calls it at startup so historical rows (including migrated sessions)
+// never raise attention when the app opens.
+func (s SessionStore) AcknowledgeTerminal(ctx context.Context, at time.Time) (int64, error) {
+	result, err := s.q.ExecContext(ctx, `
+UPDATE sessions SET attention_acked_at = ?
+WHERE state IN ('exited','failed','unavailable')`, epochMillis(at))
+	if err != nil {
+		return 0, mapSQLError(err)
+	}
+	return result.RowsAffected()
+}
+
 // UpdateTitle changes a session's display title.
 func (s SessionStore) UpdateTitle(ctx context.Context, id, title string, now time.Time) error {
 	ok, err := rowsAffected(s.q.ExecContext(ctx, `
@@ -191,13 +219,14 @@ func scanSession(row rowScanner) (Session, error) {
 		resumeToken                          sql.NullString
 		exitCode                             sql.NullInt64
 		exitRequested                        int
+		attentionAckedAt                     sql.NullInt64
 		createdAt, updatedAt                 int64
 		startedAt, exitedAt                  sql.NullInt64
 	)
 	if err := row.Scan(&session.ID, &session.WorktreeID, &session.Title,
 		&session.Harness, &session.ProviderID, &approvalMode, &state, &incarnation,
 		&exitCode, &exitRequested, &errorCode, &errorMessage, &resumeToken,
-		&createdAt, &updatedAt, &startedAt, &exitedAt); err != nil {
+		&attentionAckedAt, &createdAt, &updatedAt, &startedAt, &exitedAt); err != nil {
 		return Session{}, err
 	}
 	session.ApprovalMode = approvalModeOrDefault(approvalMode)
@@ -221,6 +250,10 @@ func scanSession(row rowScanner) (Session, error) {
 	if exitedAt.Valid {
 		value := timeFromMillis(exitedAt.Int64)
 		session.ExitedAt = &value
+	}
+	if attentionAckedAt.Valid {
+		value := timeFromMillis(attentionAckedAt.Int64)
+		session.AttentionAckedAt = &value
 	}
 	return session, nil
 }

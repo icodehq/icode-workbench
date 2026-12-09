@@ -46,6 +46,8 @@ type SessionSnapshot struct {
 	ExitRequested   bool            `json:"exitRequested"`
 	Error           *SessionError   `json:"error"`
 	ResumeAvailable bool            `json:"resumeAvailable"`
+	ExitedAt        *time.Time      `json:"exitedAt"`
+	AttentionAcked  bool            `json:"attentionAcked"`
 	CreatedAt       time.Time       `json:"createdAt"`
 	UpdatedAt       time.Time       `json:"updatedAt"`
 	Activity        ActivitySummary `json:"activity"`
@@ -228,10 +230,12 @@ type SessionListParams struct {
 }
 
 type SessionCreateParams struct {
-	WorktreeID   string `json:"worktreeId"`
-	Title        string `json:"title,omitempty"`
-	Harness      string `json:"harness"`
-	ProviderID   string `json:"providerId"`
+	WorktreeID string `json:"worktreeId"`
+	Title      string `json:"title,omitempty"`
+	Harness    string `json:"harness"`
+	// ProviderID is optional; empty starts the harness on the machine's own
+	// CLI configuration.
+	ProviderID   string `json:"providerId,omitempty"`
 	ApprovalMode string `json:"approvalMode,omitempty"`
 	Cols         uint16 `json:"cols,omitempty"`
 	Rows         uint16 `json:"rows,omitempty"`

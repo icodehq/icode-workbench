@@ -33,8 +33,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	if req.WorktreeID == "" || req.Harness == "" || req.ProviderID == "" {
-		return LaunchResult{}, fmt.Errorf("%w: WorktreeID, Harness, and ProviderID are required", ErrInvalidRequest)
+	if req.WorktreeID == "" || req.Harness == "" {
+		return LaunchResult{}, fmt.Errorf("%w: WorktreeID and Harness are required", ErrInvalidRequest)
 	}
 	approvalMode := approval.Normalize(req.ApprovalMode)
 	if !approval.Valid(approvalMode) {
@@ -54,9 +54,15 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	providerCfg, providerPlan, err := s.resolveProvider(ctx, req.Harness, req.ProviderID)
-	if err != nil {
-		return LaunchResult{}, err
+	// An empty provider means the session runs on the machine's own CLI
+	// configuration; only an explicit provider is resolved and injected.
+	var providerCfg provider.Config
+	var providerPlan *provider.Plan
+	if req.ProviderID != "" {
+		providerCfg, providerPlan, err = s.resolveProvider(ctx, req.Harness, req.ProviderID)
+		if err != nil {
+			return LaunchResult{}, err
+		}
 	}
 	if err := s.prepareTrust(ctx, req.Harness, target.Path, approvalMode); err != nil {
 		return LaunchResult{}, err
@@ -115,17 +121,21 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 }
 
 func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath string, def harness.Definition, detection harness.Detection, providerCfg provider.Config, providerPlan *provider.Plan, extraArgs []string, cols, rows uint16) (LaunchResult, error) {
-	if s.providerFiles == nil {
-		return s.failLaunch(ctx, rec, stageProvider, fmt.Errorf("%w: no provider files", ErrProviderUnavailable))
-	}
-	materialization, err := s.providerFiles.Materialize(ctx, providerCfg, providerPlan, rec.IncarnationID)
-	if err != nil {
-		return s.failLaunch(ctx, rec, stageProvider, err)
-	}
-	providerSpec := materialization.Spec
-	closeProvider := func() {
+	// Machine configuration launches the harness with no provider overlay: the
+	// CLI's own login, settings and environment apply.
+	providerSpec := provider.LaunchSpec{}
+	closeProvider := func() error { return nil }
+	if providerPlan != nil {
+		if s.providerFiles == nil {
+			return s.failLaunch(ctx, rec, stageProvider, fmt.Errorf("%w: no provider files", ErrProviderUnavailable))
+		}
+		materialization, err := s.providerFiles.Materialize(ctx, providerCfg, providerPlan, rec.IncarnationID)
+		if err != nil {
+			return s.failLaunch(ctx, rec, stageProvider, err)
+		}
+		providerSpec = materialization.Spec
 		if materialization.Close != nil {
-			_ = materialization.Close()
+			closeProvider = materialization.Close
 		}
 	}
 	env, err := s.prepareEnv(def, rec, providerSpec)
@@ -161,7 +171,7 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 	}
 	rt := &sessionRuntime{
 		pty: ptySession, prepared: &prepared, incarnationID: rec.IncarnationID, harness: rec.Harness,
-		providerClean: materialization.Close,
+		providerClean: closeProvider,
 	}
 	s.setRuntime(rec.ID, rt)
 	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)

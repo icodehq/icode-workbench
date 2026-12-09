@@ -221,6 +221,36 @@ export function sessionStateLabel(state: string): string {
   }
 }
 
+/**
+ * The row status. A real non-signal exit (1–127) carries its code; signal
+ * exits (128+N, such as the SIGHUP a shutdown produces) read as a plain stop.
+ */
+export function sessionStateDetail(session: Session): string {
+  if (
+    session.state === 'exited'
+    && session.exitCode !== null
+    && session.exitCode > 0
+    && session.exitCode < 128
+    && !session.exitRequested
+  ) {
+    return tr('Stopped (exit {code})', { code: session.exitCode })
+  }
+  return sessionStateLabel(session.state)
+}
+
+function sessionStateToneFor(session: Session): SessionStateTone {
+  if (
+    session.state === 'exited'
+    && session.exitCode !== null
+    && session.exitCode > 0
+    && session.exitCode < 128
+    && !session.exitRequested
+  ) {
+    return 'warning'
+  }
+  return sessionStateTone(session.state)
+}
+
 export function sessionStateTone(state: string): SessionStateTone {
   if (state === 'live') return 'success'
   if (state === 'starting') return 'processing'
@@ -328,8 +358,8 @@ function buildWorktreeRow(
           key: sessionKey(host.id, repo.id, worktree.id, session.id),
           session,
           label: sessionPrimaryLabel(session),
-          stateLabel: sessionStateLabel(session.state),
-          stateTone: sessionStateTone(session.state),
+          stateLabel: sessionStateDetail(session),
+          stateTone: sessionStateToneFor(session),
         })),
     emptySessions: sessions !== undefined && sessions.length === 0,
     truncatedSessions: truncated,

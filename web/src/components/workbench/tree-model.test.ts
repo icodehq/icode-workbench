@@ -19,6 +19,7 @@ import {
   isTerminalSessionState,
   sessionActionAvailability,
   sessionPrimaryLabel,
+  sessionStateDetail,
   sessionStateLabel,
   sessionStateTone,
   worktreeBranchLabel,
@@ -288,6 +289,18 @@ describe('workbench tree model', () => {
     expect(sessionStateLabel('failed')).toBe('Failed')
     expect(sessionStateLabel('unavailable')).toBe('Unavailable')
     expect(sessionStateLabel('mystery')).toBe('Mystery')
+    expect(sessionStateDetail({
+      ...liveSession, state: 'exited', exitCode: 2, exitRequested: false,
+    })).toBe('Stopped (exit 2)')
+    expect(sessionStateDetail({
+      ...liveSession, state: 'exited', exitCode: 129, exitRequested: false,
+    })).toBe('Stopped')
+    expect(sessionStateDetail({
+      ...liveSession, state: 'exited', exitCode: 2, exitRequested: true,
+    })).toBe('Stopped')
+    expect(sessionStateDetail({
+      ...liveSession, state: 'exited', exitCode: 0,
+    })).toBe('Stopped')
     expect(sessionStateTone('starting')).toBe('processing')
     expect(sessionStateTone('live')).toBe('success')
     expect(sessionStateTone('exited')).toBe('default')

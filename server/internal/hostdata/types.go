@@ -139,6 +139,9 @@ type Session struct {
 	UpdatedAt     time.Time
 	StartedAt     *time.Time
 	ExitedAt      *time.Time
+	// AttentionAckedAt suppresses terminal attention (failed / unexpected exit)
+	// for this session when it is at or after the exit that raised it.
+	AttentionAckedAt *time.Time
 }
 
 func (s WorktreeState) removable() bool {

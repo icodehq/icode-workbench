@@ -151,6 +151,14 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
+	if version < 4 {
+		if _, err := tx.Exec(schemaV4); err != nil {
+			return mapSQLError(err)
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 4"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 

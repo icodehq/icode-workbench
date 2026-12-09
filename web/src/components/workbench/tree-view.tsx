@@ -11,7 +11,8 @@ import {
   type SessionRow,
   type WorktreeRow,
 } from './tree-model'
-import { BranchIcon, ServerIcon, SessionIcon, WorktreeIcon } from './icons'
+import { BranchIcon, ServerIcon, WorktreeIcon } from './icons'
+import { HarnessAvatar } from './harness-avatar'
 import { translate as tr } from '../../i18n'
 
 export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
@@ -141,11 +142,11 @@ function buildSessionNode(row: SessionRow): TreeNode {
   return {
     key: row.key,
     isLeaf: true,
-    icon: <SessionIcon />,
     menu: true,
     menuLabel: row.label,
     title: (
       <span className="flex min-w-0 items-center gap-2" title={row.label}>
+        <HarnessAvatar harness={row.session.harness} size={18} />
         <span className="truncate">{row.label}</span>
         <Badge className="shrink-0" status={row.stateTone} text={row.stateLabel} />
       </span>

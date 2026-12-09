@@ -227,7 +227,7 @@ export function ProvidersPage() {
   return (
     <section className="max-w-5xl space-y-6">
       <p className="max-w-2xl text-sm text-muted">
-        {t('Providers give each agent its model endpoint and key. New sessions use the provider marked for their agent; you can keep several and switch.')}
+        {t('Providers give each agent its model endpoint and key. New sessions use the machine’s own CLI configuration unless a provider is marked for that agent.')}
       </p>
 
       {error !== null && draft === null && removing === null ? (
@@ -262,7 +262,7 @@ export function ProvidersPage() {
 
               {matching.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-line bg-panel/40 px-4 py-3 text-[11px] text-muted">
-                  {t('No provider yet. {name} sessions cannot start until you add one.', { name: harness.label })}
+                  {t('No provider configured. {name} sessions use the machine’s own CLI configuration.', { name: harness.label })}
                 </p>
               ) : (
                 <div className="grid gap-2.5 sm:grid-cols-2">

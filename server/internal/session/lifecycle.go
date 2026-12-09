@@ -10,6 +10,7 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/approval"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
+	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
 
@@ -143,6 +144,33 @@ func (s *Service) Restart(ctx context.Context, id string) (LaunchResult, error) 
 	return s.relaunch(ctx, id, false)
 }
 
+// Acknowledge dismisses a session's terminal attention (failure or unexpected
+// exit). Reading a live waiting or unread state is handled by ClearUnread.
+func (s *Service) Acknowledge(ctx context.Context, id string) (Snapshot, error) {
+	if ctx == nil {
+		return Snapshot{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	store, err := s.mustStore()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := store.Sessions().SetAttentionAcked(ctx, id, s.now()); err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	rec, err := store.Sessions().Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	s.publishState(rec)
+	return s.snapshot(rec), nil
+}
+
 func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchResult, error) {
 	if ctx == nil {
 		return LaunchResult{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
@@ -171,9 +199,15 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	providerCfg, providerPlan, err := s.resolveProvider(ctx, rec.Harness, rec.ProviderID)
-	if err != nil {
-		return LaunchResult{}, err
+	// Legacy sessions (and explicitly machine-backed sessions) have no stored
+	// provider; they relaunch on the machine's own CLI configuration.
+	var providerCfg provider.Config
+	var providerPlan *provider.Plan
+	if rec.ProviderID != "" {
+		providerCfg, providerPlan, err = s.resolveProvider(ctx, rec.Harness, rec.ProviderID)
+		if err != nil {
+			return LaunchResult{}, err
+		}
 	}
 	approvalMode := approval.Normalize(rec.ApprovalMode)
 	if !approval.Valid(approvalMode) {

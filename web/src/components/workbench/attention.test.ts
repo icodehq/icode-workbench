@@ -90,12 +90,56 @@ describe('attention reasons', () => {
       state: 'exited',
       exitCode: 2,
       activity: activity(),
-    }))).toMatchObject({ label: 'Stopped (exit 2)', tone: 'warning' })
+    }))).toMatchObject({ label: 'Stopped (exit 2)', tone: 'warning', dismissible: true })
     expect(attentionReason(session({
       state: 'exited',
       exitCode: 0,
       activity: activity(),
     }))).toBeNull()
+  })
+
+  it('ignores signal exits such as SIGHUP from a shutdown', () => {
+    expect(attentionReason(session({
+      state: 'exited',
+      exitCode: 129,
+      activity: activity(),
+    }))).toBeNull()
+    expect(attentionReason(session({
+      state: 'exited',
+      exitCode: 143,
+      activity: activity(),
+    }))).toBeNull()
+  })
+
+  it('ignores failures and exits that were acknowledged', () => {
+    expect(attentionReason(session({
+      state: 'failed',
+      attentionAcked: true,
+    }))).toBeNull()
+    expect(attentionReason(session({
+      state: 'exited',
+      exitCode: 2,
+      attentionAcked: true,
+      activity: activity(),
+    }))).toBeNull()
+  })
+
+  it('ages terminal attention by the exit time, not a synthetic clock', () => {
+    const exited = session({
+      id: 'ses_exited',
+      state: 'exited',
+      exitCode: 2,
+      exitedAt: '2026-01-01T00:00:05Z',
+      updatedAt: '2026-01-01T00:00:05Z',
+      activity: activity({ state: 'unknown', since: 9_000_000_000 }),
+    })
+    const waiting = session({
+      id: 'ses_wait',
+      activity: activity({ state: 'waiting', since: 2_000 }),
+    })
+    const items = buildAttentionItems([host], { hst_1: [exited, waiting] })
+    const exitedItem = items.find((item) => item.session.id === 'ses_exited')
+    expect(exitedItem?.at).toBe(Date.parse('2026-01-01T00:00:05Z'))
   })
 
   it('ignores running work', () => {

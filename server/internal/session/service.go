@@ -181,6 +181,11 @@ func (s *Service) Start(ctx context.Context) error {
 	if _, err := s.store.Sessions().RecoverActive(ctx, s.now()); err != nil {
 		return err
 	}
+	// Anything that already ended before this host process started is history;
+	// it must not raise attention when the app opens (including migrated rows).
+	if _, err := s.store.Sessions().AcknowledgeTerminal(ctx, s.now()); err != nil {
+		return err
+	}
 	if err := s.activity.Start(ctx); err != nil {
 		s.addWarning("activity ingress unavailable: " + err.Error())
 	}
@@ -330,10 +335,33 @@ func (s *Service) snapshot(rec hostdata.Session) Snapshot {
 		ExitRequested:   rec.ExitRequested,
 		Error:           cloneError(rec.Error),
 		ResumeAvailable: s.resumeAvailable(rec),
+		ExitedAt:        cloneTime(rec.ExitedAt),
+		AttentionAcked:  attentionAcked(rec),
 		CreatedAt:       rec.CreatedAt,
 		UpdatedAt:       rec.UpdatedAt,
 		Activity:        activitySummary,
 	}
+}
+
+// attentionAcked reports whether a terminal attention item was acknowledged
+// after the exit that raised it. A later exit (resume then fail again) raises
+// attention again because its ExitedAt is newer than the acknowledgement.
+func attentionAcked(rec hostdata.Session) bool {
+	if rec.AttentionAckedAt == nil {
+		return false
+	}
+	if rec.ExitedAt != nil && rec.AttentionAckedAt.Before(*rec.ExitedAt) {
+		return false
+	}
+	return true
+}
+
+func cloneTime(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
 }
 
 func (s *Service) resumeAvailable(rec hostdata.Session) bool {

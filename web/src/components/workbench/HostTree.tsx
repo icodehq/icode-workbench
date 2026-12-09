@@ -4,6 +4,7 @@ import { listHosts } from '@shared/client/api/hosts'
 import { listRepos } from '@shared/client/api/repos'
 import { getWorktree, listWorktrees } from '@shared/client/api/worktrees'
 import {
+  acknowledgeSession,
   listHostSessions,
   listSessions,
   markSessionRead,
@@ -735,6 +736,14 @@ export function HostTree({
       const session = sessions.find((entry) => entry.id === item.session.id) ?? item.session
       setSessionsByWorktree((current) => upsertSessionSnapshot(current, session))
       void markSessionRead(host.id, session.id).catch(() => undefined)
+      if (item.dismissible) {
+        void acknowledgeSession(host.id, session.id)
+          .then((result) => {
+            setSessionsByWorktree((current) => replaceSessionInMap(current, result.session))
+            setFleetSessions((current) => upsertFleetSession(current, host.id, result.session))
+          })
+          .catch(() => undefined)
+      }
       onSelect({ kind: 'session', host, repo, worktree: sessionWorktree, session })
     } catch (cause) {
       setActionError(
@@ -742,6 +751,19 @@ export function HostTree({
       )
     } finally {
       setOpeningAttention(null)
+    }
+  }
+
+  async function dismissAttention(item: AttentionItem): Promise<void> {
+    setActionError(null)
+    try {
+      const result = await acknowledgeSession(item.host.id, item.session.id)
+      setSessionsByWorktree((current) => replaceSessionInMap(current, result.session))
+      setFleetSessions((current) => upsertFleetSession(current, item.host.id, result.session))
+    } catch (cause) {
+      setActionError(
+        `Could not dismiss “${sessionPrimaryLabel(item.session)}”. ${describeLoadError(cause)}`,
+      )
     }
   }
 
@@ -1095,14 +1117,17 @@ export function HostTree({
             {visibleAttention.map((item) => {
               const opening = openingAttention === item.session.id
               return (
-                <li key={item.key}>
+                <li
+                  key={item.key}
+                  className="attention-row flex min-h-11 items-start rounded-[3px] transition-colors duration-150 ease-out hover:bg-panel-raised/70 sm:min-h-9"
+                >
                   <button
                     type="button"
                     disabled={openingAttention !== null && !opening}
                     aria-busy={opening || undefined}
                     title={`${sessionPrimaryLabel(item.session)} — ${item.label} · ${item.host.name}`}
                     onClick={() => void openAttention(item)}
-                    className="attention-row flex min-h-11 w-full items-start gap-2 rounded-[3px] px-2 py-1.5 text-left transition-[background-color,transform] duration-150 ease-out hover:bg-panel-raised/70 focus-visible:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.995] active:bg-panel-raised active:duration-75 disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9"
+                    className="flex min-w-0 flex-1 items-start gap-2 rounded-[3px] px-2 py-1.5 text-left transition-[background-color,transform] duration-150 ease-out focus-visible:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.995] active:bg-panel-raised active:duration-75 disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9"
                   >
                     <span
                       aria-hidden="true"
@@ -1127,6 +1152,17 @@ export function HostTree({
                       </span>
                     </span>
                   </button>
+                  {item.dismissible ? (
+                    <button
+                      type="button"
+                      aria-label={t('Dismiss')}
+                      title={t('Dismiss')}
+                      onClick={() => void dismissAttention(item)}
+                      className="mr-1 mt-1 grid h-7 w-6 shrink-0 place-items-center rounded-[3px] text-[13px] leading-none text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  ) : null}
                 </li>
               )
             })}

@@ -117,6 +117,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionGet))
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionUpdate))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/read", s.user(s.handleSessionRead))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/acknowledge", s.user(s.handleSessionAcknowledge))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.user(s.handleSessionStop))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.user(s.handleSessionResume))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.user(s.handleSessionRestart))
@@ -1480,16 +1481,20 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg, err := s.providers.Get(r.Context(), params.ProviderID)
-	if err != nil {
-		writeMappedError(w, r, err)
-		return
+	// The provider is optional: an empty ID starts the session on the host's
+	// own CLI configuration.
+	if params.ProviderID != "" {
+		cfg, err := s.providers.Get(r.Context(), params.ProviderID)
+		if err != nil {
+			writeMappedError(w, r, err)
+			return
+		}
+		if string(cfg.Harness) != params.Harness {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid, "provider harness does not match the session harness")
+			return
+		}
+		conn.Grant(params.ProviderID)
 	}
-	if string(cfg.Harness) != params.Harness {
-		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid, "provider harness does not match the session harness")
-		return
-	}
-	conn.Grant(params.ProviderID)
 	var result protocol.SessionLaunchResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodSessionCreate, params, &result, 180*time.Second); err != nil {
 		writeMappedError(w, r, err)
@@ -1547,6 +1552,20 @@ func (s *Server) handleSessionRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"cleared": result.Cleared})
 }
 
+func (s *Server) handleSessionAcknowledge(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var snapshot protocol.SessionSnapshot
+	params := protocol.SessionIDParams{SessionID: r.PathValue("sessionId")}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionAcknowledge, params, &snapshot, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": snapshot})
+}
+
 func (s *Server) handleSessionStop(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
@@ -1581,7 +1600,14 @@ func (s *Server) relaunch(w http.ResponseWriter, r *http.Request, method string)
 			return
 		}
 	}
-	conn.Grant(snapshot.ProviderID)
+	if snapshot.ProviderID != "" {
+		if _, err := s.providers.Metadata(r.Context(), snapshot.ProviderID); err != nil {
+			writeAPIError(w, r, http.StatusConflict, protocol.ErrProviderResolve,
+				"The provider this session used is no longer available. Re-add it in Settings → Providers.")
+			return
+		}
+		conn.Grant(snapshot.ProviderID)
+	}
 	var result protocol.SessionLaunchResult
 	if err := s.callHost(r.Context(), conn, method, protocol.SessionIDParams{SessionID: sessionID}, &result, 180*time.Second); err != nil {
 		writeMappedError(w, r, err)

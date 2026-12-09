@@ -113,6 +113,7 @@ describe('sessionSummary', () => {
   it('names known harnesses', () => {
     expect(harnessLabel('claude')).toBe('Claude Code')
     expect(harnessLabel('codex')).toBe('Codex')
+    expect(harnessLabel('shell')).toBe('Shell')
     expect(harnessLabel('custom')).toBe('custom')
   })
 })

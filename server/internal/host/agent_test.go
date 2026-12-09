@@ -325,6 +325,11 @@ func (b *fakeBackend) Stop(context.Context, string) (session.Snapshot, error) {
 	snapshot.State = session.StateExited
 	return snapshot, nil
 }
+func (b *fakeBackend) Acknowledge(context.Context, string) (session.Snapshot, error) {
+	snapshot := b.snapshot
+	snapshot.AttentionAcked = true
+	return snapshot, nil
+}
 func (b *fakeBackend) Resume(context.Context, string) (session.LaunchResult, error) {
 	return session.LaunchResult{Session: b.snapshot}, nil
 }

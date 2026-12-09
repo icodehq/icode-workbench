@@ -322,6 +322,16 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, protocol.InvalidParamsError("invalid session ID")
 		}
 		return protocol.SessionReadResult{Cleared: a.backend.ClearUnread(request.SessionID)}, nil
+	case protocol.MethodSessionAcknowledge:
+		var request protocol.SessionIDParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid session ID")
+		}
+		snapshot, err := a.backend.Acknowledge(ctx, request.SessionID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireSession(snapshot), nil
 	case protocol.MethodFileList:
 		var request protocol.FileListParams
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {

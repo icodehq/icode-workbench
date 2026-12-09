@@ -16,6 +16,7 @@ func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 		State:        string(value.State), IncarnationID: value.IncarnationID,
 		ExitCode: value.ExitCode, ExitRequested: value.ExitRequested,
 		Error: toWireError(value.Error), ResumeAvailable: value.ResumeAvailable,
+		ExitedAt: value.ExitedAt, AttentionAcked: value.AttentionAcked,
 		CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 		Activity: toWireActivity(value.Activity),
 	}

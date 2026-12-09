@@ -46,11 +46,11 @@ function errorText(cause: unknown, fallback: string): string {
 }
 
 function defaultProviderId(providers: Provider[], harness: string): string {
-  const matching = providers.filter((entry) => entry.harness === harness)
-  if (matching.length === 0) return ''
   const remembered = readProviderPreference(harness)
-  if (matching.some((entry) => entry.id === remembered)) return remembered
-  return matching[0]?.id ?? ''
+  if (remembered === '') return ''
+  return providers.some((entry) => entry.id === remembered && entry.harness === harness)
+    ? remembered
+    : ''
 }
 
 /** Every ready-or-not worktree the account can see, flattened across hosts. */
@@ -196,7 +196,6 @@ export function MobileNewSession({
   }, [harness, open, providerId, providers])
 
   const matchingProviders = providers.filter((entry) => entry.harness === harness)
-  const activeHarness = (harnesses ?? []).find((entry) => entry.id === harness)
   const canStartWithoutPrompts =
     isAdmin &&
     harness !== 'claude' &&
@@ -206,7 +205,6 @@ export function MobileNewSession({
     selected !== null &&
     selected.worktree.state === 'ready' &&
     harness.length > 0 &&
-    providerId.length > 0 &&
     harnesses !== null &&
     !loadingOptions &&
     !saving
@@ -438,8 +436,11 @@ export function MobileNewSession({
 
           {harnessError !== null ? <Alert type="error" showIcon message={harnessError} /> : null}
 
-          {matchingProviders.length > 1 ? (
-            <Field label={t('Provider')}>
+          {harness !== '' ? (
+            <Field
+              label={t('Provider')}
+              hint={t('Machine configuration uses this host’s own CLI login and settings.')}
+            >
               <Select
                 value={providerId}
                 onChange={(event) => {
@@ -448,26 +449,12 @@ export function MobileNewSession({
                 }}
                 disabled={saving}
               >
+                <option value="">{t('Machine configuration')}</option>
                 {matchingProviders.map((entry) => (
                   <option key={entry.id} value={entry.id}>{entry.name} · {entry.model}</option>
                 ))}
               </Select>
             </Field>
-          ) : null}
-
-          {!loadingOptions && harnesses !== null && harness.length > 0 && matchingProviders.length === 0 ? (
-            <Alert
-              type="warning"
-              showIcon
-              message={t('No model provider is configured for {name}.', {
-                name: activeHarness?.label ?? harness,
-              })}
-              description={
-                isAdmin
-                  ? t('Add one in Settings → Providers, then start the session.')
-                  : t('Ask an administrator to add one in Settings → Providers.')
-              }
-            />
           ) : null}
 
           <Field label={t('Title')} hint={t('Optional.')}>

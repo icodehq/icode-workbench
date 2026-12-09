@@ -141,6 +141,98 @@ func TestSessionApprovalModeRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAcknowledgeTerminalSkipsLiveSessions(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	_, primary := seedRepoAndPrimary(t, store)
+	ended := testSession("ses_ended", primary.ID, SessionStateExited)
+	live := testSession("ses_live", primary.ID, SessionStateLive)
+	for _, session := range []Session{ended, live} {
+		if err := store.Sessions().Insert(ctx, session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Sessions().AcknowledgeTerminal(ctx, testClock); err != nil {
+		t.Fatal(err)
+	}
+	gotEnded, err := store.Sessions().Get(ctx, ended.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotEnded.AttentionAckedAt == nil {
+		t.Fatal("ended session was not acknowledged")
+	}
+	gotLive, err := store.Sessions().Get(ctx, live.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotLive.AttentionAckedAt != nil {
+		t.Fatal("live session was acknowledged")
+	}
+}
+
+func TestMigrateV3MakesProviderOptional(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{schemaV1, schemaV2, schemaV3} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := testClock.UnixMilli()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(query, args...); err != nil {
+			t.Fatalf("exec: %v", err)
+		}
+	}
+	exec(`INSERT INTO repositories (id, path, path_key, name, default_branch, created_at, updated_at)
+VALUES ('repo_test','/repos/repo_test','/repos/repo_test','repo_test','main',?,?)`, now, now)
+	exec(`INSERT INTO worktrees (id, repo_id, kind, path, path_key, branch, base_ref, base_oid, state, created_at, updated_at)
+VALUES ('wt_primary','repo_test','primary','/repos/repo_test','/repos/repo_test','main','main','0123456789abcdef0123456789abcdef01234567','ready',?,?)`, now, now)
+	exec(`INSERT INTO sessions (id, worktree_id, title, harness, provider_id, state, created_at, updated_at)
+VALUES ('ses_legacy','wt_primary','Legacy','claude','','exited',?,?)`, now, now)
+	exec(`PRAGMA user_version = 3`)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	legacy, err := store.Sessions().Get(context.Background(), "ses_legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.ProviderID != "" {
+		t.Fatalf("migrated provider = %q, want machine configuration", legacy.ProviderID)
+	}
+	var raw sql.NullString
+	if err := store.db.QueryRow(`SELECT provider_id FROM sessions WHERE id = 'ses_legacy'`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw.Valid {
+		t.Fatalf("stored provider_id = %q, want NULL", raw.String)
+	}
+	var acked sql.NullInt64
+	if err := store.db.QueryRow(`SELECT attention_acked_at FROM sessions WHERE id = 'ses_legacy'`).Scan(&acked); err != nil {
+		t.Fatal(err)
+	}
+	if acked.Valid {
+		t.Fatalf("attention_acked_at = %d, want NULL", acked.Int64)
+	}
+	if _, err := store.db.Exec(`INSERT INTO sessions (id, worktree_id, title, harness, provider_id, state, created_at, updated_at)
+VALUES ('ses_bad','wt_primary','Bad','claude','','exited',?,?)`, now, now); err == nil {
+		t.Fatal("empty provider_id was accepted")
+	}
+}
+
 func TestMigrateV1AddsApprovalMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "host.db")
 	db, err := sql.Open("sqlite", path)

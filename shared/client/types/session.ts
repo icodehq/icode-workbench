@@ -37,6 +37,7 @@ export interface Session {
   worktreeId: string
   title: string
   harness: string
+  /** Empty starts the harness on the machine's own CLI configuration. */
   providerId: string
   /** Absent or "default" means the harness's own prompts; "unattended" is explicit. */
   approvalMode?: 'default' | 'unattended'
@@ -46,6 +47,10 @@ export interface Session {
   exitRequested: boolean
   error: SessionError | null
   resumeAvailable: boolean
+  /** The last terminal transition, used for attention ages. */
+  exitedAt?: string | null
+  /** A person already acknowledged this session's failed / unexpected exit. */
+  attentionAcked?: boolean
   createdAt: string
   updatedAt: string
   activity?: ActivitySummary

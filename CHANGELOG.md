@@ -222,6 +222,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the prefix when connecting. A systemd unit and reverse-proxy example
   ship with the bundle. Build with `make -C server package-web`.
 
+### Changed
+
+- Session creation no longer requires a model provider. A session without a
+  provider runs on the host machine's own CLI configuration — its login,
+  settings and environment — as the pre-rewrite app did. A provider is an
+  explicit per-session override: New Session defaults to **Machine
+  configuration** and remembers a provider only when one is explicitly chosen,
+  and the session inspector shows which source is in use. Provider-backed
+  sessions whose provider was removed now fail with a clear "provider is no
+  longer available" message instead of a generic host error.
+- Migrated sessions store an absent provider as NULL instead of an empty
+  string, so sessions imported from the old app resume and restart again on
+  their machine configuration.
+- The attention queue only lists work that needs a person now. Signal exits
+  (128+N, such as the SIGHUP a shutdown or update produces) no longer raise
+  attention, and failed or unexpected exits carry a real exit time instead of
+  a synthetic "now". Terminal items can be dismissed with ×, opening one
+  acknowledges it, and the host acknowledges everything that already ended
+  before it started, so migrated history does not flood the queue on upgrade.
+  Reading a waiting or unread live session still clears it as before.
+- Session rows show a real status: a non-signal abnormal exit (1–127) reads
+  **Stopped (exit N)** with a warning tone, while signal exits (128+N) and
+  requested stops read a plain **Stopped**. The harness name is not repeated in
+  the status text, and the shell agent label is capitalized as **Shell**.
+- Session rows identify their agent with the harness's own mark — Claude and
+  Codex use their brand icons, OpenCode, Pi and Shell use compact glyphs, and
+  unknown harnesses keep the letter tile. Marks are used only to identify the
+  supported tools (see NOTICE).
+
 ## [0.46.0] - 2026-11-30
 
 ### Changed
