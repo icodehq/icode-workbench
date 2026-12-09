@@ -28,6 +28,11 @@ const THEME = process.env.ICODE_THEME;
 const SMOKE = process.env.ICODE_SMOKE === '1';
 const UPDATE_E2E = process.env.ICODE_UPDATE_E2E === '1';
 const UPDATE_E2E_RESULT = process.env.ICODE_UPDATE_E2E_RESULT || '';
+const UPDATE_E2E_TARGET = process.env.ICODE_UPDATE_E2E_TARGET || '';
+const UPDATE_E2E_DELAY_MS = Number(process.env.ICODE_UPDATE_E2E_DELAY_MS || 0);
+// The packaged-update E2E serves latest.yml and the installer from a local
+// feed. Only the HTTP(S) form is accepted, same as the public override.
+const UPDATE_FEED_OVERRIDE = process.env.ICODE_UPDATE_FEED_BASE_URL || '';
 const SCREENSHOT = process.env.ICODE_SCREENSHOT || path.join(os.tmpdir(), 'icode-shell.png');
 
 const RUNTIME_DIR = app.isPackaged
@@ -543,12 +548,27 @@ function registerAppProtocol() {
 }
 
 function updateFeedURL() {
-  const raw = process.env.ICODE_UPDATE_URL || '';
+  const raw = process.env.ICODE_UPDATE_URL || UPDATE_FEED_OVERRIDE;
   if (!/^https?:\/\//i.test(raw)) return '';
   return raw.replace(/\/+$/, '');
 }
 
+function writeUpdateE2EResult(value) {
+  if (!UPDATE_E2E || !UPDATE_E2E_RESULT) return;
+  try {
+    fs.writeFileSync(UPDATE_E2E_RESULT, value, 'utf8');
+  } catch (error) {
+    log('update e2e result write failed', error.message);
+  }
+}
+
 function setupUpdates() {
+  // The relaunched build reports success through the startup hook and quits;
+  // it must not start another update cycle.
+  if (UPDATE_E2E && UPDATE_E2E_TARGET && app.getVersion() === UPDATE_E2E_TARGET) {
+    return;
+  }
+  const e2e = UPDATE_E2E && UPDATE_E2E_TARGET !== '';
   const feed = updateFeedURL();
   // electron-builder writes app-update.yml into resources when built with
   // ICODE_UPDATE_FEED; electron-updater reads it by default.
@@ -579,10 +599,29 @@ function setupUpdates() {
     error: (...args) => log('[updates]', ...args),
     debug: (...args) => log('[updates]', ...args),
   };
-  autoUpdater.on('error', (error) => log('update error', error.message));
-  autoUpdater.on('update-not-available', (info) => log('update not available', info.version));
+  const e2eFail = (error) => {
+    log('update e2e failed', error);
+    writeUpdateE2EResult(`error:${error}`);
+    app.exit(2);
+  };
+  autoUpdater.on('error', (error) => {
+    log('update error', error.message);
+    if (e2e) e2eFail(error.message);
+  });
+  autoUpdater.on('update-not-available', (info) => {
+    log('update not available', info.version);
+    if (e2e) e2eFail(`not-available:${info.version}`);
+  });
   autoUpdater.on('update-available', (info) => {
     log('update available', info.version);
+    if (e2e) {
+      if (info.version !== UPDATE_E2E_TARGET) {
+        e2eFail(`available:${info.version}`);
+        return;
+      }
+      autoUpdater.downloadUpdate().catch((error) => e2eFail(`download:${error.message}`));
+      return;
+    }
     if (promptedUpdateVersion === info.version) return;
     promptedUpdateVersion = info.version;
     void promptDownload(info);
@@ -592,12 +631,22 @@ function setupUpdates() {
   });
   autoUpdater.on('update-downloaded', (info) => {
     log('update downloaded', info.version);
+    if (e2e) {
+      autoUpdater.quitAndInstall(false, true);
+      return;
+    }
     void promptInstall(info);
   });
+  const delay = UPDATE_E2E && UPDATE_E2E_TARGET && Number.isFinite(UPDATE_E2E_DELAY_MS) && UPDATE_E2E_DELAY_MS > 0
+    ? UPDATE_E2E_DELAY_MS
+    : 8000;
   setTimeout(() => {
     if (!autoUpdater) return;
-    autoUpdater.checkForUpdates().catch((error) => log('update check failed', error.message));
-  }, 8000);
+    autoUpdater.checkForUpdates().catch((error) => {
+      log('update check failed', error.message);
+      if (e2e) e2eFail(`check:${error.message}`);
+    });
+  }, delay);
 }
 
 async function promptDownload(info) {
@@ -938,12 +987,9 @@ if (!hasLock) {
       startHost();
     }
     createWindow();
-    if (!runtimeError && UPDATE_E2E && UPDATE_E2E_RESULT) {
-      try {
-        fs.writeFileSync(UPDATE_E2E_RESULT, app.getVersion(), 'utf8');
-      } catch (error) {
-        log('update e2e result write failed', error.message);
-      }
+    if (UPDATE_E2E && UPDATE_E2E_TARGET && app.getVersion() === UPDATE_E2E_TARGET) {
+      writeUpdateE2EResult(app.getVersion());
+      setTimeout(() => app.quit(), 1000);
     }
     if (runtimeError) {
       showError('The local runtime failed to start', { message: runtimeError.message });

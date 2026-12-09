@@ -276,7 +276,10 @@ jobs:
         run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Install desktop packaging dependencies
         working-directory: desktop
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        # --ignore-workspace skips pnpm-workspace.yaml's allowBuilds policy;
+        # pnpm 11's strict-dep-builds then fails on electron-winstaller's
+        # optional postinstall (we never build Squirrel targets).
+        run: pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false
       - name: Package AppImage, deb, and rpm
         run: node desktop/scripts/package.cjs --platform linux --arch x64 --installer
       - name: Verify packaged update metadata
@@ -328,7 +331,10 @@ jobs:
         run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Install desktop packaging dependencies
         working-directory: desktop
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        # --ignore-workspace skips pnpm-workspace.yaml's allowBuilds policy;
+        # pnpm 11's strict-dep-builds then fails on electron-winstaller's
+        # optional postinstall (we never build Squirrel targets).
+        run: pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false
       - name: Package NSIS
         shell: pwsh
         env:
@@ -457,7 +463,10 @@ jobs:
         run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Install desktop packaging dependencies
         working-directory: desktop
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        # --ignore-workspace skips pnpm-workspace.yaml's allowBuilds policy;
+        # pnpm 11's strict-dep-builds then fails on electron-winstaller's
+        # optional postinstall (we never build Squirrel targets).
+        run: pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false
       - name: Package dmg and zip
         env:
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
