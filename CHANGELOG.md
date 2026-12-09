@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows updates install silently and relaunch iCode instead of opening the
+  NSIS installer wizard. The install call now matches the pre-rewrite updater:
+  silent mode plus force-run.
+
 ## [0.48.1] - 2026-12-09
 
 ### Fixed

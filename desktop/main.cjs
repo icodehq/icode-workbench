@@ -626,7 +626,9 @@ function downloadUpdate() {
 
 function installUpdate() {
   if (!autoUpdater) return false;
-  autoUpdater.quitAndInstall(false, true);
+  // Silent install + relaunch: the assisted NSIS installer would otherwise
+  // show its wizard and wait for a person.
+  autoUpdater.quitAndInstall(true, true);
   return true;
 }
 
@@ -733,7 +735,7 @@ function setupUpdates() {
   autoUpdater.on('update-downloaded', (info) => {
     log('update downloaded', info.version);
     if (e2e) {
-      autoUpdater.quitAndInstall(false, true);
+      autoUpdater.quitAndInstall(true, true);
       return;
     }
     setUpdateState({
