@@ -67,7 +67,7 @@ export function TitleBar({
       style={isMac ? { paddingLeft: 80 } : undefined}
       onDoubleClick={shell && !isMac ? () => shell.window.toggleMaximize() : undefined}
     >
-      <span className="wordmark shrink-0 text-[19px] font-semibold tracking-[-0.04em]">iCode</span>
+      <span className="wordmark shrink-0 text-[19px] font-semibold tracking-[-0.04em]">iCode Workbench</span>
       {brandAction ? <span className="no-drag flex items-center">{brandAction}</span> : null}
       {action ? <span className="no-drag ml-auto flex items-center">{action}</span> : <span className="ml-auto" />}
       {panelActions ? (

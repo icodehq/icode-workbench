@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The desktop title bar shows the full **iCode Workbench** wordmark instead of
+  the short iCode mark.
+
 ## [0.48.6] - 2026-12-09
 
 ### Fixed
