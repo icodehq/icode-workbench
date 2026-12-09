@@ -27,14 +27,15 @@ type Identity struct {
 	EnrolledAt time.Time `json:"enrolledAt"`
 }
 
-// DefaultDataDir returns the platform user configuration directory for the
-// host agent.
+// DefaultDataDir returns the legacy iCode profile directory for the host
+// agent. It matches the old Electron app's userData root so an in-place
+// upgrade reuses the existing profile instead of creating a new one.
 func DefaultDataDir() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "icode", "icodelet"), nil
+	return filepath.Join(dir, "iCode"), nil
 }
 
 func identityPath(dataDir string) string {

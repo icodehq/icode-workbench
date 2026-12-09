@@ -2,11 +2,13 @@ package host
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,13 +29,16 @@ import (
 
 // Options configures the host agent.
 type Options struct {
-	DataDir  string
-	Version  string
-	Identity Identity
-	Backend  Backend
-	Logger   *slog.Logger
-	CAFile   string
-	Insecure bool
+	DataDir string
+	// WorktreeRoot overrides the managed worktree directory. Empty uses
+	// <DataDir>/worktrees, which is the legacy local-app layout.
+	WorktreeRoot string
+	Version      string
+	Identity     Identity
+	Backend      Backend
+	Logger       *slog.Logger
+	CAFile       string
+	Insecure     bool
 	// WorkspaceTrust overrides the default folder-trust seeder. Tests pass a
 	// temp-home seeder (or another no-op) so they never touch the real home.
 	WorkspaceTrust session.TrustPreparer
@@ -149,7 +154,7 @@ func New(opts Options) (*Agent, error) {
 		return nil, err
 	}
 	workspaceService, err := workspace.New(workspace.Options{
-		DataDir: opts.DataDir, Store: store,
+		DataDir: opts.DataDir, WorktreeRoot: opts.WorktreeRoot, Store: store,
 		Warnf: func(format string, args ...any) {
 			opts.Logger.Warn("workspace warning", "message", fmt.Sprintf(format, args...))
 		},
@@ -195,26 +200,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("host: nil context")
 	}
+	if err := a.startServices(ctx); err != nil {
+		return err
+	}
 	if a.service != nil {
-		if a.workspace != nil {
-			warnings, err := a.workspace.Reconcile(ctx)
-			if err != nil {
-				return err
-			}
-			for _, warning := range warnings {
-				a.logger.Warn("workspace reconcile", "message", warning)
-			}
-			a.workspace.RepairRepoAuth(ctx)
-			resumed, err := a.workspace.ResumePreparations(ctx)
-			if err != nil {
-				a.logger.Warn("workspace preparation resume", "error", err)
-			} else if len(resumed) > 0 {
-				a.logger.Info("workspace preparation resumed", "repositories", len(resumed))
-			}
-		}
-		if err := a.service.Start(ctx); err != nil {
-			return err
-		}
 		defer a.service.Close()
 	}
 	backoff := time.Second
@@ -250,6 +239,95 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 }
 
+// ServeListener accepts local bridge WebSocket connections instead of dialing
+// the API. The local bridge owns the API connection and forwards messages.
+func (a *Agent) ServeListener(ctx context.Context, ln net.Listener, secret string) error {
+	if ctx == nil {
+		return fmt.Errorf("host: nil context")
+	}
+	if ln == nil {
+		return fmt.Errorf("host: nil listener")
+	}
+	if secret == "" {
+		return fmt.Errorf("host: bridge secret is required")
+	}
+	if err := a.startServices(ctx); err != nil {
+		return err
+	}
+	if a.service != nil {
+		defer a.service.Close()
+	}
+	served := make(chan struct{}, 1)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provided := r.Header.Get("X-ICode-Bridge-Secret")
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(secret)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		conn, err := protocol.Accept(w, r, a.connOptions())
+		if err != nil {
+			a.logger.Warn("bridge connection rejected", "error", err)
+			return
+		}
+		_, _ = a.serveConn(r.Context(), conn)
+		select {
+		case served <- struct{}{}:
+		default:
+		}
+	})
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- server.Serve(ln)
+	}()
+	select {
+	case <-ctx.Done():
+		_ = server.Close()
+		<-errCh
+		return ctx.Err()
+	case <-served:
+		_ = server.Close()
+		<-errCh
+		return nil
+	case err := <-errCh:
+		return err
+	}
+}
+
+func (a *Agent) startServices(ctx context.Context) error {
+	if a.service == nil {
+		return nil
+	}
+	if a.workspace != nil {
+		warnings, err := a.workspace.Reconcile(ctx)
+		if err != nil {
+			return err
+		}
+		for _, warning := range warnings {
+			a.logger.Warn("workspace reconcile", "message", warning)
+		}
+		a.workspace.RepairRepoAuth(ctx)
+		resumed, err := a.workspace.ResumePreparations(ctx)
+		if err != nil {
+			a.logger.Warn("workspace preparation resume", "error", err)
+		} else if len(resumed) > 0 {
+			a.logger.Info("workspace preparation resumed", "repositories", len(resumed))
+		}
+	}
+	return a.service.Start(ctx)
+}
+
+func (a *Agent) connOptions() protocol.Options {
+	return protocol.Options{
+		Handler:       a.handleRequest,
+		Notifications: a.handleNotification,
+		BusyCode:      protocol.ErrHostBusy,
+		ClosedCode:    protocol.ErrAPIOffline,
+		Logger:        a.logger,
+		OnReady:       a.setConn,
+	}
+}
+
 func (a *Agent) runOnce(ctx context.Context) (bool, error) {
 	client, err := newHTTPClient(a.opts.CAFile)
 	if err != nil {
@@ -260,25 +338,22 @@ func (a *Agent) runOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	header := http.Header{"Authorization": []string{"Bearer " + a.identity.HostToken}}
+	opts := a.connOptions()
+	opts.HTTPClient = client
 	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	conn, err := protocol.Dial(dialCtx, url, header, protocol.Options{
-		Handler:       a.handleRequest,
-		Notifications: a.handleNotification,
-		BusyCode:      protocol.ErrHostBusy,
-		ClosedCode:    protocol.ErrAPIOffline,
-		Logger:        a.logger,
-		HTTPClient:    client,
-		OnReady:       a.setConn,
-	})
+	conn, err := protocol.Dial(dialCtx, url, header, opts)
 	cancel()
 	if err != nil {
 		return false, err
 	}
+	return a.serveConn(ctx, conn)
+}
+
+func (a *Agent) serveConn(ctx context.Context, conn *protocol.Conn) (bool, error) {
 	defer func() {
 		a.dropConn(conn)
 		conn.CloseNow()
 	}()
-
 	hello := protocol.HostHello{
 		ProtocolVersion: protocol.Version,
 		HostID:          a.identity.HostID,
@@ -289,7 +364,7 @@ func (a *Agent) runOnce(ctx context.Context) (bool, error) {
 	}
 	helloCtx, helloCancel := context.WithTimeout(ctx, 5*time.Second)
 	var helloResult protocol.HostHelloResult
-	err = conn.Call(helloCtx, protocol.MethodHostHello, hello, &helloResult)
+	err := conn.Call(helloCtx, protocol.MethodHostHello, hello, &helloResult)
 	helloCancel()
 	if err != nil {
 		return false, err

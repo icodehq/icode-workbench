@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/api"
+	"github.com/icodehq/icode-workbench/server/internal/localcert"
 	"github.com/icodehq/icode-workbench/server/internal/webui"
 )
 
@@ -29,6 +30,8 @@ func main() {
 	switch os.Args[1] {
 	case "run":
 		runAPI(os.Args[2:])
+	case "local-cert":
+		runLocalCert(os.Args[2:])
 	case "enrollment-token":
 		runEnrollmentToken(os.Args[2:])
 	case "version", "--version", "-v":
@@ -47,6 +50,7 @@ func usage() {
 
 commands:
   run               start the control plane
+  local-cert        create or reuse the loopback TLS CA and server certificate
   enrollment-token  mint a one-time host enrollment token (API must be stopped)
   version           print the build version
 `)
@@ -69,7 +73,7 @@ func runAPI(args []string) {
 		if err != nil {
 			fatal(err)
 		}
-		*dataDir = filepath.Join(dir, "icode", "icode-api")
+		*dataDir = filepath.Join(dir, "iCode")
 	}
 	if (*tlsCert == "") != (*tlsKey == "") {
 		fatal(fmt.Errorf("--tls-cert and --tls-key must be provided together"))
@@ -126,6 +130,19 @@ func runAPI(args []string) {
 	}
 }
 
+func runLocalCert(args []string) {
+	flags := flag.NewFlagSet("local-cert", flag.ExitOnError)
+	dir := flags.String("dir", "", "certificate directory")
+	_ = flags.Parse(args)
+	if *dir == "" {
+		fatal(fmt.Errorf("--dir is required"))
+	}
+	if _, err := localcert.Ensure(*dir); err != nil {
+		fatal(err)
+	}
+	fmt.Println("local certificates ready")
+}
+
 func runEnrollmentToken(args []string) {
 	flags := flag.NewFlagSet("enrollment-token", flag.ExitOnError)
 	dataDir := flags.String("data-dir", "", "API data directory")
@@ -137,7 +154,7 @@ func runEnrollmentToken(args []string) {
 		if err != nil {
 			fatal(err)
 		}
-		*dataDir = filepath.Join(dir, "icode", "icode-api")
+		*dataDir = filepath.Join(dir, "iCode")
 	}
 	app, err := api.New(api.Options{DataDir: *dataDir})
 	if err != nil {

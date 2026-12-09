@@ -37,6 +37,8 @@ export interface TreeProps {
   /** The key whose menu is currently open, for the trigger's aria-expanded. */
   activeMenuKey?: Key | null
   switcherIcon?: (props: { expanded: boolean; isLeaf: boolean; loading: boolean }) => ReactNode
+  /** Toggle a branch by clicking its row body, not only the switcher. */
+  toggleOnRowClick?: boolean
   blockNode?: boolean
   showIcon?: boolean
   multiple?: boolean
@@ -103,6 +105,7 @@ export function Tree({
   onNodeMenu,
   activeMenuKey = null,
   switcherIcon,
+  toggleOnRowClick = false,
   blockNode = false,
   showIcon = false,
   multiple = false,
@@ -332,6 +335,7 @@ export function Tree({
                 return
               }
               selectNode(node)
+              if (toggleOnRowClick && !isLeaf) toggleExpand(node, isLeaf)
             }}
             onFocus={() => setFocusedKey(node.key)}
             onKeyDown={(event) => handleKeyDown(event, flat, index)}
@@ -373,7 +377,7 @@ export function Tree({
                 {node.icon}
               </span>
             ) : null}
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1">
               {titleRender ? titleRender(node) : node.title}
             </span>
             {node.menu && onNodeMenu ? (

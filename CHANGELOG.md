@@ -7,8 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-09
+
 ### Added
 
+- The desktop rewrite updates the existing iCode profile in place instead of
+  creating a sibling `iCode Next`/`workbench` data root. It keeps the legacy
+  app identity (`iCode`, `dev.icode.app`, executable `icode`), stores the new
+  API/host databases in the same profile, and imports matching repositories,
+  primary and managed worktrees, and sessions from the old `icode.sqlite`
+  through a read-only snapshot. The WSL bridge reuses the legacy
+  `<home>/.icode/host/<scope>` and `<home>/.icode/worktrees/<scope>` paths, so
+  existing WSL worktrees stay where they are. The locale is carried over from
+  `preferences.json`; proxy/update preferences and provider credentials still
+  need their own import. Bots, assistant conversations and tasks are retired
+  and are not migrated.
+- CI now builds the rewrite's native installers instead of the legacy app:
+  Windows NSIS, Linux AppImage/deb/rpm, and macOS dmg/zip for x64 and arm64.
+  Each package job verifies its `latest*.yml` and installer hashes, and the
+  release workflow merges the per-architecture macOS metadata and publishes the
+  installers, blockmaps and update channel files. The desktop package uses the
+  legacy app identity and version `0.47.0`, so the installed 0.46 app updates
+  through the same GitHub feed; an opt-in Windows E2E installs the published
+  0.46 build and verifies the updater relaunches the rewrite.
 - A phone shell for the Web workbench. It is selected once at boot by width
   and pointer type (`?ui=mobile` / `?ui=desktop` force either), so keyboard and
   rotation changes cannot swap the layout mid-task. The phone gets a

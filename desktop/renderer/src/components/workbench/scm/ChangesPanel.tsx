@@ -1,0 +1,981 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { ApiError } from '@shared/client/api/client'
+import { listBranches, type BranchInfo } from '@shared/client/api/branches'
+import { gitCommitDetail, gitLog, gitStatus } from '@shared/client/api/git'
+import {
+  abortGitOperation,
+  amendCommit,
+  commitChanges,
+  continueGitOperation,
+  discardPaths,
+  fetchRemote,
+  gitOperationState,
+  listRemotes,
+  mergeRef,
+  publishBranch,
+  pullBranch,
+  pushBranch,
+  pushTo,
+  resolveConflict,
+  stagePaths,
+  unstagePaths,
+} from '@shared/client/api/scm'
+import type { GitStatus, GitStatusEntry } from '@shared/client/types/git'
+import type {
+  GitBatchResult,
+  GitOperationKind,
+  GitPathTarget,
+  GitRemote,
+} from '@shared/client/types/scm'
+import { Alert, Button, Checkbox, Dialog, Menu, Select } from '../../ui'
+import { MoreIcon } from '../icons'
+import type { OpenDiffInput, WorktreeTabIdentity } from '../workspace-tabs'
+import { shortRevision } from '../files/git-revisions'
+import { translate as tr, useT } from '../../../i18n'
+
+interface ChangesPanelProps {
+  identity: WorktreeTabIdentity
+  /** Known branch name, shown while the first status read is in flight. */
+  branch?: string
+  /** Bumped by file-watch events and by the workspace after SCM mutations. */
+  refreshKey?: number
+  onOpenDiff: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
+  onOpenFile: (identity: WorktreeTabIdentity, path: string) => void
+  onOpenHistory: () => void
+  onGitChanged?: () => void
+}
+
+type DiscardRequest = {
+  targets: GitPathTarget[]
+  label: string
+  detail: string
+}
+
+const DRAFT_PREFIX = 'icode.web.scm.message.'
+const STATUS_LABEL: Record<string, string> = {
+  added: 'A',
+  modified: 'M',
+  deleted: 'D',
+  renamed: 'R',
+  copied: 'C',
+  unmerged: 'U',
+  untracked: 'U',
+}
+const STATUS_TONE: Record<string, string> = {
+  added: 'text-success',
+  modified: 'text-warning',
+  deleted: 'text-danger',
+  renamed: 'text-accent',
+  copied: 'text-accent',
+  unmerged: 'text-danger',
+  untracked: 'text-muted',
+}
+
+function draftKey(identity: WorktreeTabIdentity): string {
+  return `${DRAFT_PREFIX}${identity.hostId}:${identity.worktreeId}`
+}
+
+function readDraft(identity: WorktreeTabIdentity): string {
+  try {
+    return window.localStorage.getItem(draftKey(identity)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function errorText(cause: unknown, fallback: string): string {
+  return cause instanceof ApiError ? cause.message : fallback
+}
+
+function targetFor(entry: GitStatusEntry, conflicted = false): GitPathTarget {
+  return {
+    path: entry.path,
+    ...(entry.oldPath !== undefined ? { oldPath: entry.oldPath } : {}),
+    area: entry.area,
+    status: entry.status,
+    ...(conflicted ? { conflicted: true } : {}),
+  }
+}
+
+function statusLetter(entry: GitStatusEntry): string {
+  if (entry.area === 'conflicted') return 'U'
+  if (entry.area === 'untracked') return 'U'
+  return STATUS_LABEL[entry.status] ?? (entry.code.trim().charAt(0) || 'M')
+}
+
+function statusTone(entry: GitStatusEntry): string {
+  if (entry.area === 'conflicted') return 'text-danger'
+  if (entry.area === 'untracked') return 'text-muted'
+  return STATUS_TONE[entry.status] ?? 'text-warning'
+}
+
+function operationLabel(operation: GitOperationKind): string {
+  switch (operation) {
+    case 'merge':
+      return tr('Merge')
+    case 'rebase':
+      return tr('Rebase')
+    case 'cherry-pick':
+      return tr('Cherry-pick')
+    case 'revert':
+      return tr('Revert')
+    case 'bisect':
+      return tr('Bisect')
+    default:
+      return tr('Git operation')
+  }
+}
+
+/**
+ * Source Control: working-tree groups, staging, commit/amend, operation state,
+ * and the network/merge actions that surround a commit. The center diff tabs
+ * own hunk-level staging; this panel owns path-level actions and sync.
+ */
+export function ChangesPanel({
+  identity,
+  branch = '',
+  refreshKey = 0,
+  onOpenDiff,
+  onOpenFile,
+  onOpenHistory,
+  onGitChanged,
+}: ChangesPanelProps) {
+  const t = useT()
+  const [status, setStatus] = useState<GitStatus | null>(null)
+  const [operation, setOperation] = useState<GitOperationKind>('')
+  const [remotes, setRemotes] = useState<GitRemote[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [message, setMessage] = useState(() => readDraft(identity))
+  const [amend, setAmend] = useState(false)
+  const [commitAll, setCommitAll] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number; element: HTMLElement } | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; element: HTMLElement; entry: GitStatusEntry } | null>(null)
+  const [discardRequest, setDiscardRequest] = useState<DiscardRequest | null>(null)
+  const [abortOpen, setAbortOpen] = useState(false)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [branches, setBranches] = useState<BranchInfo[]>([])
+  const [mergeBranch, setMergeBranch] = useState('')
+  const [mergeLoading, setMergeLoading] = useState(false)
+  const [pushToOpen, setPushToOpen] = useState(false)
+  const [pushRemote, setPushRemote] = useState('')
+  const [pushRemoteBranch, setPushRemoteBranch] = useState('')
+  const sequence = useRef(0)
+
+  const load = useCallback(async (quiet = false): Promise<void> => {
+    const request = ++sequence.current
+    if (!quiet) setLoading(true)
+    try {
+      const [nextStatus, nextOperation] = await Promise.all([
+        gitStatus(identity.hostId, identity.worktreeId, true),
+        gitOperationState(identity.hostId, identity.worktreeId),
+      ])
+      if (request !== sequence.current) return
+      setStatus(nextStatus)
+      setOperation(nextOperation)
+      setError(null)
+    } catch (cause) {
+      if (request !== sequence.current) return
+      setError(errorText(cause, t('Unable to read Git status.')))
+    } finally {
+      if (request === sequence.current) setLoading(false)
+    }
+  }, [identity.hostId, identity.worktreeId])
+
+  useEffect(() => {
+    void load()
+  }, [load, refreshKey])
+
+  useEffect(() => {
+    let cancelled = false
+    void listRemotes(identity.hostId, identity.worktreeId)
+      .then((result) => {
+        if (cancelled) return
+        setRemotes(result)
+        const preferred = result.find((remote) => remote.name === 'origin') ?? result[0]
+        setPushRemote((current) => current !== '' ? current : preferred?.name ?? '')
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [identity.hostId, identity.worktreeId])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(draftKey(identity), message)
+    } catch {
+      // Per-browser draft only.
+    }
+  }, [identity, message])
+
+  const staged = status?.staged ?? []
+  const unstaged = status?.unstaged ?? []
+  const untracked = status?.untracked ?? []
+  const conflicted = status?.conflicted ?? []
+  const changeTargets = useMemo(
+    () => [...unstaged.map((entry) => targetFor(entry)), ...untracked.map((entry) => targetFor(entry))],
+    [unstaged, untracked],
+  )
+  const stagedTargets = useMemo(() => staged.map((entry) => targetFor(entry)), [staged])
+  const totalChanges = unstaged.length + untracked.length + staged.length + conflicted.length
+  const canCommit =
+    status !== null &&
+    message.trim() !== '' &&
+    conflicted.length === 0 &&
+    (staged.length > 0 || amend || (commitAll && changeTargets.length > 0))
+
+  function announceBatch(result: GitBatchResult, action: string): void {
+    const failed = result.outcomes.filter((outcome) => outcome.outcome === 'failed')
+    if (failed.length > 0) {
+      setError(failed.map((outcome) => `${outcome.path}: ${outcome.reason ?? 'failed'}`).join(' · '))
+      setNotice(null)
+      return
+    }
+    if (result.applied > 0) setNotice(`${action} ${String(result.applied)}.`)
+    setError(null)
+  }
+
+  async function runBatch(action: string, work: () => Promise<GitBatchResult>): Promise<void> {
+    if (busy !== null) return
+    setBusy(action)
+    setError(null)
+    setNotice(null)
+    try {
+      announceBatch(await work(), action)
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, t('The Git operation failed.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  function stage(entries: GitPathTarget[]): void {
+    if (entries.length === 0) return
+    void runBatch(t('Stage'), () => stagePaths(identity.hostId, identity.worktreeId, entries))
+  }
+
+  function unstage(entries: GitPathTarget[]): void {
+    if (entries.length === 0) return
+    void runBatch(t('Unstage'), () => unstagePaths(identity.hostId, identity.worktreeId, entries))
+  }
+
+  async function resolve(entry: GitStatusEntry): Promise<void> {
+    if (busy !== null) return
+    setBusy(`resolve:${entry.path}`)
+    setError(null)
+    setNotice(null)
+    try {
+      await resolveConflict(identity.hostId, identity.worktreeId, entry.path)
+      setNotice(t('Resolved {path}.', { path: entry.path }))
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to mark the conflict resolved.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function confirmDiscard(): Promise<void> {
+    const request = discardRequest
+    if (request === null || status === null) return
+    setDiscardRequest(null)
+    await runBatch(t('Discard'), () =>
+      discardPaths(identity.hostId, identity.worktreeId, request.targets, status.revision))
+  }
+
+  function requestDiscard(targets: GitPathTarget[], label: string, detail: string): void {
+    if (targets.length === 0) return
+    setDiscardRequest({ targets, label, detail })
+  }
+
+  async function toggleAmend(): Promise<void> {
+    if (amend) {
+      setAmend(false)
+      setMessage('')
+      return
+    }
+    if (busy !== null) return
+    setBusy('amend-load')
+    setError(null)
+    try {
+      const page = await gitLog(identity.hostId, identity.worktreeId, { limit: 1 })
+      const head = page.commits[0]
+      if (head === undefined) throw new Error(t('There is no commit to amend.'))
+      const detail = await gitCommitDetail(identity.hostId, identity.worktreeId, head.oid)
+      setMessage((detail.body ?? detail.subject).trim())
+      setAmend(true)
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to load the last commit.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function commit(): Promise<void> {
+    if (!canCommit || busy !== null) return
+    setBusy('commit')
+    setError(null)
+    setNotice(null)
+    try {
+      if (commitAll && !amend && changeTargets.length > 0) {
+        const stagedResult = await stagePaths(identity.hostId, identity.worktreeId, changeTargets)
+        if (stagedResult.failed > 0) {
+          announceBatch(stagedResult, 'Stage')
+          await load(true)
+          return
+        }
+      }
+      const result = amend
+        ? await amendCommit(identity.hostId, identity.worktreeId, message.trim())
+        : await commitChanges(identity.hostId, identity.worktreeId, message.trim())
+      setNotice(amend ? t('Amended {oid} {subject}', { oid: result.shortOid, subject: result.subject }) : t('Committed {oid} {subject}', { oid: result.shortOid, subject: result.subject }))
+      setMessage('')
+      setAmend(false)
+      setCommitAll(false)
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to commit.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function networkAction(label: string, work: () => Promise<unknown>): Promise<void> {
+    if (busy !== null) return
+    setBusy(label)
+    setError(null)
+    setNotice(null)
+    try {
+      await work()
+      setNotice(`${label} finished.`)
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, `${label} failed.`))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  function fetchDefault(): void {
+    const remote = remotes.find((entry) => entry.name === 'origin') ?? remotes[0]
+    if (remote === undefined) {
+      setError(t('No remote is configured for this repository.'))
+      return
+    }
+    void networkAction(`Fetch ${remote.name}`, () =>
+      fetchRemote(identity.hostId, identity.worktreeId, remote.name))
+  }
+
+  function pull(rebase = false): void {
+    void networkAction(rebase ? 'Pull (rebase)' : 'Pull', () =>
+      pullBranch(identity.hostId, identity.worktreeId, rebase))
+  }
+
+  function push(): void {
+    if (status === null) return
+    if (status.upstream === undefined || status.upstream === '') {
+      void networkAction(t('Publish'), () => publishBranch(identity.hostId, identity.worktreeId))
+      return
+    }
+    void networkAction(t('Push'), () => pushBranch(identity.hostId, identity.worktreeId))
+  }
+
+  async function openMerge(): Promise<void> {
+    setMergeOpen(true)
+    setMergeLoading(true)
+    setError(null)
+    try {
+      const result = await listBranches(identity.hostId, identity.repoId)
+      const candidates = result.filter((branch) => !branch.head && branch.name !== status?.branch)
+      setBranches(candidates)
+      setMergeBranch(candidates[0]?.name ?? '')
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to list branches.')))
+      setMergeOpen(false)
+    } finally {
+      setMergeLoading(false)
+    }
+  }
+
+  async function runMerge(): Promise<void> {
+    if (mergeBranch === '' || busy !== null) return
+    setMergeOpen(false)
+    setBusy('merge')
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await mergeRef(identity.hostId, identity.worktreeId, mergeBranch)
+      if (result.conflict) {
+        setNotice(t('Merge stopped with {count} conflicted file(s).', { count: result.files?.length ?? 0 }))
+      } else {
+        setNotice(t('Merged {branch}.', { branch: mergeBranch }))
+      }
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to merge.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function continueOperation(): Promise<void> {
+    if (busy !== null) return
+    setBusy('continue')
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await continueGitOperation(identity.hostId, identity.worktreeId)
+      if (result.conflict) {
+        setError(`${operationLabel(operation)}: ${t('Resolve conflicts first')}`)
+      } else {
+        setNotice(`${operationLabel(operation)} ${t('Continue')}.`)
+      }
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to continue the operation.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function abortOperation(): Promise<void> {
+    setAbortOpen(false)
+    if (busy !== null) return
+    setBusy('abort')
+    setError(null)
+    setNotice(null)
+    try {
+      await abortGitOperation(identity.hostId, identity.worktreeId)
+      setNotice(t('Operation aborted.'))
+      await load(true)
+      onGitChanged?.()
+    } catch (cause) {
+      setError(errorText(cause, t('Unable to abort the operation.')))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function runPushTo(): Promise<void> {
+    if (pushRemote === '' || pushRemoteBranch.trim() === '' || busy !== null) return
+    setPushToOpen(false)
+    await networkAction('Push', () =>
+      pushTo(identity.hostId, identity.worktreeId, {
+        remote: pushRemote,
+        remoteBranch: pushRemoteBranch.trim(),
+        ...(status?.branch !== undefined && status.branch !== '' ? { localBranch: status.branch } : {}),
+      }))
+  }
+
+  function openWorkingDiff(entry: GitStatusEntry): void {
+    const scope = entry.area === 'conflicted'
+      ? 'conflict'
+      : entry.area === 'staged'
+        ? 'staged'
+        : entry.area === 'untracked'
+          ? 'untracked'
+          : 'unstaged'
+    onOpenDiff(identity, {
+      from: '',
+      to: '',
+      scope,
+      path: entry.path,
+      ...(entry.oldPath !== undefined ? { oldPath: entry.oldPath } : {}),
+    })
+  }
+
+  function openRow(entry: GitStatusEntry): void {
+    if (entry.area === 'conflicted') onOpenFile(identity, entry.path)
+    else openWorkingDiff(entry)
+  }
+
+  function openRowMenu(event: ReactMouseEvent<HTMLElement>, entry: GitStatusEntry): void {
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    setRowMenu({ x: rect.left, y: rect.bottom + 4, element: event.currentTarget, entry })
+  }
+
+  const pushLabel = status?.upstream === undefined || status.upstream === ''
+    ? t('Publish')
+    : t('Push')
+  const menuItems = [
+    { key: 'fetch', label: t('Fetch'), onSelect: fetchDefault, disabled: busy !== null || remotes.length === 0 },
+    { key: 'pull', label: t('Pull'), onSelect: () => pull(), disabled: busy !== null },
+    { key: 'push', label: pushLabel, onSelect: push, disabled: busy !== null || status === null },
+    { key: 'push-to', label: t('Push to…'), onSelect: () => { setPushToOpen(true); setPushRemoteBranch(status?.branch ?? '') }, disabled: busy !== null || remotes.length === 0 },
+    { key: 'pull-rebase', label: t('Pull (rebase)'), onSelect: () => pull(true), disabled: busy !== null },
+    { key: 'merge', label: t('Merge branch…'), separatorBefore: true, onSelect: () => void openMerge(), disabled: busy !== null },
+    { key: 'discard-all', label: t('Discard all changes…'), danger: true, separatorBefore: true, disabled: busy !== null || totalChanges === 0, onSelect: () => requestDiscard(
+      [...stagedTargets, ...changeTargets],
+      'all changes',
+      'This permanently discards staged, unstaged, and untracked work in this worktree.',
+    ) },
+    { key: 'history', label: t('Open history'), separatorBefore: true, onSelect: onOpenHistory },
+    { key: 'refresh', label: t('Refresh'), onSelect: () => { void load() } },
+  ]
+
+  const rowMenuItems = rowMenu === null ? [] : [
+    {
+      key: 'diff',
+      label: t('Open diff'),
+      onSelect: () => openWorkingDiff(rowMenu.entry),
+    },
+    {
+      key: 'file',
+      label: t('Open file'),
+      onSelect: () => onOpenFile(identity, rowMenu.entry.path),
+    },
+    ...(rowMenu.entry.area === 'conflicted' ? [{
+      key: 'resolve',
+      label: t('Mark resolved'),
+      onSelect: () => void resolve(rowMenu.entry),
+    }] : rowMenu.entry.area === 'staged' ? [{
+      key: 'unstage',
+      label: t('Unstage'),
+      onSelect: () => unstage([targetFor(rowMenu.entry)]),
+    }] : [{
+      key: 'stage',
+      label: t('Stage'),
+      onSelect: () => stage([targetFor(rowMenu.entry)]),
+    }]),
+    ...(rowMenu.entry.area === 'conflicted' ? [] : [{
+      key: 'discard',
+      label: t('Discard…'),
+      danger: true,
+      separatorBefore: true,
+      onSelect: () => requestDiscard(
+        [targetFor(rowMenu.entry)],
+        rowMenu.entry.path,
+        `This permanently discards changes in ${rowMenu.entry.path}.`,
+      ),
+    }]),
+  ]
+
+  function renderGroup(
+    key: string,
+    title: string,
+    entries: GitStatusEntry[],
+    actions: { label: string; onClick: () => void; disabled?: boolean } | null,
+  ) {
+    if (entries.length === 0) return null
+    return (
+      <section key={key} data-scm-group={key} className="border-b border-line last:border-b-0">
+        <div className="flex h-8 items-center gap-2 px-3">
+          <h3 className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
+            {title}
+          </h3>
+          <span className="font-mono text-[9px] tabular-nums text-muted">{entries.length}</span>
+          {actions !== null ? (
+            <button
+              type="button"
+              className="ml-auto rounded px-1 py-0.5 text-[9.5px] text-muted transition-colors hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+              disabled={actions.disabled === true}
+              onClick={actions.onClick}
+            >
+              {actions.label}
+            </button>
+          ) : null}
+        </div>
+        <ul>
+          {entries.map((entry) => {
+            const conflictedEntry = entry.area === 'conflicted'
+            const stagedEntry = entry.area === 'staged'
+            return (
+              <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors hover:bg-panel-raised/60 active:bg-panel-raised/80">
+                <button
+                  type="button"
+                  data-scm-row={entry.path}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  onClick={() => openRow(entry)}
+                >
+                  <span className={`w-2.5 shrink-0 text-center font-mono text-[10px] ${statusTone(entry)}`}>
+                    {statusLetter(entry)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" dir="auto" title={entry.path}>
+                    {entry.oldPath !== undefined && entry.oldPath !== entry.path
+                      ? `${entry.oldPath} → ${entry.path}`
+                      : entry.path}
+                  </span>
+                  {entry.binary === true ? (
+                    <span className="shrink-0 text-[9px] text-muted">bin</span>
+                  ) : (
+                    <span className="flex shrink-0 items-center gap-1 font-mono text-[9px] tabular-nums">
+                      {entry.additions !== undefined && entry.additions > 0 ? <span className="text-success">+{entry.additions}</span> : null}
+                      {entry.deletions !== undefined && entry.deletions > 0 ? <span className="text-danger">−{entry.deletions}</span> : null}
+                    </span>
+                  )}
+                </button>
+                <span className="flex shrink-0 items-center gap-0.5">
+                  {conflictedEntry ? (
+                    <button
+                      type="button"
+                      aria-label={t('Mark {path} resolved', { path: entry.path })}
+                      title={t('Mark resolved (stage the file)')}
+                      disabled={busy !== null}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] text-success transition-colors hover:bg-panel-raised disabled:opacity-40"
+                      onClick={() => void resolve(entry)}
+                    >
+                      ✓
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={stagedEntry ? t('Unstage {path}', { path: entry.path }) : t('Stage {path}', { path: entry.path })}
+                      title={stagedEntry ? 'Unstage' : 'Stage'}
+                      disabled={busy !== null}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[11px] text-muted transition-colors hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+                      onClick={() => {
+                        if (stagedEntry) unstage([targetFor(entry)])
+                        else stage([targetFor(entry)])
+                      }}
+                    >
+                      {stagedEntry ? '−' : '+'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={t('Actions for {path}', { path: entry.path })}
+                    className="inline-flex h-5 w-5 items-center justify-center rounded text-muted opacity-60 transition-[opacity,background-color,color] hover:bg-panel-raised hover:text-ink focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                    onClick={(event) => openRowMenu(event, entry)}
+                  >
+                    <MoreIcon />
+                  </button>
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 border-b border-line px-3 py-2">
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" title={status?.branch ?? ''}>
+            {status?.branch !== undefined && status.branch !== ''
+              ? status.branch
+              : status?.headOid !== undefined
+                ? shortRevision(status.headOid)
+                : branch !== ''
+                  ? branch
+                  : loading ? t('Loading…') : '—'}
+          </span>
+          {status?.upstream !== undefined && status.upstream !== '' ? (
+            <span className="min-w-0 shrink truncate font-mono text-[9px] text-muted" title={status.upstream}>
+              {status.upstream}
+            </span>
+          ) : null}
+          {status !== null && (status.ahead > 0 || status.behind > 0) ? (
+            <span className="shrink-0 font-mono text-[9px] tabular-nums text-muted">
+              {status.ahead > 0 ? `↑${status.ahead}` : ''}
+              {status.behind > 0 ? `↓${status.behind}` : ''}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            aria-label={t('Source control actions')}
+            title={t('Source control actions')}
+            disabled={busy !== null}
+            className="ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              setMenu({ x: rect.left, y: rect.bottom + 4, element: event.currentTarget })
+            }}
+          >
+            <MoreIcon />
+          </button>
+        </div>
+      </div>
+
+      {operation !== '' ? (
+        <div className="shrink-0 border-b border-warning/40 bg-warning/10 px-3 py-2 text-[10px] text-warning">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1">{t('{operation} in progress', { operation: operationLabel(operation) })}</span>
+            <button
+              type="button"
+              className="rounded border border-warning/40 px-1.5 py-0.5 hover:bg-warning/10 disabled:opacity-40"
+              disabled={busy !== null || conflicted.length > 0}
+              title={conflicted.length > 0 ? 'Resolve conflicts first' : 'Continue the operation'}
+              onClick={() => void continueOperation()}
+            >
+              {t('Continue')}
+            </button>
+            <button
+              type="button"
+              className="rounded border border-line px-1.5 py-0.5 text-muted hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+              disabled={busy !== null}
+              onClick={() => setAbortOpen(true)}
+            >
+              {t('Abort')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {error !== null ? (
+        <div className="shrink-0 px-3 py-2">
+          <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} />
+        </div>
+      ) : null}
+      {notice !== null ? (
+        <div className="shrink-0 px-3 py-2">
+          <Alert type="success" showIcon message={notice} closable onClose={() => setNotice(null)} />
+        </div>
+      ) : null}
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {loading && status === null ? (
+          <div className="space-y-2 p-4" aria-busy="true">
+            {[0, 1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-3 animate-pulse rounded bg-line/50" />
+            ))}
+          </div>
+        ) : status === null ? (
+          <div className="flex h-full flex-col items-center justify-center px-5 py-10 text-center">
+            <p className="text-[11.5px] font-medium text-ink">{t('No changes to show')}</p>
+            <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
+              {t('Refresh to read the working tree.')}
+            </p>
+            <Button className="mt-2" size="small" type="text" onClick={() => void load()}>
+              {t('Retry')}
+            </Button>
+          </div>
+        ) : totalChanges === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center px-5 py-10 text-center">
+            <p className="text-[11.5px] font-medium text-ink">{t('Working tree clean')}</p>
+            <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
+              {t('There are no staged, unstaged, or untracked changes.')}
+            </p>
+          </div>
+        ) : (
+          <>
+            {renderGroup('conflicted', t('Conflicts'), conflicted, null)}
+            {renderGroup('staged', t('Staged'), staged, {
+              label: t('Unstage all'),
+              onClick: () => unstage(stagedTargets),
+              disabled: busy !== null,
+            })}
+            {renderGroup('unstaged', t('Changes'), unstaged, {
+              label: t('Stage all'),
+              onClick: () => stage(unstaged.map((entry) => targetFor(entry))),
+              disabled: busy !== null,
+            })}
+            {renderGroup('untracked', t('Untracked'), untracked, {
+              label: t('Stage all'),
+              onClick: () => stage(untracked.map((entry) => targetFor(entry))),
+              disabled: busy !== null,
+            })}
+          </>
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-line bg-panel/95 px-2.5 py-2 backdrop-blur-sm">
+        <textarea
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+              event.preventDefault()
+              void commit()
+            }
+          }}
+          placeholder={amend ? t('Amend message') : t('Commit message')}
+          rows={2}
+          spellCheck={false}
+          aria-label={t('Commit message')}
+          className="w-full resize-none rounded-md border border-line bg-canvas px-2.5 py-2 text-[12px] leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60"
+        />
+        <div className="mt-1.5 flex items-center gap-1">
+          <button
+            type="button"
+            aria-pressed={amend}
+            disabled={busy !== null}
+            onClick={() => void toggleAmend()}
+            className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors disabled:opacity-40 ${
+              amend ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+            }`}
+          >
+            {t('Amend')}
+          </button>
+          {!amend ? (
+            <Checkbox
+              checked={commitAll}
+              disabled={busy !== null}
+              onChange={(event) => setCommitAll(event.target.checked)}
+              className="ml-1 text-[10px] text-muted"
+            >
+              {t('Commit all')}
+            </Checkbox>
+          ) : null}
+          <span className="min-w-0 flex-1" />
+          <Button
+            type="primary"
+            size="small"
+            loading={busy === 'commit'}
+            disabled={!canCommit || busy !== null}
+            onClick={() => void commit()}
+          >
+            {amend ? t('Amend commit') : t('Commit')}
+          </Button>
+        </div>
+      </div>
+
+      <Menu
+        open={menu !== null}
+        anchor={menu === null ? null : { x: menu.x, y: menu.y, element: menu.element }}
+        items={menuItems}
+        onClose={() => setMenu(null)}
+        ariaLabel="Source control actions"
+      />
+
+      <Menu
+        open={rowMenu !== null}
+        anchor={rowMenu === null ? null : { x: rowMenu.x, y: rowMenu.y, element: rowMenu.element }}
+        items={rowMenuItems}
+        onClose={() => setRowMenu(null)}
+        ariaLabel="File actions"
+      />
+
+      <Dialog
+        open={discardRequest !== null}
+        title={t('Discard changes')}
+        description={discardRequest?.detail}
+        onClose={() => setDiscardRequest(null)}
+        footer={(
+          <>
+            <Button type="text" onClick={() => setDiscardRequest(null)}>{t('Cancel')}</Button>
+            <Button type="primary" danger onClick={() => void confirmDiscard()}>{t('Discard')}</Button>
+          </>
+        )}
+      >
+        <p className="text-[11.5px] leading-relaxed text-muted">
+          {discardRequest === null
+            ? ''
+            : t('Discard {label}? Untracked files are deleted permanently.', { label: discardRequest.label })}
+        </p>
+      </Dialog>
+
+      <Dialog
+        open={abortOpen}
+        title={`${t('Abort')} ${operationLabel(operation)}?`}
+        description={t('The in-progress Git operation is rolled back to its starting state.')}
+        onClose={() => setAbortOpen(false)}
+        footer={(
+          <>
+            <Button type="text" onClick={() => setAbortOpen(false)}>{t('Cancel')}</Button>
+            <Button type="primary" danger onClick={() => void abortOperation()}>{t('Abort')}</Button>
+          </>
+        )}
+      >
+        <p className="text-[11.5px] leading-relaxed text-muted">
+          {t('Work created during this operation will be rolled back.')}
+        </p>
+      </Dialog>
+
+      <Dialog
+        open={mergeOpen}
+        title={t('Merge branch')}
+        description={t('Merge a local branch into the current branch.')}
+        onClose={() => setMergeOpen(false)}
+        footer={(
+          <>
+            <Button type="text" onClick={() => setMergeOpen(false)}>{t('Cancel')}</Button>
+            <Button
+              type="primary"
+              loading={busy === 'merge'}
+              disabled={mergeBranch === '' || mergeLoading}
+              onClick={() => void runMerge()}
+            >
+              {t('Merge')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-2">
+          <p className="text-[11px] leading-relaxed text-muted">
+            {t('Current branch: {branch}', { branch: status?.branch || t('Detached') })} <span className="font-mono text-ink">{status?.branch || 'detached HEAD'}</span>
+          </p>
+          {mergeLoading ? (
+            <p className="text-[11px] text-muted">{t('Loading branches…')}</p>
+          ) : branches.length === 0 ? (
+            <p className="text-[11px] text-muted">{t('No other local branches are available.')}</p>
+          ) : (
+            <Select
+              size="small"
+              value={mergeBranch}
+              onChange={(event) => setMergeBranch(event.target.value)}
+              aria-label={t('Branch to merge')}
+            >
+              {branches.map((branch) => (
+                <option key={branch.fullName} value={branch.name}>{branch.name}</option>
+              ))}
+            </Select>
+          )}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={pushToOpen}
+        title={t('Push to remote branch')}
+        description={t('Push the current branch to a chosen remote branch.')}
+        onClose={() => setPushToOpen(false)}
+        footer={(
+          <>
+            <Button type="text" onClick={() => setPushToOpen(false)}>{t('Cancel')}</Button>
+            <Button
+              type="primary"
+              loading={busy === 'Push'}
+              disabled={pushRemote === '' || pushRemoteBranch.trim() === ''}
+              onClick={() => void runPushTo()}
+            >
+              {t('Push')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-2">
+          {remotes.length === 0 ? (
+            <p className="text-[11px] text-muted">{t('No remote is configured.')}</p>
+          ) : (
+            <>
+              <label className="block text-[10px] text-muted">
+                {t('Remote')}
+                <Select
+                  size="small"
+                  value={pushRemote}
+                  onChange={(event) => setPushRemote(event.target.value)}
+                  aria-label={t('Remote')}
+                >
+                  {remotes.map((remote) => (
+                    <option key={remote.name} value={remote.name}>{remote.name}</option>
+                  ))}
+                </Select>
+              </label>
+              <label className="block text-[10px] text-muted">
+                {t('Remote branch')}
+                <input
+                  value={pushRemoteBranch}
+                  onChange={(event) => setPushRemoteBranch(event.target.value)}
+                  spellCheck={false}
+                  className="mt-0.5 h-8 w-full rounded border border-line bg-canvas px-2 font-mono text-[11px] text-ink outline-none focus:border-accent/60"
+                />
+              </label>
+            </>
+          )}
+        </div>
+      </Dialog>
+    </div>
+  )
+}

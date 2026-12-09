@@ -1,0 +1,28 @@
+/*
+ * Tailwind theme mapping for the shared design tokens. Import after
+ * `@import 'tailwindcss'` and after `tokens.css` in every app entry CSS.
+ */
+@theme {
+  --color-canvas: var(--ic-canvas);
+  --color-panel: var(--ic-bg);
+  --color-panel-raised: var(--ic-raised);
+  --color-line: var(--ic-border);
+  --color-line-strong: var(--ic-border-strong);
+  --color-ink: var(--ic-text);
+  --color-muted: var(--ic-muted);
+  --color-accent: var(--ic-accent);
+  --color-accent-ink: var(--ic-on-accent);
+  --color-brand: var(--ic-green);
+  --color-danger: var(--ic-red);
+  --color-warning: var(--ic-orange);
+  --color-success: var(--ic-green);
+  --shadow-card: var(--ic-elev-2);
+  --shadow-panel: var(--ic-elev-2);
+  --shadow-sidebar: var(--ic-elev-1);
+  --shadow-segment: var(--ic-elev-1);
+  --shadow-workbench: var(--ic-elev-2);
+  --font-sans: var(--ic-font-ui);
+  --font-mono: var(--ic-font-mono);
+  --radius-md: var(--ic-radius-sm);
+  --radius-lg: var(--ic-radius);
+}

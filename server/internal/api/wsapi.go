@@ -12,6 +12,16 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
+// wsAcceptOptions admits the desktop renderer's custom protocol origin.
+// These sockets are authenticated by one-time tickets, not cookies, so the
+// origin check is not the security boundary.
+func wsAcceptOptions() *websocket.AcceptOptions {
+	return &websocket.AcceptOptions{
+		CompressionMode: websocket.CompressionDisabled,
+		OriginPatterns:  []string{"icode://app"},
+	}
+}
+
 type clientEventFrame struct {
 	Type     string          `json:"type"`
 	StreamID string          `json:"streamId,omitempty"`
@@ -30,7 +40,7 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusServiceUnavailable, protocol.ErrHostOffline, "host is offline")
 		return
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	ws, err := websocket.Accept(w, r, wsAcceptOptions())
 	if err != nil {
 		return
 	}
@@ -102,7 +112,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	cols := parseUint16(r.URL.Query().Get("cols"), 80)
 	rows := parseUint16(r.URL.Query().Get("rows"), 24)
 
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	ws, err := websocket.Accept(w, r, wsAcceptOptions())
 	if err != nil {
 		return
 	}

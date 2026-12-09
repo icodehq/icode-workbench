@@ -20,3 +20,22 @@ export function apiPath(path: string): string {
   const base = appBasePath()
   return base === '' ? path : `${base}${path}`
 }
+
+/**
+ * Origin used to construct ticket-only WebSocket URLs.
+ *
+ * Browser clients default to the page origin. The desktop shell sets the
+ * embedded API's TLS origin once before rendering so shared controllers do
+ * not try to open sockets against `icode://app`.
+ */
+let socketOriginOverride = ''
+
+export function setSocketOrigin(origin: string): void {
+  socketOriginOverride = origin.replace(/\/+$/, '')
+}
+
+export function socketOrigin(): string {
+  if (socketOriginOverride !== '') return socketOriginOverride
+  if (typeof window !== 'undefined') return window.location.href
+  return 'http://localhost/'
+}

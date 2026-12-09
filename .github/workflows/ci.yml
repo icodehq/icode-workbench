@@ -19,6 +19,11 @@ on:
         description: Git ref to build; defaults to the caller's ref
         required: false
         type: string
+      update_e2e:
+        description: Run the Windows update E2E before publishing
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ inputs.ref || github.ref }}
@@ -35,108 +40,6 @@ env:
   ICODE_DOCKER_DNS: '8.8.8.8,1.1.1.1'
 
 jobs:
-  unit-linux:
-    name: Unit and build (Linux)
-    runs-on: ubuntu-22.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Native build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y build-essential python3
-      - name: Configure Git for tests
-        run: |
-          git config --global user.name "iCode CI"
-          git config --global user.email "ci@icode.invalid"
-          git config --global init.defaultBranch main
-          git config --global core.autocrlf false
-          git config --global core.longpaths true
-          git config --global protocol.file.allow always
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm check:brand
-      - run: pnpm test
-      - name: Update metadata selftest
-        run: |
-          # A backfill builds an older tag whose checkout predates this tooling.
-          if [ -f tests/release/selftest-update-metadata.cjs ]; then
-            pnpm selftest:update-metadata
-          else
-            echo "Legacy tag predates update metadata."
-          fi
-      - run: pnpm build
-
-  unit-windows:
-    name: Unit and build (Windows)
-    runs-on: windows-2022
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Configure Git for tests
-        run: |
-          git config --global user.name "iCode CI"
-          git config --global user.email "ci@icode.invalid"
-          git config --global init.defaultBranch main
-          git config --global core.autocrlf false
-          git config --global core.longpaths true
-          git config --global protocol.file.allow always
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm check:brand
-      - run: pnpm test
-      - run: pnpm build
-
-  unit-macos:
-    name: Unit and build (macOS ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    env:
-      VITEST_MAX_WORKERS: '2'
-      VITEST_TEST_TIMEOUT: '15000'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15-intel
-            arch: x64
-          - runner: macos-26
-            arch: arm64
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Configure Git for tests
-        run: |
-          git config --global user.name "iCode CI"
-          git config --global user.email "ci@icode.invalid"
-          git config --global init.defaultBranch main
-          git config --global core.autocrlf false
-          git config --global core.longpaths true
-          git config --global protocol.file.allow always
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm check:brand
-      - run: pnpm test
-      - run: pnpm build
-
   web:
     name: Web client
     runs-on: ubuntu-22.04
@@ -294,11 +197,14 @@ jobs:
       - run: go test -race ./...
       - run: go build ./cmd/...
 
-  package-linux:
-    name: Package (Linux x64)
+
+  desktop-renderer:
+    name: Desktop renderer
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    needs: unit-linux
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop/renderer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -308,62 +214,99 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - name: Packaging prerequisites
-        run: sudo apt-get update && sudo apt-get install -y build-essential python3 rpm
-      - run: pnpm install --frozen-lockfile
-      - name: Package AppImage, deb, and rpm
-        run: pnpm package:linux
-      - name: Verify packaged payload
-        run: node config/scripts/verify-package.cjs --platform linux --arch x64 --dir dist/linux-unpacked
-      - name: Verify update metadata
+          cache-dependency-path: desktop/renderer/pnpm-lock.yaml
+      - run: pnpm install --ignore-workspace --frozen-lockfile
+      - run: pnpm --ignore-workspace typecheck
+      - run: pnpm --ignore-workspace build
+
+  desktop-shell:
+    name: Desktop shell checks
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Syntax and identity
         run: |
-          if [ -f config/scripts/verify-release-metadata.cjs ]; then
-            node config/scripts/verify-release-metadata.cjs --platform linux --arch x64
-          else
-            echo "Legacy tag predates in-app updates."
-          fi
+          node --check desktop/main.cjs
+          node --check desktop/preload.cjs
+          node --check desktop/electron-builder.cjs
+          node --check desktop/scripts/package.cjs
+          node - <<'NODE'
+          const pkg = require('./desktop/package.json')
+          const root = require('./package.json')
+          const builder = require('./desktop/electron-builder.cjs')
+          if (pkg.productName !== 'iCode') throw new Error('desktop productName must be iCode')
+          if (pkg.version === '0.0.0') throw new Error('desktop version must be releasable')
+          if (pkg.version !== root.version) throw new Error('root and desktop versions must match')
+          if (builder.appId !== 'dev.icode.app' || builder.productName !== 'iCode') {
+            throw new Error('desktop builder identity must match the legacy app')
+          }
+          NODE
+
+  desktop-package-linux:
+    name: Desktop package (Linux x64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    needs: desktop-renderer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            desktop/renderer/pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Packaging prerequisites
+        run: sudo apt-get update && sudo apt-get install -y build-essential python3 rpm xvfb
+      - name: Install renderer dependencies
+        working-directory: desktop/renderer
+        run: pnpm install --ignore-workspace --frozen-lockfile
+      - name: Install desktop packaging dependencies
+        working-directory: desktop
+        run: pnpm install --ignore-workspace --frozen-lockfile
+      - name: Package AppImage, deb, and rpm
+        run: node desktop/scripts/package.cjs --platform linux --arch x64 --installer
+      - name: Verify packaged update metadata
+        run: |
+          node desktop/scripts/verify-release-metadata.cjs --platform linux --dir desktop/release --arch x64
+          test -f desktop/release/linux-unpacked/resources/app-update.yml
+          test -x desktop/release/linux-unpacked/resources/runtime/bin/icode-api
+          test -x desktop/release/linux-unpacked/resources/runtime/bin/icodelet
+      - name: Packaged smoke
+        run: |
+          profile="$(mktemp -d)"
+          ICODE_PROFILE_DIR="$profile" ICODE_WSL=0 ICODE_SMOKE=1 ICODE_SMOKE_DELAY=4000 \
+            ICODE_SCREENSHOT="$PWD/linux-smoke.png" \
+            xvfb-run -a desktop/release/linux-unpacked/icode --no-sandbox --disable-gpu
+          test -s linux-smoke.png
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x64
           path: |
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.rpm
-            dist/latest-linux.yml
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.rpm
+            desktop/release/latest-linux.yml
           if-no-files-found: error
 
-  wsl-artifacts:
-    name: WSL Host artifacts
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y build-essential python3
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build:host
-      - run: pnpm build:wsl-host
-      - run: pnpm verify:wsl-host
-      - run: pnpm selftest:wsl-host
-      - run: pnpm selftest:wsl-prepare
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wsl-host-linux-x64
-          path: artifacts/wsl-host/linux-x64
-          if-no-files-found: error
-
-  package-windows:
-    name: Package (Windows x64)
+  desktop-package-windows:
+    name: Desktop package (Windows x64)
     runs-on: windows-2022
-    timeout-minutes: 45
-    needs: [unit-windows, wsl-artifacts]
+    timeout-minutes: 60
+    needs: desktop-renderer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -373,110 +316,124 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+          cache-dependency-path: |
+            desktop/renderer/pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+      - uses: actions/setup-go@v5
         with:
-          name: wsl-host-linux-x64
-          path: artifacts/wsl-host/linux-x64
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install renderer dependencies
+        working-directory: desktop/renderer
+        run: pnpm install --ignore-workspace --frozen-lockfile
+      - name: Install desktop packaging dependencies
+        working-directory: desktop
+        run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Package NSIS
-        # Signing is optional until the repository secrets exist. When they do,
-        # electron-builder signs both the app and the NSIS installer, and
-        # electron-updater verifies publisherName on future updates.
+        shell: pwsh
         env:
           CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
         run: |
           if ([string]::IsNullOrEmpty($env:CSC_LINK)) { Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue }
           if ([string]::IsNullOrEmpty($env:CSC_KEY_PASSWORD)) { Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue }
-          pnpm package:win
+          node desktop/scripts/package.cjs --platform win --arch x64 --installer
           if ("$env:CSC_LINK" -ne "") {
-            $installers = Get-ChildItem dist/*.exe
+            $installers = Get-ChildItem desktop/release/*setup*.exe
             if ($installers.Count -eq 0) { throw "no installer was produced" }
             foreach ($installer in $installers) {
               $status = (Get-AuthenticodeSignature $installer).Status
-              if ($status -ne "Valid") {
-                throw "$($installer.Name) is not validly signed: $status"
-              }
+              if ($status -ne "Valid") { throw "$($installer.Name) is not validly signed: $status" }
             }
           }
-      - name: Verify packaged payload
-        run: node config/scripts/verify-package.cjs --platform win --arch x64 --dir dist/win-unpacked
-      - name: Verify update metadata
-        shell: bash
+      - name: Verify packaged update metadata
+        shell: pwsh
         run: |
-          if [ -f config/scripts/verify-release-metadata.cjs ]; then
-            node config/scripts/verify-release-metadata.cjs --platform win --arch x64
-          else
-            echo "Legacy tag predates in-app updates."
-          fi
+          node desktop/scripts/verify-release-metadata.cjs --platform win --dir desktop/release --arch x64
+          if (-not (Test-Path desktop/release/win-unpacked/resources/app-update.yml)) {
+            throw "packaged app-update.yml is missing"
+          }
+          if (-not (Test-Path desktop/release/win-unpacked/resources/runtime/bin/icode-api.exe)) {
+            throw "packaged icode-api.exe is missing"
+          }
+          if (-not (Test-Path desktop/release/win-unpacked/resources/runtime/bin/icodelet.exe)) {
+            throw "packaged icodelet.exe is missing"
+          }
+          if (-not (Test-Path desktop/release/win-unpacked/resources/runtime/bin/wsl/icodelet-linux-amd64)) {
+            throw "packaged WSL guest binary is missing"
+          }
       - name: Packaged smoke
-        run: node tests/compat/packaged-smoke-win.cjs
+        shell: pwsh
+        run: |
+          $profile = Join-Path $env:TEMP "icode-smoke-$([guid]::NewGuid())"
+          $shot = Join-Path $env:TEMP "icode-smoke-$([guid]::NewGuid()).png"
+          $env:ICODE_PROFILE_DIR = $profile
+          $env:ICODE_WSL = "0"
+          $env:ICODE_SMOKE = "1"
+          $env:ICODE_SCREENSHOT = $shot
+          $env:ICODE_SMOKE_DELAY = "4000"
+          $exe = Join-Path $PWD "desktop/release/win-unpacked/iCode.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList @("--no-sandbox", "--disable-gpu") -PassThru
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force
+            throw "packaged smoke timed out"
+          }
+          if ($p.ExitCode -ne 0) { throw "packaged smoke exited $($p.ExitCode)" }
+          if (-not (Test-Path $shot) -or (Get-Item $shot).Length -eq 0) {
+            throw "packaged smoke produced no screenshot"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           path: |
-            dist/*.exe
-            dist/*.exe.blockmap
-            dist/latest.yml
+            desktop/release/*setup*.exe
+            desktop/release/*setup*.exe.blockmap
+            desktop/release/latest.yml
           if-no-files-found: error
 
   update-e2e-windows:
     name: Update E2E (Windows)
-    # A real NSIS install/update takes several minutes, so this is opt-in:
-    # set `update_e2e` when dispatching CI, or push to a PR carrying the
-    # `update-e2e` label. A release workflow dispatch does not set the input,
-    # so it never pays this cost.
-    if: (github.event_name == 'workflow_dispatch' && inputs.update_e2e) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'update-e2e'))
+    if: inputs.update_e2e || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'update-e2e'))
     runs-on: windows-2022
     timeout-minutes: 60
-    needs: [package-windows]
+    needs: [desktop-package-windows]
+    env:
+      ICODE_WSL: '0'
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64
           path: release-assets/windows
-      - uses: actions/download-artifact@v4
-        with:
-          name: wsl-host-linux-x64
-          path: artifacts/wsl-host/linux-x64
-      - name: Build the old installer
+      - name: Download the shipped 0.46 installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force old | Out-Null
+          gh release download v0.46.0 --repo icodehq/icode-workbench --pattern "*setup-x64.exe" --dir old --clobber
+      - name: Run the legacy-to-rewrite update E2E
         shell: pwsh
         run: |
-          pnpm build:app
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='0.0.1';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
-          node config/scripts/package.cjs win
-          git checkout -- package.json
-      - name: Run packaged update E2E
-        shell: pwsh
-        run: |
-          $old = (Get-ChildItem dist/*.exe | Where-Object { $_.Name -like '*0.0.1*' } | Select-Object -First 1).FullName
-          $new = (Get-ChildItem release-assets/windows/*.exe | Select-Object -First 1).FullName
-          node tests/release/update-e2e-win.cjs --old-installer $old --new-installer $new
+          $old = (Get-ChildItem old/*.exe | Select-Object -First 1).FullName
+          $new = (Get-ChildItem release-assets/windows/*setup*.exe | Select-Object -First 1).FullName
+          node tests/release/update-e2e-win.cjs --old-installer $old --old-version 0.46.0 --new-installer $new
 
-  package-macos:
-    name: Package (macOS ${{ matrix.arch }})
+  desktop-package-macos:
+    name: Desktop package (macOS ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    needs: unit-macos
+    needs: desktop-renderer
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: macos-15-intel
             arch: x64
-            unpacked: dist/mac
           - runner: macos-26
             arch: arm64
-            unpacked: dist/mac-arm64
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -488,12 +445,20 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Build application
-        run: pnpm build
+          cache-dependency-path: |
+            desktop/renderer/pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install renderer dependencies
+        working-directory: desktop/renderer
+        run: pnpm install --ignore-workspace --frozen-lockfile
+      - name: Install desktop packaging dependencies
+        working-directory: desktop
+        run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Package dmg and zip
-        # Signing/notarization activate when these secrets are configured.
-        # Without them electron-builder produces an unsigned development build.
         env:
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
@@ -501,50 +466,45 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # An unset secret is still an environment variable set to "". With an
-          # empty CSC_LINK electron-builder treats the project directory as a
-          # certificate path and fails with "not a file". Unset absent secrets
-          # so it takes its unsigned-development path instead.
           [ -n "$CSC_LINK" ] || unset CSC_LINK
           [ -n "$CSC_KEY_PASSWORD" ] || unset CSC_KEY_PASSWORD
           [ -n "$APPLE_ID" ] || unset APPLE_ID
           [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] || unset APPLE_APP_SPECIFIC_PASSWORD
           [ -n "$APPLE_TEAM_ID" ] || unset APPLE_TEAM_ID
-          node config/scripts/package.cjs mac --${{ matrix.arch }}
-      - name: Verify packaged payload
-        run: node config/scripts/verify-package.cjs --platform mac --arch ${{ matrix.arch }} --dir ${{ matrix.unpacked }}
-      - name: Verify update metadata
+          node desktop/scripts/package.cjs --platform mac --arch ${{ matrix.arch }} --installer
+      - name: Verify packaged update metadata
         run: |
-          if [ -f config/scripts/verify-release-metadata.cjs ]; then
-            node config/scripts/verify-release-metadata.cjs --platform mac --arch ${{ matrix.arch }}
-          else
-            echo "Legacy tag predates in-app updates."
-          fi
-      - name: Inspect packaged app
+          node desktop/scripts/verify-release-metadata.cjs --platform mac --dir desktop/release --arch ${{ matrix.arch }}
+          app="$(find desktop/release -maxdepth 2 -name 'iCode.app' -print -quit)"
+          test -n "$app"
+          test -f "$app/Contents/Resources/app-update.yml"
+          test -x "$app/Contents/Resources/runtime/bin/icode-api"
+          test -x "$app/Contents/Resources/runtime/bin/icodelet"
+      - name: Packaged smoke
         run: |
-          ls -leO@ "${{ matrix.unpacked }}/iCode.app/Contents/MacOS" || true
-          file "${{ matrix.unpacked }}/iCode.app/Contents/MacOS/iCode" || true
-          codesign -dv --verbose=4 "${{ matrix.unpacked }}/iCode.app" 2>&1 || true
-          codesign -dv --verbose=4 "${{ matrix.unpacked }}/iCode.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-${{ matrix.arch }}/spawn-helper" 2>&1 || true
-          spctl -a -vv "${{ matrix.unpacked }}/iCode.app" 2>&1 || true
+          profile="$(mktemp -d)"
+          app="$(find desktop/release -maxdepth 2 -name 'iCode.app' -print -quit)"
+          ICODE_PROFILE_DIR="$profile" ICODE_WSL=0 ICODE_SMOKE=1 ICODE_SMOKE_DELAY=4000 \
+            ICODE_SCREENSHOT="$PWD/mac-smoke-${{ matrix.arch }}.png" \
+            "$app/Contents/MacOS/iCode" --no-sandbox --disable-gpu
+          test -s "mac-smoke-${{ matrix.arch }}.png"
       - name: Verify signature when configured
         env:
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
         run: |
           if [ -n "$CSC_LINK" ]; then
-            codesign --verify --deep --strict --verbose=2 "${{ matrix.unpacked }}/iCode.app"
-            spctl -a -vv --type execute "${{ matrix.unpacked }}/iCode.app"
+            app="$(find desktop/release -maxdepth 2 -name 'iCode.app' -print -quit)"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            spctl -a -vv --type execute "$app"
           else
             echo "No signing certificate configured; skipping signature verification."
           fi
-      - name: Packaged smoke
-        run: node tests/compat/packaged-smoke-mac.cjs --app ${{ matrix.unpacked }}/iCode.app
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
           path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.blockmap
-            dist/*.yml
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.blockmap
+            desktop/release/*.yml
           if-no-files-found: error
