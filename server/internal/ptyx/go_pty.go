@@ -55,6 +55,13 @@ func startLocal(cfg Config) (Process, error) {
 		_ = p.Close()
 		return nil, &StartError{Argv: cfg.Argv, Err: err}
 	}
+	// ConPTY ignores a resize that happens before the client process attaches
+	// and keeps the 80x25 size from CreatePseudoConsole; resize again now that
+	// the child exists so the configured size is what it observes.
+	if err := p.Resize(int(normalized.Cols), int(normalized.Rows)); err != nil {
+		_ = p.Close()
+		return nil, &StartError{Argv: cfg.Argv, Err: fmt.Errorf("initial size: %w", err)}
+	}
 	// go-pty leaves the slave end open in the parent on Unix. Without closing
 	// it, the master never reaches EIO after the child exits and the reader
 	// blocks forever. creack/pty performs the same close internally.

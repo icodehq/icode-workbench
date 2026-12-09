@@ -12,6 +12,10 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@shared': fileURLToPath(new URL('../../shared', import.meta.url)),
+      // shared/terminal imports these, and Vite resolves bare specifiers
+      // relative to the importing file; shared/ has no node_modules.
+      '@xterm/xterm': fileURLToPath(new URL('node_modules/@xterm/xterm', import.meta.url)),
+      '@xterm/addon-fit': fileURLToPath(new URL('node_modules/@xterm/addon-fit', import.meta.url)),
     },
   },
   build: {
