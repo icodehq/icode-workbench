@@ -940,7 +940,7 @@ func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	params.WorktreeID = r.PathValue("worktreeId")
 	var result protocol.GitStatusResult
-	if err := s.callHost(r.Context(), conn, protocol.MethodGitStatus, params, &result, 20*time.Second); err != nil {
+	if err := s.callHost(r.Context(), conn, protocol.MethodGitStatus, params, &result, 60*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}

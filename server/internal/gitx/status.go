@@ -20,6 +20,10 @@ func (w *Worktree) Status(ctx context.Context, opts StatusOptions) (Status, erro
 
 	cmd := w.engine.cmd(ClassObserve, "status",
 		"status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+	// A cold checkout on a network or Windows-mounted drive can spend well over
+	// the read budget hashing tracked files. Status is bounded and side-effect
+	// free, so give it the mutate budget instead of failing the review pane.
+	cmd.timeout = w.engine.opts.MutateTimeout
 	_, err := w.engine.runStream(ctx, w.dir, cmd, execx.StreamHandlers{Stdout: parser.Write})
 	if err != nil && !errors.Is(err, errStatusLimit) {
 		var cmdErr *CommandError

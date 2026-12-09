@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The first Git status read on a cold Windows-mounted checkout no longer fails
+  as a timeout: `git status` gets the mutation budget (30s) instead of the
+  read budget (10s), and the status API waits long enough for it.
+
 ## [0.48.5] - 2026-12-09
 
 ### Fixed
