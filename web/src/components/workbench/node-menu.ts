@@ -43,6 +43,7 @@ export type NodeMenuAction =
   | { kind: 'new-session'; selection: WorktreeSelection }
   | { kind: 'remove-worktree'; selection: WorktreeSelection }
   | { kind: 'rename-session'; selection: SessionSelection }
+  | { kind: 'reorder'; direction: 'up' | 'down' }
   | {
       kind: 'session'
       action: SessionActionKind
@@ -54,6 +55,11 @@ export interface NodeMenuOptions {
   pending: boolean
   /** Loaded session count, when the worktree's sessions cache is known. */
   knownSessionCount?: number
+  /**
+   * Present when the row can be reordered among its siblings. Fixed rows such
+   * as the primary worktree omit it.
+   */
+  reorder?: { canMoveUp: boolean; canMoveDown: boolean }
   onAction: (action: NodeMenuAction) => void
 }
 
@@ -71,6 +77,31 @@ function item(
     disabled: options.pending,
     onSelect: () => options.onAction(action),
   }
+}
+
+/**
+ * Drag and drop is the primary way to reorder; the menu mirrors it for
+ * keyboard and touch. Edge moves stay visible but disabled.
+ */
+function withReorder(items: MenuItem[], options: NodeMenuOptions): MenuItem[] {
+  const reorder = options.reorder
+  if (reorder === undefined) return items
+  return [
+    ...items,
+    {
+      key: 'move-up',
+      label: tr('Move up'),
+      separatorBefore: true,
+      disabled: options.pending || !reorder.canMoveUp,
+      onSelect: () => options.onAction({ kind: 'reorder', direction: 'up' }),
+    },
+    {
+      key: 'move-down',
+      label: tr('Move down'),
+      disabled: options.pending || !reorder.canMoveDown,
+      onSelect: () => options.onAction({ kind: 'reorder', direction: 'down' }),
+    },
+  ]
 }
 
 /**
@@ -130,7 +161,7 @@ export function menuItemsForSelection(
         ),
       )
     }
-    return items
+    return withReorder(items, options)
   }
 
   if (selection.kind === 'repo') {
@@ -190,7 +221,7 @@ export function menuItemsForSelection(
         ),
       )
     }
-    return items
+    return withReorder(items, options)
   }
 
   if (selection.kind === 'worktree') {
@@ -243,7 +274,7 @@ export function menuItemsForSelection(
         ),
       )
     }
-    return items
+    return withReorder(items, options)
   }
 
   const availability = sessionActionAvailability(selection.session, {
@@ -310,5 +341,5 @@ export function menuItemsForSelection(
       ),
     )
   }
-  return items
+  return withReorder(items, options)
 }

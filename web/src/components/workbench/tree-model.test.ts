@@ -262,6 +262,57 @@ describe('workbench tree model', () => {
     expect(truncated).toMatchObject({ emptySessions: false, truncatedSessions: true })
   })
 
+  it('applies stored order per scope and keeps the primary worktree first', () => {
+    const otherRepo: Repo = { ...repo, id: 'repo_2', path: '/home/olive/other', name: 'other' }
+    const otherWorktree: Worktree = {
+      ...managedWorktree,
+      id: 'wt_other',
+      path: '/home/olive/atlas-worktrees/other',
+      branch: 'feature/other',
+    }
+    const sessionData = data({
+      hosts: [host, otherHost],
+      reposByHost: { [host.id]: [repo, otherRepo] },
+      worktreesByRepo: {
+        [repoKeyValue]: [managedWorktree, otherWorktree, primaryWorktree],
+      },
+      sessionsByWorktree: { [primaryWorktreeKey]: [liveSession, stoppedSession] },
+    })
+    const rows = buildHostRows(sessionData, {
+      hosts: [otherHost.id, host.id],
+      projects: { [host.id]: [otherRepo.id, repo.id] },
+      worktrees: { [repoKeyValue]: [otherWorktree.id, managedWorktree.id] },
+      sessions: { [primaryWorktreeKey]: [stoppedSession.id, liveSession.id] },
+    })
+    expect(rows.map((row) => row.host.id)).toEqual([otherHost.id, host.id])
+    expect(rows[1]?.repos?.map((row) => row.repo.id)).toEqual([otherRepo.id, repo.id])
+
+    const worktrees = rows[1]?.repos?.[1]?.worktrees
+    expect(worktrees?.map((row) => row.worktree.id)).toEqual([
+      primaryWorktree.id,
+      otherWorktree.id,
+      managedWorktree.id,
+    ])
+    expect(worktrees?.[0]?.sessions?.map((row) => row.session.id)).toEqual([
+      stoppedSession.id,
+      liveSession.id,
+    ])
+  })
+
+  it('appends rows missing from the stored order in natural order', () => {
+    const rows = buildHostRows(data({
+      hosts: [host, otherHost],
+      reposByHost: {},
+      worktreesByRepo: {},
+    }), {
+      hosts: [otherHost.id],
+      projects: {},
+      worktrees: {},
+      sessions: {},
+    })
+    expect(rows.map((row) => row.host.id)).toEqual([otherHost.id, host.id])
+  })
+
   it('uses readable labels and state tones', () => {
     expect(repoPrimaryLabel(repo)).toBe('main')
     expect(repoSecondaryLabel(repo)).toBe('atlas-console')

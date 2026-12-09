@@ -25,7 +25,15 @@ import {
   type MenuAnchor,
   type MenuItem,
   type TreeNode,
+  type TreeReorder,
 } from '../ui'
+import {
+  loadSidebarOrder,
+  moveSidebarOrder,
+  saveSidebarOrder,
+  type SidebarOrder,
+  type SidebarScope,
+} from '@shared/workbench/sidebar-order'
 import {
   buildHostRows,
   hostKey,
@@ -33,6 +41,7 @@ import {
   repoKey,
   repoPrimaryLabel,
   resolveSelection,
+  selectionKey,
   sessionPrimaryLabel,
   worktreeKey,
   worktreePrimaryLabel,
@@ -100,6 +109,101 @@ interface TreeMenuState {
   key: string
   anchor: MenuAnchor
   selection: WorkbenchSelection
+}
+
+interface SidebarReorderSlot {
+  scope: SidebarScope
+  /** Displayed ids in the scope, excluding fixed rows such as the primary worktree. */
+  ids: string[]
+}
+
+interface SidebarReorderEntry {
+  slot: SidebarReorderSlot
+  id: string
+}
+
+/**
+ * Map each draggable tree row to its scope and the scope's displayed ids.
+ * Rows only share a slot when they have the same parent, so drag/drop stays
+ * inside one level. The primary worktree is not registered.
+ */
+function buildSidebarReorderEntries(
+  treeData: TreeNode[],
+  data: WorkbenchData,
+): Map<string, SidebarReorderEntry> {
+  const entries = new Map<string, SidebarReorderEntry>()
+  const register = (
+    children: TreeNode[],
+    scope: SidebarScope,
+    idOf: (node: TreeNode) => string | null,
+  ): void => {
+    const slot: SidebarReorderSlot = { scope, ids: [] }
+    for (const node of children) {
+      const id = idOf(node)
+      if (id === null) continue
+      slot.ids.push(id)
+      entries.set(String(node.key), { slot, id })
+    }
+  }
+
+  register(treeData, { kind: 'hosts' }, (node) => {
+    const parsed = parseWorkbenchKey(String(node.key))
+    return parsed?.kind === 'host' ? parsed.hostId : null
+  })
+
+  for (const hostNode of treeData) {
+    const host = parseWorkbenchKey(String(hostNode.key))
+    if (host?.kind !== 'host' || hostNode.children === undefined) continue
+    register(hostNode.children, { kind: 'projects', hostId: host.hostId }, (node) => {
+      const parsed = parseWorkbenchKey(String(node.key))
+      return parsed?.kind === 'repo' ? parsed.repoId : null
+    })
+    for (const repoNode of hostNode.children) {
+      const repo = parseWorkbenchKey(String(repoNode.key))
+      if (repo?.kind !== 'repo' || repoNode.children === undefined) continue
+      const repoScopeKey = repoKey(repo.hostId, repo.repoId)
+      const worktrees = data.worktreesByRepo[repoScopeKey] ?? []
+      const primary = new Set(
+        worktrees.filter((worktree) => worktree.kind === 'primary').map((worktree) => worktree.id),
+      )
+      register(repoNode.children, { kind: 'worktrees', repoId: repoScopeKey }, (node) => {
+        const parsed = parseWorkbenchKey(String(node.key))
+        return parsed?.kind === 'worktree' && !primary.has(parsed.worktreeId)
+          ? parsed.worktreeId
+          : null
+      })
+      for (const worktreeNode of repoNode.children) {
+        const worktree = parseWorkbenchKey(String(worktreeNode.key))
+        if (worktree?.kind !== 'worktree' || worktreeNode.children === undefined) continue
+        register(
+          worktreeNode.children,
+          {
+            kind: 'sessions',
+            worktreeId: worktreeKey(repo.hostId, repo.repoId, worktree.worktreeId),
+          },
+          (node) => {
+            const parsed = parseWorkbenchKey(String(node.key))
+            return parsed?.kind === 'session' ? parsed.sessionId : null
+          },
+        )
+      }
+    }
+  }
+  return entries
+}
+
+function reorderAvailability(
+  selection: WorkbenchSelection,
+  entries: Map<string, SidebarReorderEntry>,
+): { canMoveUp: boolean; canMoveDown: boolean } | undefined {
+  const entry = entries.get(selectionKey(selection))
+  if (entry === undefined) return undefined
+  const index = entry.slot.ids.indexOf(entry.id)
+  if (index < 0) return undefined
+  return {
+    canMoveUp: index > 0,
+    canMoveDown: index < entry.slot.ids.length - 1,
+  }
 }
 
 function describeLoadError(cause: unknown): string {
@@ -179,6 +283,7 @@ export function HostTree({
   const [openingAttention, setOpeningAttention] = useState<string | null>(null)
   const [showAllAttention, setShowAllAttention] = useState(false)
   const [attentionNow, setAttentionNow] = useState(() => Date.now())
+  const [sidebarOrder, setSidebarOrder] = useState<SidebarOrder>(() => loadSidebarOrder())
   const hostRequest = useRef(0)
   const fleetRequest = useRef(0)
   const eventsControllers = useRef<Map<string, HostEventsController>>(new Map())
@@ -548,6 +653,51 @@ export function HostTree({
     truncatedByWorktree,
   }
   dataRef.current = data
+  const treeData = buildWorkbenchTreeData(buildHostRows(data, sidebarOrder))
+  const reorderEntries = buildSidebarReorderEntries(treeData, data)
+
+  function moveSidebarRow(selection: WorkbenchSelection, direction: 'up' | 'down'): void {
+    const entry = reorderEntries.get(selectionKey(selection))
+    if (entry === undefined) return
+    const index = entry.slot.ids.indexOf(entry.id)
+    if (index < 0) return
+    const targetId = entry.slot.ids[direction === 'up' ? index - 1 : index + 1]
+    if (targetId === undefined) return
+    const next = moveSidebarOrder(
+      sidebarOrder,
+      entry.slot.scope,
+      entry.slot.ids,
+      entry.id,
+      targetId,
+      direction === 'down',
+    )
+    setSidebarOrder(next)
+    saveSidebarOrder(next)
+  }
+
+  const treeReorder: TreeReorder = {
+    canDrag: (node) => reorderEntries.has(String(node.key)),
+    canDrop: (source, target) => {
+      const from = reorderEntries.get(String(source.key))
+      const to = reorderEntries.get(String(target.key))
+      return from !== undefined && to !== undefined && from.slot === to.slot
+    },
+    onDrop: (source, target, after) => {
+      const from = reorderEntries.get(String(source.key))
+      const to = reorderEntries.get(String(target.key))
+      if (from === undefined || to === undefined || from.slot !== to.slot) return
+      const next = moveSidebarOrder(
+        sidebarOrder,
+        from.slot.scope,
+        from.slot.ids,
+        from.id,
+        to.id,
+        after,
+      )
+      setSidebarOrder(next)
+      saveSidebarOrder(next)
+    },
+  }
   const attentionItems = useMemo(
     () => buildAttentionItems(hosts, fleetSessions),
     [fleetSessions, hosts],
@@ -867,6 +1017,9 @@ export function HostTree({
         }
         void runSessionAction(action.action, action.selection)
         return
+      case 'reorder':
+        if (menu !== null) moveSidebarRow(menu.selection, action.direction)
+        return
     }
   }
 
@@ -1060,12 +1213,17 @@ export function HostTree({
       ]?.length
     : undefined
 
+  const menuReorder = menu === null
+    ? undefined
+    : reorderAvailability(menu.selection, reorderEntries)
+
   const menuItems: MenuItem[] = menu === null
     ? []
     : menuItemsForSelection(menu.selection, {
         isAdmin,
         pending: pendingAction !== null || removing,
         ...(knownSessionCount !== undefined ? { knownSessionCount } : {}),
+        ...(menuReorder !== undefined ? { reorder: menuReorder } : {}),
         onAction: handleMenuAction,
       })
 
@@ -1086,7 +1244,6 @@ export function HostTree({
     )
   }, [hosts, initialLoading, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
-  const treeData = buildWorkbenchTreeData(buildHostRows(data))
   const visibleAttention = showAllAttention
     ? attentionItems
     : attentionItems.slice(0, ATTENTION_LIMIT)
@@ -1292,6 +1449,7 @@ export function HostTree({
           loadData={loadData}
           onNodeMenu={openNodeMenu}
           activeMenuKey={menu?.key ?? null}
+          reorder={treeReorder}
           blockNode
           showIcon
           ariaLabel={t('Hosts')}

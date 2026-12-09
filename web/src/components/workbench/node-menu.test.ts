@@ -311,4 +311,32 @@ describe('node menu items', () => {
       selection: repoSelection,
     })
   })
+
+  it('appends move items only when the row can be reordered', () => {
+    expect(keys(hostSelection)).not.toContain('move-up')
+
+    const items = menuItemsForSelection(
+      sessionSelection,
+      options({ reorder: { canMoveUp: false, canMoveDown: true } }),
+    )
+    expect(items.slice(-2).map((entry) => entry.key)).toEqual(['move-up', 'move-down'])
+    expect(items.at(-2)).toMatchObject({ disabled: true, separatorBefore: true })
+    expect(items.at(-1)).toMatchObject({ disabled: false })
+
+    const onAction = vi.fn<(action: NodeMenuAction) => void>()
+    menuItemsForSelection(
+      sessionSelection,
+      options({ reorder: { canMoveUp: true, canMoveDown: true }, onAction }),
+    ).find((entry) => entry.key === 'move-down')?.onSelect()
+    expect(onAction).toHaveBeenCalledWith({ kind: 'reorder', direction: 'down' })
+  })
+
+  it('disables move items while an action is pending', () => {
+    const items = menuItemsForSelection(
+      hostSelection,
+      options({ pending: true, reorder: { canMoveUp: true, canMoveDown: true } }),
+    )
+    expect(items.find((entry) => entry.key === 'move-up')?.disabled).toBe(true)
+    expect(items.find((entry) => entry.key === 'move-down')?.disabled).toBe(true)
+  })
 })

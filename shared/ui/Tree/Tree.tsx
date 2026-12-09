@@ -39,12 +39,21 @@ export interface TreeProps {
   switcherIcon?: (props: { expanded: boolean; isLeaf: boolean; loading: boolean }) => ReactNode
   /** Toggle a branch by clicking its row body, not only the switcher. */
   toggleOnRowClick?: boolean
+  /** Drag rows to reorder them; canDrop decides which pairs share a scope. */
+  reorder?: TreeReorder
   blockNode?: boolean
   showIcon?: boolean
   multiple?: boolean
   disabled?: boolean
   className?: string
   ariaLabel?: string
+}
+
+export interface TreeReorder {
+  canDrag: (node: TreeNode) => boolean
+  canDrop: (source: TreeNode, target: TreeNode) => boolean
+  /** `after` is true when the pointer was in the target's lower half. */
+  onDrop: (source: TreeNode, target: TreeNode, after: boolean) => void
 }
 
 interface FlatNode {
@@ -106,6 +115,7 @@ export function Tree({
   activeMenuKey = null,
   switcherIcon,
   toggleOnRowClick = false,
+  reorder,
   blockNode = false,
   showIcon = false,
   multiple = false,
@@ -118,6 +128,8 @@ export function Tree({
   const [focusedKey, setFocusedKey] = useState<Key | undefined>(undefined)
   const [loadingKeys, setLoadingKeys] = useState<Set<Key>>(() => new Set())
   const [loadedKeys, setLoadedKeys] = useState<Set<Key>>(() => new Set())
+  const [dragKey, setDragKey] = useState<Key | null>(null)
+  const [dropHint, setDropHint] = useState<{ key: Key; after: boolean } | null>(null)
   const refs = useRef(new Map<Key, HTMLDivElement>())
   const longPress = useRef<{
     timer: number
@@ -176,6 +188,17 @@ export function Tree({
   const expandedSet = useMemo(() => new Set(expanded), [expanded])
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const visible = useMemo(() => flattenNodes(treeData, expandedSet), [treeData, expandedSet])
+  const nodeMap = useMemo(() => {
+    const map = new Map<Key, TreeNode>()
+    const walk = (nodes: TreeNode[]): void => {
+      for (const node of nodes) {
+        map.set(node.key, node)
+        if (node.children !== undefined) walk(node.children)
+      }
+    }
+    walk(treeData)
+    return map
+  }, [treeData])
   const selectedKey = selected.length === 1 ? selected[0] : undefined
 
   useEffect(() => {
@@ -305,6 +328,55 @@ export function Tree({
     }
   }
 
+  function dragStart(event: React.DragEvent<HTMLDivElement>, node: TreeNode): void {
+    if (!reorder || !reorder.canDrag(node)) return
+    // The menu trigger and expander own their press; dragging them would
+    // hijack a click.
+    if (
+      event.target instanceof Element
+      && event.target.closest('button, a, input, [role="button"]') !== null
+    ) return
+    clearLongPress()
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-icode-tree', String(node.key))
+    setDragKey(node.key)
+    setDropHint(null)
+  }
+
+  function dragOver(event: React.DragEvent<HTMLDivElement>, node: TreeNode): void {
+    if (!reorder || dragKey === null || dragKey === node.key) return
+    const source = nodeMap.get(dragKey)
+    if (source === undefined || !reorder.canDrop(source, node)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    const rect = event.currentTarget.getBoundingClientRect()
+    const after = event.clientY > rect.top + rect.height / 2
+    setDropHint((current) => (
+      current?.key === node.key && current.after === after ? current : { key: node.key, after }
+    ))
+  }
+
+  function dragLeave(_event: React.DragEvent<HTMLDivElement>, node: TreeNode): void {
+    setDropHint((current) => (current?.key === node.key ? null : current))
+  }
+
+  function drop(event: React.DragEvent<HTMLDivElement>, node: TreeNode): void {
+    if (reorder === undefined) return
+    event.preventDefault()
+    const source = dragKey === null ? undefined : nodeMap.get(dragKey)
+    if (source !== undefined && source.key !== node.key && reorder.canDrop(source, node)) {
+      const rect = event.currentTarget.getBoundingClientRect()
+      reorder.onDrop(source, node, event.clientY > rect.top + rect.height / 2)
+    }
+    setDragKey(null)
+    setDropHint(null)
+  }
+
+  function dragEnd(): void {
+    setDragKey(null)
+    setDropHint(null)
+  }
+
   return (
     <div role="tree" aria-label={ariaLabel} className={className}>
       {visible.map((flat, index) => {
@@ -327,8 +399,19 @@ export function Tree({
             aria-disabled={isDisabled || undefined}
             data-selected={isSelected ? 'true' : undefined}
             tabIndex={activeKey === node.key ? 0 : -1}
-            className={`tree-row flex min-h-11 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${blockNode ? 'w-full' : ''}`}
-            style={{ paddingLeft: 8 + level * 14 }}
+            className={`tree-row flex min-h-11 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${dragKey === node.key ? 'opacity-50' : ''} ${blockNode ? 'w-full' : ''}`}
+            style={{
+              paddingLeft: 8 + level * 14,
+              ...(dropHint?.key === node.key
+                ? { boxShadow: `inset 0 ${dropHint.after ? '-2px' : '2px'} 0 var(--ic-accent)` }
+                : {}),
+            }}
+            draggable={reorder?.canDrag(node) === true}
+            onDragStart={(event) => dragStart(event, node)}
+            onDragEnd={dragEnd}
+            onDragOver={(event) => dragOver(event, node)}
+            onDragLeave={(event) => dragLeave(event, node)}
+            onDrop={(event) => drop(event, node)}
             onClick={() => {
               if (suppressClick.current) {
                 suppressClick.current = false

@@ -32,6 +32,8 @@ export const zhCN: Record<string, string> = {
   'Delete': '删除',
   'Open': '打开',
   'Rename': '重命名',
+  'Move up': '上移',
+  'Move down': '下移',
   'Loading…': '加载中…',
   'Shared workspace': '共享工作区',
   'Agent Development Environment': '智能体开发环境',

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sidebar rows can be reordered by dragging at every level — hosts, projects,
+  worktrees, and sessions — with an accent drop line showing where the row
+  lands. The order is remembered per client in local storage, and the context
+  menu's **Move up** / **Move down** items cover keyboards and touch. Drags stay
+  within one level, and the primary worktree stays first.
+
 ## [0.47.2] - 2026-12-09
 
 ### Fixed

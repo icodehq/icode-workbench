@@ -25,7 +25,9 @@ import {
   type MenuAnchor,
   type MenuItem,
   type TreeNode,
+  type TreeReorder,
 } from '../ui'
+import { moveId } from '@shared/workbench/sidebar-order'
 import {
   buildHostRows,
   hostKey,
@@ -154,7 +156,12 @@ function sortTreeSiblings(nodes: TreeNode[], prefs: SidebarPrefs): TreeNode[] {
   })
 }
 
-function applySidebarPrefs(nodes: TreeNode[], parentKey: string, prefs: SidebarPrefs): TreeNode[] {
+function applySidebarPrefs(
+  nodes: TreeNode[],
+  parentKey: string,
+  prefs: SidebarPrefs,
+  isFixed: (key: string) => boolean,
+): TreeNode[] {
   const order = prefs.orders[parentKey]
   const byOrder = order === undefined
     ? nodes
@@ -167,10 +174,17 @@ function applySidebarPrefs(nodes: TreeNode[], parentKey: string, prefs: SidebarP
         return leftIndex - rightIndex
       })
   const ranked = sortTreeSiblings(byOrder, prefs)
-  return ranked.map((node) => (
+  // Fixed rows (the primary worktree) stay ahead of pins and manual order.
+  const fixed: TreeNode[] = []
+  const movable: TreeNode[] = []
+  for (const node of ranked) {
+    if (isFixed(String(node.key))) fixed.push(node)
+    else movable.push(node)
+  }
+  return [...fixed, ...movable].map((node) => (
     node.children === undefined
       ? node
-      : { ...node, children: applySidebarPrefs(node.children, String(node.key), prefs) }
+      : { ...node, children: applySidebarPrefs(node.children, String(node.key), prefs, isFixed) }
   ))
 }
 
@@ -756,6 +770,14 @@ export function HostTree({
     truncatedByWorktree,
   }
   dataRef.current = data
+
+  function isFixedSidebarKey(key: string): boolean {
+    const parsed = parseWorkbenchKey(key)
+    if (parsed?.kind !== 'worktree') return false
+    return (worktreesByRepo[repoKey(parsed.hostId, parsed.repoId)] ?? [])
+      .some((worktree) => worktree.id === parsed.worktreeId && worktree.kind === 'primary')
+  }
+
   const attentionItems = useMemo(
     () => buildAttentionItems(hosts, fleetSessions),
     [fleetSessions, hosts],
@@ -1275,6 +1297,7 @@ export function HostTree({
       : fullTreeData,
     'root',
     sidebarPrefs,
+    isFixedSidebarKey,
   )
 
   function projectMenuItems(): MenuItem[] {
@@ -1320,6 +1343,7 @@ export function HostTree({
   }
 
   function moveSidebarNode(key: string, delta: number): void {
+    if (isFixedSidebarKey(key)) return
     const group = findSiblingGroup(treeData, key)
     if (group === null) return
     const keys = group.siblings.map((node) => String(node.key))
@@ -1341,6 +1365,52 @@ export function HostTree({
     }))
   }
 
+  const reorderMeta = (() => {
+    const parentOf = new Map<string, string>()
+    const draggable = new Set<string>()
+    const walk = (nodes: TreeNode[], parentKey: string): void => {
+      for (const node of nodes) {
+        const key = String(node.key)
+        parentOf.set(key, parentKey)
+        if (node.menu === true && !isFixedSidebarKey(key)) draggable.add(key)
+        if (node.children !== undefined) walk(node.children, key)
+      }
+    }
+    walk(treeData, 'root')
+    return { parentOf, draggable }
+  })()
+
+  function canReorderKey(key: string): boolean {
+    return reorderMeta.draggable.has(key)
+  }
+
+  function reorderKeys(sourceKey: string, targetKey: string, after: boolean): void {
+    if (isFixedSidebarKey(sourceKey) || isFixedSidebarKey(targetKey)) return
+    const group = findSiblingGroup(treeData, targetKey)
+    if (group === null) return
+    const keys = group.siblings.map((node) => String(node.key))
+    if (!keys.includes(sourceKey)) return
+    const next = moveId(keys, sourceKey, targetKey, after)
+    setSidebarPrefs((current) => ({
+      ...current,
+      orders: { ...current.orders, [group.parentKey]: next },
+    }))
+  }
+
+  const treeReorder: TreeReorder = {
+    canDrag: (node) => canReorderKey(String(node.key)),
+    canDrop: (source, target) => {
+      const sourceKey = String(source.key)
+      const targetKey = String(target.key)
+      return reorderMeta.draggable.has(sourceKey)
+        && reorderMeta.draggable.has(targetKey)
+        && reorderMeta.parentOf.get(sourceKey) === reorderMeta.parentOf.get(targetKey)
+    },
+    onDrop: (source, target, after) => {
+      reorderKeys(String(source.key), String(target.key), after)
+    },
+  }
+
   const baseMenuItems: MenuItem[] = menu === null
     ? []
     : menuItemsForSelection(menu.selection, {
@@ -1350,6 +1420,7 @@ export function HostTree({
         onAction: handleMenuAction,
       })
   const menuSibling = menu === null ? null : findSiblingGroup(treeData, menu.key)
+  const menuFixed = menu !== null && isFixedSidebarKey(menu.key)
   const menuItems: MenuItem[] = menu === null
     ? []
     : [
@@ -1365,13 +1436,13 @@ export function HostTree({
         {
           key: 'sidebar-move-up',
           label: t('Move up'),
-          disabled: menuSibling === null || menuSibling.index === 0,
+          disabled: menuFixed || menuSibling === null || menuSibling.index === 0,
           onSelect: () => moveSidebarNode(menu.key, -1),
         },
         {
           key: 'sidebar-move-down',
           label: t('Move down'),
-          disabled: menuSibling === null || menuSibling.index === menuSibling.siblings.length - 1,
+          disabled: menuFixed || menuSibling === null || menuSibling.index === menuSibling.siblings.length - 1,
           onSelect: () => moveSidebarNode(menu.key, 1),
         },
       ]
@@ -1608,6 +1679,7 @@ export function HostTree({
           loadData={loadData}
           onNodeMenu={openNodeMenu}
           activeMenuKey={menu?.key ?? null}
+          reorder={treeReorder}
           toggleOnRowClick
           blockNode
           showIcon

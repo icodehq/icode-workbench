@@ -2,6 +2,11 @@ import type { Host } from '@shared/client/types/host'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import type { Session } from '@shared/client/types/session'
+import {
+  emptySidebarOrder,
+  orderIds,
+  type SidebarOrder,
+} from '@shared/workbench/sidebar-order'
 import { translate as tr } from '../../i18n'
 
 export type WorkbenchSelection =
@@ -300,25 +305,50 @@ export function sessionActionAvailability(
   }
 }
 
-export function buildHostRows(data: WorkbenchData): HostRow[] {
-  return data.hosts.map((host) => {
+export function buildHostRows(
+  data: WorkbenchData,
+  order: SidebarOrder = emptySidebarOrder(),
+): HostRow[] {
+  const byId = new Map(data.hosts.map((host) => [host.id, host]))
+  return orderIds(data.hosts.map((host) => host.id), order.hosts).flatMap((hostId) => {
+    const host = byId.get(hostId)
+    if (host === undefined) return []
     const repos = data.reposByHost[host.id]
-    return {
+    return [{
       key: hostKey(host.id),
       host,
       emptyRepos: repos !== undefined && repos.length === 0,
       repos: repos === undefined
         ? null
-        : repos.map((repo) => buildRepoRow(host, repo, data)),
-    }
+        : orderedRows(repos, order.projects[host.id]).map((repo) =>
+            buildRepoRow(host, repo, data, order)),
+    }]
   })
 }
 
-function buildRepoRow(host: Host, repo: Repo, data: WorkbenchData): RepoRow {
+function orderedRows<T extends { id: string }>(
+  rows: readonly T[],
+  stored: readonly string[] | undefined,
+): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  return orderIds(rows.map((row) => row.id), stored).flatMap((id) => {
+    const row = byId.get(id)
+    return row === undefined ? [] : [row]
+  })
+}
+
+function buildRepoRow(
+  host: Host,
+  repo: Repo,
+  data: WorkbenchData,
+  order: SidebarOrder,
+): RepoRow {
   const key = repoKey(host.id, repo.id)
   const worktrees = data.worktreesByRepo[key]
   const truncated = data.truncatedByRepo[key] === true
-  const ordered = worktrees === undefined ? null : orderWorktrees(worktrees)
+  const ordered = worktrees === undefined
+    ? null
+    : orderWorktrees(worktrees, order.worktrees[key])
   return {
     key,
     repo,
@@ -326,7 +356,7 @@ function buildRepoRow(host: Host, repo: Repo, data: WorkbenchData): RepoRow {
     secondary: repoSecondaryLabel(repo),
     worktrees: ordered === null
       ? null
-      : ordered.map((worktree) => buildWorktreeRow(host, repo, worktree, data)),
+      : ordered.map((worktree) => buildWorktreeRow(host, repo, worktree, data, order)),
     emptyWorktrees: ordered !== null && ordered.length === 0,
     truncatedWorktrees: truncated,
     missingPrimary: ordered !== null
@@ -341,6 +371,7 @@ function buildWorktreeRow(
   repo: Repo,
   worktree: Worktree,
   data: WorkbenchData,
+  order: SidebarOrder,
 ): WorktreeRow {
   const key = worktreeKey(host.id, repo.id, worktree.id)
   const sessions = data.sessionsByWorktree[key]
@@ -354,7 +385,7 @@ function buildWorktreeRow(
     stateTone: worktreeStateTone(worktree.state),
     sessions: sessions === undefined
       ? null
-      : sessions.map((session) => ({
+      : orderedRows(sessions, order.sessions[key]).map((session) => ({
           key: sessionKey(host.id, repo.id, worktree.id, session.id),
           session,
           label: sessionPrimaryLabel(session),
@@ -366,13 +397,13 @@ function buildWorktreeRow(
   }
 }
 
-function orderWorktrees(worktrees: Worktree[]): Worktree[] {
-  return [...worktrees].sort((left, right) => {
-    if (left.kind === right.kind) return 0
-    if (left.kind === 'primary') return -1
-    if (right.kind === 'primary') return 1
-    return 0
-  })
+function orderWorktrees(
+  worktrees: readonly Worktree[],
+  stored: readonly string[] | undefined,
+): Worktree[] {
+  const primary = worktrees.filter((worktree) => worktree.kind === 'primary')
+  const managed = worktrees.filter((worktree) => worktree.kind !== 'primary')
+  return [...primary, ...orderedRows(managed, stored)]
 }
 
 export function resolveSelection(
