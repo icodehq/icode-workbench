@@ -1,10 +1,11 @@
+//go:build !windows
+
 package ptyx
 
 import (
 	"errors"
 	"fmt"
 	"os"
-	"syscall"
 
 	"github.com/aymanbagabas/go-pty"
 	"github.com/icodehq/icode-workbench/server/internal/execx"
@@ -15,13 +16,10 @@ import (
 // replacing the PTY library is localized here. The execx helpers ensure bare
 // names, PATH/PATHEXT, and Windows .cmd/.bat shims resolve identically to
 // one-shot commands.
-
-// spawnSpec is what the platform layer contributes to a PTY spawn: the path
-// (argv[0]) to start and optional Windows process attributes.
-type spawnSpec struct {
-	Path        string
-	SysProcAttr *syscall.SysProcAttr
-}
+//
+// Windows uses its own ConPTY binding in conpty_windows.go: go-pty creates the
+// pseudo console at a fixed 80x25 and a ResizePseudoConsole issued before the
+// client attaches can be dropped, so the child starts at the wrong size.
 
 func startLocal(cfg Config) (Process, error) {
 	normalized, err := normalizeConfig(cfg)
@@ -54,13 +52,6 @@ func startLocal(cfg Config) (Process, error) {
 	if err := cmd.Start(); err != nil {
 		_ = p.Close()
 		return nil, &StartError{Argv: cfg.Argv, Err: err}
-	}
-	// ConPTY ignores a resize that happens before the client process attaches
-	// and keeps the 80x25 size from CreatePseudoConsole; resize again now that
-	// the child exists so the configured size is what it observes.
-	if err := p.Resize(int(normalized.Cols), int(normalized.Rows)); err != nil {
-		_ = p.Close()
-		return nil, &StartError{Argv: cfg.Argv, Err: fmt.Errorf("initial size: %w", err)}
 	}
 	// go-pty leaves the slave end open in the parent on Unix. Without closing
 	// it, the master never reaches EIO after the child exits and the reader
