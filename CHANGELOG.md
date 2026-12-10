@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-10
+
+### Added
+
+- Markdown files open in a GitHub-style preview by default, with a Source
+  toggle. Preview renders GFM tables, task lists, footnotes, details, alerts,
+  syntax-highlighted code with copy buttons, KaTeX math, Mermaid diagrams, and
+  a Contents menu built from the document headings.
+- Relative links open files in the same worktree, same-page anchors scroll the
+  document, and local images resolve through the worktree file API. Remote
+  images load over HTTPS only, without a referrer.
+- Quick Open and search results open Markdown at the requested line in Source;
+  files with conflict markers do the same until they are resolved.
+
+### Changed
+
+- The desktop and web content security policies now allow HTTPS images for
+  Markdown previews. Local images remain same-origin or `data:` URLs.
+
 ## [0.51.0] - 2026-12-10
 
 ### Added
