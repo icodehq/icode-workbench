@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.3] - 2026-12-10
+
+### Changed
+
+- Attention moved out of the fixed sidebar section into a title-bar bell with a
+  count badge. Clicking it opens a right-side drawer that groups sessions into
+  Needs you and Recently finished, with open and dismiss actions.
+- The drawer closes with Escape, its backdrop, or the close button; focus moves
+  into the drawer, stays inside it, and returns to the bell when it closes. It
+  follows the light and dark themes.
+
 ## [0.49.2] - 2026-12-10
 
 ### Changed
