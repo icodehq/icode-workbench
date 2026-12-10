@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.1] - 2026-12-11
+
+### Fixed
+
+- README logos and badge rows render inline again. Tailwind's image preflight
+  had made every Markdown image block-level, which pushed the logo onto its own
+  line and stacked shields.io badges vertically; `valign` is now forwarded too.
+- Markdown typography now matches GitHub: 16px body text, GitHub's heading
+  scale, 16px paragraph spacing, and a wider content column.
+
 ## [0.52.0] - 2026-12-10
 
 ### Added
