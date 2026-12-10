@@ -54,7 +54,6 @@ interface FileTreeProps {
   onPathsRemoved?: (identity: WorktreeTabIdentity, paths: string[]) => void
   onShowHistory?: (path: string) => void
   onSearch?: () => void
-  liveState?: 'off' | 'connecting' | 'watch' | 'poll'
   onRootsChange?: (roots: string[]) => void
   onSyncReady?: (sync: (() => void) | null) => void
 }
@@ -149,7 +148,6 @@ export function FileTree({
   onPathsRemoved,
   onShowHistory,
   onSearch,
-  liveState = 'off',
   onRootsChange,
   onSyncReady,
 }: FileTreeProps) {
@@ -964,11 +962,6 @@ export function FileTree({
         <span className="min-w-0 flex-1 truncate text-[11px] text-muted" title={rootLabel ?? t('Worktree root')}>
           {rootLabel ?? t('Worktree root')}
         </span>
-        {liveState === 'poll' ? (
-          <span className="shrink-0 text-[9px] text-muted" title={t('File watching is polling on this host')}>
-            {t('Polling')}
-          </span>
-        ) : null}
         {trashOpen ? null : (
           <>
             <button

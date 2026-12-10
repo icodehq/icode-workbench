@@ -27,10 +27,7 @@ import {
   fileBuffers,
   isBufferDirty,
 } from './components/workbench/files/file-buffers'
-import {
-  FilesWatchController,
-  type FilesLiveState,
-} from './components/workbench/files/files-watch-controller'
+import { FilesWatchController } from './components/workbench/files/files-watch-controller'
 import { parentPathOf } from './components/workbench/files/file-paths'
 import { LanguageToggle } from './components/LanguageToggle'
 import { useT } from './i18n'
@@ -73,7 +70,6 @@ export function AppShell() {
   const [closeSaving, setCloseSaving] = useState(false)
   const [closeError, setCloseError] = useState<string | null>(null)
   const [treeRoots, setTreeRoots] = useState<string[]>([])
-  const [filesLiveState, setFilesLiveState] = useState<FilesLiveState>('off')
   const [quickOpen, setQuickOpen] = useState(false)
   const [globalSaveNotice, setGlobalSaveNotice] = useState<string | null>(null)
   const [scmRevision, setScmRevision] = useState(0)
@@ -120,7 +116,6 @@ export function AppShell() {
 
   useEffect(() => {
     if (watchHostId === '' || view === 'settings') {
-      setFilesLiveState('off')
       return
     }
     const controller = new FilesWatchController({
@@ -128,14 +123,12 @@ export function AppShell() {
       worktreeId: watchWorktreeId,
       onEvent: syncFiles,
       onSync: syncFiles,
-      onState: setFilesLiveState,
     })
     watchRef.current = controller
     controller.start()
     return () => {
       controller.stop()
       watchRef.current = null
-      setFilesLiveState('off')
     }
   }, [syncFiles, view, watchHostId, watchWorktreeId])
 
@@ -594,7 +587,6 @@ export function AppShell() {
               historyFocus={historyFocus}
               onPathRenamed={handleFilePathRenamed}
               onPathsRemoved={handleFilesRemoved}
-              liveState={filesLiveState}
               onRootsChange={setTreeRoots}
               onSyncReady={handleTreeSyncReady}
               onFilesChanged={syncFiles}

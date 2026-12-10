@@ -22,7 +22,6 @@ import { FileTree } from './files/FileTree'
 import { SearchPanel } from './files/SearchPanel'
 import { HistoryPanel, type HistoryFocus } from './files/HistoryPanel'
 import { ChangesPanel } from './scm/ChangesPanel'
-import type { FilesLiveState } from './files/files-watch-controller'
 import { useT } from '../../i18n'
 
 export type InspectorMode = 'files' | 'search' | 'changes' | 'history' | 'context'
@@ -43,7 +42,6 @@ interface InspectorPaneProps {
   scmRefreshKey?: number
   onPathRenamed?: (identity: WorktreeTabIdentity, from: string, to: string) => void
   onPathsRemoved?: (identity: WorktreeTabIdentity, paths: string[]) => void
-  liveState?: FilesLiveState
   onRootsChange?: (roots: string[]) => void
   onSyncReady?: (sync: (() => void) | null) => void
   onFilesChanged?: () => void
@@ -310,7 +308,6 @@ export function InspectorPane({
   scmRefreshKey = 0,
   onPathRenamed,
   onPathsRemoved,
-  liveState = 'off',
   onRootsChange,
   onSyncReady,
   onFilesChanged,
@@ -614,7 +611,6 @@ export function InspectorPane({
             onPathRenamed={onPathRenamed}
             onPathsRemoved={onPathsRemoved}
             onShowHistory={onShowHistory}
-            liveState={liveState}
             onRootsChange={onRootsChange}
             onSyncReady={onSyncReady}
           />

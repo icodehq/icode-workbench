@@ -26,10 +26,7 @@ import {
   fileBuffers,
   isBufferDirty,
 } from './components/workbench/files/file-buffers'
-import {
-  FilesWatchController,
-  type FilesLiveState,
-} from './components/workbench/files/files-watch-controller'
+import { FilesWatchController } from './components/workbench/files/files-watch-controller'
 import { parentPathOf } from './components/workbench/files/file-paths'
 import { useT } from './i18n'
 import { QuickOpenDialog } from './components/workbench/files/QuickOpenDialog'
@@ -79,7 +76,6 @@ export function DesktopWorkbench() {
   const [closeSaving, setCloseSaving] = useState(false)
   const [closeError, setCloseError] = useState<string | null>(null)
   const [treeRoots, setTreeRoots] = useState<string[]>([])
-  const [filesLiveState, setFilesLiveState] = useState<FilesLiveState>('off')
   const [quickOpen, setQuickOpen] = useState(false)
   const [globalSaveNotice, setGlobalSaveNotice] = useState<string | null>(null)
   const [scmRevision, setScmRevision] = useState(0)
@@ -141,7 +137,6 @@ export function DesktopWorkbench() {
 
   useEffect(() => {
     if (watchHostId === '') {
-      setFilesLiveState('off')
       return
     }
     const controller = new FilesWatchController({
@@ -149,14 +144,12 @@ export function DesktopWorkbench() {
       worktreeId: watchWorktreeId,
       onEvent: syncFiles,
       onSync: syncFiles,
-      onState: setFilesLiveState,
     })
     watchRef.current = controller
     controller.start()
     return () => {
       controller.stop()
       watchRef.current = null
-      setFilesLiveState('off')
     }
   }, [syncFiles, watchHostId, watchWorktreeId])
 
@@ -801,7 +794,6 @@ export function DesktopWorkbench() {
                       historyFocus={historyFocus}
                       onPathRenamed={handleFilePathRenamed}
                       onPathsRemoved={handleFilesRemoved}
-                      liveState={filesLiveState}
                       onRootsChange={setTreeRoots}
                       onSyncReady={handleTreeSyncReady}
                       onFilesChanged={syncFiles}
