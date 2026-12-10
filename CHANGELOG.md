@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.5] - 2026-12-10
+
+### Changed
+
+- Settings shows the interface language as a single dropdown instead of a grid
+  of buttons. The choice still applies immediately and is remembered per
+  window.
+
 ## [0.49.4] - 2026-12-10
 
 ### Fixed
