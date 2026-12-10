@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-10
+
+### Added
+
+- The Projects sidebar is resizable between 220 and 420 pixels. Drag its inner
+  edge, use the arrow keys, or double-click to reset; the width is remembered.
+
+### Fixed
+
+- The Review inspector's resize handle now anchors to the inspector, so it
+  resizes from the visible boundary instead of the viewport edge.
+
 ## [0.50.0] - 2026-12-10
 
 ### Added

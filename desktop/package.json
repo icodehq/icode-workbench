@@ -1,7 +1,7 @@
 {
   "name": "icode",
   "private": true,
-  "version": "0.50.0",
+  "version": "0.51.0",
   "description": "iCode thin Electron shell (spike)",
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/icodehq/icode-workbench",
