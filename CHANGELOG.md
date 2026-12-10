@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.2] - 2026-12-10
+
+### Changed
+
+- The add-project menu acts on the host of the current selection (or the first
+  online host) instead of listing an Open/Clone pair for every host. Other
+  hosts keep their Open/Clone actions in the host row menu.
+
 ## [0.49.1] - 2026-12-10
 
 ### Fixed
