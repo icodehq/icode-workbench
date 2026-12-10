@@ -360,6 +360,7 @@ export const zhCN: Record<string, string> = {
   // File tree
   'New file': '新建文件',
   'New folder': '新建文件夹',
+  'Collapse all': '全部折叠',
   'Show history': '查看历史',
   'Open diff': '打开差异',
   'Open file': '打开文件',

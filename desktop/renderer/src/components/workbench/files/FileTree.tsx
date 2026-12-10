@@ -17,7 +17,7 @@ import type { FileEntry, FilePair, FileTrashOperation, FileTrashResult } from '@
 import type { GitStatus } from '@shared/client/types/git'
 import type { WorktreeTabIdentity } from '../workspace-tabs'
 import { Alert, Button, Dialog, Menu, type MenuItem } from '../../ui'
-import { FileIcon, FilesIcon, MoreIcon, SearchIcon } from '../icons'
+import { FileIcon, FilesIcon, MoreIcon, NewFileIcon, NewFolderIcon, RefreshIcon, SearchIcon } from '../icons'
 import {
   buildFileDecorations,
   type FileDecorations,
@@ -37,7 +37,6 @@ import {
   pruneSelection,
   selectAll,
   selectRow,
-  summarizeSelection,
   type SelectionState,
   type TreeRow,
 } from './tree-selection'
@@ -716,6 +715,27 @@ export function FileTree({
       }
       return
     }
+    if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+      event.preventDefault()
+      const path = selection.focused ?? ''
+      const treeRect = treeRef.current?.getBoundingClientRect()
+      if (path === '') {
+        if (treeRect !== undefined) {
+          setContext({ x: treeRect.left + 24, y: treeRect.top + 24, path: '' })
+        }
+      } else {
+        const row = treeRef.current?.querySelector<HTMLElement>(
+          `[data-file-row="${CSS.escape(path)}"]`,
+        )
+        const rect = row?.getBoundingClientRect()
+        setContext({
+          x: rect?.left ?? (treeRect?.left ?? 0) + 24,
+          y: rect?.bottom ?? (treeRect?.top ?? 0) + 24,
+          path,
+        })
+      }
+      return
+    }
     if (event.key === 'Escape') {
       if (clipboard?.mode === 'cut') setClipboard(null)
       else setSelection(EMPTY_SELECTION)
@@ -803,10 +823,12 @@ export function FileTree({
         items.push({ key: 'history', label: t('Show history'), onSelect: () => onShowHistory(entry.path) })
       }
     }
-    items.push(
-      { key: 'new-file', label: t('New file'), separatorBefore: entry?.kind === 'file', onSelect: () => startCreate('create-file', parent) },
-      { key: 'new-folder', label: t('New folder'), onSelect: () => startCreate('create-directory', parent) },
-    )
+    if (entry?.kind !== 'file') {
+      items.push(
+        { key: 'new-file', label: t('New file'), onSelect: () => startCreate('create-file', parent) },
+        { key: 'new-folder', label: t('New folder'), onSelect: () => startCreate('create-directory', parent) },
+      )
+    }
     if (entry?.kind === 'directory' && onShowHistory !== undefined) {
       items.push({ key: 'history', label: t('Show history'), onSelect: () => onShowHistory(entry.path) })
     }
@@ -821,7 +843,7 @@ export function FileTree({
         { key: 'copy-relative', label: t('Copy relative path'), onSelect: () => void copyPaths(paths, 'relative') },
       )
     }
-    if (clipboard !== null) {
+    if (clipboard !== null && entry?.kind !== 'file') {
       items.push({
         key: 'paste', label: t('Paste'),
         separatorBefore: true,
@@ -841,25 +863,16 @@ export function FileTree({
   function toolbarItems(): MenuItem[] {
     return [
       {
-        key: 'new-file',
-        label: t('New file'),
-        onSelect: () => startCreate('create-file', targetDirectory(selection.focused)),
-      },
-      {
-        key: 'new-folder',
-        label: t('New folder'),
-        onSelect: () => startCreate('create-directory', targetDirectory(selection.focused)),
-      },
-      {
-        key: 'refresh',
-        label: t('Refresh'),
-        onSelect: () => void refreshAll(),
-      },
-      {
         key: 'undo',
         label: t('Undo'),
         disabled: undo.length === 0 || busy,
         onSelect: () => void undoLast(),
+      },
+      {
+        key: 'collapse-all',
+        label: t('Collapse all'),
+        disabled: expanded.size === 0,
+        onSelect: () => setExpanded(new Set()),
       },
       {
         key: 'trash',
@@ -900,7 +913,6 @@ export function FileTree({
     viewportHeight: viewport.height,
   })
   const visible = displayRows.slice(virtual.start, virtual.end)
-  const summary = summarizeSelection(rows, selection.selected)
   const dirtyCount = lastTrash?.entries.filter((entry) => entry.restorable).length ?? 0
 
   function renderEditRow(depth: number) {
@@ -957,17 +969,48 @@ export function FileTree({
             {t('Polling')}
           </span>
         ) : null}
-        {onSearch !== undefined ? (
-          <button
-            type="button"
-            aria-label={t('Search files')}
-            title={t('Search files')}
-            onClick={onSearch}
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <SearchIcon className="h-3.5 w-3.5" />
-          </button>
-        ) : null}
+        {trashOpen ? null : (
+          <>
+            <button
+              type="button"
+              aria-label={t('New file')}
+              title={t('New file')}
+              onClick={() => startCreate('create-file', targetDirectory(selection.focused))}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <NewFileIcon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('New folder')}
+              title={t('New folder')}
+              onClick={() => startCreate('create-directory', targetDirectory(selection.focused))}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <NewFolderIcon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('Refresh')}
+              title={t('Refresh')}
+              onClick={() => void refreshAll()}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <RefreshIcon className="h-3.5 w-3.5" />
+            </button>
+            {onSearch !== undefined ? (
+              <button
+                type="button"
+                aria-label={t('Search files')}
+                title={t('Search files')}
+                onClick={onSearch}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              >
+                <SearchIcon className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </>
+        )}
         <button
           type="button"
           aria-label={t('File actions')}
@@ -1187,33 +1230,6 @@ export function FileTree({
           ) : null}
         </div>
       )}
-
-      {summary.total > 0 && !trashOpen ? (
-        <div className="flex shrink-0 items-center gap-1 border-t border-line px-2 py-1 text-[10px] text-muted">
-          <span className="min-w-0 flex-1 truncate">
-            {summary.total === 1
-              ? selection.focused ?? ''
-              : t('{count} selected', { count: summary.total })}
-          </span>
-          <button
-            type="button"
-            className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-panel-raised hover:text-ink disabled:opacity-30"
-            aria-label={t('Export duplicates')}
-            disabled={busy}
-            onClick={() => void duplicate(selectedPaths())}
-          >
-            ⧉
-          </button>
-          <button
-            type="button"
-            className="inline-flex h-6 items-center rounded px-1.5 text-danger hover:bg-danger/10 disabled:opacity-30"
-            disabled={busy}
-            onClick={() => void deletePaths(selectedPaths())}
-          >
-            {t('Delete')}
-          </button>
-        </div>
-      ) : null}
 
       <Menu
         open={toolbarMenu !== null}
