@@ -58,6 +58,7 @@ type Backend interface {
 	Worktree(ctx context.Context, id string) (workspace.Worktree, error)
 	ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error)
 	ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error)
+	ReadFilePreview(ctx context.Context, worktreeID, path string) (workspace.ImagePreview, error)
 	WriteFile(ctx context.Context, worktreeID, path string, data []byte, opts fsx.WriteOptions) (fsx.WriteResult, error)
 	StatFile(ctx context.Context, worktreeID, path string) (fsx.Stat, error)
 	CreateFile(ctx context.Context, worktreeID, path string, kind fsx.Kind) (fsx.Stat, error)
@@ -208,6 +209,10 @@ func (b serviceBackend) ListFiles(ctx context.Context, worktreeID, dir string) (
 
 func (b serviceBackend) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error) {
 	return b.workspace.ReadFile(ctx, worktreeID, path)
+}
+
+func (b serviceBackend) ReadFilePreview(ctx context.Context, worktreeID, path string) (workspace.ImagePreview, error) {
+	return b.workspace.ReadFilePreview(ctx, worktreeID, path)
 }
 
 func (b serviceBackend) WriteFile(ctx context.Context, worktreeID, path string, data []byte, opts fsx.WriteOptions) (fsx.WriteResult, error) {

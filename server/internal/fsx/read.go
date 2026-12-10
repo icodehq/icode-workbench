@@ -2,6 +2,7 @@ package fsx
 
 import (
 	"context"
+	"fmt"
 	"io"
 )
 
@@ -135,4 +136,78 @@ func looksBinary(data []byte, sniff int) bool {
 		}
 	}
 	return false
+}
+
+// ReadLimited reads at most max bytes of a regular file and returns the raw
+// data regardless of binary content. Files above max return TooLarge with no
+// data instead of an error. It is used for bounded binary previews; the normal
+// text Read keeps its binary/UTF-8 policy.
+func (w *Workspace) ReadLimited(ctx context.Context, path string, max int64) (Content, error) {
+	if max <= 0 {
+		return Content{}, fmt.Errorf("%w: max must be positive", ErrInvalidArgument)
+	}
+	if err := w.check(); err != nil {
+		return Content{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Content{}, err
+	}
+	rel, err := validatePath(path, false, w.opts().Platform, w.opts().MaxPathBytes)
+	if err != nil {
+		return Content{}, err
+	}
+
+	file, err := w.root().Open(rootName(rel))
+	if err != nil {
+		return Content{}, pathErr("read", rel, err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return Content{}, pathErr("read", rel, err)
+	}
+	if info.IsDir() || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return Content{}, &PathError{Op: "read", Path: rel, Err: ErrNotFile}
+	}
+	if info.Size() > max {
+		_ = file.Close()
+		return Content{
+			Path:     rel,
+			Size:     info.Size(),
+			ETag:     statETag(info),
+			TooLarge: true,
+		}, nil
+	}
+
+	data, err := io.ReadAll(io.LimitReader(file, max+1))
+	after, statErr := file.Stat()
+	_ = file.Close()
+	if err != nil {
+		return Content{}, pathErr("read", rel, err)
+	}
+	if int64(len(data)) > max {
+		size := info.Size()
+		if statErr == nil {
+			size = after.Size()
+		}
+		return Content{
+			Path:     rel,
+			Size:     size,
+			ETag:     statETag(info),
+			TooLarge: true,
+		}, nil
+	}
+	if statErr == nil {
+		info = after
+	}
+
+	etag := sha256ETag(data)
+	w.etags().put(rel, info.Size(), info.ModTime().UnixNano(), etag)
+	return Content{
+		Path: rel,
+		Data: data,
+		Size: info.Size(),
+		ETag: etag,
+	}, nil
 }

@@ -26,6 +26,7 @@ const (
 	MethodSessionAcknowledge = "session.acknowledge"
 	MethodFileList           = "file.list"
 	MethodFileRead           = "file.read"
+	MethodFilePreview        = "file.preview"
 	MethodFileWrite          = "file.write"
 	MethodFileStat           = "file.stat"
 	MethodFileCreate         = "file.create"

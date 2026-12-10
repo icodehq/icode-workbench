@@ -37,6 +37,7 @@ const (
 	ErrAlreadyExists          = "already_exists"
 	ErrNotEmpty               = "not_empty"
 	ErrFileTooLarge           = "file_too_large"
+	ErrUnsupportedMedia       = "unsupported_media"
 	ErrSymlinkUnsupported     = "symlink_unsupported"
 	ErrCrossDevice            = "cross_device"
 	ErrInvalidQuery           = "invalid_query"

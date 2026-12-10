@@ -9,6 +9,7 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 )
 
 const maxFileTextBytes = 2 << 20
@@ -66,6 +67,55 @@ func (s *Service) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Co
 	}
 	defer handle.Close()
 	return handle.Read(ctx, path)
+}
+
+// ImagePreview is one bounded raster image read. SVG is classified by the
+// client and never served as raw bytes by the API.
+type ImagePreview struct {
+	Path string
+	Data []byte
+	Size int64
+	ETag string
+}
+
+// ReadFilePreview reads a raster image for a read-only preview. It rejects
+// SVG, unknown extensions, non-image bytes, and files above the preview cap.
+func (s *Service) ReadFilePreview(ctx context.Context, worktreeID, path string) (ImagePreview, error) {
+	if ctx == nil {
+		return ImagePreview{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	if s.files == nil {
+		return ImagePreview{}, fmt.Errorf("%w: file service is unavailable", ErrInvalidRequest)
+	}
+	kind := imagex.KindForPath(path)
+	if !imagex.IsRaster(kind) {
+		return ImagePreview{}, ErrUnsupportedImage
+	}
+	worktree, err := s.GetWorktree(ctx, worktreeID)
+	if err != nil {
+		return ImagePreview{}, err
+	}
+	handle, err := s.files.Open(worktree.Path)
+	if err != nil {
+		return ImagePreview{}, err
+	}
+	defer handle.Close()
+	content, err := handle.ReadLimited(ctx, path, imagex.MaxPreviewBytes)
+	if err != nil {
+		return ImagePreview{}, err
+	}
+	if content.TooLarge {
+		return ImagePreview{}, ErrFileTooLarge
+	}
+	if !imagex.Validate(kind, content.Data) {
+		return ImagePreview{}, ErrUnsupportedImage
+	}
+	return ImagePreview{
+		Path: content.Path,
+		Data: content.Data,
+		Size: content.Size,
+		ETag: content.ETag,
+	}, nil
 }
 
 // fileWorktree resolves a ready worktree for a file mutation.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/api"
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 	"github.com/icodehq/icode-workbench/server/internal/workspace"
@@ -97,10 +99,12 @@ func (t *fakeTerminal) written() string {
 }
 
 type fakeBackend struct {
-	mu       sync.Mutex
-	snapshot session.Snapshot
-	terminal *fakeTerminal
-	created  session.CreateRequest
+	mu         sync.Mutex
+	snapshot   session.Snapshot
+	terminal   *fakeTerminal
+	created    session.CreateRequest
+	preview    workspace.ImagePreview
+	previewErr error
 }
 
 func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, error) {
@@ -165,6 +169,9 @@ func (b *fakeBackend) ListFiles(context.Context, string, string) (fsx.Listing, e
 }
 func (b *fakeBackend) ReadFile(context.Context, string, string) (fsx.Content, error) {
 	return fsx.Content{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) ReadFilePreview(context.Context, string, string) (workspace.ImagePreview, error) {
+	return b.preview, b.previewErr
 }
 func (b *fakeBackend) WriteFile(context.Context, string, string, []byte, fsx.WriteOptions) (fsx.WriteResult, error) {
 	return fsx.WriteResult{}, fsx.ErrNotFound
@@ -414,6 +421,44 @@ func writeServerCA(t *testing.T, server *httptest.Server) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestFilePreviewHandler(t *testing.T) {
+	data := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00}
+	agent := &Agent{backend: &fakeBackend{preview: workspace.ImagePreview{
+		Path: "image.png", Data: data, Size: int64(len(data)), ETag: "sha256:test",
+	}}}
+	params, err := json.Marshal(protocol.FilePreviewParams{WorktreeID: "wt_1", Path: "image.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := agent.handleRequest(context.Background(), protocol.MethodFilePreview, params)
+	if err != nil {
+		t.Fatalf("handleRequest: %v", err)
+	}
+	preview, ok := result.(protocol.FilePreviewResult)
+	if !ok {
+		t.Fatalf("result type = %T", result)
+	}
+	decoded, err := protocol.DecodeBase64(preview.DataB64, int(imagex.MaxPreviewBytes))
+	if err != nil || string(decoded) != string(data) || preview.ETag != "sha256:test" {
+		t.Fatalf("preview = %+v, decoded = %d bytes, err = %v", preview, len(decoded), err)
+	}
+
+	agent = &Agent{backend: &fakeBackend{previewErr: workspace.ErrUnsupportedImage}}
+	_, err = agent.handleRequest(context.Background(), protocol.MethodFilePreview, params)
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) || rpc.Data.Code != protocol.ErrUnsupportedMedia {
+		t.Fatalf("unsupported error = %v", err)
+	}
+
+	agent = &Agent{backend: &fakeBackend{preview: workspace.ImagePreview{
+		Path: "large.png", Data: make([]byte, imagex.MaxPreviewBytes+1),
+	}}}
+	_, err = agent.handleRequest(context.Background(), protocol.MethodFilePreview, params)
+	if !errors.As(err, &rpc) || rpc.Data.Code != protocol.ErrFileTooLarge {
+		t.Fatalf("oversized error = %v", err)
+	}
 }
 
 func TestAgentTerminalEndToEnd(t *testing.T) {

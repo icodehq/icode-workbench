@@ -403,6 +403,43 @@ func TestCopySymlinks(t *testing.T) {
 	}
 }
 
+func TestReadLimited(t *testing.T) {
+	workspace, root := newTestWorkspace(t, Options{})
+	payload := []byte{'a', 0, 'b', 'c'}
+	if err := os.WriteFile(filepath.Join(root, "image.png"), payload, 0o644); err != nil {
+		t.Fatalf("write image: %v", err)
+	}
+
+	content, err := workspace.ReadLimited(context.Background(), "image.png", 8)
+	if err != nil {
+		t.Fatalf("ReadLimited: %v", err)
+	}
+	if string(content.Data) != string(payload) || content.Binary || content.TooLarge {
+		t.Fatalf("content = %+v", content)
+	}
+	if !strings.HasPrefix(content.ETag, "sha256:") || content.Size != int64(len(payload)) {
+		t.Fatalf("content metadata = %+v", content)
+	}
+
+	tooLarge, err := workspace.ReadLimited(context.Background(), "image.png", 3)
+	if err != nil || !tooLarge.TooLarge || len(tooLarge.Data) != 0 || !strings.HasPrefix(tooLarge.ETag, "stat:") {
+		t.Fatalf("tooLarge = %+v, %v", tooLarge, err)
+	}
+
+	if _, err := workspace.ReadLimited(context.Background(), "image.png", 0); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("zero max = %v", err)
+	}
+	if _, err := workspace.ReadLimited(context.Background(), "missing.png", 8); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing = %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if _, err := workspace.ReadLimited(context.Background(), "dir", 8); !errors.Is(err, ErrNotFile) {
+		t.Fatalf("directory = %v, want ErrNotFile", err)
+	}
+}
+
 func TestContainment(t *testing.T) {
 	workspace, root := newTestWorkspace(t, Options{})
 	ctx := context.Background()

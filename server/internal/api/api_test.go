@@ -438,6 +438,107 @@ func TestWorkspaceRoutes(t *testing.T) {
 	}
 }
 
+func TestFilePreviewRoute(t *testing.T) {
+	_, server, _ := newTestServer(t)
+	hostID, hostToken := enrollHost(t, server)
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
+	conn, err := protocol.Dial(context.Background(), wsURL,
+		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{
+			Handler: func(_ context.Context, method string, params json.RawMessage) (any, error) {
+				if method != protocol.MethodFilePreview {
+					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+				}
+				var request protocol.FilePreviewParams
+				if err := json.Unmarshal(params, &request); err != nil {
+					return nil, err
+				}
+				switch request.Path {
+				case "image.png":
+					data := []byte("PNG-DATA")
+					return protocol.FilePreviewResult{
+						Path: request.Path, DataB64: protocol.EncodeBase64(data),
+						Size: int64(len(data)), ETag: "sha256:image",
+					}, nil
+				case "large.png":
+					return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
+				case "bad.png":
+					return nil, protocol.Errorf(protocol.ErrUnsupportedMedia, "unsupported image type")
+				default:
+					return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+				}
+			},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := conn.Call(ctx, protocol.MethodHostHello, protocol.HostHello{
+		ProtocolVersion: protocol.Version, HostID: hostID,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status, body := adminDo(t, server, http.MethodGet, "/v1/hosts/"+hostID, nil)
+		if status == http.StatusOK && strings.Contains(string(body), `"online":true`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("host not online: %d %s", status, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	base := "/v1/hosts/" + hostID + "/worktrees/wt_1/file/preview"
+	req, err := http.NewRequest(http.MethodGet, server.URL+base+"?path=image.png", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(data) != "PNG-DATA" {
+		t.Fatalf("preview = %d %s", resp.StatusCode, data)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "image/png" {
+		t.Errorf("content type = %q", got)
+	}
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("nosniff = %q", got)
+	}
+	if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "must-revalidate") {
+		t.Errorf("cache control = %q", got)
+	}
+
+	cases := []struct {
+		path string
+		code int
+	}{
+		{base, http.StatusBadRequest},
+		{base + "?path=README.md", http.StatusUnsupportedMediaType},
+		{base + "?path=large.png", http.StatusRequestEntityTooLarge},
+		{base + "?path=bad.png", http.StatusUnsupportedMediaType},
+	}
+	for _, tc := range cases {
+		status, body := adminDo(t, server, http.MethodGet, tc.path, nil)
+		if status != tc.code {
+			t.Errorf("GET %s = %d %s, want %d", tc.path, status, body, tc.code)
+		}
+	}
+
+	_, offline, _ := newTestServer(t)
+	status, body := adminDo(t, offline, http.MethodGet, base+"?path=image.png", nil)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("offline preview = %d %s", status, body)
+	}
+}
+
 func TestWebUIAndAPIFallbacks(t *testing.T) {
 	_, server, _ := newTestServer(t)
 	resp, err := http.Get(server.URL + "/")

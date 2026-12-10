@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 )
 
 func TestListAndReadFiles(t *testing.T) {
@@ -122,6 +123,56 @@ func fileTestWorktree(t *testing.T) (*Service, string) {
 		t.Fatalf("worktrees = %+v, err = %v", worktrees, err)
 	}
 	return service, worktrees[0].ID
+}
+
+func TestReadFilePreview(t *testing.T) {
+	service, store := newTestService(t)
+	repoPath := initRepo(t)
+	view, err := service.AddRepository(context.Background(), AddRepositoryRequest{Path: repoPath})
+	if err != nil {
+		t.Fatalf("AddRepository: %v", err)
+	}
+	worktrees, err := store.Worktrees().ListByRepo(context.Background(), view.ID)
+	if err != nil || len(worktrees) != 1 {
+		t.Fatalf("worktrees = %+v, err = %v", worktrees, err)
+	}
+	worktreeID := worktrees[0].ID
+
+	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00}
+	if err := os.WriteFile(filepath.Join(repoPath, "image.png"), png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.ReadFilePreview(context.Background(), worktreeID, "image.png")
+	if err != nil {
+		t.Fatalf("ReadFilePreview: %v", err)
+	}
+	if string(preview.Data) != string(png) || preview.Size != int64(len(png)) || preview.ETag == "" {
+		t.Fatalf("preview = %+v", preview)
+	}
+
+	for name, data := range map[string][]byte{
+		"logo.svg": []byte("<svg/>"),
+		"bad.png":  []byte("not a png"),
+	} {
+		if err := os.WriteFile(filepath.Join(repoPath, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.ReadFilePreview(context.Background(), worktreeID, name); !errors.Is(err, ErrUnsupportedImage) {
+			t.Errorf("ReadFilePreview(%s) = %v, want ErrUnsupportedImage", name, err)
+		}
+	}
+
+	large := make([]byte, imagex.MaxPreviewBytes+1)
+	copy(large, png)
+	if err := os.WriteFile(filepath.Join(repoPath, "large.png"), large, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ReadFilePreview(context.Background(), worktreeID, "large.png"); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("large preview = %v, want ErrFileTooLarge", err)
+	}
+	if _, err := service.ReadFilePreview(context.Background(), "wt_missing", "image.png"); !errors.Is(err, ErrWorktreeNotFound) {
+		t.Fatalf("unknown worktree = %v, want ErrWorktreeNotFound", err)
+	}
 }
 
 func TestWriteFilePreconditions(t *testing.T) {

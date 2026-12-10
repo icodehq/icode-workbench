@@ -42,6 +42,7 @@ var (
 	ErrWorktreeHasSessions    = errors.New("workspace: worktree has sessions")
 	ErrWorktreeRemove         = errors.New("workspace: worktree removal failed")
 	ErrFileTooLarge           = errors.New("workspace: file is too large")
+	ErrUnsupportedImage       = errors.New("workspace: unsupported image type")
 )
 
 func repoNotFound(id string) error {

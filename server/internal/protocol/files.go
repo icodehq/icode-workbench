@@ -45,6 +45,21 @@ type FileContent struct {
 	MissingTrailingNewline bool   `json:"missingTrailingNewline"`
 }
 
+// FilePreviewParams reads one bounded raster image for a preview.
+type FilePreviewParams struct {
+	WorktreeID string `json:"worktreeId"`
+	Path       string `json:"path"`
+}
+
+// FilePreviewResult carries a raster preview as base64. At most 4 MiB raw,
+// which is ~5.33 MiB base64 and fits MaxControlBytes.
+type FilePreviewResult struct {
+	Path    string `json:"path"`
+	DataB64 string `json:"dataB64,omitempty"`
+	Size    int64  `json:"size"`
+	ETag    string `json:"etag,omitempty"`
+}
+
 // File write preconditions mirror the editor's optimistic-concurrency modes.
 const (
 	// FileWriteOverwrite replaces whatever is at the path.

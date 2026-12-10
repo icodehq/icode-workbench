@@ -11,6 +11,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostfs"
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
@@ -358,6 +359,24 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireFileContent(content), nil
+	case protocol.MethodFilePreview:
+		var request protocol.FilePreviewParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
+			return nil, protocol.InvalidParamsError("invalid file preview request")
+		}
+		preview, err := a.backend.ReadFilePreview(ctx, request.WorktreeID, request.Path)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		if int64(len(preview.Data)) > imagex.MaxPreviewBytes {
+			return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file is too large to preview")
+		}
+		return protocol.FilePreviewResult{
+			Path:    preview.Path,
+			DataB64: protocol.EncodeBase64(preview.Data),
+			Size:    preview.Size,
+			ETag:    preview.ETag,
+		}, nil
 	case protocol.MethodFileWrite:
 		var request protocol.FileWriteParams
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {
@@ -1387,6 +1406,8 @@ func hostRPCError(err error) error {
 
 	case errors.Is(err, workspace.ErrFileTooLarge):
 		return protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
+	case errors.Is(err, workspace.ErrUnsupportedImage):
+		return protocol.Errorf(protocol.ErrUnsupportedMedia, "unsupported image type")
 	case errors.Is(err, fsx.ErrAlreadyExists):
 		return protocol.Errorf(protocol.ErrAlreadyExists, "path already exists")
 	case errors.Is(err, fsx.ErrNotEmpty):

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/approval"
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/webui"
@@ -67,6 +69,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeGet))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/files", s.user(s.handleFileList))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file", s.user(s.handleFileRead))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/preview", s.user(s.handleFilePreview))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/write", s.user(s.handleFileWrite))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/stat", s.user(s.handleFileStat))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/create", s.user(s.handleFileCreate))
@@ -631,6 +634,46 @@ func (s *Server) handleFileRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	kind := imagex.KindForPath(path)
+	if !imagex.IsRaster(kind) {
+		writeAPIError(w, r, http.StatusUnsupportedMediaType, protocol.ErrUnsupportedMedia, "unsupported image type")
+		return
+	}
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FilePreviewParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		Path:       path,
+	}
+	var result protocol.FilePreviewResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFilePreview, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	data, err := protocol.DecodeBase64(result.DataB64, int(imagex.MaxPreviewBytes))
+	if err != nil {
+		writeAPIError(w, r, http.StatusBadGateway, protocol.ErrInternal, "host returned an invalid image preview")
+		return
+	}
+	w.Header().Set("Content-Type", imagex.MIME(kind))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	if result.ETag != "" {
+		w.Header().Set("ETag", strconv.Quote(result.ETag))
+	}
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
 func (s *Server) decodeFileRequest(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -1853,6 +1896,8 @@ func statusForCode(code string) int {
 		return http.StatusConflict
 	case protocol.ErrFileTooLarge:
 		return http.StatusRequestEntityTooLarge
+	case protocol.ErrUnsupportedMedia:
+		return http.StatusUnsupportedMediaType
 	case protocol.ErrSessionLive, protocol.ErrSessionStarting, protocol.ErrSessionNotLive,
 		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld,
 		protocol.ErrRepoExists, protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary,

@@ -33,7 +33,10 @@ func EncodeBase64(data []byte) string {
 
 // DecodeBase64 decodes a JSON base64 value and enforces max decoded bytes.
 func DecodeBase64(value string, max int) ([]byte, error) {
-	if max > 0 && base64.StdEncoding.DecodedLen(len(value)) > max {
+	// DecodedLen does not account for base64 padding and can overestimate the
+	// decoded size by up to two bytes. Allow that slack, then enforce the real
+	// limit after decoding.
+	if max > 0 && base64.StdEncoding.DecodedLen(len(value)) > max+2 {
 		return nil, fmt.Errorf("protocol: decoded value exceeds %d bytes", max)
 	}
 	data, err := base64.StdEncoding.DecodeString(value)
