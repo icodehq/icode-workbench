@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-10
+
+### Changed
+
+- The workbench adopts the Vercel design system: Geist / Geist Mono, white and
+  near-black surfaces, 1px hairlines, 6px controls, no decorative shadows, and
+  a single monochrome accent.
+- Session terminals are dark in both app themes and use Geist Mono, framed by
+  the light workbench chrome.
+- Workspace tabs and the Review inspector use underline tabs. The Projects
+  header is mono uppercase and the primary checkout uses a `Primary` badge.
+- Legacy one-off type sizes and radii normalize to the Vercel scale across the
+  desktop and web workbenches.
+
 ## [0.48.9] - 2026-12-10
 
 ### Changed
