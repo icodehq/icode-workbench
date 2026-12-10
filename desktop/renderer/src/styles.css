@@ -369,7 +369,7 @@ button:disabled {
 }
 
 .desktop-workbench .workbench-sticky {
-  background: transparent;
+  background: var(--color-canvas);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
