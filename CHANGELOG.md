@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.4] - 2026-12-10
+
+### Fixed
+
+- The session context menu keeps Open available while a session action is in
+  flight. Stop, Resume, Restart, Rename, and Remove are disabled only for the
+  session whose action is pending, so other session rows stay usable.
+
 ## [0.49.3] - 2026-12-10
 
 ### Changed
