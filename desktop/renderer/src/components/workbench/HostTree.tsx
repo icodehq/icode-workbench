@@ -1296,34 +1296,29 @@ export function HostTree({
   function projectMenuItems(): MenuItem[] {
     const online = hosts.filter((host) => host.online)
     if (online.length === 0) return []
-    if (online.length === 1) {
-      const host = online[0]
-      if (host === undefined) return []
-      return [
-        {
-          key: 'open-folder',
-          label: t('Open folder…'),
-          onSelect: () => setDialog({ kind: 'open-folder', host }),
-        },
-        {
-          key: 'clone-repository',
-          label: t('Clone repository…'),
-          onSelect: () => setDialog({ kind: 'clone-repository', host }),
-        },
-      ]
-    }
-    return online.flatMap((host) => [
+    // The plus button acts on the host you're already working in. Other hosts
+    // keep their own Open/Clone actions in the host row menu.
+    const selected = selectedKey !== null ? resolveSelection(selectedKey, data) : null
+    const selectedHost = selected?.host
+    const host = selectedHost !== undefined && selectedHost.online ? selectedHost : online[0]
+    if (host === undefined) return []
+    const label = (key: 'Open folder' | 'Clone repository'): string => (
+      online.length === 1
+        ? t(key === 'Open folder' ? 'Open folder…' : 'Clone repository…')
+        : t(key === 'Open folder' ? 'Open folder on {host}…' : 'Clone repository on {host}…', { host: host.name })
+    )
+    return [
       {
-        key: `open-folder:${host.id}`,
-        label: t('Open folder on {host}…', { host: host.name }),
+        key: 'open-folder',
+        label: label('Open folder'),
         onSelect: () => setDialog({ kind: 'open-folder', host }),
       },
       {
-        key: `clone-repository:${host.id}`,
-        label: t('Clone repository on {host}…', { host: host.name }),
+        key: 'clone-repository',
+        label: label('Clone repository'),
         onSelect: () => setDialog({ kind: 'clone-repository', host }),
       },
-    ])
+    ]
   }
 
   function toggleSidebarPin(key: string): void {
