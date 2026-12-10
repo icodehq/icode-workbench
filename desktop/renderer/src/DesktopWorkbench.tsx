@@ -38,7 +38,9 @@ import type { HistoryFocus } from './components/workbench/files/HistoryPanel'
 import type { RestorableFileTabs } from './components/workbench/workspace-tabs'
 import { TitleBar } from './TitleBar'
 import { GearIcon } from './components/GearIcon'
-import { PanelLeftIcon, PanelRightIcon } from './components/workbench/icons'
+import { BellIcon, PanelLeftIcon, PanelRightIcon } from './components/workbench/icons'
+import { AttentionDrawer } from './components/workbench/AttentionDrawer'
+import type { AttentionActions, AttentionItem } from './components/workbench/attention'
 import { ProvidersDialog } from './ProvidersDialog'
 import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
@@ -84,7 +86,21 @@ export function DesktopWorkbench() {
   const watchRef = useRef<FilesWatchController | null>(null)
   const treeSyncRef = useRef<(() => void) | null>(null)
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
+  const attentionActionsRef = useRef<AttentionActions | null>(null)
+  const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([])
+  const [attentionOpen, setAttentionOpen] = useState(false)
   const workspace = useWorkspaceTabs()
+
+  const needsYou = attentionItems.filter((item) => item.tone !== 'success')
+  const finished = attentionItems.filter((item) => item.tone === 'success')
+  const closeAttention = useCallback((): void => setAttentionOpen(false), [])
+  const openAttentionItem = useCallback((item: AttentionItem): void => {
+    setAttentionOpen(false)
+    void attentionActionsRef.current?.open(item)
+  }, [])
+  const dismissAttentionItem = useCallback((item: AttentionItem): void => {
+    void attentionActionsRef.current?.dismiss(item)
+  }, [])
 
   const watchTab = activeTab(workspace.state)
   const watchIdentity = watchTab?.kind === 'file'
@@ -567,19 +583,38 @@ export function DesktopWorkbench() {
           </button>
         )}
         panelActions={(
-          <button
-            type="button"
-            aria-label={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
-            aria-pressed={inspectorOpen}
-            title={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
-            onClick={() => {
-              if (inspectorOpen) closeInspector()
-              else showInspector()
-            }}
-            className="grid h-7 w-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <PanelRightIcon className="h-4 w-4" collapsed={!inspectorOpen} />
-          </button>
+          <>
+            <button
+              type="button"
+              aria-label={t('Attention')}
+              aria-expanded={attentionOpen}
+              title={t('Attention')}
+              onClick={() => setAttentionOpen(true)}
+              className={`relative grid h-7 w-7 place-items-center rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                attentionOpen ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+              }`}
+            >
+              <BellIcon className="h-4 w-4" />
+              {needsYou.length > 0 ? (
+                <span className="absolute -right-0.5 -top-0.5 grid h-3 min-w-3 place-items-center rounded-full bg-ink px-[2px] font-mono text-[8px] leading-none tabular-nums text-canvas ring-[1.5px] ring-canvas">
+                  {needsYou.length > 99 ? '99+' : needsYou.length}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              aria-label={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
+              aria-pressed={inspectorOpen}
+              title={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
+              onClick={() => {
+                if (inspectorOpen) closeInspector()
+                else showInspector()
+              }}
+              className="grid h-7 w-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <PanelRightIcon className="h-4 w-4" collapsed={!inspectorOpen} />
+            </button>
+          </>
         )}
       />
       <div className="flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 pt-2">
@@ -600,6 +635,8 @@ export function DesktopWorkbench() {
               )}
               onSelectionChange={setActiveSelection}
               apiRef={hostTreeApiRef}
+              onAttentionChange={setAttentionItems}
+              attentionActionsRef={attentionActionsRef}
               onSelect={(next) => {
                 setSettingsOpen(false)
                 if (next === null) {
@@ -814,6 +851,14 @@ export function DesktopWorkbench() {
         open={commandOpen}
         commands={commands}
         onClose={() => setCommandOpen(false)}
+      />
+      <AttentionDrawer
+        open={attentionOpen}
+        needsYou={needsYou}
+        finished={finished}
+        onClose={closeAttention}
+        onOpen={openAttentionItem}
+        onDismiss={dismissAttentionItem}
       />
       <Dialog
         open={pendingClose !== null}

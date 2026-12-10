@@ -791,6 +791,9 @@ export const zhCN: Record<string, string> = {
   // Mobile shell
   'Refresh sessions': '刷新会话',
   'Needs you': '需要你',
+  'Recently finished': '最近完成',
+  'All caught up': '都处理完了',
+  'Sessions waiting for you will appear here.': '需要你处理的会话会出现在这里。',
   '{n} need you': '{n} 个需要你',
   '{n} running': '{n} 个运行中',
   'No sessions need you.': '没有会话需要你处理。',

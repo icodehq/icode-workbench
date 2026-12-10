@@ -27,6 +27,11 @@ export interface AttentionItem {
   at: number
 }
 
+export interface AttentionActions {
+  open: (item: AttentionItem) => Promise<void>
+  dismiss: (item: AttentionItem) => Promise<void>
+}
+
 function updatedAt(session: Session): number {
   return Date.parse(session.updatedAt) || 0
 }

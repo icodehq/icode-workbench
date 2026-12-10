@@ -72,9 +72,8 @@ import {
 import { HostEventsController, type HostEvent } from './host-events-controller'
 import {
   buildAttentionItems,
-  relativeAge,
+  type AttentionActions,
   type AttentionItem,
-  type AttentionTone,
 } from './attention'
 import { WorkbenchDialogs } from './actions/WorkbenchDialogs'
 import type { WorkbenchDialog } from './actions/dialog-types'
@@ -102,9 +101,10 @@ interface HostTreeProps {
   onSelectionChange?: (selection: WorkbenchSelection | null) => void
   /** Lets the shell trigger rail actions from the brand row and command palette. */
   apiRef?: MutableRefObject<HostTreeApi | null>
+  /** Publishes the global attention queue to the workbench shell. */
+  onAttentionChange?: (items: AttentionItem[]) => void
+  attentionActionsRef?: MutableRefObject<AttentionActions | null>
 }
-
-const ATTENTION_LIMIT = 5
 
 interface TreeMenuState {
   key: string
@@ -249,18 +249,6 @@ function findCachedWorktree(
   return null
 }
 
-function attentionDotClass(tone: AttentionTone): string {
-  if (tone === 'danger') return 'bg-danger'
-  if (tone === 'warning') return 'bg-warning'
-  return 'bg-success'
-}
-
-function attentionTextClass(tone: AttentionTone): string {
-  if (tone === 'danger') return 'text-danger'
-  if (tone === 'warning') return 'text-warning'
-  return 'text-success'
-}
-
 export function HostTree({
   selectedKey,
   activeSessionId = null,
@@ -273,6 +261,8 @@ export function HostTree({
   onOpenFiles,
   onSelectionChange,
   apiRef,
+  onAttentionChange,
+  attentionActionsRef,
 }: HostTreeProps) {
   const t = useT()
   const [hosts, setHosts] = useState<Host[]>([])
@@ -294,10 +284,8 @@ export function HostTree({
   const [removing, setRemoving] = useState(false)
   const [dialog, setDialog] = useState<WorkbenchDialog | null>(null)
   const [openingAttention, setOpeningAttention] = useState<string | null>(null)
-  const [showAllAttention, setShowAllAttention] = useState(false)
   const [projectsMenu, setProjectsMenu] = useState<MenuAnchor | null>(null)
   const [expandedKeys, setExpandedKeys] = useState<string[]>([])
-  const [attentionNow, setAttentionNow] = useState(() => Date.now())
   const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPrefs>(loadSidebarPrefs)
   const hostRequest = useRef(0)
   const fleetRequest = useRef(0)
@@ -786,10 +774,8 @@ export function HostTree({
   )
 
   useEffect(() => {
-    if (attentionItems.length === 0) return
-    const timer = window.setInterval(() => setAttentionNow(Date.now()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [attentionItems.length])
+    onAttentionChange?.(attentionItems)
+  }, [attentionItems, onAttentionChange])
 
   function describeSessionActionError(
     action: SessionActionKind,
@@ -1458,10 +1444,10 @@ export function HostTree({
       // Per-window preference only.
     }
   }, [sidebarPrefs])
-  const visibleAttention = showAllAttention
-    ? attentionItems
-    : attentionItems.slice(0, ATTENTION_LIMIT)
-  const attentionHostCount = new Set(attentionItems.map((item) => item.host.id)).size
+
+  if (attentionActionsRef) {
+    attentionActionsRef.current = { open: openAttention, dismiss: dismissAttention }
+  }
 
   function retryLoad() {
     if (!loadError) return
@@ -1470,88 +1456,6 @@ export function HostTree({
 
   return (
     <section className="flex min-h-0 flex-col">
-      {attentionItems.length > 0 ? (
-        <section className="mb-1" aria-label={t('Needs attention')}>
-          <div className="flex h-8 items-center justify-between pl-2 pr-1">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
-              {t('Attention')}
-            </span>
-            <span
-              aria-live="polite"
-              aria-atomic="true"
-              className="inline-flex min-w-4 items-center justify-center rounded-full border border-line/80 bg-panel-raised px-1.5 py-0.5 text-[9.5px] font-medium tabular-nums text-ink"
-            >
-              {attentionItems.length}
-            </span>
-          </div>
-          <ul>
-            {visibleAttention.map((item) => {
-              const opening = openingAttention === item.session.id
-              return (
-                <li
-                  key={item.key}
-                  className="attention-row flex min-h-11 items-start rounded-[3px] transition-colors duration-150 ease-out hover:bg-panel-raised/70 sm:min-h-9"
-                >
-                  <button
-                    type="button"
-                    disabled={openingAttention !== null && !opening}
-                    aria-busy={opening || undefined}
-                    title={`${sessionPrimaryLabel(item.session)} — ${item.label} · ${item.host.name}`}
-                    onClick={() => void openAttention(item)}
-                    className="flex min-w-0 flex-1 items-start gap-2 rounded-[3px] px-2 py-1.5 text-left transition-[background-color,transform] duration-150 ease-out focus-visible:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.995] active:bg-panel-raised active:duration-75 disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${attentionDotClass(item.tone)} ${opening ? 'animate-pulse motion-reduce:animate-none' : ''}`}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">
-                          {sessionPrimaryLabel(item.session)}
-                        </span>
-                        <span className="shrink-0 text-[10px] tabular-nums text-muted">
-                          {opening ? '' : relativeAge(item.at, attentionNow)}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[10.5px] leading-snug">
-                        <span className={`shrink-0 font-medium ${attentionTextClass(item.tone)}`}>
-                          {opening ? t('Opening…') : item.label}
-                        </span>
-                        {attentionHostCount > 1 ? (
-                          <span className="truncate text-muted">· {item.host.name}</span>
-                        ) : null}
-                      </span>
-                    </span>
-                  </button>
-                  {item.dismissible ? (
-                    <button
-                      type="button"
-                      aria-label={t('Dismiss')}
-                      title={t('Dismiss')}
-                      onClick={() => void dismissAttention(item)}
-                      className="mr-1 mt-1 grid h-7 w-6 shrink-0 place-items-center rounded-[3px] text-[13px] leading-none text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-                    >
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
-          {attentionItems.length > ATTENTION_LIMIT ? (
-            <button
-              type="button"
-              className="mt-0.5 rounded-[3px] px-2 py-1 text-[10px] font-medium text-muted transition-colors duration-150 hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:text-ink"
-              onClick={() => setShowAllAttention((current) => !current)}
-            >
-              {showAllAttention
-                ? t('Show less')
-                : t('Show {count} more', { count: attentionItems.length - ATTENTION_LIMIT })}
-            </button>
-          ) : null}
-          <div className="mx-2 mt-2 border-t border-line" />
-        </section>
-      ) : null}
       <div className="workbench-sticky sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between px-2">
         <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">{t('Projects')}</span>
         <button
