@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.6] - 2026-12-10
+
+### Changed
+
+- Working sessions use a dedicated blue status color in the sidebar and
+  inspector, distinct from finished, waiting, and failed.
+
+### Removed
+
+- The Settings Network card, which only showed the operating-system proxy and
+  offered no configurable action. It will return when manual proxy support
+  exists.
+
 ## [0.49.5] - 2026-12-10
 
 ### Changed
