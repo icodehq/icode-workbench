@@ -275,7 +275,10 @@ export function HostTree({
   const [hostError, setHostError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<{ key: string; message: string } | null>(null)
   const [menu, setMenu] = useState<TreeMenuState | null>(null)
-  const [pendingAction, setPendingAction] = useState<SessionActionKind | null>(null)
+  const [pendingAction, setPendingAction] = useState<{
+    action: SessionActionKind
+    sessionId: string
+  } | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [removal, setRemoval] = useState<SessionSelection | null>(null)
@@ -747,7 +750,7 @@ export function HostTree({
     action: Exclude<SessionActionKind, 'remove'>,
     selection: SessionSelection,
   ): Promise<void> {
-    setPendingAction(action)
+    setPendingAction({ action, sessionId: selection.session.id })
     setActionError(null)
     setActionNotice(null)
     try {
@@ -1215,6 +1218,7 @@ export function HostTree({
     : menuItemsForSelection(menu.selection, {
         isAdmin,
         pending: pendingAction !== null || removing,
+        pendingSessionId: pendingAction?.sessionId ?? null,
         ...(menuReorder !== undefined ? { reorder: menuReorder } : {}),
         onAction: handleMenuAction,
       })

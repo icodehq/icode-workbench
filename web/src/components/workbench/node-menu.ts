@@ -52,7 +52,10 @@ export type NodeMenuAction =
 
 export interface NodeMenuOptions {
   isAdmin: boolean
+  /** A session action (or removal) is in flight. */
   pending: boolean
+  /** The session that owns the in-flight action, when known. */
+  pendingSessionId?: string | null
   /**
    * Present when the row can be reordered among its siblings. Fixed rows such
    * as the primary worktree omit it.
@@ -66,13 +69,14 @@ function item(
   label: string,
   action: NodeMenuAction,
   options: NodeMenuOptions,
-  extra: Partial<Pick<MenuItem, 'danger' | 'separatorBefore' | 'icon'>> = {},
+  extra: Partial<Pick<MenuItem, 'danger' | 'separatorBefore' | 'icon' | 'disabled'>> = {},
 ): MenuItem {
+  const { disabled, ...rest } = extra
   return {
     key,
     label,
-    ...extra,
-    disabled: options.pending,
+    ...rest,
+    disabled: disabled ?? options.pending,
     onSelect: () => options.onAction(action),
   }
 }
@@ -277,12 +281,17 @@ export function menuItemsForSelection(
   const availability = sessionActionAvailability(selection.session, {
     isAdmin: options.isAdmin,
   })
+  const busy = options.pending
+    && (options.pendingSessionId === undefined
+      || options.pendingSessionId === null
+      || options.pendingSessionId === selection.session.id)
   const items: MenuItem[] = [
     item(
       'open',
       tr('Open'),
       { kind: 'open-session', selection },
       options,
+      { disabled: false },
     ),
   ]
   if (availability.stop) {
@@ -292,7 +301,7 @@ export function menuItemsForSelection(
         tr('Stop'),
         { kind: 'session', action: 'stop', selection },
         options,
-        { icon: createElement(StopIcon) },
+        { icon: createElement(StopIcon), disabled: busy },
       ),
     )
   }
@@ -303,7 +312,7 @@ export function menuItemsForSelection(
         tr('Resume'),
         { kind: 'session', action: 'resume', selection },
         options,
-        { icon: createElement(ResumeIcon) },
+        { icon: createElement(ResumeIcon), disabled: busy },
       ),
     )
   }
@@ -314,7 +323,7 @@ export function menuItemsForSelection(
         tr('Restart'),
         { kind: 'session', action: 'restart', selection },
         options,
-        { icon: createElement(RestartIcon) },
+        { icon: createElement(RestartIcon), disabled: busy },
       ),
     )
   }
@@ -324,7 +333,7 @@ export function menuItemsForSelection(
       tr('Rename…'),
       { kind: 'rename-session', selection },
       options,
-      { icon: createElement(PencilIcon), separatorBefore: true },
+      { icon: createElement(PencilIcon), separatorBefore: true, disabled: busy },
     ),
   )
   if (availability.remove) {
@@ -334,7 +343,7 @@ export function menuItemsForSelection(
         tr('Remove…'),
         { kind: 'session', action: 'remove', selection },
         options,
-        { icon: createElement(RemoveIcon), danger: true, separatorBefore: true },
+        { icon: createElement(RemoveIcon), danger: true, separatorBefore: true, disabled: busy },
       ),
     )
   }

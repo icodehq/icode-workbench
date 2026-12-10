@@ -278,6 +278,32 @@ describe('node menu items', () => {
     }
   })
 
+  it('keeps Open and other sessions available while one session is pending', () => {
+    const live: SessionSelection = {
+      ...sessionSelection,
+      session: { ...session, state: 'live' },
+    }
+    const busy = menuItemsForSelection(
+      live,
+      options({ pending: true, pendingSessionId: live.session.id }),
+    )
+    expect(busy.find((entry) => entry.key === 'open')?.disabled).toBe(false)
+    expect(busy.find((entry) => entry.key === 'stop')?.disabled).toBe(true)
+    expect(busy.find((entry) => entry.key === 'rename')?.disabled).toBe(true)
+
+    const other: SessionSelection = {
+      ...live,
+      session: { ...live.session, id: 'ses_other' },
+    }
+    const idle = menuItemsForSelection(
+      other,
+      options({ pending: true, pendingSessionId: live.session.id }),
+    )
+    expect(idle.find((entry) => entry.key === 'open')?.disabled).toBe(false)
+    expect(idle.find((entry) => entry.key === 'stop')?.disabled).toBe(false)
+    expect(idle.find((entry) => entry.key === 'rename')?.disabled).toBe(false)
+  })
+
   it('reports the selected action', () => {
     const onAction = vi.fn()
     const items = menuItemsForSelection(sessionSelection, options({ onAction }))
