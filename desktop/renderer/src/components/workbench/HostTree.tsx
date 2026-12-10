@@ -1558,7 +1558,7 @@ export function HostTree({
         </section>
       ) : null}
       <div className="workbench-sticky sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between px-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{t('Projects')}</span>
+        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">{t('Projects')}</span>
         <button
           ref={addProjectButtonRef}
           type="button"

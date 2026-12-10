@@ -621,7 +621,7 @@ export function DesktopWorkbench() {
               aria-label={t('Settings')}
               aria-pressed={settingsOpen}
               title={t('Settings')}
-              className={`ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-[9px] transition-colors ${
+              className={`ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-md transition-colors ${
                 settingsOpen
                   ? 'bg-panel-raised text-ink'
                   : 'text-muted hover:bg-panel-raised hover:text-ink'
@@ -633,15 +633,15 @@ export function DesktopWorkbench() {
         </aside>
 
         {railOpen ? null : (
-          <div className="flex w-11 shrink-0 flex-col items-center rounded-[14px] border border-line/70 bg-panel text-muted shadow-[var(--ic-shadow-sheet)]">
+          <div className="flex w-11 shrink-0 flex-col items-center rounded-md border border-line bg-panel text-muted">
             <button
               type="button"
               onClick={() => setRailOpen(true)}
               aria-label={t('Expand projects')}
               title={t('Expand projects')}
-              className="flex min-h-0 flex-1 flex-col items-center gap-2.5 rounded-[14px] pt-2 transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              className="flex min-h-0 flex-1 flex-col items-center gap-2.5 rounded-md pt-2 transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             >
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line/70 bg-panel-raised text-ink">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line bg-panel-raised text-ink">
                 <PanelLeftIcon className="h-5 w-5" collapsed />
               </span>
               <span
@@ -680,7 +680,7 @@ export function DesktopWorkbench() {
             />
           ) : (
             <>
-              <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line/70 bg-panel shadow-[var(--ic-shadow-sheet)]">
+              <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
                 {updates.state !== null && (
                   updates.state.status === 'available'
                   || updates.state.status === 'downloading'
@@ -749,7 +749,7 @@ export function DesktopWorkbench() {
                     className="inspector-backdrop fixed inset-0 z-30 xl:hidden"
                     onClick={closeInspector}
                   />
-                  <div className="contents min-h-0 xl:block xl:w-[320px] xl:shrink-0 xl:overflow-hidden xl:rounded-[14px] xl:border xl:border-line/70 xl:bg-panel xl:shadow-[var(--ic-shadow-sheet)]">
+                  <div className="contents min-h-0 xl:block xl:w-[320px] xl:shrink-0 xl:overflow-hidden xl:rounded-md xl:border xl:border-line xl:bg-panel ">
                     <InspectorPane
                       selection={activeSelection}
                       providers={providers}
@@ -782,9 +782,9 @@ export function DesktopWorkbench() {
                   onClick={showInspector}
                   aria-label={t('Expand inspector')}
                   title={t('Expand inspector')}
-                  className="flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-[14px] border border-line/70 bg-panel pt-2 text-muted shadow-[var(--ic-shadow-sheet)] transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  className="flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-md border border-line bg-panel pt-2 text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                 >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line/70 bg-panel-raised text-ink">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line bg-panel-raised text-ink">
                     <PanelRightIcon className="h-5 w-5" collapsed />
                   </span>
                   <span

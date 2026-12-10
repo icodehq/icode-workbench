@@ -535,14 +535,14 @@ export function InspectorPane({
         />
       </div>
       <div
-        className="flex h-14 shrink-0 select-none items-center justify-between border-b border-line/70 pl-4 pr-2"
+        className="flex h-14 shrink-0 select-none items-center justify-between border-b border-line pl-4 pr-2"
         style={{ touchAction: 'pan-y' }}
         onPointerDown={startDrawerSwipe}
         onPointerMove={moveDrawerSwipe}
         onPointerUp={finishDrawerSwipe}
         onPointerCancel={cancelDrawerSwipe}
       >
-        <span className="text-[15px] font-semibold tracking-[-0.015em] text-ink">
+        <span className="text-[14px] font-medium tracking-[-0.01em] text-ink">
           {t('Review')}
         </span>
         <button
@@ -556,11 +556,11 @@ export function InspectorPane({
         </button>
       </div>
 
-      <div className="shrink-0 border-b border-line px-2.5 py-2">
+      <div className="shrink-0 px-4 pt-2">
         <div
           role="group"
           aria-label={t('Review')}
-          className="flex items-center gap-0.5 rounded-md bg-canvas/70 p-0.5"
+          className="flex items-center gap-5"
         >
           {(['changes', 'files', 'history'] as const).map((entry) => {
             const active = entry === (mode === 'search' ? 'files' : mode)
@@ -575,10 +575,10 @@ export function InspectorPane({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onModeChange(entry)}
-                className={`inspector-segment flex-1 rounded-[6px] px-1.5 py-2 text-[12.5px] font-medium transition-[background-color,color,transform,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.97] active:duration-75 motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                className={`inspector-segment border-b-2 px-0 pb-2 text-[12.5px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                   active
-                    ? 'bg-panel-raised text-ink ring-1 ring-inset ring-line/60'
-                    : 'text-muted hover:text-ink'
+                    ? 'border-ink text-ink'
+                    : 'border-transparent text-muted hover:text-ink'
                 }`}
               >
                 {label}

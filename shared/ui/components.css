@@ -130,3 +130,45 @@
     width: 33.333%;
   }
 }
+
+/* ---------------------------------------------------------------- type scale
+ * Vercel-scale bridge for the workbench. Several panels still carry legacy
+ * one-off sizes; normalize them here until the components use the scale
+ * directly. Kept as attribute selectors so Tailwind's arbitrary-value classes
+ * remain valid in the markup.
+ */
+[class~="text-[8.5px]"],
+[class~="text-[9px]"],
+[class~="text-[9.5px]"] { font-size: 10px; }
+[class~="text-[10px]"],
+[class~="text-[10.5px]"] { font-size: 11px; }
+[class~="text-[11px]"],
+[class~="text-[11.5px]"] { font-size: 12.5px; }
+[class~="text-[12px]"],
+[class~="text-[12.5px]"],
+[class~="text-[13px]"] { font-size: 13px; }
+[class~="text-[13.5px]"],
+[class~="text-[14px]"],
+[class~="text-[14.5px]"] { font-size: 14px; }
+[class~="text-[15px]"],
+[class~="text-[16px]"] { font-size: 15px; }
+[class~="text-[17px]"],
+[class~="text-[18px]"] { font-size: 18px; }
+
+/* ---------------------------------------------------------------- radii
+ * Three radii: 4px for chips, 6px for controls, 8px for surfaces. The larger
+ * legacy values are dialogs and sheets, which settle at 10px.
+ */
+[class~="rounded-[3px]"],
+[class~="rounded-[4px]"],
+[class~="rounded-[5px]"] { border-radius: 4px; }
+[class~="rounded-[6px]"],
+[class~="rounded-[7px]"] { border-radius: 6px; }
+[class~="rounded-[8px]"],
+[class~="rounded-[9px]"],
+[class~="rounded-[10px]"],
+[class~="rounded-[11px]"],
+[class~="rounded-[12px]"] { border-radius: 8px; }
+[class~="rounded-[14px]"],
+[class~="rounded-[16px]"],
+[class~="rounded-[18px]"] { border-radius: 10px; }

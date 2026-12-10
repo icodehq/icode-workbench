@@ -239,7 +239,7 @@ export function WorkspaceTabs({
         role="tablist"
         aria-label={t('Workspace tabs')}
         tabIndex={-1}
-        className="workspace-tabs-scroll relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1.5 outline-none"
+        className="workspace-tabs-scroll relative flex min-w-0 flex-1 items-center gap-5 overflow-x-auto px-4 outline-none"
       >
         {drag !== null && drag.indicatorLeft !== null ? (
           <span
@@ -270,14 +270,14 @@ export function WorkspaceTabs({
               aria-label={accessibleLabel}
               tabIndex={active ? 0 : -1}
               title={tab.title}
-              className={`group inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-md px-2.5 text-[12px] outline-none transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] active:duration-75 focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
+              className={`group inline-flex h-10 shrink-0 cursor-pointer select-none items-center gap-1.5 border-b-2 px-0 text-[13px] outline-none transition-colors duration-150 ease-out focus-visible:ring-1 focus-visible:ring-accent ${
                 drag?.key === tab.key
-                  ? 'relative z-10 cursor-grabbing opacity-95 shadow-card'
+                  ? 'relative z-10 cursor-grabbing opacity-95'
                   : ''
               } ${
                 active
-                  ? 'bg-panel-raised text-ink shadow-segment ring-1 ring-inset ring-line/60'
-                  : 'text-muted hover:bg-panel-raised/55 hover:text-ink'
+                  ? 'border-ink text-ink'
+                  : 'border-transparent text-muted hover:text-ink'
               }`}
               style={drag?.key === tab.key
                 ? { transform: `translateX(${String(drag.dx)}px) scale(1.02)`, transition: 'none' }

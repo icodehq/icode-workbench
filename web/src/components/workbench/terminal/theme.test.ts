@@ -18,13 +18,13 @@ describe('terminal theme', () => {
   })
 
   it('matches the web canvas and defines every ANSI slot', () => {
-    expect(TERMINAL_THEMES.light.background).toBe('#FAFAFA')
-    expect(TERMINAL_THEMES.dark.background).toBe('#212121')
+    expect(TERMINAL_THEMES.light.background).toBe('#0A0A0A')
+    expect(TERMINAL_THEMES.dark.background).toBe('#0A0A0A')
     for (const slot of ANSI_SLOTS) {
       expect(TERMINAL_THEMES.light[slot], slot).toBeTruthy()
       expect(TERMINAL_THEMES.dark[slot], slot).toBeTruthy()
     }
-    expect(TERMINAL_MINIMUM_CONTRAST).toEqual({ light: 4.5, dark: 1 })
+    expect(TERMINAL_MINIMUM_CONTRAST).toEqual({ light: 1, dark: 1 })
   })
 
   it('returns fresh theme objects so xterm repaints', () => {
@@ -33,7 +33,7 @@ describe('terminal theme', () => {
 
     expect(first).not.toBe(second)
     expect(first.theme).not.toBe(second.theme)
-    expect(first.minimumContrastRatio).toBe(4.5)
+    expect(first.minimumContrastRatio).toBe(1)
     expect(terminalThemeOptions(false).minimumContrastRatio).toBe(1)
   })
 

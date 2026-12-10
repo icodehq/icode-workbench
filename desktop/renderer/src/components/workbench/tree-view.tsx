@@ -103,7 +103,7 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
       <span className="flex min-w-0 items-center gap-2" title={row.worktree.path}>
         <span className="truncate">{row.label}</span>
         {row.isPrimary ? (
-          <span className="shrink-0 text-[9.5px] font-medium tracking-[0.02em] text-muted">
+          <span className="shrink-0 rounded-[4px] border border-line px-1 py-px font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
             {tr('Primary')}
           </span>
         ) : null}

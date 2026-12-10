@@ -57,7 +57,7 @@ interface Notice {
   alert?: boolean
 }
 
-const TERMINAL_FONT = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+const TERMINAL_FONT = "'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 function errorNotice(status: TerminalStatus, t: TerminalTranslate): Notice | null {
   if (status.phase === 'error') {
@@ -628,7 +628,7 @@ export function TerminalPane({
       <div className="flex min-h-0 flex-1 p-2">
         <div
           ref={containerRef}
-          className={`h-full min-h-0 w-full ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}
+          className={`h-full min-h-0 w-full rounded-md border border-line ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}
           onContextMenu={(event) => {
             event.preventDefault()
             setMenuAnchor({ x: event.clientX, y: event.clientY })

@@ -1331,7 +1331,7 @@ export function HostTree({
         </section>
       ) : null}
       <div className="workbench-sticky sticky top-0 z-10 flex h-10 shrink-0 items-center justify-between pl-2 pr-1 sm:h-8">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{t('Hosts')}</span>
+        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">{t('Hosts')}</span>
         <span className="flex items-center gap-1 text-[10px] text-muted">
           {hosts.length}
           <Button

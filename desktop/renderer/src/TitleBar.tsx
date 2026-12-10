@@ -33,10 +33,10 @@ function CloseIcon() {
 
 function BrandMark() {
   return (
-    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] bg-brand/10">
+    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-panel-raised">
       <svg
-        width="16"
-        height="16"
+        width="14"
+        height="14"
         viewBox="0 0 128 128"
         aria-hidden="true"
         focusable="false"
@@ -84,7 +84,7 @@ export function TitleBar({
       style={isMac ? { paddingLeft: 80 } : undefined}
       onDoubleClick={shell && !isMac ? () => shell.window.toggleMaximize() : undefined}
     >
-      <span className="wordmark flex shrink-0 items-center gap-3 text-[17px] font-semibold tracking-[-0.035em]">
+      <span className="wordmark flex shrink-0 items-center gap-2 text-[14px] font-medium tracking-[-0.01em]">
         <BrandMark />
         <span><span className="text-brand">i</span>Code Workbench</span>
       </span>

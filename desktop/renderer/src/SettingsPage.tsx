@@ -67,7 +67,7 @@ function Card({
   children: ReactNode
 }) {
   return (
-    <section className="rounded-[12px] border border-line/70 bg-panel-raised/35 p-4">
+    <section className="rounded-[12px] border border-line bg-panel-raised/35 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[13px] font-semibold tracking-[-0.005em] text-ink">{title}</h2>
@@ -208,8 +208,8 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
   ]
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line/70 bg-panel shadow-[var(--ic-shadow-sheet)]">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line/70 px-5">
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-5">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[11px] bg-panel-raised text-muted">
           <GearIcon className="h-6 w-6" />
         </span>
