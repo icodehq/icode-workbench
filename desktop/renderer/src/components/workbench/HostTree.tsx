@@ -20,6 +20,7 @@ import type { Session } from '@shared/client/types/session'
 import {
   Alert,
   Button,
+  Dialog,
   Menu,
   Tree,
   type MenuAnchor,
@@ -289,6 +290,7 @@ export function HostTree({
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [removal, setRemoval] = useState<SessionSelection | null>(null)
+  const [removalError, setRemovalError] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
   const [dialog, setDialog] = useState<WorkbenchDialog | null>(null)
   const [openingAttention, setOpeningAttention] = useState<string | null>(null)
@@ -858,6 +860,7 @@ export function HostTree({
     if (removal === null || removing) return
     const target = removal
     setRemoving(true)
+    setRemovalError(null)
     setActionError(null)
     setActionNotice(null)
     try {
@@ -866,8 +869,7 @@ export function HostTree({
       onSessionAction?.('remove', target)
       setRemoval(null)
     } catch (cause) {
-      setActionError(describeSessionActionError('remove', target.session, cause))
-      setRemoval(null)
+      setRemovalError(describeSessionActionError('remove', target.session, cause))
     } finally {
       setRemoving(false)
     }
@@ -1092,6 +1094,7 @@ export function HostTree({
         if (action.action === 'remove') {
           setActionError(null)
           setActionNotice(null)
+          setRemovalError(null)
           setRemoval(action.selection)
           return
         }
@@ -1607,34 +1610,36 @@ export function HostTree({
           onClose={() => setActionNotice(null)}
         />
       ) : null}
-      {removal ? (
-        <Alert
-          type="warning"
-          showIcon
-          message={t('Remove “{title}”?', { title: sessionPrimaryLabel(removal.session) })}
-          description={t('The session is deleted. Its worktree and files are kept.')}
-          action={(
-            <div className="flex items-center gap-1">
-              <Button
-                size="small"
-                type="text"
-                disabled={removing}
-                onClick={() => setRemoval(null)}
-              >
-                {t('Cancel')}
-              </Button>
-              <Button
-                size="small"
-                danger
-                loading={removing}
-                onClick={() => void confirmRemove()}
-              >
-                {t('Remove…')}
-              </Button>
-            </div>
-          )}
-        />
-      ) : null}
+      <Dialog
+        open={removal !== null}
+        title={removal === null
+          ? ''
+          : t('Remove “{title}”?', { title: sessionPrimaryLabel(removal.session) })}
+        description={t('The session is deleted. Its worktree and files are kept.')}
+        onClose={() => {
+          if (!removing) setRemoval(null)
+        }}
+        footer={(
+          <>
+            <Button
+              type="text"
+              disabled={removing}
+              onClick={() => setRemoval(null)}
+            >
+              {t('Cancel')}
+            </Button>
+            <Button
+              danger
+              loading={removing}
+              onClick={() => void confirmRemove()}
+            >
+              {t('Remove')}
+            </Button>
+          </>
+        )}
+      >
+        {removalError !== null ? <Alert type="error" showIcon message={removalError} /> : null}
+      </Dialog>
       {initialLoading ? (
         <div className="space-y-1 px-1 py-1" aria-label={t('Loading hosts')}>
           {[0, 1, 2].map((row) => (
