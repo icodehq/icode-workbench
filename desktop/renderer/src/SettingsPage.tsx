@@ -5,7 +5,7 @@ import { listProviders } from '@shared/client/api/providers'
 import type { Harness } from '@shared/client/types/harness'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
-import { Button, Checkbox } from './components/ui'
+import { Button, Checkbox, Select } from './components/ui'
 import { GearIcon } from './components/GearIcon'
 import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
 import type { UpdateState } from './shell'
@@ -248,24 +248,17 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
             </Card>
 
             <Card title={t('Language')} description={t('The interface language is remembered per window.')}>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              <Select
+                size="small"
+                value={locale}
+                aria-label={t('Language')}
+                className="max-w-[280px]"
+                onChange={(event) => setLocale(event.target.value as Locale)}
+              >
                 {LANGUAGES.map((language) => (
-                  <button
-                    key={language.value}
-                    type="button"
-                    aria-pressed={locale === language.value}
-                    onClick={() => setLocale(language.value)}
-                    className={`flex h-9 items-center justify-between rounded-[7px] border px-2.5 text-[11.5px] transition-colors ${
-                      locale === language.value
-                        ? 'border-accent/60 bg-accent-soft text-ink'
-                        : 'border-line bg-canvas text-muted hover:border-line-strong hover:text-ink'
-                    }`}
-                  >
-                    <span className="truncate">{language.label}</span>
-                    {locale === language.value ? <span className="text-accent">✓</span> : null}
-                  </button>
+                  <option key={language.value} value={language.value}>{language.label}</option>
                 ))}
-              </div>
+              </Select>
             </Card>
 
             <Card
