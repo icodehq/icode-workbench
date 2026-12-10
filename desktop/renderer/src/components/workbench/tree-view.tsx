@@ -174,7 +174,7 @@ function sessionActivityLabel(row: SessionRow): string | null {
 }
 
 function activityToneClass(activity: ActivitySummary): string {
-  if (activity.state === 'working') return 'text-accent'
+  if (activity.state === 'working') return 'text-blue'
   if (activity.state === 'waiting') return 'text-warning'
   if (activity.outcome === 'failed') return 'text-danger'
   if (activity.outcome === 'completed') return 'text-success'
@@ -182,7 +182,7 @@ function activityToneClass(activity: ActivitySummary): string {
 }
 
 function activityDotClass(activity: ActivitySummary): string {
-  if (activity.state === 'working') return 'bg-accent animate-pulse motion-reduce:animate-none'
+  if (activity.state === 'working') return 'bg-blue animate-pulse motion-reduce:animate-none'
   if (activity.state === 'waiting') return 'bg-warning animate-pulse motion-reduce:animate-none'
   if (activity.outcome === 'failed') return 'bg-danger'
   if (activity.outcome === 'completed') return 'bg-success'

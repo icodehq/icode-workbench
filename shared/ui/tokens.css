@@ -35,6 +35,7 @@
   --ic-self-border: #eaeaea;
   --ic-self-fg: #000000;
 
+  --ic-blue: #0068d6;
   --ic-green: #067a46;
   --ic-green-soft: #e6f6ec;
   --ic-red: #c50000;
@@ -101,6 +102,7 @@
     --ic-self-border: #333333;
     --ic-self-fg: #ededed;
 
+    --ic-blue: #52a8ff;
     --ic-green: #3fb950;
     --ic-green-soft: #0f2a18;
     --ic-red: #f85149;
@@ -152,6 +154,7 @@
   --ic-self-border: #333333;
   --ic-self-fg: #ededed;
 
+  --ic-blue: #52a8ff;
   --ic-green: #3fb950;
   --ic-green-soft: #0f2a18;
   --ic-red: #f85149;

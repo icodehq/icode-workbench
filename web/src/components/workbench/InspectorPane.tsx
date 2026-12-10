@@ -223,7 +223,7 @@ function SessionBody({
             : t('Unknown')
   const activityTone =
     activity?.state === 'working'
-      ? 'bg-accent'
+      ? 'bg-blue'
       : activity?.state === 'waiting'
         ? 'bg-warning'
         : activity?.outcome === 'failed'

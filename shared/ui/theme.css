@@ -13,6 +13,7 @@
   --color-accent: var(--ic-accent);
   --color-accent-ink: var(--ic-on-accent);
   --color-brand: var(--ic-green);
+  --color-blue: var(--ic-blue);
   --color-danger: var(--ic-red);
   --color-warning: var(--ic-orange);
   --color-success: var(--ic-green);
