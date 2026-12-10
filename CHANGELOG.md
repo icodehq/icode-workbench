@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.9] - 2026-12-10
+
+### Changed
+
+- The Files inspector follows VS Code's Explorer: New File, New Folder, and
+  Refresh are visible actions, the footer action bar is gone, and right-click
+  or `Shift+F10` opens the full file menu. Files and folders get the same menu
+  VS Code gives them.
+- Removing a session asks in a modal dialog instead of an inline sidebar
+  alert, on desktop and web. Errors stay in the dialog.
+
+### Fixed
+
+- The Projects header stays opaque while the sidebar scrolls.
+
 ## [0.48.8] - 2026-12-10
 
 ### Changed
