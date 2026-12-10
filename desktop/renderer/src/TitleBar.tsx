@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 function MinimizeIcon() {
   return (
-    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+    <svg width="13" height="13" viewBox="0 0 10 10" aria-hidden="true">
       <path d="M2 5h6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   )
@@ -10,7 +10,7 @@ function MinimizeIcon() {
 
 function MaximizeIcon({ restored }: { restored: boolean }) {
   return (
-    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" aria-hidden="true">
+    <svg width="13" height="13" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" aria-hidden="true">
       {restored ? (
         <>
           <rect x="2.2" y="3.2" width="4.8" height="4.8" rx="0.7" />
@@ -25,7 +25,7 @@ function MaximizeIcon({ restored }: { restored: boolean }) {
 
 function CloseIcon() {
   return (
-    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+    <svg width="13" height="13" viewBox="0 0 10 10" aria-hidden="true">
       <path d="M2.2 2.2l5.6 5.6M7.8 2.2L2.2 7.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   )
@@ -103,7 +103,7 @@ export function TitleBar({
         <div className="no-drag -mr-2 flex h-full items-stretch">
           <button
             type="button"
-            className="grid w-10 place-items-center text-muted hover:bg-panel-raised hover:text-ink"
+            className="grid w-11 place-items-center text-muted hover:bg-panel-raised hover:text-ink"
             aria-label="Minimize"
             title="Minimize"
             onClick={() => shell.window.minimize()}
@@ -112,7 +112,7 @@ export function TitleBar({
           </button>
           <button
             type="button"
-            className="grid w-10 place-items-center text-muted hover:bg-panel-raised hover:text-ink"
+            className="grid w-11 place-items-center text-muted hover:bg-panel-raised hover:text-ink"
             aria-label={maximized ? 'Restore' : 'Maximize'}
             title={maximized ? 'Restore' : 'Maximize'}
             onClick={() => shell.window.toggleMaximize()}
@@ -121,7 +121,7 @@ export function TitleBar({
           </button>
           <button
             type="button"
-            className="grid w-10 place-items-center text-muted hover:bg-[#c42b1c] hover:text-white"
+            className="grid w-11 place-items-center text-muted hover:bg-[#c42b1c] hover:text-white"
             aria-label="Close"
             title="Close"
             onClick={() => shell.window.close()}

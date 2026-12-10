@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   online host) instead of listing an Open/Clone pair for every host. Other
   hosts keep their Open/Clone actions in the host row menu.
 
+- The window control buttons are larger: 44px hit areas with 13px glyphs.
+
 ## [0.49.1] - 2026-12-10
 
 ### Fixed
