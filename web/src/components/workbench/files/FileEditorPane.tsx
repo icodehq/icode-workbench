@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { ApiError } from '@shared/client/api/client'
+import { imagePreviewPath } from '@shared/client/api/files'
 import { gitApplyPatch, gitBlame, gitDiff, gitFileAtRevision } from '@shared/client/api/git'
 import type { GitBlameLine, GitBlameResult } from '@shared/client/types/git'
-import { Alert, Button, Dialog } from '../../ui'
+import { Alert, Button, Dialog, ImagePreview } from '../../ui'
 import { CloseIcon, FileIcon, RefreshIcon } from '../icons'
+import {
+  MAX_IMAGE_PREVIEW_BYTES,
+  imageKindForPath,
+  isRasterImageKind,
+  svgDataURL,
+} from '@shared/client/image-kinds'
 import { CodeViewer } from './CodeViewer'
 import { bufferKey, fileBuffers, isBufferDirty, useFileBuffer } from './file-buffers'
 import { lineDiff, quickDiffCounts, type LineChange } from './line-diff'
@@ -89,6 +96,9 @@ export function FileEditorPane({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [blame, setBlame] = useState<GitBlameResult | null>(null)
   const [blameEnabled, setBlameEnabled] = useState(readBlameSetting)
+  const [imageMode, setImageMode] = useState<'preview' | 'source'>('preview')
+  const [sourceMounted, setSourceMounted] = useState(false)
+  const [previewNonce, setPreviewNonce] = useState(0)
 
   const ready = buffer !== undefined && buffer.load === 'ready'
   const editable = buffer !== undefined && buffer.load === 'ready' && !buffer.binary && !buffer.tooLarge
@@ -96,6 +106,15 @@ export function FileEditorPane({
   const original = buffer?.original ?? null
   const text = buffer?.text ?? ''
   const disk = buffer?.disk ?? 'current'
+  const imageKind = imageKindForPath(path)
+  const raster = isRasterImageKind(imageKind)
+  const isSvg = imageKind === 'svg'
+  const svgReadable = isSvg && ready && buffer !== undefined && !buffer.binary && !buffer.tooLarge
+  const deferredSvg = useDeferredValue(text)
+  const svgPreview = useMemo(
+    () => svgReadable ? svgDataURL(deferredSvg) : null,
+    [deferredSvg, svgReadable],
+  )
 
   useEffect(() => {
     setCaret(null)
@@ -105,6 +124,9 @@ export function FileEditorPane({
     setQuickNote(null)
     setConfirmDiscard(false)
     setBlame(null)
+    setImageMode('preview')
+    setSourceMounted(false)
+    setPreviewNonce(0)
     void fileBuffers.load(hostId, repoId, worktreeId, path)
   }, [hostId, path, repoId, worktreeId])
 
@@ -336,6 +358,20 @@ export function FileEditorPane({
     }
   }
 
+  function reloadImage(): void {
+    setPreviewNonce((current) => current + 1)
+    void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
+  }
+
+  const imageLabels = {
+    fit: t('Fit'),
+    actual: t('1:1'),
+    zoomIn: t('Zoom in'),
+    zoomOut: t('Zoom out'),
+    retry: t('Retry'),
+    loading: t('Loading image…'),
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line/70 px-3">
@@ -348,7 +384,7 @@ export function FileEditorPane({
             Unsaved
           </span>
         ) : null}
-        {caret !== null && editable ? (
+        {caret !== null && editable && (!imageKind || (isSvg && imageMode === 'source')) ? (
           <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
             {caret.line}:{caret.column}
           </span>
@@ -356,7 +392,30 @@ export function FileEditorPane({
         <span className="shrink-0 text-[10px] tabular-nums text-muted">
           {formatSize(buffer.size)}
         </span>
-        {editable && original !== null && disk === 'current' ? (
+        {isSvg && svgReadable ? (
+          <div className="flex shrink-0 items-center rounded border border-line p-0.5">
+            <button
+              type="button"
+              aria-pressed={imageMode === 'preview'}
+              onClick={() => setImageMode('preview')}
+              className={`h-6 rounded-[3px] px-1.5 text-[10px] transition-colors ${imageMode === 'preview' ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'}`}
+            >
+              {t('Preview')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={imageMode === 'source'}
+              onClick={() => {
+                setImageMode('source')
+                setSourceMounted(true)
+              }}
+              className={`h-6 rounded-[3px] px-1.5 text-[10px] transition-colors ${imageMode === 'source' ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'}`}
+            >
+              {t('Source')}
+            </button>
+          </div>
+        ) : null}
+        {!imageKind && editable && original !== null && disk === 'current' ? (
           <button
             type="button"
             disabled={changes.length === 0}
@@ -371,6 +430,7 @@ export function FileEditorPane({
             <span className="text-danger">−{counts.deletions}</span>
           </button>
         ) : null}
+        {!imageKind ? (
         <button
           type="button"
           aria-pressed={blameEnabled}
@@ -389,7 +449,8 @@ export function FileEditorPane({
         >
           {t('Blame')}
         </button>
-        {onShowHistory !== undefined ? (
+        ) : null}
+        {onShowHistory !== undefined && !imageKind ? (
           <button
             type="button"
             title={t('Show history')}
@@ -399,6 +460,7 @@ export function FileEditorPane({
             {t('History')}
           </button>
         ) : null}
+        {!raster ? (
         <Button
           size="small"
           aria-label={t('Save file')}
@@ -408,21 +470,22 @@ export function FileEditorPane({
         >
           {t('Save')}
         </Button>
+        ) : null}
         <Button
           type="text"
           size="small"
           icon={<RefreshIcon />}
           aria-label={t('Reload file')}
-          disabled={dirty || !editable || buffer.saving}
+          disabled={dirty || buffer.saving || (!editable && !raster)}
           title={dirty ? t('Save or discard your changes first') : t('Reload from disk')}
-          onClick={() => void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
+          onClick={() => raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
         />
         <Button type="text" size="small" onClick={() => void copyPath()}>
           <span aria-live="polite">{copied ? t('Copied') : t('Copy path')}</span>
         </Button>
       </div>
 
-      {buffer.disk === 'changed' ? (
+      {buffer.disk === 'changed' && !raster ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-[10px] text-warning">
           <span className="min-w-0 flex-1">{t('This file changed on disk.')}</span>
           <button
@@ -444,13 +507,15 @@ export function FileEditorPane({
       {buffer.disk === 'deleted' ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-danger/40 bg-danger/10 px-3 py-1.5 text-[10px] text-danger">
           <span className="min-w-0 flex-1">{t('This file was deleted on disk.')}</span>
-          <button
-            type="button"
-            className="rounded border border-danger/40 px-1.5 py-0.5 hover:bg-danger/10"
-            onClick={() => void fileBuffers.recreate(key)}
-          >
-            {t('Recreate')}
-          </button>
+          {!raster ? (
+            <button
+              type="button"
+              className="rounded border border-danger/40 px-1.5 py-0.5 hover:bg-danger/10"
+              onClick={() => void fileBuffers.recreate(key)}
+            >
+              {t('Recreate')}
+            </button>
+          ) : null}
           {onClose !== undefined ? (
             <button
               type="button"
@@ -496,6 +561,64 @@ export function FileEditorPane({
                 </Button>
               )}
             />
+          </div>
+        ) : imageKind !== null ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            {isSvg ? (
+              <>
+                <div className={imageMode === 'preview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                  <ImagePreview
+                    src={svgReadable ? svgPreview : null}
+                    name={path}
+                    size={buffer.size}
+                    maxBytes={MAX_IMAGE_PREVIEW_BYTES}
+                    fallbackTitle={svgReadable ? undefined : buffer.tooLarge ? t('File is too large to preview') : t('Preview unavailable')}
+                    fallbackDetail={svgReadable ? undefined : buffer.tooLarge ? `${formatSize(buffer.size)} · ${t('SVG source is too large to preview')}` : formatSize(buffer.size)}
+                    labels={imageLabels}
+                  />
+                </div>
+                {sourceMounted ? (
+                  <div className={imageMode === 'source' ? 'min-h-0 flex-1' : 'hidden'}>
+                    <CodeViewer
+                      path={path}
+                      value={buffer.text}
+                      editable={editable}
+                      onChange={(next) => fileBuffers.updateText(key, next)}
+                      onSave={() => void save()}
+                      onCaret={(line, column) => setCaret({ line, column })}
+                      gotoLine={gotoLine}
+                      quickChanges={changes}
+                      onQuickChange={(index) => void openQuickDiff(index)}
+                      visible={imageMode === 'source'}
+                    />
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <ImagePreview
+                src={buffer.disk === 'deleted' ? null : imagePreviewPath(
+                  hostId,
+                  worktreeId,
+                  path,
+                  `${buffer.etag ?? buffer.size}:${previewNonce}`,
+                )}
+                name={path}
+                size={buffer.size}
+                maxBytes={MAX_IMAGE_PREVIEW_BYTES}
+                onRetry={buffer.disk === 'deleted' ? undefined : reloadImage}
+                fallbackTitle={buffer.disk === 'deleted'
+                  ? t('This file was deleted on disk.')
+                  : buffer.tooLarge ? t('Image is too large to preview') : undefined}
+                fallbackDetail={buffer.disk === 'deleted'
+                  ? path
+                  : buffer.tooLarge
+                    ? `${formatSize(buffer.size)} · ${t('Preview limit: {size}', { size: formatSize(MAX_IMAGE_PREVIEW_BYTES) })}`
+                    : undefined}
+                errorTitle={t('Could not load this image')}
+                errorDetail={path}
+                labels={imageLabels}
+              />
+            )}
           </div>
         ) : buffer.binary ? (
           <div className="file-content-enter flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">

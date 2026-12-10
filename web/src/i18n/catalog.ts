@@ -847,4 +847,17 @@ export const zhCN: Record<string, string> = {
   'Add a repository from the desktop app, then try again.': '请先在桌面端添加仓库，然后重试。',
   'Removing…': '移除中…',
   'Tap the terminal to reply.': '点按终端以回复。',
+
+  'Preview': '预览',
+  'Image is too large to preview': '图片过大，无法预览',
+  'Preview limit: {size}': '预览上限：{size}',
+  'Preview unavailable': '无法预览',
+  'Source': '源码',
+  'Fit': '适应',
+  '1:1': '1:1',
+  'Zoom in': '放大',
+  'Zoom out': '缩小',
+  'Loading image…': '正在加载图片…',
+  'SVG source is too large to preview': 'SVG 源码过大，无法预览',
+  'Could not load this image': '无法加载此图片',
 }

@@ -26,6 +26,7 @@ Current components:
 - `Checkbox` — native input plus styled box; controlled or uncontrolled
 - `Field` — label/hint/error/required wrapper shared by the sidebar forms
 - `Progress` — determinate/indeterminate progress bar for background actions
+- `ImagePreview` — checkerboard image surface with fit, 1:1, and zoom controls
 
 Rules:
 

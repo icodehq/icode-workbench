@@ -1,3 +1,4 @@
+import { apiPath } from './base'
 import { request } from './client'
 import type {
   FileBatchResult,
@@ -25,6 +26,20 @@ function filesPath(hostId: string, worktreeId: string, kind: 'files' | 'file', p
 
 function fileActionPath(hostId: string, worktreeId: string, action: string): string {
   return `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/files/${action}`
+}
+
+/** URL for a raw image preview. It is consumed by <img src>, not request(). */
+export function imagePreviewPath(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/preview?${query.toString()}`,
+  )
 }
 
 export function listFiles(

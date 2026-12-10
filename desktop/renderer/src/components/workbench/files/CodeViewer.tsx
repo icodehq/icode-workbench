@@ -19,6 +19,8 @@ interface CodeViewerProps {
   blameLine?: number | null
   blameText?: string | null
   blameHover?: string | null
+  /** Relayout when a hidden viewer becomes visible. */
+  visible?: boolean
 }
 
 type Handle = {
@@ -45,6 +47,7 @@ export function CodeViewer({
   blameLine = null,
   blameText = null,
   blameHover = null,
+  visible = true,
 }: CodeViewerProps) {
   const preferences = useWorkbenchPreferences()
   const container = useRef<HTMLDivElement | null>(null)
@@ -174,6 +177,11 @@ export function CodeViewer({
 
   // External text changes (reload, discard) replace the model without
   // re-running the editor lifecycle. Typing already matches the prop.
+  useEffect(() => {
+    if (!visible || state !== 'ready') return
+    handle.current?.editor.layout()
+  }, [state, visible])
+
   useEffect(() => {
     const current = handle.current
     if (current === null || current.model.getValue() === value) return

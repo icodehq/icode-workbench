@@ -17,19 +17,34 @@ describe('FileEditorPane', () => {
   let fetchMock: ReturnType<typeof vi.fn>
   let conflict: boolean
   let writes: Array<Record<string, unknown>>
+  let imageSize: number
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     fileBuffers.resetForTests()
     conflict = false
     writes = []
+    imageSize = 123
     fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test.local')
-      if (url.pathname.endsWith('/file')) {
+      if (url.pathname.endsWith('/files/stat')) {
+        const body = JSON.parse(String(init?.body)) as { path: string }
         return jsonResponse(200, {
-          path: 'README.md',
-          data: '# Demo\n',
-          size: 7,
+          path: body.path,
+          kind: 'file',
+          size: imageSize,
+          etag: 'image-etag-1',
+        })
+      }
+      if (url.pathname.endsWith('/file')) {
+        const path = url.searchParams.get('path') ?? 'README.md'
+        const data = path.endsWith('.svg')
+          ? '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>'
+          : '# Demo\n'
+        return jsonResponse(200, {
+          path,
+          data,
+          size: data.length,
           etag: 'etag-1',
           binary: false,
           tooLarge: false,
@@ -79,13 +94,13 @@ describe('FileEditorPane', () => {
     vi.unstubAllGlobals()
   })
 
-  async function render() {
+  async function render(path = 'README.md') {
     await act(async () => {
       root.render(createElement(FileEditorPane, {
         hostId: 'hst_1',
         repoId: 'repo_1',
         worktreeId: 'wt_1',
-        path: 'README.md',
+        path,
       }))
       await new Promise((resolve) => window.setTimeout(resolve, 0))
       await new Promise((resolve) => window.setTimeout(resolve, 0))
@@ -159,4 +174,45 @@ describe('FileEditorPane', () => {
     expect(writes[1]?.precondition).toBeUndefined()
     expect(document.body.textContent).not.toContain('File changed on disk')
   })
+
+  it('renders raster images as a read-only preview', async () => {
+    await render('assets/logo.png')
+    const image = document.querySelector('img')
+    expect(image).not.toBeNull()
+    expect(image?.getAttribute('src')).toContain('/file/preview?path=assets%2Flogo.png')
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+  })
+
+  it('previews images above the text-read cap but below the image cap', async () => {
+    imageSize = 3 * 1024 * 1024
+    await render('assets/logo.png')
+    expect(document.querySelector('img')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('Image is too large to preview')
+  })
+
+  it('shows the image size fallback above the preview cap', async () => {
+    imageSize = 4 * 1024 * 1024 + 1
+    await render('assets/logo.png')
+    expect(document.body.textContent).toContain('Image is too large to preview')
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('defaults SVG to preview and exposes an editable source view', async () => {
+    await render('assets/logo.svg')
+    const image = document.querySelector('img')
+    expect(image?.getAttribute('src')).toContain('data:image/svg+xml')
+    expect(document.querySelector('textarea')).toBeNull()
+    const source = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Source')
+    await act(async () => {
+      source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(document.querySelector('textarea')?.value).toContain('<svg')
+    const preview = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Preview')
+    await act(async () => preview?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(document.querySelector('img')?.getAttribute('src')).toContain('data:image/svg+xml')
+  })
+
 })

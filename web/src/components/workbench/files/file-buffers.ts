@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import { readFile, statFile, writeFile } from '@shared/client/api/files'
+import {
+  MAX_IMAGE_PREVIEW_BYTES,
+  imageKindForPath,
+  isRasterImageKind,
+} from '@shared/client/image-kinds'
 import { translate as tr } from '../../../i18n'
 
 export type FileDiskState = 'current' | 'changed' | 'deleted'
@@ -215,21 +220,39 @@ class FileBufferStore {
       path,
     })
     try {
-      const content = await readFile(hostId, worktreeId, path)
-      if (request !== this.sequences.get(key)) return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
-      this.update(key, {
-        text: content.data ?? '',
-        savedText: content.data ?? '',
-        etag: content.etag ?? null,
-        original: null,
-        disk: 'current',
-        load: 'ready',
-        failure: null,
-        saving: false,
-        size: content.size,
-        binary: content.binary,
-        tooLarge: content.tooLarge,
-      })
+      if (isRasterImageKind(imageKindForPath(path))) {
+        const stat = await statFile(hostId, worktreeId, path)
+        if (request !== this.sequences.get(key)) return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
+        this.update(key, {
+          text: '',
+          savedText: '',
+          etag: stat.etag ?? null,
+          original: null,
+          disk: 'current',
+          load: 'ready',
+          failure: null,
+          saving: false,
+          size: stat.size,
+          binary: true,
+          tooLarge: stat.size > MAX_IMAGE_PREVIEW_BYTES,
+        })
+      } else {
+        const content = await readFile(hostId, worktreeId, path)
+        if (request !== this.sequences.get(key)) return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
+        this.update(key, {
+          text: content.data ?? '',
+          savedText: content.data ?? '',
+          etag: content.etag ?? null,
+          original: null,
+          disk: 'current',
+          load: 'ready',
+          failure: null,
+          saving: false,
+          size: content.size,
+          binary: content.binary,
+          tooLarge: content.tooLarge,
+        })
+      }
     } catch (cause) {
       if (request !== this.sequences.get(key)) return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
       this.update(key, {
@@ -305,10 +328,25 @@ class FileBufferStore {
       const entries = [...this.buffers.entries()].filter(([, buffer]) =>
         buffer.hostId === hostId && buffer.repoId === repoId &&
         buffer.worktreeId === worktreeId && buffer.load === 'ready' &&
-        !buffer.binary && !buffer.tooLarge)
+        (imageKindForPath(buffer.path) !== null || (!buffer.binary && !buffer.tooLarge)))
       await Promise.all(entries.map(async ([key, buffer]) => {
         try {
           const stat = await statFile(hostId, worktreeId, buffer.path)
+          if (isRasterImageKind(imageKindForPath(buffer.path))) {
+            const tooLarge = stat.size > MAX_IMAGE_PREVIEW_BYTES
+            if (stat.etag !== buffer.etag || stat.size !== buffer.size || buffer.tooLarge !== tooLarge) {
+              this.update(key, {
+                etag: stat.etag ?? null,
+                size: stat.size,
+                tooLarge,
+                disk: 'current',
+                failure: null,
+              })
+            } else if (buffer.disk !== 'current') {
+              this.update(key, { disk: 'current' })
+            }
+            return
+          }
           if (stat.etag !== undefined && stat.etag === buffer.etag) {
             if (buffer.disk !== 'current') this.update(key, { disk: 'current' })
             return

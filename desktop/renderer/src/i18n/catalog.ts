@@ -940,5 +940,16 @@ export const zhCN: Record<string, string> = {
   'No provider configured. Sessions use the machine’s own CLI configuration.': '未配置模型提供商。会话将使用机器上 CLI 自身的配置。',
   'Set up': '设置',
 
-
+  'Preview': '预览',
+  'Image is too large to preview': '图片过大，无法预览',
+  'Preview limit: {size}': '预览上限：{size}',
+  'Preview unavailable': '无法预览',
+  'Source': '源码',
+  'Fit': '适应',
+  '1:1': '1:1',
+  'Zoom in': '放大',
+  'Zoom out': '缩小',
+  'Loading image…': '正在加载图片…',
+  'SVG source is too large to preview': 'SVG 源码过大，无法预览',
+  'Could not load this image': '无法加载此图片',
 }

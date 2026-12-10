@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   copyFilePaths,
+  imagePreviewPath,
   listFiles,
   moveFiles,
   readFile,
@@ -70,6 +71,13 @@ describe('file api', () => {
     expect(result).toEqual(content)
     const [readPath] = fetchMock.mock.calls[1] as [string, RequestInit]
     expect(readPath).toBe('/v1/hosts/hst_1/worktrees/wt_1/file?path=src%2Fmain.ts')
+  })
+
+  it('builds a raw image preview URL with an optional version', () => {
+    expect(imagePreviewPath('hst_1', 'wt_1', 'assets/logo.png', 'sha256:abc'))
+      .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/preview?path=assets%2Flogo.png&v=sha256%3Aabc')
+    expect(imagePreviewPath('hst/one', 'wt two', 'a b.png'))
+      .toBe('/v1/hosts/hst%2Fone/worktrees/wt%20two/file/preview?path=a+b.png')
   })
 
   it('preserves file error codes', async () => {

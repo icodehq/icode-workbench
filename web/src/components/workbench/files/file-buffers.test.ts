@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAX_IMAGE_PREVIEW_BYTES } from '@shared/client/image-kinds'
+import { bufferKey, fileBuffers } from './file-buffers'
+
+function jsonResponse(status: number, value: unknown): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+describe('file buffers', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+  let statEtag: string
+  let statSize: number
+  let deleted: boolean
+
+  beforeEach(() => {
+    fileBuffers.resetForTests()
+    statEtag = 'etag-1'
+    statSize = 10
+    deleted = false
+    fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://test.local')
+      if (url.pathname.endsWith('/files/stat')) {
+        if (deleted) {
+          return jsonResponse(404, { error: { code: 'path_not_found', message: 'not found' } })
+        }
+        return jsonResponse(200, {
+          path: 'assets/logo.png',
+          kind: 'file',
+          size: statSize,
+          etag: statEtag,
+        })
+      }
+      if (url.pathname.endsWith('/file')) {
+        return jsonResponse(200, {
+          path: 'README.md',
+          data: '# Demo\n',
+          size: 7,
+          etag: 'text-etag',
+          binary: false,
+          tooLarge: false,
+          missingTrailingNewline: false,
+        })
+      }
+      return jsonResponse(404, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    fileBuffers.resetForTests()
+  })
+
+  it('loads raster images as metadata only', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+
+    expect(buffer.load).toBe('ready')
+    expect(buffer.text).toBe('')
+    expect(buffer.binary).toBe(true)
+    expect(buffer.tooLarge).toBe(false)
+    expect(buffer.etag).toBe('etag-1')
+    expect(buffer.size).toBe(10)
+    expect(fileBuffers.get(key)?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/files/stat'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
+
+  it('marks images above the preview cap without reading them', async () => {
+    statSize = MAX_IMAGE_PREVIEW_BYTES + 1
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+    expect(buffer.tooLarge).toBe(true)
+    expect(buffer.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
+
+  it('keeps SVG and text on the text read path', async () => {
+    const svg = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'assets/logo.svg')
+    expect(svg.text).toBe('# Demo\n')
+    expect(svg.binary).toBe(false)
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(true)
+  })
+
+  it('refreshes raster metadata on watch reconciliation', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+    statEtag = 'etag-2'
+    statSize = 20
+    await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    const buffer = fileBuffers.get(key)
+    expect(buffer?.etag).toBe('etag-2')
+    expect(buffer?.size).toBe(20)
+    expect(buffer?.disk).toBe('current')
+    expect(fileBuffers.get(key)?.text).toBe('')
+  })
+
+  it('marks a missing raster image as deleted', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'assets/logo.png')
+    deleted = true
+    await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    expect(fileBuffers.get(key)?.disk).toBe('deleted')
+  })
+})
