@@ -43,6 +43,25 @@ import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
 import { useUpdates } from './use-updates'
 
+const RAIL_MIN_WIDTH = 220
+const RAIL_MAX_WIDTH = 420
+const RAIL_DEFAULT_WIDTH = 280
+const RAIL_WIDTH_KEY = 'icode.web.railWidth'
+
+function clampRailWidth(next: number): number {
+  return Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(next)))
+}
+
+function readRailWidth(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(RAIL_WIDTH_KEY))
+    if (Number.isFinite(stored) && stored > 0) return clampRailWidth(stored)
+  } catch {
+    // Per-browser layout preference only.
+  }
+  return RAIL_DEFAULT_WIDTH
+}
+
 export function DesktopWorkbench() {
   const t = useT()
   const updates = useUpdates()
@@ -83,8 +102,10 @@ export function DesktopWorkbench() {
   const treeSyncRef = useRef<(() => void) | null>(null)
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
   const attentionActionsRef = useRef<AttentionActions | null>(null)
+  const railDrag = useRef<{ startX: number; startWidth: number } | null>(null)
   const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([])
   const [attentionOpen, setAttentionOpen] = useState(false)
+  const [railWidth, setRailWidth] = useState(readRailWidth)
   const workspace = useWorkspaceTabs()
 
   const needsYou = attentionItems.filter((item) => item.tone !== 'success')
@@ -611,7 +632,11 @@ export function DesktopWorkbench() {
         )}
       />
       <div className="flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 pt-2">
-        <aside className={`min-h-0 w-[280px] shrink-0 flex-col overflow-hidden ${railOpen ? 'flex' : 'hidden'}`}>
+        <div
+          className={`relative min-h-0 shrink-0 ${railOpen ? 'flex' : 'hidden'}`}
+          style={{ width: `${String(railWidth)}px` }}
+        >
+          <aside className="flex min-h-0 w-full flex-col overflow-hidden">
           <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
             <HostTree
               selectedKey={selectedKey}
@@ -660,7 +685,79 @@ export function DesktopWorkbench() {
               <GearIcon className="h-5 w-5" />
             </button>
           </div>
-        </aside>
+          </aside>
+
+          <div
+            role="separator"
+            aria-label={t('Resize projects')}
+            aria-orientation="vertical"
+            aria-valuemin={RAIL_MIN_WIDTH}
+            aria-valuemax={RAIL_MAX_WIDTH}
+            aria-valuenow={railWidth}
+            tabIndex={0}
+            title={t('Drag to resize; double-click to reset')}
+            className="group absolute inset-y-0 -right-1 z-10 hidden w-2 cursor-col-resize items-center justify-center focus-visible:outline-none xl:flex"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return
+              event.preventDefault()
+              event.currentTarget.setPointerCapture(event.pointerId)
+              railDrag.current = { startX: event.clientX, startWidth: railWidth }
+            }}
+            onPointerMove={(event) => {
+              const current = railDrag.current
+              if (current === null) return
+              setRailWidth(clampRailWidth(current.startWidth + (event.clientX - current.startX)))
+            }}
+            onPointerUp={(event) => {
+              const current = railDrag.current
+              if (current === null) return
+              railDrag.current = null
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }
+              const next = clampRailWidth(current.startWidth + (event.clientX - current.startX))
+              setRailWidth(next)
+              try {
+                window.localStorage.setItem(RAIL_WIDTH_KEY, String(next))
+              } catch {
+                // Per-browser layout preference only.
+              }
+            }}
+            onPointerCancel={() => {
+              if (railDrag.current === null) return
+              railDrag.current = null
+              try {
+                window.localStorage.setItem(RAIL_WIDTH_KEY, String(railWidth))
+              } catch {
+                // Per-browser layout preference only.
+              }
+            }}
+            onDoubleClick={() => {
+              setRailWidth(RAIL_DEFAULT_WIDTH)
+              try {
+                window.localStorage.setItem(RAIL_WIDTH_KEY, String(RAIL_DEFAULT_WIDTH))
+              } catch {
+                // Per-browser layout preference only.
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+              event.preventDefault()
+              const next = clampRailWidth(railWidth + (event.key === 'ArrowRight' ? 16 : -16))
+              setRailWidth(next)
+              try {
+                window.localStorage.setItem(RAIL_WIDTH_KEY, String(next))
+              } catch {
+                // Per-browser layout preference only.
+              }
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="h-8 w-0.5 rounded-full bg-line transition-colors group-hover:bg-accent/70 group-focus-visible:bg-accent"
+            />
+          </div>
+        </div>
 
         {railOpen ? null : (
           <div className="flex w-11 shrink-0 flex-col items-center rounded-md border border-line bg-panel text-muted">

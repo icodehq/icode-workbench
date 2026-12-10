@@ -481,7 +481,7 @@ export function InspectorPane({
           setSwipe({ phase: 'idle', offset: 0 })
         }
       }}
-      className="inspector-drawer fixed inset-y-0 right-0 z-40 flex w-[320px] max-w-[85vw] flex-col border-l border-line bg-panel shadow-panel xl:static xl:z-auto xl:w-[var(--inspector-width)] xl:max-w-none xl:shadow-none"
+      className="inspector-drawer fixed inset-y-0 right-0 z-40 flex w-[320px] max-w-[85vw] flex-col border-l border-line bg-panel shadow-panel xl:relative xl:z-auto xl:w-[var(--inspector-width)] xl:max-w-none xl:shadow-none"
     >
       <div
         role="separator"

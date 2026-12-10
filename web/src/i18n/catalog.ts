@@ -332,6 +332,7 @@ export const zhCN: Record<string, string> = {
   'Host ID': '主机 ID',
   'Copy path': '复制路径',
   'Copy username': '复制用户名',
+  'Resize projects': '调整项目栏宽度',
   'Resize inspector': '调整检查器宽度',
 
   'File tree': '文件树',
