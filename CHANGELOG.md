@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.8] - 2026-12-10
+
+### Changed
+
+- The desktop sidebar no longer shows the command search box above the project
+  tree; `Ctrl K` still opens the command palette.
+
 ## [0.48.7] - 2026-12-10
 
 ### Changed
