@@ -187,7 +187,11 @@ function MarkdownImage({
   width,
   height,
   node: _node,
+  ...props
 }: ImageProps) {
+  // HAST exposes presentational attributes in camelCase; React only passes
+  // lowercase custom attributes through, so map the one READMEs actually use.
+  const { vAlign, ...imageProps } = props as ImageProps & { vAlign?: string }
   const render = useMarkdownRender()
   const target = useMemo(
     () => (src === undefined ? null : resolveMarkdownImage(src, render.path)),
@@ -253,7 +257,8 @@ function MarkdownImage({
   return (
     // eslint-disable-next-line jsx-a11y/alt-text -- alt is forwarded from Markdown.
     <img
-      className="markdown-image"
+      {...imageProps}
+      {...(vAlign === undefined ? {} : { valign: vAlign })}
       src={url}
       alt={alt ?? ''}
       title={title}
