@@ -7,7 +7,7 @@ import {
   TerminalController,
   type TerminalStatus,
 } from './terminal-controller'
-import { applyTerminalTheme, prefersLight, terminalThemeOptions } from './theme'
+import { appPrefersLight, applyTerminalTheme, terminalThemeOptions } from './theme'
 import '@xterm/xterm/css/xterm.css'
 
 export type TerminalTranslate = (
@@ -321,7 +321,7 @@ export function TerminalPane({
     let attachSeen = false
     let controller: TerminalController | null = null
 
-    const themeOptions = terminalThemeOptions(prefersLight())
+    const themeOptions = terminalThemeOptions(appPrefersLight())
     const term = new Terminal({
       allowProposedApi: false,
       convertEol: false,
@@ -433,11 +433,25 @@ export function TerminalPane({
         .catch(() => {})
     }
 
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-      media = window.matchMedia('(prefers-color-scheme: light)')
-      const onTheme = () => applyTerminalTheme(term, media?.matches ?? false)
-      media.addEventListener('change', onTheme)
-      mediaCleanup = () => media?.removeEventListener('change', onTheme)
+    if (typeof window !== 'undefined') {
+      if (typeof window.matchMedia === 'function') {
+        media = window.matchMedia('(prefers-color-scheme: light)')
+      }
+      const onTheme = () => applyTerminalTheme(term, appPrefersLight())
+      media?.addEventListener('change', onTheme)
+      window.addEventListener('icode:theme-change', onTheme)
+      const themeObserver = typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(onTheme)
+        : null
+      themeObserver?.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      })
+      mediaCleanup = () => {
+        media?.removeEventListener('change', onTheme)
+        window.removeEventListener('icode:theme-change', onTheme)
+        themeObserver?.disconnect()
+      }
     }
 
     controller = new TerminalController({
