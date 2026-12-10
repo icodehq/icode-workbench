@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-10
+
+### Fixed
+
+- The session terminal follows the app theme: the light workbench now gets a
+  light terminal, the dark workbench a dark one. Changing the theme updates
+  open terminals immediately.
+
 ## [0.49.0] - 2026-12-10
 
 ### Changed
