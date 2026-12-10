@@ -38,7 +38,7 @@ import type { HistoryFocus } from './components/workbench/files/HistoryPanel'
 import type { RestorableFileTabs } from './components/workbench/workspace-tabs'
 import { TitleBar } from './TitleBar'
 import { GearIcon } from './components/GearIcon'
-import { PanelLeftIcon, PanelRightIcon, SearchIcon } from './components/workbench/icons'
+import { PanelLeftIcon, PanelRightIcon } from './components/workbench/icons'
 import { ProvidersDialog } from './ProvidersDialog'
 import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
@@ -584,18 +584,6 @@ export function DesktopWorkbench() {
       />
       <div className="flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 pt-2">
         <aside className={`min-h-0 w-[280px] shrink-0 flex-col overflow-hidden ${railOpen ? 'flex' : 'hidden'}`}>
-          <div className="shrink-0 px-2 pb-2">
-            <button
-              type="button"
-              onClick={() => setCommandOpen(true)}
-              className="flex h-9 w-full items-center gap-2 rounded-[8px] border border-line/80 bg-raised/55 px-2.5 text-[12.5px] text-muted transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
-            >
-              <SearchIcon className="h-3.5 w-3.5 shrink-0" />
-              <span className="grow truncate text-left">{t('Search or run a command')}</span>
-              <kbd className="text-[10px] text-faint">Ctrl K</kbd>
-            </button>
-          </div>
-
           <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
             <HostTree
               selectedKey={selectedKey}
