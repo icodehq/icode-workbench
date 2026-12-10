@@ -99,6 +99,6 @@ func setSecurityHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data:; font-src 'self' data:; "+
+			"img-src 'self' data: https:; font-src 'self' data:; "+
 			"script-src 'self'; connect-src 'self' ws: wss:")
 }

@@ -536,6 +536,7 @@ export function AppShell() {
             onFilesChanged={syncFiles}
             scmRefreshKey={scmRevision}
             onShowHistory={showHistory}
+            onOpenFile={(identity, path) => openFile(identity, path, { preview: true })}
             onBrowseFiles={(identity) => openFilesBrowser(
               identity.hostId,
               identity.repoId,

@@ -14,6 +14,9 @@ Code shared by the two product compositions:
   host-events controller. No React.
 - `terminal/` — the xterm pane and ticket-only terminal controller used by both
   compositions. The pane takes an optional translator and socket origin.
+- `markdown/` — the GitHub-style Markdown renderer (react-markdown pipeline,
+  sanitize schema, link/image resolution, Mermaid). It takes content, labels and
+  callbacks; it never fetches or opens files on its own.
 - Nothing here may import `electron`, `web/src` or `desktop/renderer`.
 - No auth, host-pairing, team or tenancy logic. Those belong to `web`.
 - No desktop-only native calls. Those go through the preload bridge.
@@ -35,6 +38,9 @@ Code shared by the two product compositions:
   composition decides how to apply snapshots to its own state.
 - `terminal/` — extracted from `web` when the desktop renderer gained its first
   live session; both apps import the same controller and pane.
+- `markdown/` — extracted when `.md` files gained Preview/Source; both apps
+  lazy-load the same renderer. Bare package imports are aliased per app because
+  `shared/` has no `node_modules` (see each app's Vite/tsconfig).
 - `desktop/renderer` consumes all three layers and is the local-first
   composition.
 

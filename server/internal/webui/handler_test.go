@@ -24,6 +24,10 @@ func TestPlaceholderHandler(t *testing.T) {
 	if resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("security headers = %v", resp.Header)
 	}
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "img-src 'self' data: https:") || strings.Contains(csp, "http:") {
+		t.Fatalf("image CSP = %q", csp)
+	}
 	resp, err = http.Get(server.URL + "/login")
 	if err != nil {
 		t.Fatal(err)

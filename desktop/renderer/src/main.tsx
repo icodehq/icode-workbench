@@ -4,6 +4,7 @@ import { setSocketOrigin } from '@shared/client/api/base'
 import { App } from './App'
 import { DesktopWorkbench } from './DesktopWorkbench'
 import { applyThemePreference, readThemePreference } from './theme'
+import 'katex/dist/katex.min.css'
 import './styles.css'
 
 const container = document.getElementById('root')

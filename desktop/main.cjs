@@ -480,7 +480,7 @@ async function serveRenderer(url) {
       const socketSource = embeddedRuntime.port > 0 ? ` wss://127.0.0.1:${embeddedRuntime.port}` : '';
       headers['content-security-policy'] =
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data:; font-src 'self' data:; " +
+        "img-src 'self' data: https:; font-src 'self' data:; " +
         `connect-src 'self'${socketSource}; ` +
         "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
     }

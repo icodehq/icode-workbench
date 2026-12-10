@@ -5,6 +5,29 @@ import { defineConfig } from 'vite'
 
 const apiURL = process.env.ICODE_API_URL ?? 'http://127.0.0.1:8787'
 
+// shared/markdown imports these packages, and Vite resolves bare specifiers
+// relative to the importing file; shared/ has no node_modules. Keep this list
+// in sync with web/vite.config.ts and web/vitest.config.ts.
+const markdownPackages = [
+  'react-markdown',
+  'remark-gfm',
+  'remark-frontmatter',
+  'remark-math',
+  'rehype-raw',
+  'rehype-sanitize',
+  'rehype-slug',
+  'rehype-highlight',
+  'rehype-katex',
+  'mermaid',
+  'dompurify',
+]
+const markdownAliases = Object.fromEntries(
+  markdownPackages.map((name) => [
+    name,
+    fileURLToPath(new URL(`node_modules/${name}`, import.meta.url)),
+  ]),
+)
+
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
@@ -16,6 +39,7 @@ export default defineConfig({
       // relative to the importing file; shared/ has no node_modules.
       '@xterm/xterm': fileURLToPath(new URL('node_modules/@xterm/xterm', import.meta.url)),
       '@xterm/addon-fit': fileURLToPath(new URL('node_modules/@xterm/addon-fit', import.meta.url)),
+      ...markdownAliases,
     },
   },
   build: {

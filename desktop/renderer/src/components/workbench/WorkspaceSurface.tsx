@@ -30,6 +30,7 @@ export interface WorkspaceSurfaceProps {
   onPinTab?: (worktreeKey: string, tabKey: string) => void
   onFilesChanged?: () => void
   onShowHistory?: (path: string) => void
+  onOpenFile?: (identity: WorktreeTabIdentity, path: string) => void
   scmRefreshKey?: number
 }
 
@@ -65,6 +66,7 @@ export function WorkspaceSurface({
   onPinTab,
   onFilesChanged,
   onShowHistory,
+  onOpenFile,
   scmRefreshKey = 0,
 }: WorkspaceSurfaceProps) {
   const t = useT()
@@ -177,6 +179,11 @@ export function WorkspaceSurface({
                     gotoLine={tab.gotoLine ?? null}
                     onGitChanged={onFilesChanged}
                     onShowHistory={onShowHistory}
+                    onOpenFile={(target) => onOpenFile?.({
+                      hostId: tab.hostId,
+                      repoId: tab.repoId,
+                      worktreeId: tab.worktreeId,
+                    }, target)}
                   />
                 )}
               </div>

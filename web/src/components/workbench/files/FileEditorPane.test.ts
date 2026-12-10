@@ -1,6 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import { FileEditorPane } from './FileEditorPane'
 import { fileBuffers } from './file-buffers'
 
@@ -18,6 +19,12 @@ describe('FileEditorPane', () => {
   let conflict: boolean
   let writes: Array<Record<string, unknown>>
   let imageSize: number
+
+  // The pane lazy-loads the Markdown renderer; transform it once before the
+  // tests so act() does not wait on Vite's module graph.
+  beforeAll(async () => {
+    await loadMarkdownPreview()
+  }, 30000)
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -94,17 +101,31 @@ describe('FileEditorPane', () => {
     vi.unstubAllGlobals()
   })
 
-  async function render(path = 'README.md') {
+  async function render(
+    path = 'notes.txt',
+    props: Record<string, unknown> = {},
+  ) {
     await act(async () => {
       root.render(createElement(FileEditorPane, {
         hostId: 'hst_1',
         repoId: 'repo_1',
         worktreeId: 'wt_1',
         path,
+        ...props,
       }))
       await new Promise((resolve) => window.setTimeout(resolve, 0))
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
+  }
+
+  async function waitFor(condition: () => boolean): Promise<void> {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      if (condition()) return
+      await act(async () => {
+        await new Promise((resolve) => window.setTimeout(resolve, 10))
+      })
+    }
+    throw new Error('condition was not met')
   }
 
   function textarea(): HTMLTextAreaElement {
@@ -141,7 +162,7 @@ describe('FileEditorPane', () => {
 
     expect(writes).toHaveLength(1)
     expect(writes[0]).toMatchObject({
-      path: 'README.md',
+      path: 'notes.txt',
       data: '# Changed\n',
       precondition: 'match',
       expectedEtag: 'etag-1',
@@ -197,6 +218,26 @@ describe('FileEditorPane', () => {
     expect(document.body.textContent).toContain('Image is too large to preview')
     expect(document.querySelector('img')).toBeNull()
   })
+
+  it('defaults Markdown to preview and exposes an editable source view', async () => {
+    await render('README.md')
+    await waitFor(() => document.querySelector('h1') !== null)
+    expect(document.querySelector('h1')?.textContent).toBe('Demo')
+    expect(document.querySelector('textarea')).toBeNull()
+
+    const source = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Source',
+    )
+    await act(async () => {
+      source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('textarea')?.value === '# Demo\n')
+  }, 15000)
+
+  it('starts Markdown in source when opened at a line', async () => {
+    await render('README.md', { gotoLine: 1 })
+    await waitFor(() => document.querySelector('textarea')?.value === '# Demo\n')
+  }, 15000)
 
   it('defaults SVG to preview and exposes an editable source view', async () => {
     await render('assets/logo.svg')

@@ -1,9 +1,9 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from 'react'
 import { ApiError } from '@shared/client/api/client'
-import { imagePreviewPath } from '@shared/client/api/files'
+import { imagePreviewPath, readFile } from '@shared/client/api/files'
 import { gitApplyPatch, gitBlame, gitDiff, gitFileAtRevision } from '@shared/client/api/git'
 import type { GitBlameLine, GitBlameResult } from '@shared/client/types/git'
-import { Alert, Button, Dialog, ImagePreview } from '../../ui'
+import { Alert, Button, Dialog, ImagePreview, Menu, type MenuAnchor } from '../../ui'
 import { CloseIcon, FileIcon, RefreshIcon } from '../icons'
 import {
   MAX_IMAGE_PREVIEW_BYTES,
@@ -11,6 +11,14 @@ import {
   isRasterImageKind,
   svgDataURL,
 } from '@shared/client/image-kinds'
+import { isMarkdownPath } from '@shared/markdown/markdown-kinds'
+import { loadMarkdownPreview } from '@shared/markdown/lazy'
+import type {
+  MarkdownLabels,
+  MarkdownOutlineHeading,
+  MarkdownPreviewProps,
+  MarkdownScrollTarget,
+} from '@shared/markdown/types'
 import { CodeViewer } from './CodeViewer'
 import {
   ConflictMergeBar,
@@ -20,7 +28,7 @@ import {
 import { bufferKey, fileBuffers, isBufferDirty, useFileBuffer } from './file-buffers'
 import { lineDiff, quickDiffCounts, type LineChange } from './line-diff'
 import { quickChangeForLine, quickDiffPatch } from './quick-diff-actions'
-import { useT } from '../../../i18n'
+import { useLocale, useT } from '../../../i18n'
 import { useWorkbenchPreferences } from '../../../workbench-preferences'
 
 interface FileEditorPaneProps {
@@ -32,6 +40,7 @@ interface FileEditorPaneProps {
   gotoLine?: number | null
   onGitChanged?: () => void
   onShowHistory?: (path: string) => void
+  onOpenFile?: (path: string, options?: { anchor?: string | null }) => void
 }
 
 function formatSize(size?: number): string {
@@ -87,8 +96,10 @@ export function FileEditorPane({
   gotoLine = null,
   onGitChanged,
   onShowHistory,
+  onOpenFile,
 }: FileEditorPaneProps) {
   const t = useT()
+  const locale = useLocale()
   const preferences = useWorkbenchPreferences()
   const key = bufferKey(hostId, repoId, worktreeId, path)
   const buffer = useFileBuffer(key)
@@ -103,9 +114,17 @@ export function FileEditorPane({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [blame, setBlame] = useState<GitBlameResult | null>(null)
   const [blameEnabled, setBlameEnabled] = useState(readBlameSetting)
-  const [imageMode, setImageMode] = useState<'preview' | 'source'>('preview')
+  const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview')
   const [sourceMounted, setSourceMounted] = useState(false)
   const [previewNonce, setPreviewNonce] = useState(0)
+  const [MarkdownPreviewComponent, setMarkdownPreviewComponent] =
+    useState<ComponentType<MarkdownPreviewProps> | null>(null)
+  const [markdownLoadFailed, setMarkdownLoadFailed] = useState(false)
+  const [markdownLoadNonce, setMarkdownLoadNonce] = useState(0)
+  const [markdownPreviewText, setMarkdownPreviewText] = useState('')
+  const [outline, setOutline] = useState<MarkdownOutlineHeading[]>([])
+  const [outlineAnchor, setOutlineAnchor] = useState<MenuAnchor | null>(null)
+  const [scrollHeading, setScrollHeading] = useState<MarkdownScrollTarget | null>(null)
 
   const ready = buffer !== undefined && buffer.load === 'ready'
   const editable = buffer !== undefined && buffer.load === 'ready' && !buffer.binary && !buffer.tooLarge
@@ -123,6 +142,71 @@ export function FileEditorPane({
     () => svgReadable ? svgDataURL(deferredSvg) : null,
     [deferredSvg, svgReadable],
   )
+  const isMarkdown = isMarkdownPath(path)
+  const markdownSource = useDeferredValue(markdownPreviewText)
+  const markdownImageVersion = buffer?.etag ?? String(buffer?.size ?? '')
+
+  const markdownLabels = useMemo<MarkdownLabels>(() => ({
+    copyCode: t('Copy code'),
+    copied: t('Copied'),
+    contents: t('Contents'),
+    imageUnavailable: t('Image unavailable'),
+    httpsRequired: t('Images must use HTTPS'),
+    diagramError: t('Diagram error'),
+    footnotes: t('Footnotes'),
+    note: t('Note'),
+    tip: t('Tip'),
+    important: t('Important'),
+    warning: t('Warning'),
+    caution: t('Caution'),
+  }), [locale, t])
+
+  const resolveMarkdownImage = useCallback(async (target: string): Promise<string | null> => {
+    const kind = imageKindForPath(target)
+    if (isRasterImageKind(kind)) {
+      return imagePreviewPath(hostId, worktreeId, target, buffer?.etag ?? undefined)
+    }
+    if (kind === 'svg') {
+      try {
+        const file = await readFile(hostId, worktreeId, target)
+        if (file.binary || file.tooLarge || file.data === undefined) return null
+        return svgDataURL(file.data)
+      } catch {
+        return null
+      }
+    }
+    return null
+  }, [buffer?.etag, hostId, worktreeId])
+
+  const openMarkdownFile = useCallback(
+    (target: string, options?: { anchor?: string | null }) => {
+      onOpenFile?.(target, options)
+    },
+    [onOpenFile],
+  )
+
+  // Keep the preview in sync while it is visible, but freeze it while the
+  // source editor is active so typing does not reparse Markdown on each key.
+  useEffect(() => {
+    if (!isMarkdown) return
+    if (viewMode === 'preview') setMarkdownPreviewText(text)
+  }, [isMarkdown, text, viewMode])
+
+  useEffect(() => {
+    if (!isMarkdown) return
+    let cancelled = false
+    setMarkdownLoadFailed(false)
+    void loadMarkdownPreview()
+      .then((module) => {
+        if (!cancelled) setMarkdownPreviewComponent(() => module.MarkdownPreview)
+      })
+      .catch(() => {
+        if (!cancelled) setMarkdownLoadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isMarkdown, markdownLoadNonce])
 
   useEffect(() => {
     const syncBlameSetting = (): void => setBlameEnabled(readBlameSetting())
@@ -138,11 +222,28 @@ export function FileEditorPane({
     setQuickNote(null)
     setConfirmDiscard(false)
     setBlame(null)
-    setImageMode('preview')
+    setViewMode('preview')
     setSourceMounted(false)
     setPreviewNonce(0)
+    setMarkdownPreviewText('')
+    setOutline([])
+    setOutlineAnchor(null)
+    setScrollHeading(null)
+    setMarkdownLoadFailed(false)
     void fileBuffers.load(hostId, repoId, worktreeId, path)
   }, [hostId, path, repoId, worktreeId])
+
+  useEffect(() => {
+    if (!isMarkdown || gotoLine === null) return
+    setViewMode('source')
+    setSourceMounted(true)
+  }, [gotoLine, isMarkdown])
+
+  useEffect(() => {
+    if (!isMarkdown || conflicts.length === 0) return
+    setViewMode('source')
+    setSourceMounted(true)
+  }, [conflicts.length, isMarkdown])
 
   useEffect(() => {
     if (!copied) return
@@ -398,7 +499,7 @@ export function FileEditorPane({
             Unsaved
           </span>
         ) : null}
-        {caret !== null && editable && (!imageKind || (isSvg && imageMode === 'source')) ? (
+        {caret !== null && editable && (!imageKind || ((isSvg || isMarkdown) && viewMode === 'source')) ? (
           <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
             {caret.line}:{caret.column}
           </span>
@@ -406,30 +507,51 @@ export function FileEditorPane({
         <span className="shrink-0 text-[10px] tabular-nums text-muted">
           {formatSize(buffer.size)}
         </span>
-        {isSvg && svgReadable ? (
+        {(isSvg && svgReadable) || (isMarkdown && ready) ? (
           <div className="flex shrink-0 items-center rounded border border-line p-0.5">
             <button
               type="button"
-              aria-pressed={imageMode === 'preview'}
-              onClick={() => setImageMode('preview')}
-              className={`h-6 rounded-[3px] px-1.5 text-[10px] transition-colors ${imageMode === 'preview' ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'}`}
+              aria-pressed={viewMode === 'preview'}
+              disabled={isMarkdown && conflicts.length > 0}
+              title={isMarkdown && conflicts.length > 0
+                ? t('Resolve conflict markers before previewing')
+                : undefined}
+              onClick={() => setViewMode('preview')}
+              className={`h-6 rounded-[3px] px-1.5 text-[10px] transition-colors disabled:opacity-40 ${viewMode === 'preview' ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'}`}
             >
               {t('Preview')}
             </button>
             <button
               type="button"
-              aria-pressed={imageMode === 'source'}
+              aria-pressed={viewMode === 'source'}
               onClick={() => {
-                setImageMode('source')
+                setViewMode('source')
                 setSourceMounted(true)
               }}
-              className={`h-6 rounded-[3px] px-1.5 text-[10px] transition-colors ${imageMode === 'source' ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'}`}
+              className={`h-6 rounded-[3px] px-1.5 text-[10px] transition-colors ${viewMode === 'source' ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'}`}
             >
               {t('Source')}
             </button>
           </div>
         ) : null}
-        {!imageKind && editable && original !== null && disk === 'current' ? (
+        {isMarkdown && viewMode === 'preview' && outline.length > 0 ? (
+          <button
+            type="button"
+            title={t('Contents')}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              setOutlineAnchor({
+                x: rect.left,
+                y: rect.bottom + 4,
+                element: event.currentTarget,
+              })
+            }}
+            className="shrink-0 rounded px-1 py-0.5 text-[10px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+          >
+            {t('Contents')}
+          </button>
+        ) : null}
+        {!imageKind && !(isMarkdown && viewMode === 'preview') && editable && original !== null && disk === 'current' ? (
           <button
             type="button"
             disabled={changes.length === 0}
@@ -444,7 +566,7 @@ export function FileEditorPane({
             <span className="text-danger">−{counts.deletions}</span>
           </button>
         ) : null}
-        {!imageKind ? (
+        {!imageKind && !(isMarkdown && viewMode === 'preview') ? (
         <button
           type="button"
           aria-pressed={blameEnabled}
@@ -580,7 +702,7 @@ export function FileEditorPane({
           <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
             {isSvg ? (
               <>
-                <div className={imageMode === 'preview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                <div className={viewMode === 'preview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
                   <ImagePreview
                     src={svgReadable ? svgPreview : null}
                     name={path}
@@ -592,7 +714,7 @@ export function FileEditorPane({
                   />
                 </div>
                 {sourceMounted ? (
-                  <div className={imageMode === 'source' ? 'min-h-0 flex-1' : 'hidden'}>
+                  <div className={viewMode === 'source' ? 'min-h-0 flex-1' : 'hidden'}>
                     <CodeViewer
                       path={path}
                       value={buffer.text}
@@ -606,7 +728,7 @@ export function FileEditorPane({
                       blameLine={blameEntry?.line ?? null}
                       blameText={blameText}
                       blameHover={blameHover}
-                      visible={imageMode === 'source'}
+                      visible={viewMode === 'source'}
                     />
                   </div>
                 ) : null}
@@ -652,6 +774,91 @@ export function FileEditorPane({
             </span>
             <p className="text-[12px] font-medium text-ink">{t('File is too large to preview')}</p>
             <p className="text-[11px] text-muted">{formatSize(buffer.size)} · {t('open it in a terminal instead')}</p>
+          </div>
+        ) : isMarkdown ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            <div className={viewMode === 'preview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+              {markdownLoadFailed ? (
+                <div className="p-4">
+                  <Alert
+                    type="error"
+                    showIcon
+                    message={t('Markdown preview is unavailable.')}
+                    action={(
+                      <span className="flex items-center gap-2">
+                        <Button
+                          size="small"
+                          type="text"
+                          onClick={() => setMarkdownLoadNonce((current) => current + 1)}
+                        >
+                          {t('Retry')}
+                        </Button>
+                        <Button
+                          size="small"
+                          type="text"
+                          onClick={() => {
+                            setViewMode('source')
+                            setSourceMounted(true)
+                          }}
+                        >
+                          {t('Source')}
+                        </Button>
+                      </span>
+                    )}
+                  />
+                </div>
+              ) : MarkdownPreviewComponent !== null ? (
+                <MarkdownPreviewComponent
+                  source={markdownSource}
+                  path={path}
+                  labels={markdownLabels}
+                  resolveImage={resolveMarkdownImage}
+                  onOpenFile={openMarkdownFile}
+                  onOutlineChange={setOutline}
+                  scrollToHeading={scrollHeading}
+                  imageVersion={markdownImageVersion}
+                />
+              ) : (
+                <div className="space-y-2 p-4" aria-busy="true">
+                  {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
+                    <div
+                      key={row}
+                      className="h-3 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none"
+                      style={{ width: `${54 + (row % 4) * 10}%` }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            {sourceMounted ? (
+              <div className={viewMode === 'source' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                {editable ? (
+                  <ConflictMergeBar
+                    blocks={conflicts}
+                    onResolve={(block, choice) => {
+                      fileBuffers.updateText(key, resolveConflictBlock(buffer.text, block, choice))
+                    }}
+                  />
+                ) : null}
+                <div className="min-h-0 flex-1">
+                  <CodeViewer
+                    path={path}
+                    value={buffer.text}
+                    editable={editable}
+                    onChange={(next) => fileBuffers.updateText(key, next)}
+                    onSave={() => void save()}
+                    onCaret={(line, column) => setCaret({ line, column })}
+                    gotoLine={gotoLine}
+                    quickChanges={preferences.quickDiffDecorations ? changes : []}
+                    onQuickChange={(index) => void openQuickDiff(index)}
+                    blameLine={blameEntry?.line ?? null}
+                    blameText={blameText}
+                    blameHover={blameHover}
+                    visible={viewMode === 'source'}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : (
           <>
@@ -822,6 +1029,23 @@ export function FileEditorPane({
           <p className="text-[11.5px] leading-relaxed text-muted">{path}</p>
         )}
       </Dialog>
+
+      <Menu
+        open={outlineAnchor !== null}
+        anchor={outlineAnchor}
+        items={outline.map((heading) => ({
+          key: heading.id,
+          label: heading.text,
+          onSelect: () => {
+            setScrollHeading((current) => ({
+              id: heading.id,
+              nonce: (current?.nonce ?? 0) + 1,
+            }))
+          },
+        }))}
+        onClose={() => setOutlineAnchor(null)}
+        ariaLabel={t('Contents')}
+      />
     </div>
   )
 }
