@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-10
+
+### Added
+
+- File tabs preview SVG, PNG, JPEG, GIF, WebP, AVIF, BMP, and ICO images.
+  SVG opens in Preview with an editable Source toggle. Raster previews are
+  read-only and support fit, 1:1, and zoom. Previews refresh from the file
+  watcher and are capped at 4 MiB.
+
+### Changed
+
+- Raster image files no longer open as an opaque “Binary file” placeholder.
+  Image buffers keep only metadata, so previews never enter hot-exit storage.
+
+### Removed
+
+- The files header no longer shows the internal “Polling” fallback label.
+  Polling still runs silently when native file watching is unavailable.
+
 ## [0.49.6] - 2026-12-10
 
 ### Changed
