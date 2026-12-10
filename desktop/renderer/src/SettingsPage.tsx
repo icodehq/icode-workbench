@@ -506,12 +506,6 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
               )}
             </Card>
 
-            <Card title={t('Network')}>
-              <Row label={t('Proxy')}>{t('System')}</Row>
-              <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-                {t('Manual HTTP/HTTPS proxy settings will land with the network plumbing. The host currently uses the operating system proxy.')}
-              </p>
-            </Card>
           </div>
         </div>
       </div>
