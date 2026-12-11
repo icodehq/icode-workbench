@@ -239,6 +239,12 @@ export function sessionStateDetail(session: Session): string {
   ) {
     return tr('Stopped (exit {code})', { code: session.exitCode })
   }
+  if (session.state === 'unavailable') {
+    const label = session.error?.code === 'host_restarted'
+      ? tr('Host restarted')
+      : tr('Unavailable')
+    return session.resumeAvailable ? `${label} · ${tr('Resumable')}` : label
+  }
   return sessionStateLabel(session.state)
 }
 
@@ -263,46 +269,12 @@ export function sessionStateTone(state: string): SessionStateTone {
   return 'warning'
 }
 
-export type SessionActionKind = 'stop' | 'resume' | 'restart' | 'remove'
-
-export interface SessionActionAvailability {
-  stop: boolean
-  resume: boolean
-  restart: boolean
-  remove: boolean
-}
-
-export function isTerminalSessionState(state: Session['state']): boolean {
-  return state === 'exited' || state === 'failed' || state === 'unavailable'
-}
-
-/**
- * The server refuses actions on the wrong lifecycle state, and unattended
- * Resume/Restart are admin-only. This mirrors those rules so the menu only
- * offers actions that can succeed.
- */
-export function sessionActionAvailability(
-  session: Session,
-  options: { isAdmin: boolean },
-): SessionActionAvailability {
-  const none: SessionActionAvailability = {
-    stop: false,
-    resume: false,
-    restart: false,
-    remove: false,
-  }
-  if (session.state === 'starting') return none
-  if (session.state === 'live') return { ...none, stop: true }
-  if (!isTerminalSessionState(session.state)) return none
-  const canRelaunch =
-    options.isAdmin || session.approvalMode !== 'unattended'
-  return {
-    stop: false,
-    resume: canRelaunch && session.resumeAvailable,
-    restart: canRelaunch,
-    remove: true,
-  }
-}
+export {
+  isTerminalSessionState,
+  sessionActionAvailability,
+  type SessionActionAvailability,
+  type SessionActionKind,
+} from '@shared/session/session-status'
 
 export function buildHostRows(
   data: WorkbenchData,

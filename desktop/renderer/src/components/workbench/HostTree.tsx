@@ -17,6 +17,7 @@ import type { Host } from '@shared/client/types/host'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import type { Session } from '@shared/client/types/session'
+import { describeSessionActionError as describeLifecycleError } from '@shared/session/session-lifecycle'
 import {
   Alert,
   Button,
@@ -780,38 +781,6 @@ export function HostTree({
     onAttentionChange?.(attentionItems)
   }, [attentionItems, onAttentionChange])
 
-  function describeSessionActionError(
-    action: SessionActionKind,
-    session: Session,
-    cause: unknown,
-  ): string {
-    const verb = action === 'stop' ? tr('Stop') : action === 'resume' ? tr('Resume') : action === 'restart' ? tr('Restart') : tr('Remove…')
-    const title = sessionPrimaryLabel(session)
-    if (cause instanceof ApiError) {
-      switch (cause.code) {
-        case 'session_live':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session is already running.') })
-        case 'session_starting':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session is starting. Try again shortly.') })
-        case 'session_not_live':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session is not running.') })
-        case 'session_not_found':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('This session no longer exists.') })
-        case 'forbidden':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('Only admins can resume or restart sessions without prompts.') })
-        case 'host_offline':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('The host is offline or unavailable.') })
-        case 'host_timeout':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('The host request timed out.') })
-        case 'host_busy':
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: tr('The host is busy. Try again.') })
-        default:
-          return tr('{verb} “{title}” failed. {reason}', { verb, title, reason: cause.message })
-      }
-    }
-    return `${verb} “${title}” failed. ${cause instanceof Error ? cause.message : tr('Unable to reach the host.')}`
-  }
-
   async function runSessionAction(
     action: Exclude<SessionActionKind, 'remove'>,
     selection: SessionSelection,
@@ -839,7 +808,7 @@ export function HostTree({
       }
       onSessionAction?.(action, { ...selection, session: updated })
     } catch (cause) {
-      setActionError(describeSessionActionError(action, selection.session, cause))
+      setActionError(describeLifecycleError(action, sessionPrimaryLabel(selection.session), cause, tr))
     } finally {
       setPendingAction(null)
     }
@@ -858,7 +827,7 @@ export function HostTree({
       onSessionAction?.('remove', target)
       setRemoval(null)
     } catch (cause) {
-      setRemovalError(describeSessionActionError('remove', target.session, cause))
+      setRemovalError(describeLifecycleError('remove', sessionPrimaryLabel(target.session), cause, tr))
     } finally {
       setRemoving(false)
     }

@@ -126,4 +126,42 @@ describe('InspectorPane', () => {
     expect(html).toContain('feature/x')
     expect(html).toContain('abcdef123456')
   })
+
+  it('shows a session status strip above the review tabs', () => {
+    const html = renderToStaticMarkup(createElement(InspectorPane, {
+      selection: { kind: 'session', host, repo, worktree, session },
+      providers,
+      mode: 'changes',
+      onModeChange: noop,
+      onOpenFile: noop,
+      onClose: noop,
+    }))
+
+    expect(html).toContain('Session is running.')
+    expect(html).toContain('Stop')
+    expect(html).not.toContain('>Resume<')
+  })
+
+  it('offers Resume in the strip for a resumable ended session', () => {
+    const ended: Session = {
+      ...session,
+      state: 'unavailable',
+      error: { code: 'host_restarted', message: 'host restarted' },
+      resumeAvailable: true,
+      activity: undefined,
+    }
+    const html = renderToStaticMarkup(createElement(InspectorPane, {
+      selection: { kind: 'session', host, repo, worktree, session: ended },
+      providers,
+      mode: 'changes',
+      onModeChange: noop,
+      onOpenFile: noop,
+      onClose: noop,
+    }))
+
+    expect(html).toContain('Host restarted')
+    expect(html).toContain('Resume')
+    expect(html).toContain('Restart fresh')
+    expect(html).toContain('atlas / feature/x')
+  })
 })

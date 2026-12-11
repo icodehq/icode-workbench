@@ -17,6 +17,9 @@ import {
 } from './tree-model'
 import type { WorktreeTabIdentity } from './workspace-tabs'
 import type { OpenDiffInput } from './workspace-tabs'
+import { SessionStatusView, type SessionStatusAction, type SessionStatusLabels } from '@shared/session/SessionStatusView'
+import type { SessionActionKind } from '@shared/session/session-status'
+import type { SessionTabIdentity } from './workspace-tabs'
 import { attentionReason, relativeAge } from './attention'
 import { FileTree } from './files/FileTree'
 import { SearchPanel } from './files/SearchPanel'
@@ -48,6 +51,14 @@ interface InspectorPaneProps {
   activeFilePath?: string | null
   activeFileIdentity?: WorktreeTabIdentity | null
   drawerState?: 'open' | 'closing'
+  isAdmin?: boolean
+  onSessionAction?: (
+    action: SessionStatusAction,
+    identity: SessionTabIdentity,
+    title: string,
+  ) => void
+  pendingSessionId?: string | null
+  pendingAction?: SessionActionKind | 'close' | null
   onClose: () => void
 }
 
@@ -314,9 +325,25 @@ export function InspectorPane({
   activeFilePath = null,
   activeFileIdentity = null,
   drawerState = 'open',
+  isAdmin = false,
+  onSessionAction,
+  pendingSessionId = null,
+  pendingAction = null,
   onClose,
 }: InspectorPaneProps) {
   const t = useT()
+  const sessionLabels: SessionStatusLabels = {
+    loading: t('Loading session…'),
+    loadFailedTitle: t('Session details could not be loaded.'),
+    restartFresh: t('Restart fresh'),
+    closeTab: t('Close tab'),
+    moreActions: t('More actions'),
+    retry: t('Retry'),
+    remove: t('Remove…'),
+    stop: t('Stop'),
+    resume: t('Resume'),
+    hostOffline: t('The host is offline.'),
+  }
   const identity: WorktreeTabIdentity | null =
     selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
       ? {
@@ -552,6 +579,31 @@ export function InspectorPane({
           <PanelRightIcon className="h-4 w-4" />
         </button>
       </div>
+
+      {selection !== null && selection.kind === 'session' ? (
+        <SessionStatusView
+          variant="compact"
+          session={selection.session}
+          fallbackState={selection.session.state}
+          title={sessionPrimaryLabel(selection.session)}
+          isAdmin={isAdmin}
+          hostOffline={!selection.host.online}
+          pendingAction={pendingSessionId === selection.session.id ? pendingAction : null}
+          labels={sessionLabels}
+          context={`${selection.repo.name} / ${selection.worktree.branch || worktreePrimaryLabel(selection.worktree)}`}
+          translate={t}
+          onAction={(action) => onSessionAction?.(
+            action,
+            {
+              hostId: selection.host.id,
+              repoId: selection.repo.id,
+              worktreeId: selection.worktree.id,
+              sessionId: selection.session.id,
+            },
+            sessionPrimaryLabel(selection.session),
+          )}
+        />
+      ) : null}
 
       <div className="shrink-0 px-4 pt-2">
         <div

@@ -352,6 +352,22 @@ describe('workbench tree model', () => {
     expect(sessionStateDetail({
       ...liveSession, state: 'exited', exitCode: 0,
     })).toBe('Stopped')
+    expect(sessionStateDetail({
+      ...liveSession,
+      state: 'unavailable',
+      error: { code: 'host_restarted', message: 'host restarted' },
+    })).toBe('Host restarted · Resumable')
+    expect(sessionStateDetail({
+      ...liveSession,
+      state: 'unavailable',
+      resumeAvailable: false,
+      error: { code: 'host_restarted', message: 'host restarted' },
+    })).toBe('Host restarted')
+    expect(sessionStateDetail({
+      ...liveSession,
+      state: 'unavailable',
+      error: null,
+    })).toBe('Unavailable · Resumable')
     expect(sessionStateTone('starting')).toBe('processing')
     expect(sessionStateTone('live')).toBe('success')
     expect(sessionStateTone('exited')).toBe('default')

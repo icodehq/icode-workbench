@@ -1,5 +1,6 @@
 import { Badge, type TreeNode } from '../ui'
 import type { ActivitySummary } from '@shared/client/types/session'
+import { isTerminalSessionState } from '@shared/session/session-status'
 import {
   emptyHostKey,
   emptySessionsKey,
@@ -204,7 +205,7 @@ interface SessionStatusLine {
 function sessionStatusLine(row: SessionRow): SessionStatusLine {
   const activity = row.session.activity
   const activityLabel = sessionActivityLabel(row)
-  if (activity !== undefined && activityLabel !== null) {
+  if (!isTerminalSessionState(row.session.state) && activity !== undefined && activityLabel !== null) {
     const tooltip = activity.message ?? activity.prompt ?? undefined
     return {
       label: activityLabel,

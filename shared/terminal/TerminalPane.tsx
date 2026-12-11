@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { Menu, type MenuAnchor, type MenuItem } from '../ui'
@@ -42,6 +42,10 @@ export interface TerminalPaneProps {
   translate?: TerminalTranslate
   /** Origin used for ticket-only WebSocket URLs; defaults to the page. */
   socketOrigin?: string
+  /** Report phase/code/exit detail so a session tab can offer lifecycle actions. */
+  onStatusChange?: (status: TerminalStatus) => void
+  /** Optional actions rendered in the first notice row. */
+  noticeActions?: (status: TerminalStatus) => ReactNode
 }
 
 export interface TerminalInputHandle {
@@ -175,6 +179,8 @@ export function TerminalPane({
   autoFocus = true,
   translate,
   socketOrigin,
+  onStatusChange,
+  noticeActions,
 }: TerminalPaneProps) {
   const t = translate ?? defaultTranslate
   const containerRef = useRef<HTMLDivElement>(null)
@@ -184,6 +190,8 @@ export function TerminalPane({
   const findInputRef = useRef<HTMLInputElement>(null)
   const visibleRef = useRef(visible)
   const onSessionStateRef = useRef(onSessionState)
+  const onStatusChangeRef = useRef(onStatusChange)
+  onStatusChangeRef.current = onStatusChange
   const onInputReadyRef = useRef(onInputReady)
   const onInputStateChangeRef = useRef(onInputStateChange)
   const autoFocusRef = useRef(autoFocus)
@@ -476,6 +484,7 @@ export function TerminalPane({
         }
         if (lost) term.blur()
         setStatus(next)
+        onStatusChangeRef.current?.(next)
         onInputStateChangeRef.current?.(next.input)
         if (next.cols !== null && next.rows !== null && next.cols > 0 && next.rows > 0) {
           if (!attachedDims) {
@@ -542,6 +551,9 @@ export function TerminalPane({
     })
   }
   const connecting = status === null || status.phase === 'connecting'
+  const noticeActionsNode = status !== null && noticeActions !== undefined
+    ? noticeActions(status)
+    : null
 
   return (
     <div
@@ -559,7 +571,12 @@ export function TerminalPane({
             aria-hidden="true"
             className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-current"
           />
-          <span className="min-w-0">{notice.text}</span>
+          <span className="min-w-0 flex-1">{notice.text}</span>
+          {index === 0 && noticeActionsNode !== null ? (
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              {noticeActionsNode}
+            </span>
+          ) : null}
         </div>
       ))}
       {status?.input === 'denied'

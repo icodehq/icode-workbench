@@ -6,15 +6,18 @@ import type { SessionState } from '@shared/client/types/session'
 import { WorkspaceSurface } from './WorkspaceSurface'
 import type { WorkspaceTab, WorkspaceTabsState } from './workspace-tabs'
 
-vi.mock('./terminal/TerminalPane', async () => {
+vi.mock('@shared/session/SessionTabPane', async () => {
   const { createElement: h, useState } = await import('react')
   let nextInstance = 0
   return {
-    TerminalPane: () => {
+    SessionTabPane: (props: { tab: { state: SessionState } }) => {
       // A state initializer runs once per mount, so the attribute identifies
       // the mounted pane instance across rerenders.
       const [instance] = useState(() => `pane-${nextInstance++}`)
-      return h('div', { 'data-pane-instance': instance })
+      return h('div', {
+        'data-pane-instance': instance,
+        'data-session-state': props.tab.state,
+      })
     },
   }
 })

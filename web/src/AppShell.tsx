@@ -19,8 +19,13 @@ import type { Provider } from '@shared/client/types/provider'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import { listProviders } from '@shared/client/api/providers'
+import { removeSession } from '@shared/client/api/sessions'
+import { ApiError } from '@shared/client/api/client'
+import { describeSessionActionError, runSessionLifecycle } from '@shared/session/session-lifecycle'
+import type { SessionStatusAction } from '@shared/session/SessionStatusView'
 import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
-import { activeTab, type OpenDiffInput, type WorktreeTabIdentity } from './components/workbench/workspace-tabs'
+import { SessionIcon } from './components/workbench/icons'
+import { activeTab, type OpenDiffInput, type SessionTabIdentity, type WorktreeTabIdentity } from './components/workbench/workspace-tabs'
 import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
 import {
   bufferKey,
@@ -76,6 +81,20 @@ export function AppShell() {
   const watchRef = useRef<FilesWatchController | null>(null)
   const treeSyncRef = useRef<(() => void) | null>(null)
   const workspace = useWorkspaceTabs()
+  const [sessionActionPending, setSessionActionPending] = useState<{
+    sessionId: string
+    action: SessionActionKind | 'close'
+  } | null>(null)
+  const [sessionFeedback, setSessionFeedback] = useState<{
+    tone: 'info' | 'error'
+    message: string
+  } | null>(null)
+  const [sessionRemoval, setSessionRemoval] = useState<{
+    identity: SessionTabIdentity
+    title: string
+  } | null>(null)
+  const [sessionRemovalError, setSessionRemovalError] = useState<string | null>(null)
+  const [sessionRemoving, setSessionRemoving] = useState(false)
 
   const watchTab = view === 'settings' ? null : activeTab(workspace.state)
   const watchIdentity = watchTab?.kind === 'file'
@@ -415,6 +434,91 @@ export function AppShell() {
     workspace.syncSession(selection)
   }
 
+  function closeSessionByIdentity(identity: SessionTabIdentity): void {
+    const result = workspace.closeSessionByIdentity(identity)
+    if (result.activeClosed && result.nextSelectionKey !== null) {
+      setSelectedKey(result.nextSelectionKey)
+    }
+  }
+
+  async function handleSessionTabAction(
+    action: SessionStatusAction,
+    identity: SessionTabIdentity,
+    title: string,
+  ): Promise<void> {
+    if (action === 'close') {
+      closeSessionByIdentity(identity)
+      return
+    }
+    if (action === 'remove') {
+      setSessionRemovalError(null)
+      setSessionRemoval({ identity, title })
+      return
+    }
+    if (action === 'retry') return
+
+    setSessionActionPending({ sessionId: identity.sessionId, action })
+    setSessionFeedback(null)
+    try {
+      const result = await runSessionLifecycle(action, identity.hostId, identity.sessionId)
+      workspace.applySessionSnapshot(identity, result.session, {
+        bumpAttach: result.session.state === 'live' || result.session.state === 'starting',
+        ensureOpen: true,
+      })
+      setSelectedKey(sessionKey(
+        identity.hostId,
+        identity.repoId,
+        identity.worktreeId,
+        identity.sessionId,
+      ))
+      setView('workbench')
+      if (result.warnings !== null && result.warnings.length > 0) {
+        setSessionFeedback({ tone: 'info', message: result.warnings.join(' · ') })
+      }
+    } catch (cause) {
+      setSessionFeedback({
+        tone: 'error',
+        message: describeSessionActionError(action, title, cause, t),
+      })
+    } finally {
+      setSessionActionPending(null)
+    }
+  }
+
+  async function confirmSessionRemoval(): Promise<void> {
+    if (sessionRemoval === null || sessionRemoving) return
+    const target = sessionRemoval
+    setSessionRemoving(true)
+    setSessionRemovalError(null)
+    try {
+      await removeSession(target.identity.hostId, target.identity.sessionId)
+    } catch (cause) {
+      if (!(cause instanceof ApiError && cause.code === 'session_not_found')) {
+        setSessionRemovalError(describeSessionActionError('remove', target.title, cause, t))
+        setSessionRemoving(false)
+        return
+      }
+    }
+    const removedKey = sessionKey(
+      target.identity.hostId,
+      target.identity.repoId,
+      target.identity.worktreeId,
+      target.identity.sessionId,
+    )
+    const result = workspace.closeSessionByIdentity(target.identity)
+    if (selectedKey === removedKey) {
+      setSelectedKey(result.nextSelectionKey ?? worktreeKey(
+        target.identity.hostId,
+        target.identity.repoId,
+        target.identity.worktreeId,
+      ))
+    } else if (result.activeClosed && result.nextSelectionKey !== null) {
+      setSelectedKey(result.nextSelectionKey)
+    }
+    setSessionRemoving(false)
+    setSessionRemoval(null)
+  }
+
   function handleRepositoryRemoved(host: Host, repo: Repo): void {
     const result = workspace.removeRepo(host.id, repo.id)
     const repoPrefix = `repo:${host.id}:${repo.id}`
@@ -525,6 +629,17 @@ export function AppShell() {
               />
             </div>
           ) : null}
+          {sessionFeedback !== null ? (
+            <div className="shrink-0 px-3 py-1.5">
+              <Alert
+                type={sessionFeedback.tone === 'error' ? 'error' : 'info'}
+                showIcon
+                message={sessionFeedback.message}
+                closable
+                onClose={() => setSessionFeedback(null)}
+              />
+            </div>
+          ) : null}
           <WorkspaceSurface
             state={workspace.state}
             visible={!settingsOpen}
@@ -534,6 +649,16 @@ export function AppShell() {
             onTabState={workspace.setTabState}
             onPinTab={workspace.pinTab}
             onFilesChanged={syncFiles}
+            isAdmin={isAdmin}
+            onSessionAction={(action, identity, title) => {
+              void handleSessionTabAction(action, identity, title)
+            }}
+            onSessionSnapshot={(identity, session) => {
+              workspace.applySessionSnapshot(identity, session)
+            }}
+            pendingSessionId={sessionActionPending?.sessionId ?? null}
+            pendingAction={sessionActionPending?.action ?? null}
+            statusIllustration={<SessionIcon className="h-5 w-5" />}
             scmRefreshKey={scmRevision}
             onShowHistory={showHistory}
             onOpenFile={(identity, path) => openFile(identity, path, { preview: true })}
@@ -592,6 +717,12 @@ export function AppShell() {
               onSyncReady={handleTreeSyncReady}
               onFilesChanged={syncFiles}
               scmRefreshKey={scmRevision}
+              isAdmin={isAdmin}
+              onSessionAction={(action, identity, title) => {
+                void handleSessionTabAction(action, identity, title)
+              }}
+              pendingSessionId={sessionActionPending?.sessionId ?? null}
+              pendingAction={sessionActionPending?.action ?? null}
               activeFilePath={activeFilePath}
               activeFileIdentity={activeFileIdentity}
               drawerState={inspectorClosing ? 'closing' : 'open'}
@@ -622,6 +753,41 @@ export function AppShell() {
         ) : (
           <p className="text-[11.5px] leading-relaxed text-muted">
             {t('Save your changes before closing this tab.')}
+          </p>
+        )}
+      </Dialog>
+      <Dialog
+        open={sessionRemoval !== null}
+        title={t('Remove session?')}
+        description={sessionRemoval?.title}
+        onClose={() => {
+          if (sessionRemoving) return
+          setSessionRemoval(null)
+          setSessionRemovalError(null)
+        }}
+        footer={(
+          <>
+            <Button
+              type="text"
+              disabled={sessionRemoving}
+              onClick={() => {
+                setSessionRemoval(null)
+                setSessionRemovalError(null)
+              }}
+            >
+              {t('Cancel')}
+            </Button>
+            <Button danger loading={sessionRemoving} onClick={() => void confirmSessionRemoval()}>
+              {t('Remove')}
+            </Button>
+          </>
+        )}
+      >
+        {sessionRemovalError !== null ? (
+          <Alert type="error" showIcon message={sessionRemovalError} />
+        ) : (
+          <p className="text-[11.5px] leading-relaxed text-muted">
+            {t('The session is deleted. Its worktree and files are kept.')}
           </p>
         )}
       </Dialog>

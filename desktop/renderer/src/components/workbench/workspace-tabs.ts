@@ -1,4 +1,4 @@
-import type { SessionState } from '@shared/client/types/session'
+import type { Session, SessionState } from '@shared/client/types/session'
 import {
   hostKey,
   repoKey,
@@ -70,6 +70,10 @@ export interface WorktreeTabIdentity {
   worktreeId: string
 }
 
+export interface SessionTabIdentity extends WorktreeTabIdentity {
+  sessionId: string
+}
+
 export interface WorktreeTabs {
   key: string
   hostId: string
@@ -116,15 +120,6 @@ export function centerActionForSelection(
   return null
 }
 
-function keyForSession(selection: SessionSelection): string {
-  return sessionKey(
-    selection.host.id,
-    selection.repo.id,
-    selection.worktree.id,
-    selection.session.id,
-  )
-}
-
 export function fileTabKey(identity: WorktreeTabIdentity, path: string): string {
   return `file:${identity.hostId}:${identity.repoId}:${identity.worktreeId}:${encodeURIComponent(path)}`
 }
@@ -138,12 +133,6 @@ export function diffTabKey(
 ): string {
   const revision = scope === undefined ? `${from}:${to}` : `working:${scope}`
   return `diff:${identity.hostId}:${identity.repoId}:${identity.worktreeId}:${revision}:${encodeURIComponent(path)}`
-}
-
-type WorktreeIdentity = Pick<SessionSelection, 'host' | 'repo' | 'worktree'>
-
-function keyForWorktree(selection: WorktreeIdentity): string {
-  return worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id)
 }
 
 function worktreeFromIdentity(
@@ -161,22 +150,6 @@ function worktreeFromIdentity(
   }
 }
 
-function worktreeFromSelection(
-  selection: WorktreeIdentity,
-  tabs: WorkspaceTab[] = [],
-  activeTabKey: string | null = null,
-): WorktreeTabs {
-  return worktreeFromIdentity(
-    {
-      hostId: selection.host.id,
-      repoId: selection.repo.id,
-      worktreeId: selection.worktree.id,
-    },
-    tabs,
-    activeTabKey,
-  )
-}
-
 /**
  * Open or focus one session tab. New tabs append in open order; an existing
  * tab keeps its position and its terminal-updated state, while refreshing its
@@ -186,23 +159,46 @@ export function openSessionTab(
   state: WorkspaceTabsState,
   selection: SessionSelection,
 ): WorkspaceTabsState {
-  const worktreeKeyValue = keyForWorktree(selection)
-  const tabKey = keyForSession(selection)
+  return openSessionTabFromIdentity(
+    state,
+    {
+      hostId: selection.host.id,
+      repoId: selection.repo.id,
+      worktreeId: selection.worktree.id,
+      sessionId: selection.session.id,
+    },
+    selection.session,
+  )
+}
+
+/** Open or focus one session tab from ids plus a session snapshot. */
+export function openSessionTabFromIdentity(
+  state: WorkspaceTabsState,
+  identity: SessionTabIdentity,
+  session: Session,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const tabKey = sessionKey(
+    identity.hostId,
+    identity.repoId,
+    identity.worktreeId,
+    identity.sessionId,
+  )
   const existing = state.worktrees[worktreeKeyValue]
   const existingTab = existing?.tabs.find((tab) => tab.key === tabKey)
-  const title = sessionPrimaryLabel(selection.session)
+  const title = sessionPrimaryLabel(session)
 
   const tab: WorkspaceTab = existingTab
     ? { ...existingTab, title }
     : {
         kind: 'session',
         key: tabKey,
-        hostId: selection.host.id,
-        repoId: selection.repo.id,
-        worktreeId: selection.worktree.id,
-        sessionId: selection.session.id,
+        hostId: identity.hostId,
+        repoId: identity.repoId,
+        worktreeId: identity.worktreeId,
+        sessionId: identity.sessionId,
         title,
-        state: selection.session.state,
+        state: session.state,
         attachRevision: 0,
       }
 
@@ -215,7 +211,7 @@ export function openSessionTab(
     worktrees: {
       ...state.worktrees,
       [worktreeKeyValue]: {
-        ...(existing ?? worktreeFromSelection(selection)),
+        ...(existing ?? worktreeFromIdentity(identity)),
         tabs,
         activeTabKey: tabKey,
       },
@@ -658,28 +654,97 @@ export function setTabState(
   }
 }
 
-function worktreeKeyForSession(selection: SessionSelection): string {
-  return worktreeKey(selection.host.id, selection.repo.id, selection.worktree.id)
+function identityForSession(selection: SessionSelection): SessionTabIdentity {
+  return {
+    hostId: selection.host.id,
+    repoId: selection.repo.id,
+    worktreeId: selection.worktree.id,
+    sessionId: selection.session.id,
+  }
 }
 
-function tabKeyForSession(selection: SessionSelection): string {
-  return sessionKey(
-    selection.host.id,
-    selection.repo.id,
-    selection.worktree.id,
-    selection.session.id,
+export function findSessionTabByIdentity(
+  state: WorkspaceTabsState,
+  identity: SessionTabIdentity,
+): SessionWorkspaceTab | null {
+  const worktree = state.worktrees[
+    worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  ]
+  if (!worktree) return null
+  const tabKey = sessionKey(
+    identity.hostId,
+    identity.repoId,
+    identity.worktreeId,
+    identity.sessionId,
   )
+  const tab = worktree.tabs.find((entry) => entry.key === tabKey)
+  return tab?.kind === 'session' ? tab : null
 }
 
 export function findSessionTab(
   state: WorkspaceTabsState,
   selection: SessionSelection,
 ): SessionWorkspaceTab | null {
-  const worktree = state.worktrees[worktreeKeyForSession(selection)]
-  if (!worktree) return null
-  const tabKey = tabKeyForSession(selection)
-  const tab = worktree.tabs.find((entry) => entry.key === tabKey)
-  return tab?.kind === 'session' ? tab : null
+  return findSessionTabByIdentity(state, identityForSession(selection))
+}
+
+/**
+ * Apply a returned session snapshot to an open tab. `ensureOpen` also creates
+ * and focuses the tab; `bumpAttach` remounts an existing terminal when the new
+ * incarnation is live.
+ */
+export function applySessionSnapshot(
+  state: WorkspaceTabsState,
+  identity: SessionTabIdentity,
+  session: Session,
+  options: { bumpAttach?: boolean; ensureOpen?: boolean } = {},
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const worktree = state.worktrees[worktreeKeyValue]
+  const tabKey = sessionKey(
+    identity.hostId,
+    identity.repoId,
+    identity.worktreeId,
+    identity.sessionId,
+  )
+  const existing = worktree?.tabs.find(
+    (entry): entry is SessionWorkspaceTab => entry.kind === 'session' && entry.key === tabKey,
+  )
+  if (existing === undefined || worktree === undefined) {
+    return options.ensureOpen === true
+      ? openSessionTabFromIdentity(state, identity, session)
+      : state
+  }
+
+  const title = sessionPrimaryLabel(session)
+  const bump = options.bumpAttach === true
+    && (session.state === 'live' || session.state === 'starting')
+  const nextTab: SessionWorkspaceTab = {
+    ...existing,
+    title,
+    state: session.state,
+    attachRevision: bump ? existing.attachRevision + 1 : existing.attachRevision,
+  }
+  if (
+    nextTab.title === existing.title
+    && nextTab.state === existing.state
+    && nextTab.attachRevision === existing.attachRevision
+    && options.ensureOpen !== true
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    activeWorktreeKey: options.ensureOpen === true ? worktreeKeyValue : state.activeWorktreeKey,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: {
+        ...worktree,
+        tabs: worktree.tabs.map((entry) => (entry.key === tabKey ? nextTab : entry)),
+        activeTabKey: options.ensureOpen === true ? tabKey : worktree.activeTabKey,
+      },
+    },
+  }
 }
 
 /** Update a tab's title/state from a returned session snapshot. */
@@ -687,27 +752,7 @@ export function syncTabFromSession(
   state: WorkspaceTabsState,
   selection: SessionSelection,
 ): WorkspaceTabsState {
-  const worktreeKeyValue = worktreeKeyForSession(selection)
-  const worktree = state.worktrees[worktreeKeyValue]
-  if (!worktree) return state
-  const tabKey = tabKeyForSession(selection)
-  const title = sessionPrimaryLabel(selection.session)
-  const nextState = selection.session.state
-  let changed = false
-  const tabs = worktree.tabs.map((tab) => {
-    if (tab.kind !== 'session' || tab.key !== tabKey) return tab
-    if (tab.title === title && tab.state === nextState) return tab
-    changed = true
-    return { ...tab, title, state: nextState }
-  })
-  if (!changed) return state
-  return {
-    ...state,
-    worktrees: {
-      ...state.worktrees,
-      [worktreeKeyValue]: { ...worktree, tabs },
-    },
-  }
+  return applySessionSnapshot(state, identityForSession(selection), selection.session)
 }
 
 /** Ask the terminal pane to dispose and attach to the new incarnation. */
@@ -715,10 +760,22 @@ export function bumpTabAttachRevision(
   state: WorkspaceTabsState,
   selection: SessionSelection,
 ): WorkspaceTabsState {
-  const worktreeKeyValue = worktreeKeyForSession(selection)
+  return bumpSessionAttachByIdentity(state, identityForSession(selection))
+}
+
+function bumpSessionAttachByIdentity(
+  state: WorkspaceTabsState,
+  identity: SessionTabIdentity,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
   const worktree = state.worktrees[worktreeKeyValue]
   if (!worktree) return state
-  const tabKey = tabKeyForSession(selection)
+  const tabKey = sessionKey(
+    identity.hostId,
+    identity.repoId,
+    identity.worktreeId,
+    identity.sessionId,
+  )
   let changed = false
   const tabs = worktree.tabs.map((tab) => {
     if (tab.kind !== 'session' || tab.key !== tabKey) return tab
@@ -745,26 +802,35 @@ export function relaunchSessionTab(
   selection: SessionSelection,
   options: { bumpAttach: boolean } = { bumpAttach: false },
 ): WorkspaceTabsState {
-  const existed = findSessionTab(state, selection) !== null
-  let next = openSessionTab(state, selection)
-  next = syncTabFromSession(next, selection)
-  if (existed && options.bumpAttach && selection.session.state === 'live') {
-    next = bumpTabAttachRevision(next, selection)
+  return applySessionSnapshot(state, identityForSession(selection), selection.session, {
+    bumpAttach: options.bumpAttach,
+    ensureOpen: true,
+  })
+}
+
+export function closeSessionTabByIdentity(
+  state: WorkspaceTabsState,
+  identity: SessionTabIdentity,
+): CloseTabResult {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const worktree = state.worktrees[worktreeKeyValue]
+  const tabKey = sessionKey(
+    identity.hostId,
+    identity.repoId,
+    identity.worktreeId,
+    identity.sessionId,
+  )
+  if (!worktree?.tabs.some((tab) => tab.key === tabKey)) {
+    return { state, activeClosed: false, nextSelectionKey: null }
   }
-  return next
+  return closeTab(state, worktreeKeyValue, tabKey)
 }
 
 export function closeSessionTab(
   state: WorkspaceTabsState,
   selection: SessionSelection,
 ): CloseTabResult {
-  const worktreeKeyValue = worktreeKeyForSession(selection)
-  const worktree = state.worktrees[worktreeKeyValue]
-  const tabKey = tabKeyForSession(selection)
-  if (!worktree?.tabs.some((tab) => tab.key === tabKey)) {
-    return { state, activeClosed: false, nextSelectionKey: null }
-  }
-  return closeTab(state, worktreeKeyValue, tabKey)
+  return closeSessionTabByIdentity(state, identityForSession(selection))
 }
 
 /** Close every tab in a removed worktree. */

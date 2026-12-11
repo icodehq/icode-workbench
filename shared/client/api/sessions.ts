@@ -76,6 +76,16 @@ export function renameSession(
   )
 }
 
+/** One session snapshot, used by ended/unavailable preview tabs. */
+export function getSession(
+  hostId: string,
+  sessionId: string,
+): Promise<{ session: Session }> {
+  return request<{ session: Session }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}`,
+  )
+}
+
 export function stopSession(
   hostId: string,
   sessionId: string,

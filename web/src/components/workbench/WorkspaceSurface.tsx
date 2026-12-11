@@ -1,5 +1,5 @@
-import { useState, useEffect, type ReactNode } from 'react'
-import type { SessionState } from '@shared/client/types/session'
+import { useMemo, useState, useEffect, type ReactNode } from 'react'
+import type { Session, SessionState } from '@shared/client/types/session'
 import { Alert, Button } from '../ui'
 import {
   WorkspaceTabs,
@@ -9,10 +9,13 @@ import {
 import { FilesIcon, SessionIcon } from './icons'
 import {
   activeTab,
+  type SessionTabIdentity,
   type WorkspaceTabsState,
   type WorktreeTabIdentity,
 } from './workspace-tabs'
-import { TerminalPane } from './terminal/TerminalPane'
+import { SessionTabPane } from '@shared/session/SessionTabPane'
+import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/SessionStatusView'
+import type { SessionActionKind } from '@shared/session/session-status'
 import { FileEditorPane } from './files/FileEditorPane'
 import { DiffPane } from './files/DiffPane'
 import { useT } from '../../i18n'
@@ -31,6 +34,16 @@ export interface WorkspaceSurfaceProps {
   onShowHistory?: (path: string) => void
   onOpenFile?: (identity: WorktreeTabIdentity, path: string) => void
   scmRefreshKey?: number
+  isAdmin?: boolean
+  onSessionAction?: (
+    action: SessionStatusAction,
+    identity: SessionTabIdentity,
+    title: string,
+  ) => void
+  onSessionSnapshot?: (identity: SessionTabIdentity, session: Session) => void
+  pendingSessionId?: string | null
+  pendingAction?: SessionActionKind | 'close' | null
+  statusIllustration?: ReactNode
 }
 
 function EmptyState({
@@ -69,8 +82,26 @@ export function WorkspaceSurface({
   onShowHistory,
   onOpenFile,
   scmRefreshKey = 0,
+  isAdmin = false,
+  onSessionAction,
+  onSessionSnapshot,
+  pendingSessionId = null,
+  pendingAction = null,
+  statusIllustration,
 }: WorkspaceSurfaceProps) {
   const t = useT()
+  const sessionLabels = useMemo<SessionStatusLabels>(() => ({
+    loading: t('Loading session…'),
+    loadFailedTitle: t('Session details could not be loaded.'),
+    restartFresh: t('Restart fresh'),
+    closeTab: t('Close tab'),
+    moreActions: t('More actions'),
+    retry: t('Retry'),
+    remove: t('Remove…'),
+    stop: t('Stop'),
+    resume: t('Resume'),
+    hostOffline: t('The host is offline.'),
+  }), [t])
   const bufferVersion = useFileBufferVersion()
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const worktree = state.activeWorktreeKey === null
@@ -148,13 +179,35 @@ export function WorkspaceSurface({
                   : 'hidden'}
               >
                 {tab.kind === 'session' ? (
-                  <TerminalPane
+                  <SessionTabPane
                     key={`${tab.key}:${tab.attachRevision}`}
-                    hostId={tab.hostId}
-                    sessionId={tab.sessionId}
-                    title={tab.title}
+                    tab={tab}
                     visible={paneVisible}
+                    isAdmin={isAdmin}
+                    pendingAction={pendingSessionId === tab.sessionId ? pendingAction : null}
+                    labels={sessionLabels}
+                    translate={t}
+                    illustration={statusIllustration}
                     onSessionState={(next) => onTabState(entry.key, tab.key, next)}
+                    onSessionSnapshot={(session) => onSessionSnapshot?.(
+                      {
+                        hostId: tab.hostId,
+                        repoId: tab.repoId,
+                        worktreeId: tab.worktreeId,
+                        sessionId: tab.sessionId,
+                      },
+                      session,
+                    )}
+                    onAction={(action) => onSessionAction?.(
+                      action,
+                      {
+                        hostId: tab.hostId,
+                        repoId: tab.repoId,
+                        worktreeId: tab.worktreeId,
+                        sessionId: tab.sessionId,
+                      },
+                      tab.title,
+                    )}
                   />
                 ) : tab.kind === 'diff' ? (
                   <DiffPane

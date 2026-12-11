@@ -8,11 +8,13 @@ import {
   activateWorktree,
   activeTab,
   activeWorktree,
+  applySessionSnapshot,
   bumpTabAttachRevision,
   centerActionForSelection,
   closeHostTabs,
   closeFilePaths,
   closeSessionTab,
+  closeSessionTabByIdentity,
   closeTab,
   closeRepoTabs,
   closeWorktreeTabs,
@@ -29,6 +31,7 @@ import {
   setTabState,
   syncTabFromSession,
   type SessionSelection,
+  type SessionTabIdentity,
   type SessionWorkspaceTab,
   type WorkspaceTabsState,
   type WorktreeSelection,
@@ -392,6 +395,39 @@ describe('session tab relaunch and removal', () => {
     expect(sessionTab(result.state)?.sessionId).toBe('ses_a')
 
     expect(closeSessionTab(state, sessionSelection(session('ses_missing'))).state).toBe(state)
+  })
+
+  it('applies snapshots and opens tabs by identity', () => {
+    const identity: SessionTabIdentity = {
+      hostId: host.id,
+      repoId: repo.id,
+      worktreeId: main.id,
+      sessionId: 'ses_a',
+    }
+    const initial = createWorkspaceTabsState()
+    expect(applySessionSnapshot(initial, identity, session('ses_a'))).toBe(initial)
+
+    const opened = applySessionSnapshot(initial, identity, session('ses_a'), {
+      ensureOpen: true,
+    })
+    expect(activeTab(opened)).toMatchObject({ sessionId: 'ses_a', state: 'live' })
+
+    const renamed = session('ses_a', 'exited', 'Renamed')
+    const synced = applySessionSnapshot(opened, identity, renamed)
+    expect(activeTab(synced)).toMatchObject({
+      title: 'Renamed',
+      state: 'exited',
+      attachRevision: 0,
+    })
+
+    const bumped = applySessionSnapshot(synced, identity, session('ses_a', 'live'), {
+      bumpAttach: true,
+    })
+    expect(activeTab(bumped)).toMatchObject({ state: 'live', attachRevision: 1 })
+
+    const closed = closeSessionTabByIdentity(synced, identity)
+    expect(closed.activeClosed).toBe(true)
+    expect(closed.state.worktrees['worktree:hst_1:repo_1:wt_main']?.tabs).toHaveLength(0)
   })
 
   it('closes every tab in a removed worktree', () => {

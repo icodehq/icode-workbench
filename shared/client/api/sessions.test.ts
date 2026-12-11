@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createSession,
+  getSession,
   listHostSessions,
   listSessions,
   markSessionRead,
@@ -70,6 +71,29 @@ describe('session api', () => {
     await expect(listSessions('host_1', 'wt_1')).rejects.toMatchObject({
       status: 503,
       code: 'host_offline',
+    })
+  })
+
+  it('fetches one session snapshot on an encoded route', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { session }))
+
+    const result = await getSession('host/one', 'ses/two')
+
+    expect(result).toEqual({ session })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/hosts/host%2Fone/sessions/ses%2Ftwo',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    )
+  })
+
+  it('preserves the snapshot error code', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(404, {
+      error: { code: 'session_not_found', message: 'session not found' },
+    }))
+
+    await expect(getSession('host_1', 'ses_missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'session_not_found',
     })
   })
 

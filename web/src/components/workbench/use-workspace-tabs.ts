@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import type { SessionState } from '@shared/client/types/session'
+import type { Session, SessionState } from '@shared/client/types/session'
 import {
   sessionKey,
   type SessionSelection,
@@ -9,11 +9,13 @@ import {
   activateTab as activateTabInState,
   activateWorktree as activateWorktreeInState,
   activateWorktreeIdentity as activateWorktreeIdentityInState,
+  applySessionSnapshot as applySessionSnapshotInState,
   centerActionForSelection,
   closeHostTabs as closeHostTabsInState,
   closeFilePaths as closeFilePathsInState,
   closeRepoTabs as closeRepoTabsInState,
   closeSessionTab as closeSessionTabInState,
+  closeSessionTabByIdentity as closeSessionTabByIdentityInState,
   closeTab as closeTabInState,
   closeWorktreeTabs as closeWorktreeTabsInState,
   createWorkspaceTabsState,
@@ -30,6 +32,7 @@ import {
   type CloseTabResult,
   type OpenDiffInput,
   type RestorableFileTabs,
+  type SessionTabIdentity,
   type WorktreeTabIdentity,
   type WorkspaceTabsState,
 } from './workspace-tabs'
@@ -70,6 +73,16 @@ export interface WorkspaceTabsController {
   ) => void
   /** Update an open tab from a stopped/renamed session snapshot. */
   syncSession: (selection: SessionSelection) => void
+  /** Apply a session snapshot by identity, optionally opening/focusing the tab. */
+  applySessionSnapshot: (
+    identity: SessionTabIdentity,
+    session: Session,
+    options?: { bumpAttach?: boolean; ensureOpen?: boolean },
+  ) => void
+  /** Close the session's tab by identity, returning the shell's next selection. */
+  closeSessionByIdentity: (
+    identity: SessionTabIdentity,
+  ) => Omit<CloseTabResult, 'state'>
   /** Open/activate a relaunched session and remount its terminal when needed. */
   relaunchSession: (selection: SessionSelection) => string
   /** Close the session's tab, returning the shell's next selection. */
@@ -182,6 +195,25 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     setState((current) => syncTabFromSession(current, selection))
   }, [])
 
+  const applySessionSnapshot = useCallback((
+    identity: SessionTabIdentity,
+    session: Session,
+    options: { bumpAttach?: boolean; ensureOpen?: boolean } = {},
+  ): void => {
+    setState((current) => applySessionSnapshotInState(current, identity, session, options))
+  }, [])
+
+  const closeSessionByIdentity = useCallback((
+    identity: SessionTabIdentity,
+  ): Omit<CloseTabResult, 'state'> => {
+    const result = closeSessionTabByIdentityInState(state, identity)
+    setState(result.state)
+    return {
+      activeClosed: result.activeClosed,
+      nextSelectionKey: result.nextSelectionKey,
+    }
+  }, [state])
+
   const relaunchSession = useCallback((selection: SessionSelection): string => {
     setState((current) => relaunchSessionTab(current, selection, {
       bumpAttach: selection.session.state === 'live',
@@ -257,6 +289,8 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     closeTab,
     setTabState,
     syncSession,
+    applySessionSnapshot,
+    closeSessionByIdentity,
     relaunchSession,
     removeSession,
     removeWorktree,
