@@ -26,8 +26,12 @@ func TestPlaceholderHandler(t *testing.T) {
 	}
 	csp := resp.Header.Get("Content-Security-Policy")
 	if !strings.Contains(csp, "img-src 'self' data: blob: https:") ||
+		!strings.Contains(csp, "font-src 'self' data: blob:") ||
+		!strings.Contains(csp, "media-src 'self' data: blob:") ||
 		!strings.Contains(csp, "worker-src 'self' blob:") ||
 		!strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval'") ||
+		!strings.Contains(csp, "object-src 'none'") ||
+		!strings.Contains(csp, "frame-src 'none'") ||
 		strings.Contains(csp, "http:") {
 		t.Fatalf("CSP = %q", csp)
 	}

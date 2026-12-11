@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -465,6 +466,11 @@ func TestFileRangeRoute(t *testing.T) {
 						ETag: "sha256:tail", EOF: true,
 						DataB64: protocol.EncodeBase64([]byte("%PDF")),
 					}, nil
+				case "deck.pptx":
+					return protocol.FileRangeResult{
+						Path: request.Path, Offset: request.Offset, Size: 4096,
+						ETag: "sha256:deck", DataB64: protocol.EncodeBase64([]byte("PK\x03\x04")),
+					}, nil
 				case "large.pdf":
 					return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
 				default:
@@ -523,6 +529,18 @@ func TestFileRangeRoute(t *testing.T) {
 		t.Fatalf("tail result = %+v", result)
 	}
 
+	status, body = adminDo(t, server, http.MethodGet, base+"?path=deck.pptx&offset=0&length=4", nil)
+	if status != http.StatusOK {
+		t.Fatalf("office range = %d %s", status, body)
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err = protocol.DecodeBase64(result.DataB64, int(protocol.MaxFileRangeBytes))
+	if err != nil || string(decoded) != "PK\x03\x04" {
+		t.Fatalf("office range data = %q, err = %v", decoded, err)
+	}
+
 	cases := []struct {
 		query string
 		code  int
@@ -566,6 +584,237 @@ func TestFileRangeRoute(t *testing.T) {
 	status, body = adminDo(t, offline, http.MethodGet, base+"?path=doc.pdf&offset=0&length=10", nil)
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("offline range = %d %s", status, body)
+	}
+}
+
+func TestPreviewRangePath(t *testing.T) {
+	accepted := []string{
+		"a.pdf", "A.PDF", "docs/deck.pptx", "book.xlsx", "macro.xlsm",
+		"binary.xlsb", "old.xls", "sheet.ods", "slides.pptm", "show.ppsx",
+		"template.potx", "template.potm", `dir\deck.PPTX`,
+	}
+	for _, path := range accepted {
+		if !isPreviewRangePath(path) {
+			t.Errorf("isPreviewRangePath(%q) = false, want true", path)
+		}
+	}
+	rejected := []string{
+		"", ".pdf", "README.md", "doc.doc", "slide.ppt", "a.pdfx",
+		"dir.docx/README", "report.pdf/../README",
+	}
+	for _, path := range rejected {
+		if isPreviewRangePath(path) {
+			t.Errorf("isPreviewRangePath(%q) = true, want false", path)
+		}
+	}
+}
+
+func TestFileDownloadRoute(t *testing.T) {
+	_, server, _ := newTestServer(t)
+	hostID, hostToken := enrollHost(t, server)
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
+	downloadData := bytes.Repeat([]byte("x"), int(protocol.MaxFileRangeBytes)+8)
+	serverURL := server.URL
+	conn, err := protocol.Dial(context.Background(), wsURL,
+		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{
+			Handler: func(_ context.Context, method string, params json.RawMessage) (any, error) {
+				switch method {
+				case protocol.MethodFileStat:
+					var request protocol.FileStatParams
+					if err := json.Unmarshal(params, &request); err != nil {
+						return nil, err
+					}
+					switch request.Path {
+					case "report.bin":
+						return protocol.FileStatResult{
+							Path: request.Path, Kind: "file",
+							Size: int64(len(downloadData)), ETag: "sha256:report",
+						}, nil
+					case "empty.bin":
+						return protocol.FileStatResult{Path: request.Path, Kind: "file", ETag: "sha256:empty"}, nil
+					case "change.bin":
+						return protocol.FileStatResult{
+							Path: request.Path, Kind: "file",
+							Size: int64(len(downloadData)), ETag: "sha256:report",
+						}, nil
+					case "huge.bin":
+						return protocol.FileStatResult{
+							Path: request.Path, Kind: "file",
+							Size: protocol.MaxFileDownloadBytes + 1,
+						}, nil
+					case "folder":
+						return protocol.FileStatResult{Path: request.Path, Kind: "directory"}, nil
+					default:
+						return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+					}
+				case protocol.MethodFileRange:
+					var request protocol.FileRangeParams
+					if err := json.Unmarshal(params, &request); err != nil {
+						return nil, err
+					}
+					end := request.Offset + request.Length
+					if end > int64(len(downloadData)) {
+						end = int64(len(downloadData))
+					}
+					chunk := downloadData[request.Offset:end]
+					etag := "sha256:report"
+					if request.Path == "change.bin" && request.Offset > 0 {
+						etag = "sha256:changed"
+					}
+					return protocol.FileRangeResult{
+						Path: request.Path, Offset: request.Offset,
+						Length: int64(len(chunk)), Size: int64(len(downloadData)),
+						EOF: end == int64(len(downloadData)), ETag: etag,
+						DataB64: protocol.EncodeBase64(chunk),
+					}, nil
+				default:
+					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+				}
+			},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := conn.Call(ctx, protocol.MethodHostHello, protocol.HostHello{
+		ProtocolVersion: protocol.Version, HostID: hostID,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status, body := adminDo(t, server, http.MethodGet, "/v1/hosts/"+hostID, nil)
+		if status == http.StatusOK && strings.Contains(string(body), `"online":true`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("host not online: %d %s", status, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	base := "/v1/hosts/" + hostID + "/worktrees/wt_1/file/download"
+	req, err := http.NewRequest(http.MethodGet, serverURL+base+"?path=report.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("download = %d %v", resp.StatusCode, err)
+	}
+	if !bytes.Equal(data, downloadData) {
+		t.Fatalf("download bytes = %d, want %d", len(data), len(downloadData))
+	}
+	if got := resp.Header.Get("Content-Type"); got != "application/octet-stream" {
+		t.Errorf("content type = %q", got)
+	}
+	if got := resp.Header.Get("Content-Disposition"); !strings.Contains(got, "attachment") || !strings.Contains(got, "report.bin") {
+		t.Errorf("content disposition = %q", got)
+	}
+	if got := resp.Header.Get("Content-Length"); got != strconv.Itoa(len(downloadData)) {
+		t.Errorf("content length = %q", got)
+	}
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("nosniff = %q", got)
+	}
+	if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Errorf("cache control = %q", got)
+	}
+	if got := resp.Header.Get("Content-Security-Policy"); !strings.Contains(got, "default-src 'none'") {
+		t.Errorf("content security policy = %q", got)
+	}
+	if got := resp.Header.Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+		t.Errorf("cross-origin resource policy = %q", got)
+	}
+	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
+		t.Errorf("referrer policy = %q", got)
+	}
+
+	req, err = http.NewRequest(http.MethodHead, serverURL+base+"?path=report.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headBody, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(headBody) != 0 {
+		t.Fatalf("head download = %d, %d bytes", resp.StatusCode, len(headBody))
+	}
+	if got := resp.Header.Get("Content-Length"); got != strconv.Itoa(len(downloadData)) {
+		t.Errorf("head content length = %q", got)
+	}
+
+	status, body := adminDo(t, server, http.MethodGet, base+"?path=empty.bin", nil)
+	if status != http.StatusOK || len(body) != 0 {
+		t.Fatalf("empty download = %d %q", status, body)
+	}
+
+	cases := []struct {
+		query string
+		code  int
+	}{
+		{"", http.StatusBadRequest},
+		{"?path=", http.StatusBadRequest},
+		{"?path=folder", http.StatusBadRequest},
+		{"?path=missing.bin", http.StatusNotFound},
+		{"?path=huge.bin", http.StatusRequestEntityTooLarge},
+	}
+	for _, tc := range cases {
+		status, body := adminDo(t, server, http.MethodGet, base+tc.query, nil)
+		if status != tc.code {
+			t.Errorf("GET %s = %d %s, want %d", tc.query, status, body, tc.code)
+		}
+	}
+
+	// The source changing after the first chunk must abort the response rather
+	// than append a mismatched payload to an already-streamed file.
+	req, err = http.NewRequest(http.MethodGet, serverURL+base+"?path=change.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("changed download = %d", resp.StatusCode)
+	}
+	if readErr == nil {
+		t.Fatal("changed download returned a complete body")
+	}
+
+	req, err = http.NewRequest(http.MethodGet, serverURL+base+"?path=report.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated download = %d", resp.StatusCode)
+	}
+
+	_, offline, _ := newTestServer(t)
+	status, body = adminDo(t, offline, http.MethodGet, base+"?path=report.bin", nil)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("offline download = %d %s", status, body)
 	}
 }
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAX_IMAGE_PREVIEW_BYTES } from '@shared/client/image-kinds'
+import { OFFICE_PREVIEW_MAX_BYTES } from '@shared/client/office-kinds'
 import { bufferKey, fileBuffers } from './file-buffers'
 
 function jsonResponse(status: number, value: unknown): Response {
@@ -162,5 +163,47 @@ describe('file buffers', () => {
     expect(buffer.etag).toBe('etag-hot-exit')
     expect(buffer.size).toBe(77)
     expect(buffer.load).toBe('ready')
+  })
+
+  it('loads Office documents as metadata only below the preview cap', async () => {
+    statSize = OFFICE_PREVIEW_MAX_BYTES - 1
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'docs/spec.docx')
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'docs/spec.docx')
+
+    expect(buffer.load).toBe('ready')
+    expect(buffer.text).toBe('')
+    expect(buffer.binary).toBe(true)
+    expect(buffer.tooLarge).toBe(false)
+    expect(buffer.etag).toBe('etag-1')
+    expect(buffer.size).toBe(statSize)
+    expect(fileBuffers.get(key)?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
+
+  it('marks an Office document above the preview cap as too large', async () => {
+    statSize = OFFICE_PREVIEW_MAX_BYTES + 1
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'books/report.xlsx')
+
+    expect(buffer.load).toBe('ready')
+    expect(buffer.binary).toBe(true)
+    expect(buffer.tooLarge).toBe(true)
+    expect(buffer.text).toBe('')
+  })
+
+  it('refreshes Office metadata on watch reconciliation without reading bytes', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'slides/deck.pptx')
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'slides/deck.pptx')
+    statEtag = 'etag-2'
+    statSize = 2048
+    await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+
+    const buffer = fileBuffers.get(key)
+    expect(buffer?.etag).toBe('etag-2')
+    expect(buffer?.size).toBe(2048)
+    expect(buffer?.disk).toBe('current')
+    expect(buffer?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
   })
 })

@@ -1,0 +1,62 @@
+/* Styles inside the Office shadow root. Values inherit tokens from the host. */
+
+:host {
+  display: block;
+  min-height: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.docx-wrapper {
+  width: max-content;
+  margin: 0 auto;
+  padding: 24px;
+  background: transparent !important;
+  zoom: var(--office-docx-zoom, 1);
+}
+
+::highlight(office-find) {
+  background-color: #fde68a;
+  color: #000;
+}
+
+::highlight(office-find-current) {
+  background-color: #f97316;
+  color: #000;
+}
+
+.docx-wrapper > section.docx {
+  width: 8.5in;
+  min-height: 11in;
+  margin-bottom: 16px;
+  padding: 1in;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.docx-wrapper > section.docx:last-child {
+  margin-bottom: 0;
+}
+
+.docx-wrapper a[role='link'] {
+  cursor: pointer;
+}
+
+.docx-wrapper img {
+  max-width: 100%;
+}
+
+.pptx-root {
+  min-height: 100%;
+  padding: 16px;
+  background: var(--ic-canvas, #fafafa);
+}
+
+.pptx-root .pptx-slide {
+  margin: 0 auto 16px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.08);
+}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -72,6 +73,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file", s.user(s.handleFileRead))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/preview", s.user(s.handleFilePreview))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/range", s.user(s.handleFileRange))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/download", s.user(s.handleFileDownload))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/write", s.user(s.handleFileWrite))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/stat", s.user(s.handleFileStat))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/create", s.user(s.handleFileCreate))
@@ -678,13 +680,37 @@ func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// isPDFPath reports whether path has a .pdf extension (case-insensitive).
-// Range reads are restricted to PDFs for now; the host primitive stays generic.
-func isPDFPath(path string) bool {
-	if len(path) < 4 {
+// previewRangeExtensions are the formats the range endpoint may serve. Hosts
+// keep the range primitive generic; this HTTP allowlist is the media policy.
+var previewRangeExtensions = map[string]struct{}{
+	".pdf":  {},
+	".docx": {},
+	".xlsx": {},
+	".xlsm": {},
+	".xlsb": {},
+	".xls":  {},
+	".ods":  {},
+	".pptx": {},
+	".pptm": {},
+	".ppsx": {},
+	".ppsm": {},
+	".potx": {},
+	".potm": {},
+}
+
+// isPreviewRangePath reports whether path has an extension the range endpoint
+// serves, using the basename and case-insensitive comparison.
+func isPreviewRangePath(value string) bool {
+	base := value
+	if slash := strings.LastIndexAny(base, `/\`); slash >= 0 {
+		base = base[slash+1:]
+	}
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 || dot == len(base)-1 {
 		return false
 	}
-	return strings.EqualFold(path[len(path)-4:], ".pdf")
+	_, ok := previewRangeExtensions[strings.ToLower(base[dot:])]
+	return ok
 }
 
 func (s *Server) handleFileRange(w http.ResponseWriter, r *http.Request) {
@@ -693,8 +719,8 @@ func (s *Server) handleFileRange(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
 		return
 	}
-	if !isPDFPath(path) {
-		writeAPIError(w, r, http.StatusUnsupportedMediaType, protocol.ErrUnsupportedMedia, "unsupported PDF type")
+	if !isPreviewRangePath(path) {
+		writeAPIError(w, r, http.StatusUnsupportedMediaType, protocol.ErrUnsupportedMedia, "unsupported preview type")
 		return
 	}
 	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
@@ -730,6 +756,147 @@ func (s *Server) handleFileRange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	writeJSON(w, http.StatusOK, result)
+}
+
+// downloadFileName keeps the final path component and drops control characters.
+func downloadFileName(value string) string {
+	base := value
+	if slash := strings.LastIndexAny(base, `/\`); slash >= 0 {
+		base = base[slash+1:]
+	}
+	base = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, base)
+	if base == "" || base == "." || base == ".." {
+		return "download"
+	}
+	return base
+}
+
+func (s *Server) fetchDownloadChunk(
+	ctx context.Context,
+	conn *HostConn,
+	worktreeID, path string,
+	offset, length, size int64,
+	etag string,
+) ([]byte, error) {
+	var result protocol.FileRangeResult
+	params := protocol.FileRangeParams{
+		WorktreeID: worktreeID,
+		Path:       path,
+		Offset:     offset,
+		Length:     length,
+	}
+	if err := s.callHost(ctx, conn, protocol.MethodFileRange, params, &result, 20*time.Second); err != nil {
+		return nil, err
+	}
+	if result.Offset != offset || result.Size != size || result.Length > length {
+		return nil, protocol.Errorf(protocol.ErrFileChanged, "file changed during download")
+	}
+	if etag != "" && result.ETag != etag {
+		return nil, protocol.Errorf(protocol.ErrFileChanged, "file changed during download")
+	}
+	data, err := protocol.DecodeBase64(result.DataB64, int(protocol.MaxFileRangeBytes))
+	if err != nil || int64(len(data)) != result.Length || int64(len(data)) > length {
+		return nil, protocol.Errorf(protocol.ErrInternal, "host returned an invalid file range")
+	}
+	// A short chunk is only valid at the exact end of the file.
+	if int64(len(data)) < length && !(result.EOF && offset+int64(len(data)) == size) {
+		return nil, protocol.Errorf(protocol.ErrFileChanged, "file changed during download")
+	}
+	return data, nil
+}
+
+// handleFileDownload streams one file as an attachment. The API fetches
+// bounded range chunks from the host, so large files never sit in memory here.
+func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" || strings.ContainsAny(path, "\x00\r\n") {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	worktreeID := r.PathValue("worktreeId")
+	var stat protocol.FileStatResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileStat, protocol.FileStatParams{
+		WorktreeID: worktreeID,
+		Path:       path,
+	}, &stat, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if stat.Kind != "file" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrNotAFile, "not a file")
+		return
+	}
+	if stat.Size < 0 || stat.Size > protocol.MaxFileDownloadBytes {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrFileTooLarge, "file is too large to download")
+		return
+	}
+
+	var first []byte
+	if r.Method != http.MethodHead && stat.Size > 0 {
+		length := min(protocol.MaxFileRangeBytes, stat.Size)
+		data, err := s.fetchDownloadChunk(r.Context(), conn, worktreeID, path, 0, length, stat.Size, stat.ETag)
+		if err != nil {
+			writeMappedError(w, r, err)
+			return
+		}
+		first = data
+	}
+
+	name := downloadFileName(path)
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": name})
+	if disposition == "" {
+		disposition = "attachment"
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", disposition)
+	w.Header().Set("Content-Length", strconv.FormatInt(stat.Size, 10))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	if r.Method == http.MethodHead || stat.Size == 0 {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	writeChunk := func(data []byte) bool {
+		if _, err := w.Write(data); err != nil {
+			return false
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return true
+	}
+	if !writeChunk(first) {
+		return
+	}
+	offset := int64(len(first))
+	for offset < stat.Size {
+		length := min(protocol.MaxFileRangeBytes, stat.Size-offset)
+		data, err := s.fetchDownloadChunk(r.Context(), conn, worktreeID, path, offset, length, stat.Size, stat.ETag)
+		if err != nil {
+			// Headers are already sent; abort the connection instead of
+			// appending an error body to a partial file.
+			panic(http.ErrAbortHandler)
+		}
+		if !writeChunk(data) {
+			return
+		}
+		offset += int64(len(data))
+	}
 }
 
 func (s *Server) decodeFileRequest(w http.ResponseWriter, r *http.Request, value any) bool {

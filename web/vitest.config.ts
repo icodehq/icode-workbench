@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
-// shared/markdown and shared/pdf import these packages; mirror
+// shared/markdown, shared/pdf, and shared/office import these packages; mirror
 // web/vite.config.ts so tests resolve them from this package's node_modules.
 const sharedPackages = [
   'react-markdown',
@@ -16,6 +16,10 @@ const sharedPackages = [
   'mermaid',
   'dompurify',
   'pdfjs-dist',
+  'docx-preview',
+  'fflate',
+  'xlsx',
+  '@aiden0z/pptx-renderer',
 ]
 const sharedAliases = Object.fromEntries(
   sharedPackages.map((name) => [

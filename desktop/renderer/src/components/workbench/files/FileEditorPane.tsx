@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from 'react'
 import { ApiError } from '@shared/client/api/client'
-import { imagePreviewPath, readFile, readFileRange } from '@shared/client/api/files'
+import { imagePreviewPath, readFile, readFileRange, readWholeFile } from '@shared/client/api/files'
 import { gitApplyPatch, gitBlame, gitDiff, gitFileAtRevision } from '@shared/client/api/git'
 import type { GitBlameLine, GitBlameResult } from '@shared/client/types/git'
 import { Alert, Button, Dialog, ImagePreview, Menu, type MenuAnchor } from '../../ui'
@@ -20,9 +20,14 @@ import type {
   MarkdownScrollTarget,
 } from '@shared/markdown/types'
 import { isPdfPath } from '@shared/client/pdf-kinds'
+import { OFFICE_PREVIEW_MAX_BYTES, isMacroOfficePath, officeKindForPath } from '@shared/client/office-kinds'
+import { saveFileCopy } from '@shared/client/file-actions'
 import { loadPdfPreview } from '@shared/pdf/lazy'
 import { createPdfRangeReader } from '@shared/pdf/pdf-range'
 import type { PdfLabels, PdfPreviewProps } from '@shared/pdf/types'
+import { loadOfficePreview } from '@shared/office/lazy'
+import type { OfficeLabels, OfficePreviewProps } from '@shared/office/types'
+import { OfficeFileActions } from '@shared/office/FileActions'
 import { CodeViewer } from './CodeViewer'
 import {
   ConflictMergeBar,
@@ -134,6 +139,12 @@ export function FileEditorPane({
   const [pdfLoadFailed, setPdfLoadFailed] = useState(false)
   const [pdfLoadNonce, setPdfLoadNonce] = useState(0)
   const [pdfReloadNonce, setPdfReloadNonce] = useState(0)
+  const [OfficePreviewComponent, setOfficePreviewComponent] =
+    useState<ComponentType<OfficePreviewProps> | null>(null)
+  const [officeLoadFailed, setOfficeLoadFailed] = useState(false)
+  const [officeLoadNonce, setOfficeLoadNonce] = useState(0)
+  const [officeReloadNonce, setOfficeReloadNonce] = useState(0)
+  const [officeDownloadPending, setOfficeDownloadPending] = useState(false)
 
   const ready = buffer !== undefined && buffer.load === 'ready'
   const editable = buffer !== undefined && buffer.load === 'ready' && !buffer.binary && !buffer.tooLarge
@@ -153,6 +164,9 @@ export function FileEditorPane({
   )
   const isMarkdown = isMarkdownPath(path)
   const isPdf = isPdfPath(path)
+  const officeKind = officeKindForPath(path)
+  const readOnlyPreview = isPdf || officeKind !== null
+  const macroOffice = isMacroOfficePath(path)
   const markdownSource = useDeferredValue(markdownPreviewText)
   const markdownImageVersion = buffer?.etag ?? String(buffer?.size ?? '')
 
@@ -192,6 +206,42 @@ export function FileEditorPane({
     nextPage: t('Next page'),
     pageOf: (page, total) => t('Page {page} of {total}', { page, total }),
     closeFind: t('Close find'),
+  }), [locale, t])
+
+  const officeLabels = useMemo<OfficeLabels>(() => ({
+    loading: t('Loading document…'),
+    loadFailed: t('Could not load this document'),
+    invalidFile: t('This file is invalid or damaged'),
+    passwordProtected: t('This document is password-protected'),
+    rangeFailed: t('Could not read this file from the host'),
+    changedOnDisk: t('This file changed on disk. Reload it.'),
+    tooComplex: t('This document is too complex to preview'),
+    retry: t('Retry'),
+    download: t('Download'),
+    openExternally: t('Open externally'),
+    saveCopy: t('Save a copy'),
+    macroWarningTitle: t('This document may contain macros'),
+    macroWarningBody: t('Opening it in an external app can run macros. Continue only if you trust the file.'),
+    cancel: t('Cancel'),
+    continueAction: t('Continue'),
+    zoomIn: t('Zoom in'),
+    zoomOut: t('Zoom out'),
+    fitWidth: t('Fit width'),
+    fitPage: t('Fit page'),
+    find: t('Find'),
+    findPlaceholder: t('Find in document'),
+    closeFind: t('Close find'),
+    previousMatch: t('Previous match'),
+    nextMatch: t('Next match'),
+    noMatches: t('No matches'),
+    matchCount: (current, total) => t('{current} of {total}', { current, total }),
+    previousSlide: t('Previous slide'),
+    nextSlide: t('Next slide'),
+    slideOf: (current, total) => t('Slide {current} of {total}', { current, total }),
+    sheetOf: (current, total) => t('Sheet {current} of {total}', { current, total }),
+    truncated: t('Preview truncated to the first rows and columns'),
+    emptySheet: t('This sheet is empty'),
+    mergedNote: t('Merged cells are shown unmerged in this preview'),
   }), [locale, t])
 
   const resolveMarkdownImage = useCallback(async (target: string): Promise<string | null> => {
@@ -235,6 +285,46 @@ export function FileEditorPane({
     fetchRange: fetchPdfRange,
     onSourceChanged: reloadPdf,
   }), [buffer?.etag, buffer?.size, fetchPdfRange, reloadPdf])
+
+  const reloadOffice = useCallback(() => {
+    setOfficeReloadNonce((current) => current + 1)
+    void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
+  }, [hostId, path, repoId, worktreeId])
+
+  const officeReadBytes = useCallback(
+    (signal: AbortSignal, onProgress: (read: number, total: number) => void) =>
+      readWholeFile(hostId, worktreeId, path, {
+        size: buffer?.size ?? 0,
+        etag: buffer?.etag ?? '',
+        signal,
+        onProgress,
+      }),
+    [buffer?.etag, buffer?.size, hostId, path, worktreeId],
+  )
+
+  const downloadOfficeFile = useCallback(() => {
+    if (macroOffice) {
+      setOfficeDownloadPending(true)
+      return
+    }
+    void saveFileCopy({ hostId, worktreeId, path })
+  }, [hostId, macroOffice, path, worktreeId])
+
+  useEffect(() => {
+    if (officeKind === null) return
+    let cancelled = false
+    setOfficeLoadFailed(false)
+    void loadOfficePreview()
+      .then((module) => {
+        if (!cancelled) setOfficePreviewComponent(() => module.OfficePreview)
+      })
+      .catch(() => {
+        if (!cancelled) setOfficeLoadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [officeKind, officeLoadNonce])
 
   useEffect(() => {
     if (!isPdf) return
@@ -299,6 +389,8 @@ export function FileEditorPane({
     setMarkdownLoadFailed(false)
     setPdfLoadFailed(false)
     setPdfReloadNonce(0)
+    setOfficeLoadFailed(false)
+    setOfficeReloadNonce(0)
     void fileBuffers.load(hostId, repoId, worktreeId, path)
   }, [hostId, path, repoId, worktreeId])
 
@@ -635,7 +727,7 @@ export function FileEditorPane({
             <span className="text-danger">−{counts.deletions}</span>
           </button>
         ) : null}
-        {!imageKind && !isPdf && !(isMarkdown && viewMode === 'preview') ? (
+        {!imageKind && !readOnlyPreview && !(isMarkdown && viewMode === 'preview') ? (
         <button
           type="button"
           aria-pressed={blameEnabled}
@@ -655,7 +747,7 @@ export function FileEditorPane({
           {t('Blame')}
         </button>
         ) : null}
-        {onShowHistory !== undefined && !imageKind && !isPdf ? (
+        {onShowHistory !== undefined && !imageKind && !readOnlyPreview ? (
           <button
             type="button"
             title={t('Show history')}
@@ -665,7 +757,7 @@ export function FileEditorPane({
             {t('History')}
           </button>
         ) : null}
-        {!raster && !isPdf ? (
+        {!raster && !readOnlyPreview ? (
         <Button
           size="small"
           aria-label={t('Save file')}
@@ -681,16 +773,16 @@ export function FileEditorPane({
           size="small"
           icon={<RefreshIcon />}
           aria-label={t('Reload file')}
-          disabled={dirty || buffer.saving || (!editable && !raster && !isPdf)}
+          disabled={dirty || buffer.saving || (!editable && !raster && !readOnlyPreview)}
           title={dirty ? t('Save or discard your changes first') : t('Reload from disk')}
-          onClick={() => isPdf ? reloadPdf() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
+          onClick={() => isPdf ? reloadPdf() : officeKind !== null ? reloadOffice() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
         />
         <Button type="text" size="small" onClick={() => void copyPath()}>
           <span aria-live="polite">{copied ? t('Copied') : t('Copy path')}</span>
         </Button>
       </div>
 
-      {buffer.disk === 'changed' && !raster && !isPdf ? (
+      {buffer.disk === 'changed' && !raster && !readOnlyPreview ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-[10px] text-warning">
           <span className="min-w-0 flex-1">{t('This file changed on disk.')}</span>
           <button
@@ -712,7 +804,7 @@ export function FileEditorPane({
       {buffer.disk === 'deleted' ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-danger/40 bg-danger/10 px-3 py-1.5 text-[10px] text-danger">
           <span className="min-w-0 flex-1">{t('This file was deleted on disk.')}</span>
-          {!raster && !isPdf ? (
+          {!raster && !readOnlyPreview ? (
             <button
               type="button"
               className="rounded border border-danger/40 px-1.5 py-0.5 hover:bg-danger/10"
@@ -878,6 +970,75 @@ export function FileEditorPane({
               </div>
             )}
           </div>
+        ) : officeKind !== null ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            {buffer.disk === 'deleted' ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
+                  <FileIcon className="h-5 w-5" />
+                </span>
+                <p className="text-[12px] font-medium text-ink">{t('This file was deleted on disk.')}</p>
+                <p className="max-w-full break-all text-[11px] text-muted">{path}</p>
+              </div>
+            ) : buffer.tooLarge ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
+                  <FileIcon className="h-5 w-5" />
+                </span>
+                <p className="text-[12px] font-medium text-ink">{t('File is too large to preview')}</p>
+                <p className="text-[11px] text-muted">
+                  {formatSize(buffer.size)} · {t('Preview limit: {size}', { size: formatSize(OFFICE_PREVIEW_MAX_BYTES) })}
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <OfficeFileActions
+                    hostId={hostId}
+                    worktreeId={worktreeId}
+                    path={path}
+                    labels={officeLabels}
+                  />
+                </div>
+              </div>
+            ) : officeLoadFailed ? (
+              <div className="p-4">
+                <Alert
+                  type="error"
+                  showIcon
+                  message={t('Document preview is unavailable.')}
+                  action={(
+                    <Button
+                      size="small"
+                      type="text"
+                      onClick={() => setOfficeLoadNonce((current) => current + 1)}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  )}
+                />
+              </div>
+            ) : OfficePreviewComponent !== null ? (
+              <OfficePreviewComponent
+                key={`${buffer.etag ?? ''}:${buffer.size}:${officeReloadNonce}`}
+                kind={officeKind}
+                size={buffer.size}
+                etag={buffer.etag ?? ''}
+                fileName={path}
+                labels={officeLabels}
+                readBytes={officeReadBytes}
+                onSourceChanged={reloadOffice}
+                onDownload={downloadOfficeFile}
+              />
+            ) : (
+              <div className="space-y-2 p-4" aria-busy="true">
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
+                  <div
+                    key={row}
+                    className="h-3 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none"
+                    style={{ width: `${54 + (row % 4) * 10}%` }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         ) : buffer.binary ? (
           <div className="file-content-enter flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
@@ -885,6 +1046,14 @@ export function FileEditorPane({
             </span>
             <p className="text-[12px] font-medium text-ink">{t('Binary file')}</p>
             <p className="text-[11px] text-muted">{formatSize(buffer.size)} · {t('preview unavailable')}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <OfficeFileActions
+                hostId={hostId}
+                worktreeId={worktreeId}
+                path={path}
+                labels={officeLabels}
+              />
+            </div>
           </div>
         ) : buffer.tooLarge ? (
           <div className="file-content-enter flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -893,6 +1062,14 @@ export function FileEditorPane({
             </span>
             <p className="text-[12px] font-medium text-ink">{t('File is too large to preview')}</p>
             <p className="text-[11px] text-muted">{formatSize(buffer.size)} · {t('open it in a terminal instead')}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <OfficeFileActions
+                hostId={hostId}
+                worktreeId={worktreeId}
+                path={path}
+                labels={officeLabels}
+              />
+            </div>
           </div>
         ) : isMarkdown ? (
           <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
@@ -1147,6 +1324,32 @@ export function FileEditorPane({
         ) : (
           <p className="text-[11.5px] leading-relaxed text-muted">{path}</p>
         )}
+      </Dialog>
+
+      <Dialog
+        open={officeDownloadPending}
+        title={officeLabels.macroWarningTitle}
+        description={path}
+        onClose={() => setOfficeDownloadPending(false)}
+        closeLabel={officeLabels.cancel}
+        footer={(
+          <>
+            <Button type="text" onClick={() => setOfficeDownloadPending(false)}>
+              {officeLabels.cancel}
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                setOfficeDownloadPending(false)
+                void saveFileCopy({ hostId, worktreeId, path })
+              }}
+            >
+              {officeLabels.continueAction}
+            </Button>
+          </>
+        )}
+      >
+        <p className="text-[11.5px] leading-relaxed text-muted">{officeLabels.macroWarningBody}</p>
       </Dialog>
 
       <Menu

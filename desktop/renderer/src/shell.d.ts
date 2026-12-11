@@ -53,6 +53,20 @@ declare global {
         readText: () => Promise<string>
         writeText: (text: string) => Promise<boolean>
       }
+      files: {
+        openExternal: (request: {
+          hostId: string
+          worktreeId: string
+          path: string
+          fileName?: string
+        }) => Promise<{ ok: boolean; reason?: string }>
+        saveCopy: (request: {
+          hostId: string
+          worktreeId: string
+          path: string
+          fileName?: string
+        }) => Promise<{ ok: boolean; reason?: string }>
+      }
       window: {
         minimize: () => void
         toggleMaximize: () => void

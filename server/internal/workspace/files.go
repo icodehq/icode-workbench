@@ -74,7 +74,7 @@ func (s *Service) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Co
 }
 
 // ReadFileRange reads one bounded byte window for a read-only preview. The
-// range API is currently gated to PDFs at the HTTP layer; this service stays
+// range API is gated to preview formats at the HTTP layer; this service stays
 // generic so other paged formats can reuse it.
 func (s *Service) ReadFileRange(
 	ctx context.Context,

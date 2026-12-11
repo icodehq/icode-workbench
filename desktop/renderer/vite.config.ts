@@ -4,12 +4,14 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type PluginOption } from 'vite'
 
 import { createPdfjsAssetsPlugin } from '../../shared/build/pdfjs-assets.mjs'
+import { createOfficeAssetsPlugin } from '../../shared/build/office-assets.mjs'
 
 const apiURL = process.env.ICODE_API_URL ?? 'http://127.0.0.1:8787'
 
-// shared/markdown and shared/pdf import these packages, and Vite resolves
-// bare specifiers relative to the importing file; shared/ has no node_modules.
-// Keep this list in sync with web/vite.config.ts and web/vitest.config.ts.
+// shared/markdown, shared/pdf, and shared/office import these packages, and
+// Vite resolves bare specifiers relative to the importing file; shared/ has no
+// node_modules. Keep this list in sync with web/vite.config.ts and
+// web/vitest.config.ts.
 const sharedPackages = [
   'react-markdown',
   'remark-gfm',
@@ -23,6 +25,10 @@ const sharedPackages = [
   'mermaid',
   'dompurify',
   'pdfjs-dist',
+  'docx-preview',
+  'fflate',
+  'xlsx',
+  '@aiden0z/pptx-renderer',
 ]
 const sharedAliases = Object.fromEntries(
   sharedPackages.map((name) => [
@@ -31,7 +37,12 @@ const sharedAliases = Object.fromEntries(
   ]),
 )
 
-const plugins: PluginOption[] = [react(), tailwindcss(), createPdfjsAssetsPlugin()]
+const plugins: PluginOption[] = [
+  react(),
+  tailwindcss(),
+  createPdfjsAssetsPlugin(),
+  createOfficeAssetsPlugin(),
+]
 
 export default defineConfig({
   base: './',

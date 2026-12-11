@@ -64,6 +64,10 @@ type FilePreviewResult struct {
 // as base64 and fits MaxControlBytes.
 const MaxFileRangeBytes = 4 << 20
 
+// MaxFileDownloadBytes bounds one raw file download. The API streams it in
+// range-sized chunks, so memory stays bounded while disk stays the only cost.
+const MaxFileDownloadBytes = 1 << 30
+
 // FileRangeParams reads one bounded byte window for a paged preview.
 type FileRangeParams struct {
 	WorktreeID string `json:"worktreeId"`

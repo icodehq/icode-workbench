@@ -1,5 +1,6 @@
 import { apiPath } from './base'
 import { request } from './client'
+import { MAX_FILE_RANGE_BYTES, createFileRangeReader } from '../file-range'
 import type {
   FileBatchResult,
   FileContent,
@@ -61,7 +62,7 @@ export function readFile(
   return request<FileContent>(filesPath(hostId, worktreeId, 'file', path), { signal })
 }
 
-/** Read one bounded PDF byte window. The server gates this to `.pdf` paths. */
+/** Read one bounded preview byte window (PDF or Office). */
 export function readFileRange(
   hostId: string,
   worktreeId: string,
@@ -78,6 +79,51 @@ export function readFileRange(
   return request<FileRangeResult>(
     `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/range?${query.toString()}`,
     { signal },
+  )
+}
+
+export interface ReadWholeFileOptions {
+  /** Full file size from the mounted stat. */
+  size: number
+  /** ETag from the mounted stat; every range must match it. */
+  etag: string
+  signal?: AbortSignal
+  onProgress?: (read: number, total: number) => void
+}
+
+/**
+ * Assemble a whole preview file through bounded range reads. Office renderers
+ * need the complete archive, but the wire contract stays the 4 MiB range API.
+ */
+export async function readWholeFile(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  options: ReadWholeFileOptions,
+): Promise<Uint8Array> {
+  if (options.size <= 0) return new Uint8Array(0)
+  const controller = options.signal === undefined ? new AbortController() : null
+  const signal = options.signal ?? controller!.signal
+  const reader = createFileRangeReader({
+    size: options.size,
+    etag: options.etag,
+    fetchRange: (offset, length, rangeSignal) =>
+      readFileRange(hostId, worktreeId, path, offset, length, rangeSignal),
+    chunkSize: MAX_FILE_RANGE_BYTES,
+    onProgress: options.onProgress,
+  })
+  return reader(0, options.size, signal)
+}
+
+/** Raw download URL; the browser streams it as an attachment. */
+export function fileDownloadPath(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+): string {
+  const query = new URLSearchParams({ path })
+  return apiPath(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/download?${query.toString()}`,
   )
 }
 

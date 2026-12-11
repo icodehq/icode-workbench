@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FileRangeAbortError, FileSourceChangedError } from '../file-range'
 import {
   copyFilePaths,
+  fileDownloadPath,
   imagePreviewPath,
   listFiles,
   moveFiles,
   readFile,
   readFileRange,
+  readWholeFile,
   removeFiles,
   writeFile,
 } from './files'
@@ -184,5 +187,108 @@ describe('file api', () => {
       url: '/v1/hosts/hst_1/worktrees/wt_1/files/remove',
       body: { paths: ['a.ts'], missingOk: true },
     })
+  })
+})
+
+function base64(data: Uint8Array): string {
+  let binary = ''
+  for (const byte of data) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+describe('readWholeFile', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('assembles the whole file through bounded range reads', async () => {
+    const source = Uint8Array.from({ length: 10 }, (_, index) => index)
+    const urls: URL[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://test.local')
+      urls.push(url)
+      const offset = Number(url.searchParams.get('offset'))
+      const length = Number(url.searchParams.get('length'))
+      const chunk = source.slice(offset, offset + length)
+      return jsonResponse(200, {
+        path: 'docs/spec.docx',
+        offset,
+        length: chunk.byteLength,
+        size: source.byteLength,
+        eof: offset + chunk.byteLength >= source.byteLength,
+        dataB64: base64(chunk),
+        etag: 'etag-1',
+      })
+    }))
+
+    const progress: Array<[number, number]> = []
+    const bytes = await readWholeFile('hst_1', 'wt_1', 'docs/spec.docx', {
+      size: 10,
+      etag: 'etag-1',
+      onProgress: (read, total) => progress.push([read, total]),
+    })
+
+    expect(Array.from(bytes)).toEqual(Array.from(source))
+    expect(progress).toEqual([
+      [0, 10],
+      [10, 10],
+    ])
+    expect(urls).toHaveLength(1)
+    expect(urls[0]?.pathname).toBe('/v1/hosts/hst_1/worktrees/wt_1/file/range')
+    expect(urls[0]?.searchParams.get('path')).toBe('docs/spec.docx')
+    expect(urls[0]?.searchParams.get('offset')).toBe('0')
+    expect(urls[0]?.searchParams.get('length')).toBe('10')
+  })
+
+  it('returns no bytes for an empty file without fetching', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const bytes = await readWholeFile('hst_1', 'wt_1', 'empty.docx', {
+      size: 0,
+      etag: '',
+    })
+
+    expect(bytes.byteLength).toBe(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects when the file changed while reading', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, {
+      path: 'docs/spec.docx',
+      offset: 0,
+      length: 4,
+      size: 5,
+      eof: false,
+      dataB64: base64(Uint8Array.of(1, 2, 3, 4)),
+      etag: 'etag-1',
+    })))
+
+    await expect(readWholeFile('hst_1', 'wt_1', 'docs/spec.docx', {
+      size: 4,
+      etag: 'etag-1',
+    })).rejects.toBeInstanceOf(FileSourceChangedError)
+  })
+
+  it('aborts before fetching when the signal is already aborted', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(readWholeFile('hst_1', 'wt_1', 'docs/spec.docx', {
+      size: 4,
+      etag: 'etag-1',
+      signal: controller.signal,
+    })).rejects.toBeInstanceOf(FileRangeAbortError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('fileDownloadPath', () => {
+  it('encodes the host, worktree, and path', () => {
+    const path = fileDownloadPath('host/1', 'wt 2', 'docs/Quarter 1.xlsx')
+    expect(path).toContain('/v1/hosts/host%2F1/worktrees/wt%202/file/download?')
+    expect(path).toContain('path=docs%2FQuarter+1.xlsx')
   })
 })

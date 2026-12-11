@@ -214,9 +214,9 @@ func (w *Workspace) ReadLimited(ctx context.Context, path string, max int64) (Co
 }
 
 // ReadRange reads at most length bytes starting at offset from one regular
-// file. It is the raw byte window behind PDF page streaming; callers bound
-// length before calling. An offset at or beyond EOF returns empty data with
-// EOF set, not an error.
+// file. It is the raw byte window behind PDF and Office previews; callers
+// bound length before calling. An offset at or beyond EOF returns empty data
+// with EOF set, not an error.
 func (w *Workspace) ReadRange(
 	ctx context.Context,
 	path string,

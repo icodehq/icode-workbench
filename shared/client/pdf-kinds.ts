@@ -1,13 +1,12 @@
 /**
  * PDF range limits shared by the desktop and web clients.
  *
- * The API gates `file.range` to PDF paths and caps one decoded range at
- * `MaxFileRangeBytes`. Keep these values in sync with
+ * The API gates `file.range` to PDF and Office paths and caps one decoded
+ * range at `MAX_FILE_RANGE_BYTES`. Keep these values in sync with
  * server/internal/api/httpapi.go and server/internal/protocol/files.go.
  */
 
-/** Largest decoded range the API/host will return (4 MiB). */
-export const MAX_FILE_RANGE_BYTES = 4 * 1024 * 1024
+export { MAX_FILE_RANGE_BYTES } from './file-range'
 
 /** Bytes requested per range call; small enough to keep the first page quick. */
 export const PDF_RANGE_CHUNK_BYTES = 1024 * 1024

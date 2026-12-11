@@ -63,5 +63,9 @@ contextBridge.exposeInMainWorld(
       readText: () => ipcRenderer.invoke('clipboard:read-text'),
       writeText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
     }),
+    files: Object.freeze({
+      openExternal: (request) => ipcRenderer.invoke('files:open-external', request),
+      saveCopy: (request) => ipcRenderer.invoke('files:save-copy', request),
+    }),
   }),
 );

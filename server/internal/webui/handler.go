@@ -105,7 +105,9 @@ func setSecurityHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data: blob: https:; font-src 'self' data:; "+
+			"img-src 'self' data: blob: https:; font-src 'self' data: blob:; "+
+			"media-src 'self' data: blob:; "+
 			"script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "+
-			"connect-src 'self' ws: wss:")
+			"connect-src 'self' ws: wss:; "+
+			"object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'")
 }

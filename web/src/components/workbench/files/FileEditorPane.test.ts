@@ -1,6 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { OFFICE_PREVIEW_MAX_BYTES } from '@shared/client/office-kinds'
 import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import { FileEditorPane } from './FileEditorPane'
 import { fileBuffers } from './file-buffers'
@@ -10,6 +11,22 @@ vi.mock('@shared/pdf/lazy', () => ({
   loadPdfPreview: async () => ({
     PdfPreview: (props: { fileName: string }) =>
       createElement('div', { 'data-testid': 'pdf-preview' }, `PDF:${props.fileName}`),
+  }),
+}))
+
+// The Office shell pulls in the renderer packages; the pane test only checks
+// that the branch mounts with the mounted size/ETag.
+vi.mock('@shared/office/lazy', () => ({
+  loadOfficePreview: async () => ({
+    OfficePreview: (props: { fileName: string; kind: string; onDownload?: () => void }) =>
+      createElement(
+        'div',
+        { 'data-testid': 'office-preview' },
+        `Office:${props.kind}:${props.fileName}`,
+        props.onDownload === undefined
+          ? null
+          : createElement('button', { onClick: props.onDownload }, 'Mock download'),
+      ),
   }),
 }))
 
@@ -281,6 +298,96 @@ describe('FileEditorPane', () => {
     expect(buttonText()).toContain('Close')
     expect(buttonText()).not.toContain('Recreate')
     expect(document.querySelector('[data-testid="pdf-preview"]')).toBeNull()
+  })
+
+  it('opens Office documents in a read-only viewer without reading file bytes', async () => {
+    await render('docs/spec.docx')
+    await waitFor(() => document.querySelector('[data-testid="office-preview"]') !== null)
+
+    expect(document.body.textContent).toContain('Office:docx:docs/spec.docx')
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'Blame')).toBe(false)
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'History')).toBe(false)
+
+    const paths = fetchMock.mock.calls.map(([input]) =>
+      new URL(String(input), 'http://test.local').pathname)
+    expect(paths.some((path) => path.endsWith('/files/stat'))).toBe(true)
+    expect(paths.some((path) => path.endsWith('/file'))).toBe(false)
+    expect(paths.some((path) => path.endsWith('/file/range'))).toBe(false)
+  })
+
+  it('shows a download fallback for Office documents above the preview cap', async () => {
+    imageSize = OFFICE_PREVIEW_MAX_BYTES + 1
+    await render('books/report.xlsx')
+
+    expect(document.body.textContent).toContain('File is too large to preview')
+    expect(document.querySelector('[data-testid="office-preview"]')).toBeNull()
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'Download')).toBe(true)
+  })
+
+  it('reloads an Office document from stat metadata', async () => {
+    await render('slides/deck.pptx')
+    await waitFor(() => document.querySelector('[data-testid="office-preview"]') !== null)
+    const statCalls = (): number => fetchMock.mock.calls.filter(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/files/stat')).length
+    const before = statCalls()
+
+    const reload = document.body.querySelector('[aria-label="Reload file"]')
+    await act(async () => {
+      reload?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+
+    expect(statCalls()).toBeGreaterThan(before)
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+  })
+
+  it('keeps Close and hides Recreate when an Office document is deleted', async () => {
+    await render('docs/spec.docx', { onClose: () => {} })
+    await waitFor(() => document.querySelector('[data-testid="office-preview"]') !== null)
+
+    deleted = true
+    await act(async () => {
+      await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    })
+    await waitFor(() => document.body.textContent?.includes('This file was deleted on disk.') === true)
+
+    const buttonText = (): string[] =>
+      Array.from(document.querySelectorAll('button')).map((button) => button.textContent ?? '')
+    expect(buttonText()).toContain('Close')
+    expect(buttonText()).not.toContain('Recreate')
+    expect(document.querySelector('[data-testid="office-preview"]')).toBeNull()
+  })
+
+  it('confirms before downloading a macro-capable document', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await render('slides/macros.pptm')
+    await waitFor(() => document.querySelector('[data-testid="office-preview"]') !== null)
+
+    const mockDownload = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Mock download',
+    )
+    await act(async () => {
+      mockDownload?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(document.body.textContent).toContain('This document may contain macros')
+    expect(click).not.toHaveBeenCalled()
+
+    const continueButton = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Continue',
+    )
+    await act(async () => {
+      continueButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(click).toHaveBeenCalledTimes(1)
+    const anchor = click.mock.instances[0] as HTMLAnchorElement
+    expect(anchor.download).toBe('macros.pptm')
+    expect(anchor.getAttribute('href')).toContain('/file/download?path=slides%2Fmacros.pptm')
+    click.mockRestore()
   })
 
   it('defaults Markdown to preview and exposes an editable source view', async () => {

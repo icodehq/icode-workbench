@@ -255,6 +255,12 @@ with continuous scroll, text selection, find, zoom, fit width, and page
 navigation. PDF pages stream from the host in bounded ranges, so a large
 document opens without copying the whole file; forms render read-only.
 
+Word, Excel, and PowerPoint files open in read-only previews: page layout, zoom
+and find for DOCX; sheet tabs and a virtualized grid for XLSX/XLSM/XLSB/XLS/ODS;
+slide navigation, zoom, and find for PPTX/PPTM/PPSX/PPSM/POTX/POTM. Previews are
+capped at 64 MiB and never run macros; other binaries offer Open externally or
+Save a copy on desktop, and a download in the browser.
+
 <p align="center">
   <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />
 </p>

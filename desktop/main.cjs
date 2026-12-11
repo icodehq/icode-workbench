@@ -486,7 +486,8 @@ async function serveRenderer(url) {
       const socketSource = embeddedRuntime.port > 0 ? ` wss://127.0.0.1:${embeddedRuntime.port}` : '';
       headers['content-security-policy'] =
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; " +
+        "img-src 'self' data: blob: https:; font-src 'self' data: blob:; media-src 'self' data: blob:; " +
+        "worker-src 'self' blob:; " +
         `connect-src 'self'${socketSource}; ` +
         "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
     }
@@ -817,6 +818,169 @@ function isShellSender(event) {
   return Boolean(win && !win.isDestroyed() && event.sender === win.webContents);
 }
 
+// Binary Open externally / Save a copy. The renderer never sees the admin
+// token; the main process streams the file through the embedded API into a
+// private temp directory, then hands it to the OS or a Save dialog.
+const DOWNLOAD_TEMP_DIRS = new Set();
+
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+function safeDownloadName(value) {
+  const base = path.basename(typeof value === 'string' ? value : '');
+  let sanitized = base
+    .replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  if (sanitized === '' || sanitized === '.' || sanitized === '..') sanitized = 'download';
+  if (WINDOWS_RESERVED_NAME.test(sanitized)) sanitized = `_${sanitized}`;
+  return sanitized.slice(0, 180) || 'download';
+}
+
+function fileDownloadRequest(request) {
+  if (request === null || typeof request !== 'object') return null;
+  const hostId = typeof request.hostId === 'string' ? request.hostId : '';
+  const worktreeId = typeof request.worktreeId === 'string' ? request.worktreeId : '';
+  const filePath = typeof request.path === 'string' ? request.path : '';
+  if (hostId === '' || worktreeId === '' || filePath === '') return null;
+  const query = new URLSearchParams({ path: filePath });
+  return {
+    pathname: `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/download?${query.toString()}`,
+    fileName: safeDownloadName(
+      typeof request.fileName === 'string' && request.fileName !== ''
+        ? request.fileName
+        : filePath,
+    ),
+  };
+}
+
+function removeDownloadTempDir(directory) {
+  try {
+    fs.rmSync(directory, { recursive: true, force: true });
+    DOWNLOAD_TEMP_DIRS.delete(directory);
+  } catch {
+    // A still-open file on Windows can block removal; quit cleanup retries.
+  }
+}
+
+function cleanupDownloadTempDirs() {
+  for (const directory of [...DOWNLOAD_TEMP_DIRS]) removeDownloadTempDir(directory);
+}
+
+function markDownloadedFile(file) {
+  if (process.platform !== 'win32') return;
+  try {
+    // Mark as Internet-zone so Office opens it in Protected View.
+    fs.writeFileSync(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n', 'utf8');
+  } catch {
+    // Best effort: the file still opens without the mark.
+  }
+}
+
+function downloadToTemp(request) {
+  return new Promise((resolve, reject) => {
+    const target = fileDownloadRequest(request);
+    if (target === null) {
+      reject(new Error('invalid file request'));
+      return;
+    }
+    if (!embeddedRuntime.adminToken || embeddedRuntime.port === 0 || !embeddedRuntime.caPem) {
+      reject(new Error('embedded runtime is not ready'));
+      return;
+    }
+    let directory = '';
+    let settled = false;
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      if (directory !== '') removeDownloadTempDir(directory);
+      reject(error instanceof Error ? error : new Error('download failed'));
+    };
+    try {
+      directory = fs.mkdtempSync(path.join(os.tmpdir(), 'icode-download-'));
+      DOWNLOAD_TEMP_DIRS.add(directory);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    const file = path.join(directory, target.fileName);
+    const upstream = https.request(
+      {
+        hostname: '127.0.0.1',
+        port: embeddedRuntime.port,
+        path: target.pathname,
+        method: 'GET',
+        headers: { authorization: `Bearer ${embeddedRuntime.adminToken}` },
+        ca: embeddedRuntime.caPem,
+      },
+      (response) => {
+        if (response.statusCode !== 200) {
+          response.resume();
+          fail(new Error(`download failed (${response.statusCode ?? 0})`));
+          return;
+        }
+        const stream = fs.createWriteStream(file, { mode: 0o600 });
+        response.pipe(stream);
+        stream.on('finish', () => {
+          if (settled) return;
+          settled = true;
+          markDownloadedFile(file);
+          resolve({ file, directory });
+        });
+        stream.on('error', fail);
+        response.on('error', fail);
+      },
+    );
+    upstream.setTimeout(120000, () => upstream.destroy(new Error('download timed out')));
+    upstream.on('error', fail);
+    upstream.end();
+  });
+}
+
+ipcMain.handle('files:open-external', async (event, request) => {
+  if (!isShellSender(event)) return { ok: false, reason: 'forbidden' };
+  try {
+    const download = await downloadToTemp(request);
+    const failure = await shell.openPath(download.file);
+    if (failure !== '') {
+      removeDownloadTempDir(download.directory);
+      return { ok: false, reason: 'open_failed' };
+    }
+    // Keep the temp copy until quit: the external app may still be reading it.
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'download_failed' };
+  }
+});
+
+ipcMain.handle('files:save-copy', async (event, request) => {
+  if (!isShellSender(event) || !win || win.isDestroyed()) return { ok: false, reason: 'forbidden' };
+  let download = null;
+  try {
+    const target = fileDownloadRequest(request);
+    if (target === null) return { ok: false, reason: 'invalid_request' };
+    download = await downloadToTemp(request);
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Save a copy',
+      defaultPath: path.join(app.getPath('downloads'), target.fileName),
+    });
+    if (result.canceled || !result.filePath) {
+      removeDownloadTempDir(download.directory);
+      return { ok: false, reason: 'cancelled' };
+    }
+    try {
+      fs.copyFileSync(download.file, result.filePath);
+    } catch {
+      removeDownloadTempDir(download.directory);
+      return { ok: false, reason: 'write_failed' };
+    }
+    removeDownloadTempDir(download.directory);
+    return { ok: true };
+  } catch {
+    if (download !== null) removeDownloadTempDir(download.directory);
+    return { ok: false, reason: 'download_failed' };
+  }
+});
+
 ipcMain.on('window:minimize', (event) => {
   if (isShellSender(event)) win.minimize();
 });
@@ -1053,6 +1217,7 @@ if (!hasLock) {
   });
 
   app.on('before-quit', () => {
+    cleanupDownloadTempDirs();
     stopHost();
     stopEmbeddedRuntime();
   });
