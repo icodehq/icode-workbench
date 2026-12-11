@@ -57,7 +57,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --ignore-workspace --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - run: pnpm --ignore-workspace typecheck
       - run: pnpm --ignore-workspace test
       - run: pnpm --ignore-workspace build
@@ -215,7 +215,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: desktop/renderer/pnpm-lock.yaml
-      - run: pnpm install --ignore-workspace --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - run: pnpm --ignore-workspace typecheck
       - run: pnpm --ignore-workspace build
 
@@ -273,7 +273,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential python3 rpm xvfb
       - name: Install renderer dependencies
         working-directory: desktop/renderer
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Install desktop packaging dependencies
         working-directory: desktop
         # pnpm 11's strict-dep-builds policy fails on electron-winstaller's
@@ -328,7 +328,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - name: Install renderer dependencies
         working-directory: desktop/renderer
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Install desktop packaging dependencies
         working-directory: desktop
         # pnpm 11's strict-dep-builds policy fails on electron-winstaller's
@@ -460,7 +460,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - name: Install renderer dependencies
         working-directory: desktop/renderer
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Install desktop packaging dependencies
         working-directory: desktop
         # pnpm 11's strict-dep-builds policy fails on electron-winstaller's
