@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-11
+
+### Fixed
+
+- Ctrl+V now pastes clipboard images into Claude Code sessions on Windows and
+  Linux. The hidden desktop application menu no longer intercepts terminal
+  control chords, and an image-only clipboard is forwarded to the harness as
+  `^V`; text paste keeps using the browser's native paste path.
+
 ## [0.56.0] - 2026-12-11
 
 ### Added
