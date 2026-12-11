@@ -567,9 +567,14 @@ export function TerminalPane({
       if (!clipboardHasImageOnly(event.clipboardData)) return
       // xterm can only paste text/plain. Forward an image-only clipboard as
       // Ctrl+V so the harness (e.g. Claude Code) reads the host clipboard.
+      // Chromium still owns the OS clipboard while dispatching this event, so
+      // wait for it to close before the harness calls OpenClipboard; otherwise
+      // the read fails and the harness reports "no image in clipboard".
       event.preventDefault()
       event.stopPropagation()
-      controller.sendInput('\x16')
+      window.setTimeout(() => {
+        controller?.sendInput('\x16')
+      }, 100)
     }
     if (!isMac) host.addEventListener('paste', onPaste, true)
 
