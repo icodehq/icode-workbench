@@ -15,7 +15,6 @@ export const zhCN: Record<string, string> = {
   'Changes': '变更',
   'History': '历史',
   'Context': '上下文',
-  'Review': '审查',
   'Settings': '设置',
   'Sign out': '退出登录',
   'Sign in': '登录',

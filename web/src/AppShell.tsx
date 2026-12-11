@@ -717,12 +717,6 @@ export function AppShell() {
               onSyncReady={handleTreeSyncReady}
               onFilesChanged={syncFiles}
               scmRefreshKey={scmRevision}
-              isAdmin={isAdmin}
-              onSessionAction={(action, identity, title) => {
-                void handleSessionTabAction(action, identity, title)
-              }}
-              pendingSessionId={sessionActionPending?.sessionId ?? null}
-              pendingAction={sessionActionPending?.action ?? null}
               activeFilePath={activeFilePath}
               activeFileIdentity={activeFileIdentity}
               drawerState={inspectorClosing ? 'closing' : 'open'}

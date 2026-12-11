@@ -127,22 +127,7 @@ describe('InspectorPane', () => {
     expect(html).toContain('abcdef123456')
   })
 
-  it('shows a session status strip above the review tabs', () => {
-    const html = renderToStaticMarkup(createElement(InspectorPane, {
-      selection: { kind: 'session', host, repo, worktree, session },
-      providers,
-      mode: 'changes',
-      onModeChange: noop,
-      onOpenFile: noop,
-      onClose: noop,
-    }))
-
-    expect(html).toContain('Session is running.')
-    expect(html).toContain('Stop')
-    expect(html).not.toContain('>Resume<')
-  })
-
-  it('offers Resume in the strip for a resumable ended session', () => {
+  it('keeps session controls out of the review panel', () => {
     const ended: Session = {
       ...session,
       state: 'unavailable',
@@ -159,9 +144,12 @@ describe('InspectorPane', () => {
       onClose: noop,
     }))
 
-    expect(html).toContain('Host restarted')
-    expect(html).toContain('Resume')
-    expect(html).toContain('Restart fresh')
-    expect(html).toContain('atlas / feature/x')
+    expect(html).toContain('Changes')
+    expect(html).toContain('Files')
+    expect(html).toContain('History')
+    expect(html).not.toContain('Session stopped.')
+    expect(html).not.toContain('Host restarted')
+    expect(html).not.toContain('Restart fresh')
+    expect(html).not.toContain('>Resume<')
   })
 })

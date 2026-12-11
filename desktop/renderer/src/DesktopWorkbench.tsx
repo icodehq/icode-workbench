@@ -1019,12 +1019,6 @@ export function DesktopWorkbench() {
                       onSyncReady={handleTreeSyncReady}
                       onFilesChanged={syncFiles}
                       scmRefreshKey={scmRevision}
-                      isAdmin={false}
-                      onSessionAction={(action, identity, title) => {
-                        void handleSessionTabAction(action, identity, title)
-                      }}
-                      pendingSessionId={sessionActionPending?.sessionId ?? null}
-                      pendingAction={sessionActionPending?.action ?? null}
                       activeFilePath={activeFilePath}
                       activeFileIdentity={activeFileIdentity}
                       drawerState={inspectorClosing ? 'closing' : 'open'}
@@ -1038,16 +1032,10 @@ export function DesktopWorkbench() {
                   onClick={showInspector}
                   aria-label={t('Expand inspector')}
                   title={t('Expand inspector')}
-                  className="flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-md border border-line bg-panel pt-2 text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  className="flex w-11 shrink-0 flex-col items-center rounded-md border border-line bg-panel pt-2 text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                 >
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] border border-line bg-panel-raised text-ink">
                     <PanelRightIcon className="h-5 w-5" collapsed />
-                  </span>
-                  <span
-                    className="text-[10px] font-semibold uppercase tracking-[0.16em]"
-                    style={{ writingMode: 'vertical-rl' }}
-                  >
-                    {t('Review')}
                   </span>
                 </button>
               )}
