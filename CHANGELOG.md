@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.3] - 2026-12-12
+
+### Changed
+
+- The right workbench inspector now contains only the review tabs. Its title,
+  the session status strip, the session lifecycle actions, and the vertical
+  “Review” label on the collapsed rail are gone; session actions stay on the
+  session status page/banner and the tree and tab menus.
+
+### Fixed
+
+- Claude sessions receive a private `CLAUDE_CODE_TMPDIR` under the host data
+  directory, so clipboard image paste keeps working when the system temp
+  directory is full.
+
 ## [0.56.2] - 2026-12-11
 
 ### Fixed
