@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-11
+
+### Added
+
+- Audio and video preview in the desktop and web workbenches using native
+  controls: mp3, wav, m4a, aac, ogg/oga, flac, opus, mp4/m4v, mov, and webm.
+  Playback streams by HTTP byte range, so seeking is immediate and large files
+  are never copied whole; there is no preview size cap.
+- Volume, mute, position, and playback rate are remembered per preview tab
+  while the app stays open (in memory only, intentionally not across restarts).
+- Unsupported containers or codecs keep the binary fallbacks: Open externally
+  or Save a copy on desktop, Download in the browser, plus Retry.
+
+### Changed
+
+- The binary fallback buttons are now shared by Office and media previews.
+
+### Security
+
+- The new `file.media` endpoint serves only the media extension allowlist with
+  its declared MIME type, inline disposition, `nosniff`, no-store, CSP, and
+  same-origin resource policy. `http.ServeContent` handles Range, `If-Range`,
+  HEAD, 206, and 416 over 1 MiB host range reads; source changes truncate the
+  response instead of splicing versions. No transcoding is performed, so codec
+  support stays the browser/Electron runtime's responsibility.
+
 ## [0.54.0] - 2026-12-11
 
 ### Added
