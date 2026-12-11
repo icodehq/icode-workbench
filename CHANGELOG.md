@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-11
+
+### Added
+
+- PDF files open in a read-only viewer with continuous scroll, text selection,
+  zoom and fit-width, page navigation, and Ctrl/Cmd+F find with match counts.
+- Large PDFs stream through bounded host range reads (1 MiB requests, 4 MiB API
+  ceiling) instead of transferring the whole file before the first page. The
+  same lazy-loaded pdf.js viewer is shared by desktop and web.
+- CMaps, standard fonts, WASM decoders, ICC profiles, and the pdf.js worker are
+  bundled with both apps, so CJK text and JPEG 2000/JBIG2 images render offline.
+- PDF tabs refresh when the watcher sees a change, show a deleted state, and
+  remember zoom per document and scroll position while the tab stays open.
+  Form fields render read-only.
+
+### Changed
+
+- Hosts expose bounded file ranges through `file.range`; the HTTP endpoint is
+  gated to `.pdf` paths. The new previews are read through the existing
+  authenticated JSON API on desktop and web.
+
+### Security
+
+- The desktop and web content security policies allow the pdf.js module worker
+  and WASM evaluation, and file ranges stay inside the worktree through
+  `os.Root`. PDF scripting and XFA stay disabled and form widgets are inert.
+
 ## [0.52.1] - 2026-12-11
 
 ### Fixed
