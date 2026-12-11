@@ -148,6 +148,30 @@ interface TerminalMatch {
   length: number
 }
 
+function isMacPlatform(): boolean {
+  if (typeof window !== 'undefined') {
+    const shell = (window as unknown as { icodeShell?: { platform?: string } }).icodeShell
+    if (shell?.platform !== undefined) return shell.platform === 'darwin'
+  }
+  if (typeof navigator === 'undefined') return false
+  return /mac/i.test(navigator.platform || navigator.userAgent)
+}
+
+/**
+ * True when the clipboard holds an image and no text. Screenshots arrive this
+ * way; copied images usually carry a text fallback, which should win.
+ */
+function clipboardHasImageOnly(data: DataTransfer | null): boolean {
+  if (data === null) return false
+  if (data.getData('text/plain') !== '') return false
+  if (Array.from(data.types ?? []).some((type) => type.startsWith('image/'))) {
+    return true
+  }
+  return Array.from(data.items ?? []).some(
+    (item) => item.kind === 'file' && item.type.startsWith('image/'),
+  )
+}
+
 function findTerminalMatches(term: Terminal, query: string): TerminalMatch[] {
   const needle = query.toLowerCase()
   if (needle === '') return []
@@ -347,9 +371,24 @@ export function TerminalPane({
     term.loadAddon(fitAddon)
     term.open(host)
     terminalRef.current = term
+    const isMac = isMacPlatform()
     term.attachCustomKeyEventHandler((event) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
         setFindOpen(true)
+        return false
+      }
+      if (
+        !isMac
+        && event.type === 'keydown'
+        && event.ctrlKey
+        && !event.shiftKey
+        && !event.altKey
+        && !event.metaKey
+        && event.key.toLowerCase() === 'v'
+      ) {
+        // Leave Ctrl+V to the browser so text pastes normally; xterm would
+        // otherwise send ^V and cancel the native paste event. The capture
+        // listener below turns an image-only clipboard into ^V instead.
         return false
       }
       return true
@@ -523,6 +562,17 @@ export function TerminalPane({
       focus: () => term.focus(),
     })
 
+    const onPaste = (event: ClipboardEvent): void => {
+      if (disposed || controller === null) return
+      if (!clipboardHasImageOnly(event.clipboardData)) return
+      // xterm can only paste text/plain. Forward an image-only clipboard as
+      // Ctrl+V so the harness (e.g. Claude Code) reads the host clipboard.
+      event.preventDefault()
+      event.stopPropagation()
+      controller.sendInput('\x16')
+    }
+    if (!isMac) host.addEventListener('paste', onPaste, true)
+
     controller.start()
     scheduleFit()
 
@@ -530,6 +580,7 @@ export function TerminalPane({
       disposed = true
       if (frame !== null) cancelAnimationFrame(frame)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      if (!isMac) host.removeEventListener('paste', onPaste, true)
       controllerRef.current = null
       onInputReadyRef.current?.(null)
       controller?.releaseControl()

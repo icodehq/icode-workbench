@@ -1192,8 +1192,19 @@ function escapeHtml(value) {
 }
 
 function installMenu() {
+  // Only macOS needs an application menu. On Windows and Linux the menu bar is
+  // hidden, and role accelerators (Ctrl+C/V/A/Z, Ctrl+W, Ctrl+R, ...) are handled
+  // by the main process before the renderer sees the keydown. That steals the
+  // terminal's control chords from xterm: Ctrl+V never reaches the PTY, so a
+  // harness like Claude Code cannot read a clipboard image, and Ctrl+C cannot
+  // interrupt. Chromium still provides copy/paste in editable fields without
+  // menu accelerators.
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
   const template = [
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { role: 'appMenu' },
     { role: 'editMenu' },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
