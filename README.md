@@ -115,8 +115,8 @@ Go 1.26, Git, and at least one harness on `PATH`. Linux also needs
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --ignore-workspace --frozen-lockfile)
-(cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
+(cd web && pnpm install --frozen-lockfile)
+(cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)
 node desktop/scripts/package.cjs --platform linux --arch x64   # or win / mac
@@ -246,6 +246,14 @@ The full-width editor is Monaco: syntax highlighting, quick diffs, inline blame,
 file history, save, and external-change reload. Search results and quick open
 (`Ctrl/Cmd+P`) open in the center. Unsaved buffers survive an ordinary restart
 through hot exit.
+
+Tabs also render what they can instead of showing bytes. Markdown opens as a
+GitHub-style preview with GFM tables, task lists, footnotes, KaTeX math, Mermaid
+diagrams, and copyable code, with a Source toggle for editing. Images preview in
+place (SVG keeps an editable source view), and PDFs open in a read-only viewer
+with continuous scroll, text selection, find, zoom, fit width, and page
+navigation. PDF pages stream from the host in bounded ranges, so a large
+document opens without copying the whole file; forms render read-only.
 
 <p align="center">
   <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />

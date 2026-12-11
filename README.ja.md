@@ -95,8 +95,8 @@ Go 1.26、Git、および `PATH` 上の少なくとも 1 つの harness。Linux 
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --ignore-workspace --frozen-lockfile)
-(cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
+(cd web && pnpm install --frozen-lockfile)
+(cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)
 node desktop/scripts/package.cjs --platform linux --arch x64   # または win / mac
