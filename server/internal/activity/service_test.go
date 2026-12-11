@@ -52,6 +52,13 @@ func TestPrepareClaudeAndHookIngress(t *testing.T) {
 	if len(prepared.Args) != 2 || prepared.Args[0] != "--settings" || prepared.Args[1] == "" {
 		t.Fatalf("args = %v", prepared.Args)
 	}
+	tempDir := envValue(prepared.Env, "CLAUDE_CODE_TMPDIR")
+	if tempDir == "" || !filepath.IsAbs(tempDir) {
+		t.Fatalf("CLAUDE_CODE_TMPDIR = %q", tempDir)
+	}
+	if info, err := os.Stat(tempDir); err != nil || !info.IsDir() {
+		t.Fatalf("CLAUDE_CODE_TMPDIR %q is not a directory: %v", tempDir, err)
+	}
 	token := envValue(prepared.Env, "ICODE_ACTIVITY_TOKEN")
 	url := envValue(prepared.Env, "ICODE_ACTIVITY_URL")
 	if token == "" || url == "" || prepared.Observer == nil {
@@ -137,6 +144,9 @@ func TestStaleIncarnationAndToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
+	if temp := envValue(prepared.Env, "CLAUDE_CODE_TMPDIR"); temp != "" {
+		t.Fatalf("codex CLAUDE_CODE_TMPDIR = %q", temp)
+	}
 	if got := service.ingestTerminal(TerminalEvent{
 		SessionID: "ses_stale", Harness: "codex", IncarnationID: "inc_old",
 		Source: SourceProgram, State: TerminalWorking,

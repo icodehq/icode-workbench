@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -62,6 +63,7 @@ type Service struct {
 	sessionToken          map[string]string
 	ingress               *ingress
 	claudeSettingsPath    string
+	claudeTempDir         string
 	openCodeTUIConfigPath string
 	staticWarnings        []string
 	closed                bool
@@ -132,8 +134,19 @@ func (s *Service) Start(ctx context.Context) error {
 	if err != nil {
 		warnings = append(warnings, "opencode-tui-plugin-unavailable")
 	}
+	// Keep Claude's clipboard-image temp files off the system temp directory:
+	// a full /tmp otherwise makes image paste fail with "no image in clipboard".
+	claudeTempDir := filepath.Join(s.opts.Root, "tmp", "claude")
+	if err := os.MkdirAll(claudeTempDir, 0o700); err != nil {
+		warnings = append(warnings, "claude-temp-dir-unavailable")
+		claudeTempDir = ""
+	} else if err := os.Chmod(claudeTempDir, 0o700); err != nil {
+		warnings = append(warnings, "claude-temp-dir-unavailable")
+		claudeTempDir = ""
+	}
 	s.mu.Lock()
 	s.claudeSettingsPath = settingsPath
+	s.claudeTempDir = claudeTempDir
 	s.openCodeTUIConfigPath = pluginPath
 	s.staticWarnings = warnings
 	s.mu.Unlock()
@@ -197,6 +210,7 @@ func (s *Service) Prepare(spec Spec) (Prepared, error) {
 		endpointURL = s.ingress.url
 	}
 	claudePath := s.claudeSettingsPath
+	claudeTempDir := s.claudeTempDir
 	pluginPath := s.openCodeTUIConfigPath
 	warnings := append([]string(nil), s.staticWarnings...)
 
@@ -214,6 +228,10 @@ func (s *Service) Prepare(spec Spec) (Prepared, error) {
 	}
 	env = setEnv(env, "ICODE_SESSION_ID", spec.SessionID)
 	env = setEnv(env, "ICODE_SESSION_INCARNATION", spec.IncarnationID)
+
+	if spec.Harness == "claude" && claudeTempDir != "" {
+		env = setEnv(env, "CLAUDE_CODE_TMPDIR", claudeTempDir)
+	}
 
 	if spec.Harness == "pi" {
 		env = setEnv(env, "PI_PROGRAM_STATUS", "1")
