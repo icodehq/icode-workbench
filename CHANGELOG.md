@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-11
+
+### Added
+
+- Ended and unavailable sessions now open a real status page instead of a bare
+  notice: it explains why the terminal is gone and offers Resume (when the
+  harness supports it), Restart fresh, Close tab, and Remove.
+- A terminal that dies after it was attached keeps its scrollback and shows the
+  same lifecycle actions in its notice banner.
+- The right inspector shows a compact session status strip above Review with
+  the reason, worktree context, and lifecycle actions.
+- Session snapshots load on demand for ended tabs; identity-based tab helpers
+  apply resumed states and remount terminals when the new incarnation is live
+  or starting.
+
+### Changed
+
+- Unavailable session rows explain themselves (`Host restarted · Resumable`,
+  `Host restarted`, `Unavailable · Resumable`), and desktop terminal states are
+  no longer masked by stale activity labels such as “Finished”.
+- Session availability, lifecycle calls, and action error mapping are shared by
+  the tree menu, status page, and inspector.
+
 ## [0.55.0] - 2026-12-11
 
 ### Added
