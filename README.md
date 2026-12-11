@@ -261,6 +261,13 @@ slide navigation, zoom, and find for PPTX/PPTM/PPSX/PPSM/POTX/POTM. Previews are
 capped at 64 MiB and never run macros; other binaries offer Open externally or
 Save a copy on desktop, and a download in the browser.
 
+Audio and video files (mp3, wav, m4a, aac, ogg/oga, flac, opus, mp4/m4v, mov,
+webm) play in place with native controls. Media streams by HTTP range, so
+seeking is immediate and large recordings are never copied whole; volume,
+position, and playback speed are remembered per preview tab. Codec support
+follows the browser or Electron runtime, and unsupported files keep the same
+Open externally / Save a copy / Download fallbacks.
+
 <p align="center">
   <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />
 </p>

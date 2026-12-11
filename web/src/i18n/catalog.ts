@@ -916,4 +916,6 @@ export const zhCN: Record<string, string> = {
   'Preview truncated to the first rows and columns': '预览仅显示前几行和前几列',
   'This sheet is empty': '此工作表为空',
   'Merged cells are shown unmerged in this preview': '此预览中合并单元格按未合并显示',
+  'This media format is not supported in the preview.': '预览不支持此媒体格式。',
+  'Could not load this media file.': '无法加载此媒体文件。',
 }

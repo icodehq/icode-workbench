@@ -1,7 +1,8 @@
 import type { OfficeKind } from '../client/office-kinds'
+import type { FileActionLabels } from '../files/types'
 
 /** Translated strings supplied by the host app. */
-export interface OfficeLabels {
+export interface OfficeLabels extends FileActionLabels {
   loading: string
   loadFailed: string
   invalidFile: string
@@ -10,13 +11,6 @@ export interface OfficeLabels {
   changedOnDisk: string
   tooComplex: string
   retry: string
-  download: string
-  openExternally: string
-  saveCopy: string
-  macroWarningTitle: string
-  macroWarningBody: string
-  cancel: string
-  continueAction: string
   zoomIn: string
   zoomOut: string
   fitWidth: string

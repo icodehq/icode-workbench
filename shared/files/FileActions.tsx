@@ -9,19 +9,19 @@ import {
 } from '../client/file-actions'
 import { isMacroOfficePath } from '../client/office-kinds'
 import { Button, Dialog } from '../ui'
-import type { OfficeLabels } from './types'
+import type { FileActionLabels } from './types'
 
-interface OfficeFileActionsProps {
+interface FileActionsProps {
   hostId: string
   worktreeId: string
   path: string
-  labels: OfficeLabels
+  labels: FileActionLabels
 }
 
 type PendingAction = 'open' | 'save'
 
 /** Open externally / download buttons for binaries and preview fallbacks. */
-export function OfficeFileActions({ hostId, worktreeId, path, labels }: OfficeFileActionsProps) {
+export function FileActions({ hostId, worktreeId, path, labels }: FileActionsProps) {
   const [pending, setPending] = useState<PendingAction | null>(null)
   const desktop = desktopFileActionsAvailable()
   const macro = isMacroOfficePath(path)

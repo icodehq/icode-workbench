@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from 'react'
 import { ApiError } from '@shared/client/api/client'
-import { imagePreviewPath, readFile, readFileRange, readWholeFile } from '@shared/client/api/files'
+import { imagePreviewPath, mediaPreviewPath, readFile, readFileRange, readWholeFile } from '@shared/client/api/files'
 import { gitApplyPatch, gitBlame, gitDiff, gitFileAtRevision } from '@shared/client/api/git'
 import type { GitBlameLine, GitBlameResult } from '@shared/client/types/git'
 import { Alert, Button, Dialog, ImagePreview, Menu, type MenuAnchor } from '../../ui'
@@ -21,10 +21,14 @@ import type {
 } from '@shared/markdown/types'
 import { isPdfPath } from '@shared/client/pdf-kinds'
 import { OFFICE_PREVIEW_MAX_BYTES, isMacroOfficePath, officeKindForPath } from '@shared/client/office-kinds'
+import { mediaKindForPath } from '@shared/client/media-kinds'
 import { triggerFileDownload } from '@shared/client/file-actions'
 import { loadOfficePreview } from '@shared/office/lazy'
 import type { OfficeLabels, OfficePreviewProps } from '@shared/office/types'
-import { OfficeFileActions } from '@shared/office/FileActions'
+import { MediaPreview } from '@shared/media/MediaPreview'
+import type { MediaLabels } from '@shared/media/types'
+import { FileActions } from '@shared/files/FileActions'
+import type { FileActionLabels } from '@shared/files/types'
 import { loadPdfPreview } from '@shared/pdf/lazy'
 import { createPdfRangeReader } from '@shared/pdf/pdf-range'
 import type { PdfLabels, PdfPreviewProps } from '@shared/pdf/types'
@@ -138,6 +142,7 @@ export function FileEditorPane({
   const [officeLoadNonce, setOfficeLoadNonce] = useState(0)
   const [officeReloadNonce, setOfficeReloadNonce] = useState(0)
   const [officeDownloadPending, setOfficeDownloadPending] = useState(false)
+  const [mediaNonce, setMediaNonce] = useState(0)
 
   const ready = buffer !== undefined && buffer.load === 'ready'
   const editable = buffer !== undefined && buffer.load === 'ready' && !buffer.binary && !buffer.tooLarge
@@ -157,7 +162,8 @@ export function FileEditorPane({
   const isMarkdown = isMarkdownPath(path)
   const isPdf = isPdfPath(path)
   const officeKind = officeKindForPath(path)
-  const readOnlyPreview = isPdf || officeKind !== null
+  const mediaKind = mediaKindForPath(path)
+  const readOnlyPreview = isPdf || officeKind !== null || mediaKind !== null
   const macroOffice = isMacroOfficePath(path)
   const markdownSource = useDeferredValue(markdownPreviewText)
   const markdownImageVersion = buffer?.etag ?? String(buffer?.size ?? '')
@@ -200,7 +206,18 @@ export function FileEditorPane({
     closeFind: t('Close find'),
   }), [locale, t])
 
+  const fileActionLabels = useMemo<FileActionLabels>(() => ({
+    download: t('Download'),
+    openExternally: t('Open externally'),
+    saveCopy: t('Save a copy'),
+    macroWarningTitle: t('This document may contain macros'),
+    macroWarningBody: t('Opening it in an external app can run macros. Continue only if you trust the file.'),
+    cancel: t('Cancel'),
+    continueAction: t('Continue'),
+  }), [locale, t])
+
   const officeLabels = useMemo<OfficeLabels>(() => ({
+    ...fileActionLabels,
     loading: t('Loading document…'),
     loadFailed: t('Could not load this document'),
     invalidFile: t('This file is invalid or damaged'),
@@ -209,13 +226,6 @@ export function FileEditorPane({
     changedOnDisk: t('This file changed on disk. Reload it.'),
     tooComplex: t('This document is too complex to preview'),
     retry: t('Retry'),
-    download: t('Download'),
-    openExternally: t('Open externally'),
-    saveCopy: t('Save a copy'),
-    macroWarningTitle: t('This document may contain macros'),
-    macroWarningBody: t('Opening it in an external app can run macros. Continue only if you trust the file.'),
-    cancel: t('Cancel'),
-    continueAction: t('Continue'),
     zoomIn: t('Zoom in'),
     zoomOut: t('Zoom out'),
     fitWidth: t('Fit width'),
@@ -234,6 +244,12 @@ export function FileEditorPane({
     truncated: t('Preview truncated to the first rows and columns'),
     emptySheet: t('This sheet is empty'),
     mergedNote: t('Merged cells are shown unmerged in this preview'),
+  }), [fileActionLabels, locale, t])
+
+  const mediaLabels = useMemo<MediaLabels>(() => ({
+    unsupported: t('This media format is not supported in the preview.'),
+    loadFailed: t('Could not load this media file.'),
+    retry: t('Retry'),
   }), [locale, t])
 
   const resolveMarkdownImage = useCallback(async (target: string): Promise<string | null> => {
@@ -377,6 +393,7 @@ export function FileEditorPane({
     setPdfReloadNonce(0)
     setOfficeLoadFailed(false)
     setOfficeReloadNonce(0)
+    setMediaNonce(0)
     void fileBuffers.load(hostId, repoId, worktreeId, path)
   }, [hostId, path, repoId, worktreeId])
 
@@ -619,6 +636,11 @@ export function FileEditorPane({
     void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
   }
 
+  function reloadMedia(): void {
+    setMediaNonce((current) => current + 1)
+    void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
+  }
+
   const imageLabels = {
     fit: t('Fit'),
     actual: t('1:1'),
@@ -751,7 +773,7 @@ export function FileEditorPane({
           aria-label={t('Reload file')}
           disabled={dirty || buffer.saving || (!editable && !raster && !readOnlyPreview)}
           title={dirty ? t('Save or discard your changes first') : t('Reload from disk')}
-          onClick={() => isPdf ? reloadPdf() : officeKind !== null ? reloadOffice() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
+          onClick={() => isPdf ? reloadPdf() : officeKind !== null ? reloadOffice() : mediaKind !== null ? reloadMedia() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
         />
         <Button type="text" size="small" onClick={() => void copyPath()}>
           <span aria-live="polite">{copied ? t('Copied') : t('Copy path')}</span>
@@ -963,11 +985,11 @@ export function FileEditorPane({
                   {formatSize(buffer.size)} · {t('Preview limit: {size}', { size: formatSize(OFFICE_PREVIEW_MAX_BYTES) })}
                 </p>
                 <div className="mt-2 flex items-center gap-2">
-                  <OfficeFileActions
+                  <FileActions
                     hostId={hostId}
                     worktreeId={worktreeId}
                     path={path}
-                    labels={officeLabels}
+                    labels={fileActionLabels}
                   />
                 </div>
               </div>
@@ -1012,6 +1034,41 @@ export function FileEditorPane({
               </div>
             )}
           </div>
+        ) : mediaKind !== null ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            {buffer.disk === 'deleted' ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
+                  <FileIcon className="h-5 w-5" />
+                </span>
+                <p className="text-[12px] font-medium text-ink">{t('This file was deleted on disk.')}</p>
+                <p className="max-w-full break-all text-[11px] text-muted">{path}</p>
+              </div>
+            ) : (
+              <MediaPreview
+                key={`${buffer.etag ?? ''}:${buffer.size}:${mediaNonce}`}
+                kind={mediaKind}
+                src={mediaPreviewPath(
+                  hostId,
+                  worktreeId,
+                  path,
+                  `${buffer.etag ?? buffer.size}:${mediaNonce}`,
+                )}
+                fileName={path}
+                stateKey={`${hostId}\u0000${worktreeId}\u0000${path}`}
+                labels={mediaLabels}
+                actions={(
+                  <FileActions
+                    hostId={hostId}
+                    worktreeId={worktreeId}
+                    path={path}
+                    labels={fileActionLabels}
+                  />
+                )}
+                onRetry={reloadMedia}
+              />
+            )}
+          </div>
         ) : buffer.binary ? (
           <div className="file-content-enter flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
@@ -1020,11 +1077,11 @@ export function FileEditorPane({
             <p className="text-[12px] font-medium text-ink">{t('Binary file')}</p>
             <p className="text-[11px] text-muted">{formatSize(buffer.size)} · {t('preview unavailable')}</p>
             <div className="mt-2 flex items-center gap-2">
-              <OfficeFileActions
+              <FileActions
                 hostId={hostId}
                 worktreeId={worktreeId}
                 path={path}
-                labels={officeLabels}
+                labels={fileActionLabels}
               />
             </div>
           </div>
@@ -1036,11 +1093,11 @@ export function FileEditorPane({
             <p className="text-[12px] font-medium text-ink">{t('File is too large to preview')}</p>
             <p className="text-[11px] text-muted">{formatSize(buffer.size)} · {t('open it in a terminal instead')}</p>
             <div className="mt-2 flex items-center gap-2">
-              <OfficeFileActions
+              <FileActions
                 hostId={hostId}
                 worktreeId={worktreeId}
                 path={path}
-                labels={officeLabels}
+                labels={fileActionLabels}
               />
             </div>
           </div>

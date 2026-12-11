@@ -5,6 +5,7 @@ import {
   fileDownloadPath,
   imagePreviewPath,
   listFiles,
+  mediaPreviewPath,
   moveFiles,
   readFile,
   readFileRange,
@@ -82,6 +83,13 @@ describe('file api', () => {
       .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/preview?path=assets%2Flogo.png&v=sha256%3Aabc')
     expect(imagePreviewPath('hst/one', 'wt two', 'a b.png'))
       .toBe('/v1/hosts/hst%2Fone/worktrees/wt%20two/file/preview?path=a+b.png')
+  })
+
+  it('builds an inline media preview URL with an optional version', () => {
+    expect(mediaPreviewPath('hst_1', 'wt_1', 'clips/demo.mp4', 'etag-1:2'))
+      .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/media?path=clips%2Fdemo.mp4&v=etag-1%3A2')
+    expect(mediaPreviewPath('hst/one', 'wt two', 'a b.mp3'))
+      .toBe('/v1/hosts/hst%2Fone/worktrees/wt%20two/file/media?path=a+b.mp3')
   })
 
   it('reads a bounded PDF range with offset and length', async () => {

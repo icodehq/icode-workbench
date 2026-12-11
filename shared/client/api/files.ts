@@ -44,6 +44,20 @@ export function imagePreviewPath(
   )
 }
 
+/** URL for an inline audio/video preview. It is consumed by <audio>/<video>. */
+export function mediaPreviewPath(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/media?${query.toString()}`,
+  )
+}
+
 export function listFiles(
   hostId: string,
   worktreeId: string,

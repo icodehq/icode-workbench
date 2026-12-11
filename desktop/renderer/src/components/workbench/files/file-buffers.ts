@@ -8,6 +8,7 @@ import {
 } from '@shared/client/image-kinds'
 import { isPdfPath } from '@shared/client/pdf-kinds'
 import { OFFICE_PREVIEW_MAX_BYTES, officeKindForPath } from '@shared/client/office-kinds'
+import { isMediaPath } from '@shared/client/media-kinds'
 import { translate as tr } from '../../../i18n'
 
 export type FileDiskState = 'current' | 'changed' | 'deleted'
@@ -65,18 +66,19 @@ function conflictFrom(cause: unknown): { currentEtag?: string; missing: boolean 
   }
 }
 
-/** Raster, PDF, and Office previews keep metadata only in the buffer. */
+/** Raster, PDF, Office, and media previews keep metadata only in the buffer. */
 function isStatOnlyPreview(path: string): boolean {
   return (
     isPdfPath(path) ||
     officeKindForPath(path) !== null ||
+    isMediaPath(path) ||
     isRasterImageKind(imageKindForPath(path))
   )
 }
 
 function previewTooLarge(path: string, size: number): boolean {
   if (officeKindForPath(path) !== null) return size > OFFICE_PREVIEW_MAX_BYTES
-  if (isPdfPath(path)) return false
+  if (isPdfPath(path) || isMediaPath(path)) return false
   return size > MAX_IMAGE_PREVIEW_BYTES
 }
 

@@ -206,4 +206,37 @@ describe('file buffers', () => {
     expect(fetchMock.mock.calls.some(([input]) =>
       new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
   })
+
+  it('loads media as metadata only with no preview size cap', async () => {
+    statSize = 2 * 1024 * 1024 * 1024
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'clips/demo.mp4')
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'clips/demo.mp4')
+
+    expect(buffer.load).toBe('ready')
+    expect(buffer.text).toBe('')
+    expect(buffer.binary).toBe(true)
+    expect(buffer.tooLarge).toBe(false)
+    expect(buffer.etag).toBe('etag-1')
+    expect(buffer.size).toBe(statSize)
+    expect(fileBuffers.get(key)?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
+
+  it('refreshes media metadata on watch reconciliation without reading bytes', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'audio/take.flac')
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'audio/take.flac')
+    statEtag = 'etag-media'
+    statSize = 4096
+    await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+
+    const buffer = fileBuffers.get(key)
+    expect(buffer?.etag).toBe('etag-media')
+    expect(buffer?.size).toBe(4096)
+    expect(buffer?.disk).toBe('current')
+    expect(buffer?.tooLarge).toBe(false)
+    expect(buffer?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
 })

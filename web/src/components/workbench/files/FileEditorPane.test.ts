@@ -317,6 +317,94 @@ describe('FileEditorPane', () => {
     expect(paths.some((path) => path.endsWith('/file/range'))).toBe(false)
   })
 
+  it('renders video in a read-only native player without reading file bytes', async () => {
+    await render('clips/demo.mp4')
+    await waitFor(() => document.querySelector('video') !== null)
+
+    const video = document.querySelector('video') as HTMLVideoElement
+    expect(video.getAttribute('src')).toContain('/v1/hosts/hst_1/worktrees/wt_1/file/media?path=clips%2Fdemo.mp4')
+    expect(video.getAttribute('src')).toContain('v=image-etag-1%3A0')
+    expect(video.controls).toBe(true)
+    expect(video.preload).toBe('metadata')
+    expect(video.autoplay).toBe(false)
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'Blame')).toBe(false)
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'History')).toBe(false)
+    expect(document.body.textContent).not.toContain('Binary file')
+
+    const paths = fetchMock.mock.calls.map(([input]) =>
+      new URL(String(input), 'http://test.local').pathname)
+    expect(paths.some((path) => path.endsWith('/files/stat'))).toBe(true)
+    expect(paths.some((path) => path.endsWith('/file'))).toBe(false)
+  })
+
+  it('renders audio files as an audio player', async () => {
+    await render('audio/take.mp3')
+    await waitFor(() => document.querySelector('audio') !== null)
+    expect(document.querySelector('video')).toBeNull()
+    expect(document.querySelector('audio')?.getAttribute('src')).toContain('file/media?path=audio%2Ftake.mp3')
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+  })
+
+  it('does not cap media previews at the image size limit', async () => {
+    imageSize = 100 * 1024 * 1024
+    await render('clips/large.webm')
+    await waitFor(() => document.querySelector('video') !== null)
+    expect(document.body.textContent).not.toContain('File is too large to preview')
+  })
+
+  it('reloads media with a new URL version', async () => {
+    await render('clips/demo.mp4')
+    await waitFor(() => document.querySelector('video') !== null)
+    const before = document.querySelector('video')?.getAttribute('src') ?? ''
+    const statCalls = (): number => fetchMock.mock.calls.filter(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/files/stat')).length
+    const beforeStats = statCalls()
+
+    const reload = document.body.querySelector('[aria-label="Reload file"]')
+    await act(async () => {
+      reload?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+
+    await waitFor(() => document.querySelector('video')?.getAttribute('src') !== before)
+    expect(document.querySelector('video')?.getAttribute('src')).toContain('v=image-etag-1%3A1')
+    expect(statCalls()).toBeGreaterThan(beforeStats)
+  })
+
+  it('keeps Close and hides Recreate when a media file is deleted', async () => {
+    await render('clips/demo.mp4', { onClose: () => {} })
+    await waitFor(() => document.querySelector('video') !== null)
+
+    deleted = true
+    await act(async () => {
+      await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    })
+    await waitFor(() => document.body.textContent?.includes('This file was deleted on disk.') === true)
+
+    const buttonText = (): string[] =>
+      Array.from(document.querySelectorAll('button')).map((button) => button.textContent ?? '')
+    expect(buttonText()).toContain('Close')
+    expect(buttonText()).not.toContain('Recreate')
+    expect(document.querySelector('video')).toBeNull()
+  })
+
+  it('offers binary actions when the media codec is unsupported', async () => {
+    await render('clips/demo.mp4')
+    await waitFor(() => document.querySelector('video') !== null)
+    const video = document.querySelector('video') as HTMLVideoElement
+    Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true })
+    await act(async () => {
+      video.dispatchEvent(new Event('error'))
+    })
+
+    expect(document.body.textContent).toContain('This media format is not supported in the preview.')
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'Download')).toBe(true)
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'Retry')).toBe(true)
+  })
+
   it('shows a download fallback for Office documents above the preview cap', async () => {
     imageSize = OFFICE_PREVIEW_MAX_BYTES + 1
     await render('books/report.xlsx')
