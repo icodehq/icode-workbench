@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.2] - 2026-12-11
+
+### Fixed
+
+- Image paste no longer reports “no image in clipboard” after Ctrl+V. The
+  browser holds the OS clipboard while dispatching the paste event, so the
+  terminal now waits briefly before forwarding `^V`; the harness's clipboard
+  read otherwise fails with an open-clipboard error.
+
 ## [0.56.1] - 2026-12-11
 
 ### Fixed
