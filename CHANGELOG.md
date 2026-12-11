@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-11
+
+### Added
+
+- Word, Excel, and PowerPoint files open in read-only previews shared by the
+  desktop and web workbenches. DOCX renders page layout with zoom, fit-width,
+  and find; XLSX/XLSM/XLSB/XLS/ODS render sheet tabs with a virtualized grid;
+  PPTX/PPTM/PPSX/PPSM/POTX/POTM render slides with navigation, zoom, and find.
+- Office tabs are stat-only, capped at 64 MiB, refresh when the watcher sees a
+  change, and show deleted and too-large states instead of reading bytes.
+- Binary files — legacy Office formats, archives, fonts, and media — now offer
+  Open externally or Save a copy on desktop and Download in the browser. Macro
+  formats ask for confirmation before opening or saving.
+- A streaming `file.download` endpoint serves whole files in bounded 4 MiB host
+  ranges for the desktop temp-file and browser download paths.
+
+### Changed
+
+- The host range primitive and the `file.range` allowlist now serve Office
+  formats as well as PDF, with the same bounded reads.
+
+### Security
+
+- Office renderers run behind container sniffing, ZIP entry/size budgets with
+  fflate-verified inflation, targeted removal of active DOM elements and unsafe
+  URLs/CSS, blocked external media, and a read-only document model.
+- Content security policies add `media-src`/`font-src` blob support and lock
+  down `object-src`, `base-uri`, `form-action`, and `frame-src`.
+- Downloads are streamed as same-origin attachments; the desktop writes them to
+  a private temp directory and applies the Windows Internet-zone mark before
+  handing the file to the OS.
+
 ## [0.53.0] - 2026-12-11
 
 ### Added
