@@ -8,6 +8,7 @@ import type {
   FileEntryKind,
   FileListing,
   FilePair,
+  FileRangeResult,
   FileRenameResult,
   FileReplaceResult,
   FileSearchResult,
@@ -58,6 +59,26 @@ export function readFile(
   signal?: AbortSignal,
 ): Promise<FileContent> {
   return request<FileContent>(filesPath(hostId, worktreeId, 'file', path), { signal })
+}
+
+/** Read one bounded PDF byte window. The server gates this to `.pdf` paths. */
+export function readFileRange(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  offset: number,
+  length: number,
+  signal?: AbortSignal,
+): Promise<FileRangeResult> {
+  const query = new URLSearchParams({
+    path,
+    offset: String(offset),
+    length: String(length),
+  })
+  return request<FileRangeResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/range?${query.toString()}`,
+    { signal },
+  )
 }
 
 export interface WriteFileInput {

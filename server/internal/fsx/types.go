@@ -49,6 +49,17 @@ type Content struct {
 	MissingTrailingNewline bool
 }
 
+// FileRange is one bounded byte window of a regular file. Size is the total
+// file size after the read; EOF means the window reached the end.
+type FileRange struct {
+	Path   string
+	Offset int64
+	Data   []byte
+	Size   int64
+	EOF    bool
+	ETag   string
+}
+
 // Stat is metadata for one path. ETag is opaque and safe to pass back to Write.
 type Stat struct {
 	Path             string

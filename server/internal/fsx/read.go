@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 )
 
 // Read reads one regular file. Files above MaxReadBytes return TooLarge with no
@@ -209,5 +210,73 @@ func (w *Workspace) ReadLimited(ctx context.Context, path string, max int64) (Co
 		Data: data,
 		Size: info.Size(),
 		ETag: etag,
+	}, nil
+}
+
+// ReadRange reads at most length bytes starting at offset from one regular
+// file. It is the raw byte window behind PDF page streaming; callers bound
+// length before calling. An offset at or beyond EOF returns empty data with
+// EOF set, not an error.
+func (w *Workspace) ReadRange(
+	ctx context.Context,
+	path string,
+	offset, length int64,
+) (FileRange, error) {
+	if offset < 0 || length <= 0 || length > math.MaxInt64-offset {
+		return FileRange{}, fmt.Errorf("%w: invalid range", ErrInvalidArgument)
+	}
+	if err := w.check(); err != nil {
+		return FileRange{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return FileRange{}, err
+	}
+	rel, err := validatePath(path, false, w.opts().Platform, w.opts().MaxPathBytes)
+	if err != nil {
+		return FileRange{}, err
+	}
+
+	file, err := w.root().Open(rootName(rel))
+	if err != nil {
+		return FileRange{}, pathErr("read", rel, err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return FileRange{}, pathErr("read", rel, err)
+	}
+	if info.IsDir() || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return FileRange{}, &PathError{Op: "read", Path: rel, Err: ErrNotFile}
+	}
+
+	if offset >= info.Size() {
+		_ = file.Close()
+		return FileRange{
+			Path:   rel,
+			Offset: offset,
+			Size:   info.Size(),
+			EOF:    true,
+			ETag:   etagForInfo(w.root(), rel, info, w.opts().MaxReadBytes, w.etags()),
+		}, nil
+	}
+
+	data, readErr := io.ReadAll(io.NewSectionReader(file, offset, length))
+	after, statErr := file.Stat()
+	_ = file.Close()
+	if readErr != nil {
+		return FileRange{}, pathErr("read", rel, readErr)
+	}
+	if statErr == nil {
+		info = after
+	}
+	size := info.Size()
+	return FileRange{
+		Path:   rel,
+		Offset: offset,
+		Data:   data,
+		Size:   size,
+		EOF:    offset+int64(len(data)) >= size,
+		ETag:   etagForInfo(w.root(), rel, info, w.opts().MaxReadBytes, w.etags()),
 	}, nil
 }

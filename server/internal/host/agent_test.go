@@ -105,6 +105,8 @@ type fakeBackend struct {
 	created    session.CreateRequest
 	preview    workspace.ImagePreview
 	previewErr error
+	fileRange  fsx.FileRange
+	rangeErr   error
 }
 
 func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, error) {
@@ -172,6 +174,9 @@ func (b *fakeBackend) ReadFile(context.Context, string, string) (fsx.Content, er
 }
 func (b *fakeBackend) ReadFilePreview(context.Context, string, string) (workspace.ImagePreview, error) {
 	return b.preview, b.previewErr
+}
+func (b *fakeBackend) ReadFileRange(context.Context, string, string, int64, int64) (fsx.FileRange, error) {
+	return b.fileRange, b.rangeErr
 }
 func (b *fakeBackend) WriteFile(context.Context, string, string, []byte, fsx.WriteOptions) (fsx.WriteResult, error) {
 	return fsx.WriteResult{}, fsx.ErrNotFound
@@ -458,6 +463,66 @@ func TestFilePreviewHandler(t *testing.T) {
 	_, err = agent.handleRequest(context.Background(), protocol.MethodFilePreview, params)
 	if !errors.As(err, &rpc) || rpc.Data.Code != protocol.ErrFileTooLarge {
 		t.Fatalf("oversized error = %v", err)
+	}
+}
+
+func TestFileRangeHandler(t *testing.T) {
+	data := []byte("%PDF-1.7")
+	agent := &Agent{backend: &fakeBackend{fileRange: fsx.FileRange{
+		Path: "doc.pdf", Offset: 1024, Data: data, Size: 4096, ETag: "sha256:test",
+	}}}
+	params, err := json.Marshal(protocol.FileRangeParams{
+		WorktreeID: "wt_1", Path: "doc.pdf", Offset: 1024, Length: 64,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := agent.handleRequest(context.Background(), protocol.MethodFileRange, params)
+	if err != nil {
+		t.Fatalf("handleRequest: %v", err)
+	}
+	fileRange, ok := result.(protocol.FileRangeResult)
+	if !ok {
+		t.Fatalf("result type = %T", result)
+	}
+	decoded, err := protocol.DecodeBase64(fileRange.DataB64, int(protocol.MaxFileRangeBytes))
+	if err != nil || string(decoded) != string(data) || fileRange.Offset != 1024 ||
+		fileRange.Length != int64(len(data)) || fileRange.Size != 4096 ||
+		fileRange.ETag != "sha256:test" || fileRange.EOF {
+		t.Fatalf("fileRange = %+v, decoded = %d bytes, err = %v", fileRange, len(decoded), err)
+	}
+
+	invalid := []protocol.FileRangeParams{
+		{WorktreeID: "wt_1", Path: "doc.pdf", Offset: -1, Length: 10},
+		{WorktreeID: "wt_1", Path: "doc.pdf", Offset: 0, Length: 0},
+		{WorktreeID: "wt_1", Path: "doc.pdf", Offset: 0, Length: protocol.MaxFileRangeBytes + 1},
+		{Path: "doc.pdf", Offset: 0, Length: 10},
+	}
+	for _, request := range invalid {
+		raw, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = agent.handleRequest(context.Background(), protocol.MethodFileRange, raw)
+		var rpc *protocol.RPCError
+		if !errors.As(err, &rpc) || rpc.Code != protocol.CodeInvalidParams {
+			t.Fatalf("request %+v error = %v", request, err)
+		}
+	}
+
+	agent = &Agent{backend: &fakeBackend{fileRange: fsx.FileRange{
+		Path: "large.pdf", Data: make([]byte, protocol.MaxFileRangeBytes+1),
+	}}}
+	_, err = agent.handleRequest(context.Background(), protocol.MethodFileRange, params)
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) || rpc.Data == nil || rpc.Data.Code != protocol.ErrFileTooLarge {
+		t.Fatalf("oversized error = %v", err)
+	}
+
+	agent = &Agent{backend: &fakeBackend{rangeErr: fsx.ErrInvalidArgument}}
+	_, err = agent.handleRequest(context.Background(), protocol.MethodFileRange, params)
+	if !errors.As(err, &rpc) || rpc.Data == nil || rpc.Data.Code != protocol.ErrInvalidRequest {
+		t.Fatalf("backend error = %v", err)
 	}
 }
 

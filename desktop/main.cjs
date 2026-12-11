@@ -452,12 +452,18 @@ function stopEmbeddedRuntime() {
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+  '.bcmap': 'application/octet-stream',
+  '.pfb': 'application/octet-stream',
+  '.icc': 'application/vnd.iccprofile',
   '.map': 'application/json; charset=utf-8',
 };
 
@@ -479,8 +485,8 @@ async function serveRenderer(url) {
     if (path.extname(file).toLowerCase() === '.html') {
       const socketSource = embeddedRuntime.port > 0 ? ` wss://127.0.0.1:${embeddedRuntime.port}` : '';
       headers['content-security-policy'] =
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: https:; font-src 'self' data:; " +
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; " +
         `connect-src 'self'${socketSource}; ` +
         "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
     }

@@ -15,7 +15,10 @@ Libraries
 ---------
 Electron (MIT), electron-vite (MIT), Vite (MIT), React (MIT), TypeScript
 (Apache-2.0), xterm.js (MIT), node-pty (MIT), zod (MIT),
-Tailwind CSS (MIT), lucide-react (ISC), electron-builder (MIT).
+Tailwind CSS (MIT), lucide-react (ISC), electron-builder (MIT),
+PDF.js (Apache-2.0). The bundled PDF.js viewer carries a local patch
+(shared/build/patches/pdfjs-dist@6.3.289.patch) for sub-pixel page tiling;
+the unmodified library license is included in the build output.
 
 Adapted code
 ------------
@@ -23,8 +26,9 @@ Terminal link detection, wrapped-line reconstruction, URL boundary handling,
 link gesture policy, bot-group mention addressing, keyed per-group turn
 serialization, the per-thread room turn model, the bot home layout, the
 MEMORY.md line format with its change history and tidy-up, the chat composer
-shell and its draft/keyboard behaviour, and local mail between bots are
-adapted from an MIT-licensed reference implementation,
+shell and its draft/keyboard behaviour, local mail between bots, and the PDF
+viewer session, scale preference, scroll restoration, and find-bar patterns
+are adapted from an MIT-licensed reference implementation,
 Copyright (c) 2026 Lovecast Inc.
 
 MIT License

@@ -27,3 +27,32 @@ func TestFilePreviewFitsControlBudget(t *testing.T) {
 		t.Fatal("DecodeBase64 accepted more than max bytes")
 	}
 }
+
+func TestFileRangeFitsControlBudget(t *testing.T) {
+	data := make([]byte, MaxFileRangeBytes)
+	copy(data, []byte("%PDF-"))
+	result := FileRangeResult{
+		Path:    "docs/report.pdf",
+		Offset:  0,
+		Length:  int64(len(data)),
+		Size:    50 << 20,
+		EOF:     false,
+		DataB64: EncodeBase64(data),
+		ETag:    "stat:12345",
+	}
+	encoded, err := Encode(result)
+	if err != nil {
+		t.Fatalf("Encode max range: %v", err)
+	}
+	if len(encoded) > MaxControlBytes {
+		t.Fatalf("encoded range = %d bytes, max control = %d", len(encoded), MaxControlBytes)
+	}
+	decoded, err := DecodeBase64(result.DataB64, MaxFileRangeBytes)
+	if err != nil || len(decoded) != MaxFileRangeBytes {
+		t.Fatalf("DecodeBase64 = %d bytes, %v", len(decoded), err)
+	}
+	tooLarge := EncodeBase64(make([]byte, MaxFileRangeBytes+1))
+	if _, err := DecodeBase64(tooLarge, MaxFileRangeBytes); err == nil {
+		t.Fatal("DecodeBase64 accepted more than MaxFileRangeBytes")
+	}
+}

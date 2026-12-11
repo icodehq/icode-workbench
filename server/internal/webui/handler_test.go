@@ -25,8 +25,11 @@ func TestPlaceholderHandler(t *testing.T) {
 		t.Fatalf("security headers = %v", resp.Header)
 	}
 	csp := resp.Header.Get("Content-Security-Policy")
-	if !strings.Contains(csp, "img-src 'self' data: https:") || strings.Contains(csp, "http:") {
-		t.Fatalf("image CSP = %q", csp)
+	if !strings.Contains(csp, "img-src 'self' data: blob: https:") ||
+		!strings.Contains(csp, "worker-src 'self' blob:") ||
+		!strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval'") ||
+		strings.Contains(csp, "http:") {
+		t.Fatalf("CSP = %q", csp)
 	}
 	resp, err = http.Get(server.URL + "/login")
 	if err != nil {
@@ -53,10 +56,13 @@ func TestPlaceholderHandler(t *testing.T) {
 
 func TestBundleHandler(t *testing.T) {
 	assets := fstest.MapFS{
-		"index.html":           {Data: []byte("<html>app</html>")},
-		"assets/app.js":        {Data: []byte("console.log('app')")},
-		"manifest.webmanifest": {Data: []byte(`{"name":"iCode"}`)},
-		"icons/icon-192.png":   {Data: []byte("png")},
+		"index.html":                      {Data: []byte("<html>app</html>")},
+		"assets/app.js":                   {Data: []byte("console.log('app')")},
+		"manifest.webmanifest":            {Data: []byte(`{"name":"iCode"}`)},
+		"icons/icon-192.png":              {Data: []byte("png")},
+		"worker.mjs":                      {Data: []byte("export {}")},
+		"vendor/pdfjs/wasm/openjpeg.wasm": {Data: []byte("wasm")},
+		"vendor/pdfjs/cmaps/78-H.bcmap":   {Data: []byte("cmap")},
 	}
 	handler := NewHandler(assets, true, nil)
 	server := httptest.NewServer(handler)
@@ -113,6 +119,25 @@ func TestBundleHandler(t *testing.T) {
 	_ = readBody(t, resp)
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" {
 		t.Fatalf("icon = %d %v", resp.StatusCode, resp.Header)
+	}
+
+	contentTypes := []struct {
+		path string
+		want string
+	}{
+		{"/worker.mjs", "text/javascript; charset=utf-8"},
+		{"/vendor/pdfjs/wasm/openjpeg.wasm", "application/wasm"},
+		{"/vendor/pdfjs/cmaps/78-H.bcmap", "application/octet-stream"},
+	}
+	for _, tc := range contentTypes {
+		resp, err = http.Get(server.URL + tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = readBody(t, resp)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != tc.want {
+			t.Fatalf("%s = %d %q, want %q", tc.path, resp.StatusCode, resp.Header.Get("Content-Type"), tc.want)
+		}
 	}
 }
 

@@ -5,6 +5,14 @@ import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import { FileEditorPane } from './FileEditorPane'
 import { fileBuffers } from './file-buffers'
 
+// Keep pdf.js out of happy-dom; the pane only needs a presentational viewer.
+vi.mock('@shared/pdf/lazy', () => ({
+  loadPdfPreview: async () => ({
+    PdfPreview: (props: { fileName: string }) =>
+      createElement('div', { 'data-testid': 'pdf-preview' }, `PDF:${props.fileName}`),
+  }),
+}))
+
 function jsonResponse(status: number, value: unknown): Response {
   return new Response(JSON.stringify(value), {
     status,
@@ -19,6 +27,7 @@ describe('FileEditorPane', () => {
   let conflict: boolean
   let writes: Array<Record<string, unknown>>
   let imageSize: number
+  let deleted: boolean
 
   // The pane lazy-loads the Markdown renderer; transform it once before the
   // tests so act() does not wait on Vite's module graph.
@@ -32,9 +41,13 @@ describe('FileEditorPane', () => {
     conflict = false
     writes = []
     imageSize = 123
+    deleted = false
     fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test.local')
       if (url.pathname.endsWith('/files/stat')) {
+        if (deleted) {
+          return jsonResponse(404, { error: { code: 'path_not_found', message: 'not found' } })
+        }
         const body = JSON.parse(String(init?.body)) as { path: string }
         return jsonResponse(200, {
           path: body.path,
@@ -217,6 +230,57 @@ describe('FileEditorPane', () => {
     await render('assets/logo.png')
     expect(document.body.textContent).toContain('Image is too large to preview')
     expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('opens PDFs in a read-only viewer without reading file bytes', async () => {
+    await render('docs/spec.pdf')
+    await waitFor(() => document.querySelector('[data-testid="pdf-preview"]') !== null)
+
+    expect(document.body.textContent).toContain('PDF:docs/spec.pdf')
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'Blame')).toBe(false)
+    expect(Array.from(document.querySelectorAll('button')).some((button) => button.textContent === 'History')).toBe(false)
+
+    const paths = fetchMock.mock.calls.map(([input]) =>
+      new URL(String(input), 'http://test.local').pathname)
+    expect(paths.some((path) => path.endsWith('/files/stat'))).toBe(true)
+    expect(paths.some((path) => path.endsWith('/file'))).toBe(false)
+    expect(paths.some((path) => path.endsWith('/file/range'))).toBe(false)
+  })
+
+  it('reloads a PDF from stat metadata', async () => {
+    await render('docs/spec.pdf')
+    await waitFor(() => document.querySelector('[data-testid="pdf-preview"]') !== null)
+    const statCalls = (): number => fetchMock.mock.calls.filter(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/files/stat')).length
+    const before = statCalls()
+
+    const reload = document.body.querySelector('[aria-label="Reload file"]')
+    await act(async () => {
+      reload?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+
+    expect(statCalls()).toBeGreaterThan(before)
+    expect(document.body.querySelector('[aria-label="Save file"]')).toBeNull()
+  })
+
+  it('keeps Close and hides Recreate when a PDF is deleted', async () => {
+    await render('docs/spec.pdf', { onClose: () => {} })
+    await waitFor(() => document.querySelector('[data-testid="pdf-preview"]') !== null)
+
+    deleted = true
+    await act(async () => {
+      await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    })
+    await waitFor(() => document.body.textContent?.includes('This file was deleted on disk.') === true)
+
+    const buttonText = (): string[] =>
+      Array.from(document.querySelectorAll('button')).map((button) => button.textContent ?? '')
+    expect(buttonText()).toContain('Close')
+    expect(buttonText()).not.toContain('Recreate')
+    expect(document.querySelector('[data-testid="pdf-preview"]')).toBeNull()
   })
 
   it('defaults Markdown to preview and exposes an editable source view', async () => {

@@ -16,6 +16,8 @@
       "rehype-katex": ["node_modules/rehype-katex"],
       "mermaid": ["node_modules/mermaid"],
       "dompurify": ["node_modules/dompurify"],
+      "pdfjs-dist": ["node_modules/pdfjs-dist"],
+      "pdfjs-dist/*": ["node_modules/pdfjs-dist/*"],
       "hast": ["node_modules/@types/hast"],
       "mdast": ["node_modules/@types/mdast"],
       "react": ["node_modules/@types/react"],

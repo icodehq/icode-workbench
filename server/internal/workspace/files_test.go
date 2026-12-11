@@ -175,6 +175,34 @@ func TestReadFilePreview(t *testing.T) {
 	}
 }
 
+func TestReadFileRange(t *testing.T) {
+	service, worktreeID := fileTestWorktree(t)
+	ctx := context.Background()
+
+	rangeRead, err := service.ReadFileRange(ctx, worktreeID, "README.md", 0, 5)
+	if err != nil {
+		t.Fatalf("ReadFileRange: %v", err)
+	}
+	if string(rangeRead.Data) != "hello" || rangeRead.Size != 6 || rangeRead.EOF || rangeRead.ETag == "" {
+		t.Fatalf("range = %+v", rangeRead)
+	}
+
+	tail, err := service.ReadFileRange(ctx, worktreeID, "README.md", 3, 100)
+	if err != nil || string(tail.Data) != "lo\n" || !tail.EOF {
+		t.Fatalf("tail = %+v, %v", tail, err)
+	}
+
+	if _, err := service.ReadFileRange(ctx, worktreeID, "README.md", 0, maxFileRangeBytes+1); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("over cap = %v, want ErrFileTooLarge", err)
+	}
+	if _, err := service.ReadFileRange(ctx, "wt_missing", "README.md", 0, 5); !errors.Is(err, ErrWorktreeNotFound) {
+		t.Fatalf("unknown worktree = %v, want ErrWorktreeNotFound", err)
+	}
+	if _, err := service.ReadFileRange(ctx, worktreeID, "README.md", -1, 5); !errors.Is(err, fsx.ErrInvalidArgument) {
+		t.Fatalf("negative offset = %v, want ErrInvalidArgument", err)
+	}
+}
+
 func TestWriteFilePreconditions(t *testing.T) {
 	service, worktreeID := fileTestWorktree(t)
 	ctx := context.Background()

@@ -27,6 +27,7 @@ const (
 	MethodFileList           = "file.list"
 	MethodFileRead           = "file.read"
 	MethodFilePreview        = "file.preview"
+	MethodFileRange          = "file.range"
 	MethodFileWrite          = "file.write"
 	MethodFileStat           = "file.stat"
 	MethodFileCreate         = "file.create"

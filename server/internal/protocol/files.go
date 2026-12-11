@@ -60,6 +60,30 @@ type FilePreviewResult struct {
 	ETag    string `json:"etag,omitempty"`
 }
 
+// MaxFileRangeBytes bounds one decoded file range. 4 MiB becomes ~5.33 MiB
+// as base64 and fits MaxControlBytes.
+const MaxFileRangeBytes = 4 << 20
+
+// FileRangeParams reads one bounded byte window for a paged preview.
+type FileRangeParams struct {
+	WorktreeID string `json:"worktreeId"`
+	Path       string `json:"path"`
+	Offset     int64  `json:"offset"`
+	Length     int64  `json:"length"`
+}
+
+// FileRangeResult carries a byte window as base64. Length is the actual bytes
+// read; EOF means the window reached the end of the file.
+type FileRangeResult struct {
+	Path    string `json:"path"`
+	Offset  int64  `json:"offset"`
+	Length  int64  `json:"length"`
+	Size    int64  `json:"size"`
+	EOF     bool   `json:"eof"`
+	DataB64 string `json:"dataB64,omitempty"`
+	ETag    string `json:"etag,omitempty"`
+}
+
 // File write preconditions mirror the editor's optimistic-concurrency modes.
 const (
 	// FileWriteOverwrite replaces whatever is at the path.

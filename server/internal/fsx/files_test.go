@@ -3,6 +3,7 @@ package fsx
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -437,6 +438,72 @@ func TestReadLimited(t *testing.T) {
 	}
 	if _, err := workspace.ReadLimited(context.Background(), "dir", 8); !errors.Is(err, ErrNotFile) {
 		t.Fatalf("directory = %v, want ErrNotFile", err)
+	}
+}
+
+func TestReadRange(t *testing.T) {
+	workspace, root := newTestWorkspace(t, Options{})
+	payload := []byte("0123456789")
+	if err := os.WriteFile(filepath.Join(root, "range.bin"), payload, 0o644); err != nil {
+		t.Fatalf("write range: %v", err)
+	}
+	ctx := context.Background()
+
+	exact, err := workspace.ReadRange(ctx, "range.bin", 2, 4)
+	if err != nil {
+		t.Fatalf("ReadRange: %v", err)
+	}
+	if string(exact.Data) != "2345" || exact.Offset != 2 || exact.Size != 10 || exact.EOF {
+		t.Fatalf("exact = %+v", exact)
+	}
+	if !strings.HasPrefix(exact.ETag, "sha256:") {
+		t.Fatalf("exact ETag = %q", exact.ETag)
+	}
+
+	tail, err := workspace.ReadRange(ctx, "range.bin", 8, 5)
+	if err != nil || string(tail.Data) != "89" || !tail.EOF {
+		t.Fatalf("tail = %+v, %v", tail, err)
+	}
+
+	whole, err := workspace.ReadRange(ctx, "range.bin", 0, 20)
+	if err != nil || string(whole.Data) != string(payload) || !whole.EOF {
+		t.Fatalf("whole = %+v, %v", whole, err)
+	}
+
+	for _, offset := range []int64{10, 20} {
+		past, err := workspace.ReadRange(ctx, "range.bin", offset, 4)
+		if err != nil || len(past.Data) != 0 || !past.EOF || past.Size != 10 {
+			t.Fatalf("offset %d = %+v, %v", offset, past, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		offset int64
+		length int64
+	}{
+		{-1, 4},
+		{0, 0},
+		{0, -1},
+		{math.MaxInt64, 2},
+	} {
+		if _, err := workspace.ReadRange(ctx, "range.bin", tc.offset, tc.length); !errors.Is(err, ErrInvalidArgument) {
+			t.Fatalf("range (%d,%d) = %v, want ErrInvalidArgument", tc.offset, tc.length, err)
+		}
+	}
+
+	if _, err := workspace.ReadRange(ctx, "missing.bin", 0, 3); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing = %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if _, err := workspace.ReadRange(ctx, "dir", 0, 3); !errors.Is(err, ErrNotFile) {
+		t.Fatalf("directory = %v, want ErrNotFile", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := workspace.ReadRange(cancelled, "range.bin", 0, 3); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled = %v", err)
 	}
 }
 

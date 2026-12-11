@@ -14,6 +14,10 @@ import (
 
 const maxFileTextBytes = 2 << 20
 
+// maxFileRangeBytes bounds one range read; it stays under the host control
+// frame budget after base64 encoding.
+const maxFileRangeBytes = 4 << 20
+
 // maxFileMutations bounds one move/copy/remove request.
 const maxFileMutations = 2000
 
@@ -67,6 +71,35 @@ func (s *Service) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Co
 	}
 	defer handle.Close()
 	return handle.Read(ctx, path)
+}
+
+// ReadFileRange reads one bounded byte window for a read-only preview. The
+// range API is currently gated to PDFs at the HTTP layer; this service stays
+// generic so other paged formats can reuse it.
+func (s *Service) ReadFileRange(
+	ctx context.Context,
+	worktreeID, path string,
+	offset, length int64,
+) (fsx.FileRange, error) {
+	if ctx == nil {
+		return fsx.FileRange{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	if s.files == nil {
+		return fsx.FileRange{}, fmt.Errorf("%w: file service is unavailable", ErrInvalidRequest)
+	}
+	if length > maxFileRangeBytes {
+		return fsx.FileRange{}, ErrFileTooLarge
+	}
+	worktree, err := s.GetWorktree(ctx, worktreeID)
+	if err != nil {
+		return fsx.FileRange{}, err
+	}
+	handle, err := s.files.Open(worktree.Path)
+	if err != nil {
+		return fsx.FileRange{}, err
+	}
+	defer handle.Close()
+	return handle.ReadRange(ctx, path, offset, length)
 }
 
 // ImagePreview is one bounded raster image read. SVG is classified by the

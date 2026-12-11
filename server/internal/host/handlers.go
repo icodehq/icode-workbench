@@ -377,6 +377,30 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			Size:    preview.Size,
 			ETag:    preview.ETag,
 		}, nil
+	case protocol.MethodFileRange:
+		var request protocol.FileRangeParams
+		if err := protocol.Decode(params, &request); err != nil ||
+			request.WorktreeID == "" || request.Path == "" ||
+			request.Offset < 0 || request.Length <= 0 ||
+			request.Length > protocol.MaxFileRangeBytes {
+			return nil, protocol.InvalidParamsError("invalid file range request")
+		}
+		fileRange, err := a.backend.ReadFileRange(ctx, request.WorktreeID, request.Path, request.Offset, request.Length)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		if int64(len(fileRange.Data)) > protocol.MaxFileRangeBytes {
+			return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file range is too large")
+		}
+		return protocol.FileRangeResult{
+			Path:    fileRange.Path,
+			Offset:  fileRange.Offset,
+			Length:  int64(len(fileRange.Data)),
+			Size:    fileRange.Size,
+			ETag:    fileRange.ETag,
+			EOF:     fileRange.EOF,
+			DataB64: protocol.EncodeBase64(fileRange.Data),
+		}, nil
 	case protocol.MethodFileWrite:
 		var request protocol.FileWriteParams
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {

@@ -17,6 +17,9 @@ Code shared by the two product compositions:
 - `markdown/` — the GitHub-style Markdown renderer (react-markdown pipeline,
   sanitize schema, link/image resolution, Mermaid). It takes content, labels and
   callbacks; it never fetches or opens files on its own.
+- `pdf/` — the read-only PDF viewer (pdf.js full viewer + a custom range
+  transport). It takes size, ETag, a `readRange` callback and labels; it never
+  fetches on its own and is lazy-loaded by both apps.
 - Nothing here may import `electron`, `web/src` or `desktop/renderer`.
 - No auth, host-pairing, team or tenancy logic. Those belong to `web`.
 - No desktop-only native calls. Those go through the preload bridge.
@@ -41,6 +44,9 @@ Code shared by the two product compositions:
 - `markdown/` — extracted when `.md` files gained Preview/Source; both apps
   lazy-load the same renderer. Bare package imports are aliased per app because
   `shared/` has no `node_modules` (see each app's Vite/tsconfig).
+- `pdf/` — extracted with the read-only PDF viewer. The Vite plugin in
+  `build/` serves and copies pdf.js CMaps, standard fonts, WASM and the worker
+  under `/vendor/pdfjs/`; the viewer reads bytes through the host range API.
 - `desktop/renderer` consumes all three layers and is the local-first
   composition.
 

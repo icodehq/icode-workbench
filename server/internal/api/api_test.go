@@ -438,6 +438,137 @@ func TestWorkspaceRoutes(t *testing.T) {
 	}
 }
 
+func TestFileRangeRoute(t *testing.T) {
+	_, server, _ := newTestServer(t)
+	hostID, hostToken := enrollHost(t, server)
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
+	conn, err := protocol.Dial(context.Background(), wsURL,
+		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{
+			Handler: func(_ context.Context, method string, params json.RawMessage) (any, error) {
+				if method != protocol.MethodFileRange {
+					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+				}
+				var request protocol.FileRangeParams
+				if err := json.Unmarshal(params, &request); err != nil {
+					return nil, err
+				}
+				switch request.Path {
+				case "doc.pdf":
+					data := []byte("%PDF-1.7")
+					return protocol.FileRangeResult{
+						Path: request.Path, Offset: request.Offset, Size: 4096,
+						ETag: "sha256:doc", DataB64: protocol.EncodeBase64(data),
+					}, nil
+				case "tail.pdf":
+					return protocol.FileRangeResult{
+						Path: request.Path, Offset: request.Offset, Size: 100,
+						ETag: "sha256:tail", EOF: true,
+						DataB64: protocol.EncodeBase64([]byte("%PDF")),
+					}, nil
+				case "large.pdf":
+					return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
+				default:
+					return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+				}
+			},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := conn.Call(ctx, protocol.MethodHostHello, protocol.HostHello{
+		ProtocolVersion: protocol.Version, HostID: hostID,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status, body := adminDo(t, server, http.MethodGet, "/v1/hosts/"+hostID, nil)
+		if status == http.StatusOK && strings.Contains(string(body), `"online":true`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("host not online: %d %s", status, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	base := "/v1/hosts/" + hostID + "/worktrees/wt_1/file/range"
+	status, body := adminDo(t, server, http.MethodGet, base+"?path=doc.pdf&offset=100&length=32", nil)
+	if status != http.StatusOK {
+		t.Fatalf("range = %d %s", status, body)
+	}
+	var result protocol.FileRangeResult
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := protocol.DecodeBase64(result.DataB64, int(protocol.MaxFileRangeBytes))
+	if err != nil || string(decoded) != "%PDF-1.7" {
+		t.Fatalf("decoded = %q, err = %v", decoded, err)
+	}
+	if result.Offset != 100 || result.Size != 4096 || result.ETag != "sha256:doc" || result.EOF {
+		t.Fatalf("result = %+v", result)
+	}
+
+	status, body = adminDo(t, server, http.MethodGet, base+"?path=tail.pdf&offset=96&length=16", nil)
+	if status != http.StatusOK {
+		t.Fatalf("tail = %d %s", status, body)
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.EOF || result.Size != 100 {
+		t.Fatalf("tail result = %+v", result)
+	}
+
+	cases := []struct {
+		query string
+		code  int
+	}{
+		{"", http.StatusBadRequest},
+		{"?path=", http.StatusBadRequest},
+		{"?path=README.md&offset=0&length=10", http.StatusUnsupportedMediaType},
+		{"?path=doc.pdf&offset=-1&length=10", http.StatusBadRequest},
+		{"?path=doc.pdf&offset=bad&length=10", http.StatusBadRequest},
+		{"?path=doc.pdf&offset=0&length=0", http.StatusBadRequest},
+		{"?path=doc.pdf&offset=0&length=-5", http.StatusBadRequest},
+		{"?path=doc.pdf&offset=0&length=4194305", http.StatusBadRequest},
+		{"?path=missing.pdf&offset=0&length=10", http.StatusNotFound},
+		{"?path=large.pdf&offset=0&length=10", http.StatusRequestEntityTooLarge},
+	}
+	for _, tc := range cases {
+		status, body := adminDo(t, server, http.MethodGet, base+tc.query, nil)
+		if status != tc.code {
+			t.Errorf("GET %s = %d %s, want %d", tc.query, status, body, tc.code)
+		}
+	}
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+base+"?path=doc.pdf&offset=0&length=10", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Errorf("cache control = %q", got)
+	}
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("nosniff = %q", got)
+	}
+
+	_, offline, _ := newTestServer(t)
+	status, body = adminDo(t, offline, http.MethodGet, base+"?path=doc.pdf&offset=0&length=10", nil)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("offline range = %d %s", status, body)
+	}
+}
+
 func TestFilePreviewRoute(t *testing.T) {
 	_, server, _ := newTestServer(t)
 	hostID, hostToken := enrollHost(t, server)

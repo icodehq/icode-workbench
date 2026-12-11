@@ -70,9 +70,15 @@ func serveHTML(w http.ResponseWriter, r *http.Request, data []byte, cache bool) 
 }
 
 // Browsers reject a manifest served as application/octet-stream, and the OS
-// MIME tables do not consistently know .webmanifest.
+// MIME tables do not consistently know .webmanifest, .mjs, or PDF.js assets.
 var extraContentTypes = map[string]string{
 	".webmanifest": "application/manifest+json",
+	".mjs":         "text/javascript; charset=utf-8",
+	".wasm":        "application/wasm",
+	".bcmap":       "application/octet-stream",
+	".pfb":         "application/octet-stream",
+	".ttf":         "font/ttf",
+	".icc":         "application/vnd.iccprofile",
 }
 
 func serveAsset(w http.ResponseWriter, r *http.Request, name string, data []byte) {
@@ -99,6 +105,7 @@ func setSecurityHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data: https:; font-src 'self' data:; "+
-			"script-src 'self'; connect-src 'self' ws: wss:")
+			"img-src 'self' data: blob: https:; font-src 'self' data:; "+
+			"script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "+
+			"connect-src 'self' ws: wss:")
 }

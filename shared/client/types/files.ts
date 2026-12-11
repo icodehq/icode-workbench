@@ -29,6 +29,17 @@ export interface FileWriteResult {
   etag?: string
 }
 
+/** One bounded byte window of a PDF, carried as base64 JSON. */
+export interface FileRangeResult {
+  path: string
+  offset: number
+  length: number
+  size: number
+  eof: boolean
+  dataB64?: string
+  etag?: string
+}
+
 export interface FileStat {
   path: string
   kind: FileEntryKind

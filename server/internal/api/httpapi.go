@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/files", s.user(s.handleFileList))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file", s.user(s.handleFileRead))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/preview", s.user(s.handleFilePreview))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/range", s.user(s.handleFileRange))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/write", s.user(s.handleFileWrite))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/stat", s.user(s.handleFileStat))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/create", s.user(s.handleFileCreate))
@@ -674,6 +676,60 @@ func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", strconv.Quote(result.ETag))
 	}
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+// isPDFPath reports whether path has a .pdf extension (case-insensitive).
+// Range reads are restricted to PDFs for now; the host primitive stays generic.
+func isPDFPath(path string) bool {
+	if len(path) < 4 {
+		return false
+	}
+	return strings.EqualFold(path[len(path)-4:], ".pdf")
+}
+
+func (s *Server) handleFileRange(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "path is required")
+		return
+	}
+	if !isPDFPath(path) {
+		writeAPIError(w, r, http.StatusUnsupportedMediaType, protocol.ErrUnsupportedMedia, "unsupported PDF type")
+		return
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "offset must be a non-negative integer")
+		return
+	}
+	length, err := strconv.ParseInt(r.URL.Query().Get("length"), 10, 64)
+	if err != nil || length <= 0 || length > protocol.MaxFileRangeBytes {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid range length")
+		return
+	}
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileRangeParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		Path:       path,
+		Offset:     offset,
+		Length:     length,
+	}
+	var result protocol.FileRangeResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileRange, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if len(result.DataB64) > base64.StdEncoding.EncodedLen(int(protocol.MaxFileRangeBytes)) {
+		writeAPIError(w, r, http.StatusBadGateway, protocol.ErrInternal, "host returned an invalid file range")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) decodeFileRequest(w http.ResponseWriter, r *http.Request, value any) bool {

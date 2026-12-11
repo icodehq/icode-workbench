@@ -21,8 +21,8 @@ const (
 	// MaxFrameBytes is the largest WebSocket message accepted or sent.
 	MaxFrameBytes = 8 << 20
 	// MaxControlBytes bounds method params/results other than terminal data.
-	// File reads and writes carry up to 2 MiB of UTF-8 text, and a preview
-	// result carries up to 4 MiB of base64 image data; 6 MiB stays below
+	// File reads and writes carry up to 2 MiB of UTF-8 text, and preview/range
+	// results carry up to 4 MiB of raw binary as base64; 6 MiB stays below
 	// MaxFrameBytes.
 	MaxControlBytes = 6 << 20
 	// MaxTerminalInputBytes bounds decoded terminal input.

@@ -1,9 +1,9 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
-// shared/markdown imports these packages; mirror web/vite.config.ts so tests
-// resolve them from this package's node_modules.
-const markdownPackages = [
+// shared/markdown and shared/pdf import these packages; mirror
+// web/vite.config.ts so tests resolve them from this package's node_modules.
+const sharedPackages = [
   'react-markdown',
   'remark-gfm',
   'remark-frontmatter',
@@ -15,9 +15,10 @@ const markdownPackages = [
   'rehype-katex',
   'mermaid',
   'dompurify',
+  'pdfjs-dist',
 ]
-const markdownAliases = Object.fromEntries(
-  markdownPackages.map((name) => [
+const sharedAliases = Object.fromEntries(
+  sharedPackages.map((name) => [
     name,
     fileURLToPath(new URL(`node_modules/${name}`, import.meta.url)),
   ]),
@@ -28,7 +29,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@shared': fileURLToPath(new URL('../shared', import.meta.url)),
-      ...markdownAliases,
+      ...sharedAliases,
     },
   },
   // Shared tests live outside the web package root; the dev server and Vitest

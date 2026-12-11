@@ -6,6 +6,7 @@ import {
   imageKindForPath,
   isRasterImageKind,
 } from '@shared/client/image-kinds'
+import { isPdfPath } from '@shared/client/pdf-kinds'
 import { translate as tr } from '../../../i18n'
 
 export type FileDiskState = 'current' | 'changed' | 'deleted'
@@ -202,14 +203,36 @@ class FileBufferStore {
   ): Promise<FileBuffer> {
     const key = bufferKey(hostId, repoId, worktreeId, path)
     const existing = this.buffers.get(key)
+    const pdf = isPdfPath(path)
+    const statOnly = pdf || isRasterImageKind(imageKindForPath(path))
     if (existing !== undefined && !options.force &&
-      (existing.load === 'ready' || existing.load === 'loading')) {
+      (existing.load === 'loading' || (existing.load === 'ready' && !statOnly))) {
       return existing
     }
     if (existing === undefined) {
       this.ensure(hostId, repoId, worktreeId, path)
     }
     const request = this.nextSequence(key)
+    if (existing !== undefined && existing.load === 'ready' && statOnly) {
+      // Restored tabs hold metadata only; re-stat in place so a PDF never
+      // mounts with a stale size/ETag after the app was closed.
+      try {
+        const stat = await statFile(hostId, worktreeId, path)
+        if (request !== this.sequences.get(key)) return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
+        this.update(key, {
+          etag: stat.etag ?? null,
+          size: stat.size,
+          disk: 'current',
+          tooLarge: pdf ? false : stat.size > MAX_IMAGE_PREVIEW_BYTES,
+        })
+      } catch (cause) {
+        if (request === this.sequences.get(key) &&
+          cause instanceof ApiError && cause.code === 'path_not_found') {
+          this.update(key, { disk: 'deleted' })
+        }
+      }
+      return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
+    }
     this.update(key, {
       load: 'loading',
       failure: null,
@@ -220,7 +243,7 @@ class FileBufferStore {
       path,
     })
     try {
-      if (isRasterImageKind(imageKindForPath(path))) {
+      if (statOnly) {
         const stat = await statFile(hostId, worktreeId, path)
         if (request !== this.sequences.get(key)) return this.buffers.get(key) ?? this.ensure(hostId, repoId, worktreeId, path)
         this.update(key, {
@@ -234,7 +257,8 @@ class FileBufferStore {
           saving: false,
           size: stat.size,
           binary: true,
-          tooLarge: stat.size > MAX_IMAGE_PREVIEW_BYTES,
+          // PDFs render progressively by range, so file size is not a cap.
+          tooLarge: pdf ? false : stat.size > MAX_IMAGE_PREVIEW_BYTES,
         })
       } else {
         const content = await readFile(hostId, worktreeId, path)
@@ -328,12 +352,14 @@ class FileBufferStore {
       const entries = [...this.buffers.entries()].filter(([, buffer]) =>
         buffer.hostId === hostId && buffer.repoId === repoId &&
         buffer.worktreeId === worktreeId && buffer.load === 'ready' &&
-        (imageKindForPath(buffer.path) !== null || (!buffer.binary && !buffer.tooLarge)))
+        (imageKindForPath(buffer.path) !== null || isPdfPath(buffer.path) ||
+          (!buffer.binary && !buffer.tooLarge)))
       await Promise.all(entries.map(async ([key, buffer]) => {
         try {
           const stat = await statFile(hostId, worktreeId, buffer.path)
-          if (isRasterImageKind(imageKindForPath(buffer.path))) {
-            const tooLarge = stat.size > MAX_IMAGE_PREVIEW_BYTES
+          const pdf = isPdfPath(buffer.path)
+          if (isRasterImageKind(imageKindForPath(buffer.path)) || pdf) {
+            const tooLarge = pdf ? false : stat.size > MAX_IMAGE_PREVIEW_BYTES
             if (stat.etag !== buffer.etag || stat.size !== buffer.size || buffer.tooLarge !== tooLarge) {
               this.update(key, {
                 etag: stat.etag ?? null,
@@ -453,6 +479,25 @@ class FileBufferStore {
     if (buffer === undefined) return { kind: 'error', message: tr('This file is not open.') }
     const request = this.nextSequence(key)
     try {
+      const pdf = isPdfPath(buffer.path)
+      if (pdf || isRasterImageKind(imageKindForPath(buffer.path))) {
+        const stat = await statFile(buffer.hostId, buffer.worktreeId, buffer.path)
+        if (request !== this.sequences.get(key)) return { kind: 'clean' }
+        this.update(key, {
+          text: '',
+          savedText: '',
+          etag: stat.etag ?? null,
+          disk: 'current',
+          load: 'ready',
+          failure: null,
+          saving: false,
+          size: stat.size,
+          binary: true,
+          tooLarge: pdf ? false : stat.size > MAX_IMAGE_PREVIEW_BYTES,
+          conflict: null,
+        })
+        return { kind: 'saved', etag: stat.etag }
+      }
       const content = await readFile(buffer.hostId, buffer.worktreeId, buffer.path)
       if (request !== this.sequences.get(key)) return { kind: 'clean' }
       this.update(key, {

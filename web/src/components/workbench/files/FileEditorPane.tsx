@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from 'react'
 import { ApiError } from '@shared/client/api/client'
-import { imagePreviewPath, readFile } from '@shared/client/api/files'
+import { imagePreviewPath, readFile, readFileRange } from '@shared/client/api/files'
 import { gitApplyPatch, gitBlame, gitDiff, gitFileAtRevision } from '@shared/client/api/git'
 import type { GitBlameLine, GitBlameResult } from '@shared/client/types/git'
 import { Alert, Button, Dialog, ImagePreview, Menu, type MenuAnchor } from '../../ui'
@@ -19,6 +19,10 @@ import type {
   MarkdownPreviewProps,
   MarkdownScrollTarget,
 } from '@shared/markdown/types'
+import { isPdfPath } from '@shared/client/pdf-kinds'
+import { loadPdfPreview } from '@shared/pdf/lazy'
+import { createPdfRangeReader } from '@shared/pdf/pdf-range'
+import type { PdfLabels, PdfPreviewProps } from '@shared/pdf/types'
 import { CodeViewer } from './CodeViewer'
 import { bufferKey, fileBuffers, isBufferDirty, useFileBuffer } from './file-buffers'
 import { lineDiff, quickDiffCounts, type LineChange } from './line-diff'
@@ -118,6 +122,11 @@ export function FileEditorPane({
   const [outline, setOutline] = useState<MarkdownOutlineHeading[]>([])
   const [outlineAnchor, setOutlineAnchor] = useState<MenuAnchor | null>(null)
   const [scrollHeading, setScrollHeading] = useState<MarkdownScrollTarget | null>(null)
+  const [PdfPreviewComponent, setPdfPreviewComponent] =
+    useState<ComponentType<PdfPreviewProps> | null>(null)
+  const [pdfLoadFailed, setPdfLoadFailed] = useState(false)
+  const [pdfLoadNonce, setPdfLoadNonce] = useState(0)
+  const [pdfReloadNonce, setPdfReloadNonce] = useState(0)
 
   const ready = buffer !== undefined && buffer.load === 'ready'
   const editable = buffer !== undefined && buffer.load === 'ready' && !buffer.binary && !buffer.tooLarge
@@ -135,6 +144,7 @@ export function FileEditorPane({
     [deferredSvg, svgReadable],
   )
   const isMarkdown = isMarkdownPath(path)
+  const isPdf = isPdfPath(path)
   const markdownSource = useDeferredValue(markdownPreviewText)
   const markdownImageVersion = buffer?.etag ?? String(buffer?.size ?? '')
 
@@ -151,6 +161,29 @@ export function FileEditorPane({
     important: t('Important'),
     warning: t('Warning'),
     caution: t('Caution'),
+  }), [locale, t])
+
+  const pdfLabels = useMemo<PdfLabels>(() => ({
+    loading: t('Loading PDF…'),
+    loadFailed: t('Could not load this PDF'),
+    passwordProtected: t('This PDF is password-protected'),
+    invalidPdf: t('This PDF is invalid or damaged'),
+    rangeFailed: t('Could not read this PDF from the host'),
+    changedOnDisk: t('This PDF changed on disk. Reload it.'),
+    retry: t('Retry'),
+    zoomIn: t('Zoom in'),
+    zoomOut: t('Zoom out'),
+    fitWidth: t('Fit width'),
+    find: t('Find in PDF'),
+    findPlaceholder: t('Find in PDF'),
+    previousMatch: t('Previous match'),
+    nextMatch: t('Next match'),
+    noMatches: t('No matches'),
+    matchCount: (current, total) => t('{current} of {total}', { current, total }),
+    previousPage: t('Previous page'),
+    nextPage: t('Next page'),
+    pageOf: (page, total) => t('Page {page} of {total}', { page, total }),
+    closeFind: t('Close find'),
   }), [locale, t])
 
   const resolveMarkdownImage = useCallback(async (target: string): Promise<string | null> => {
@@ -176,6 +209,40 @@ export function FileEditorPane({
     },
     [onOpenFile],
   )
+
+  const reloadPdf = useCallback(() => {
+    setPdfReloadNonce((current) => current + 1)
+    void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
+  }, [hostId, path, repoId, worktreeId])
+
+  const fetchPdfRange = useCallback(
+    (offset: number, length: number, signal: AbortSignal) =>
+      readFileRange(hostId, worktreeId, path, offset, length, signal),
+    [hostId, path, worktreeId],
+  )
+
+  const pdfReadRange = useMemo(() => createPdfRangeReader({
+    size: buffer?.size ?? 0,
+    etag: buffer?.etag ?? '',
+    fetchRange: fetchPdfRange,
+    onSourceChanged: reloadPdf,
+  }), [buffer?.etag, buffer?.size, fetchPdfRange, reloadPdf])
+
+  useEffect(() => {
+    if (!isPdf) return
+    let cancelled = false
+    setPdfLoadFailed(false)
+    void loadPdfPreview()
+      .then((module) => {
+        if (!cancelled) setPdfPreviewComponent(() => module.PdfPreview)
+      })
+      .catch(() => {
+        if (!cancelled) setPdfLoadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isPdf, pdfLoadNonce])
 
   // Keep the preview live while visible, but freeze it while Source is active
   // so typing does not reparse Markdown on every keystroke.
@@ -216,6 +283,8 @@ export function FileEditorPane({
     setOutlineAnchor(null)
     setScrollHeading(null)
     setMarkdownLoadFailed(false)
+    setPdfLoadFailed(false)
+    setPdfReloadNonce(0)
     void fileBuffers.load(hostId, repoId, worktreeId, path)
   }, [hostId, path, repoId, worktreeId])
 
@@ -542,7 +611,7 @@ export function FileEditorPane({
             <span className="text-danger">−{counts.deletions}</span>
           </button>
         ) : null}
-        {!imageKind && !(isMarkdown && viewMode === 'preview') ? (
+        {!imageKind && !isPdf && !(isMarkdown && viewMode === 'preview') ? (
         <button
           type="button"
           aria-pressed={blameEnabled}
@@ -562,7 +631,7 @@ export function FileEditorPane({
           {t('Blame')}
         </button>
         ) : null}
-        {onShowHistory !== undefined && !imageKind ? (
+        {onShowHistory !== undefined && !imageKind && !isPdf ? (
           <button
             type="button"
             title={t('Show history')}
@@ -572,7 +641,7 @@ export function FileEditorPane({
             {t('History')}
           </button>
         ) : null}
-        {!raster ? (
+        {!raster && !isPdf ? (
         <Button
           size="small"
           aria-label={t('Save file')}
@@ -588,16 +657,16 @@ export function FileEditorPane({
           size="small"
           icon={<RefreshIcon />}
           aria-label={t('Reload file')}
-          disabled={dirty || buffer.saving || (!editable && !raster)}
+          disabled={dirty || buffer.saving || (!editable && !raster && !isPdf)}
           title={dirty ? t('Save or discard your changes first') : t('Reload from disk')}
-          onClick={() => raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
+          onClick={() => isPdf ? reloadPdf() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
         />
         <Button type="text" size="small" onClick={() => void copyPath()}>
           <span aria-live="polite">{copied ? t('Copied') : t('Copy path')}</span>
         </Button>
       </div>
 
-      {buffer.disk === 'changed' && !raster ? (
+      {buffer.disk === 'changed' && !raster && !isPdf ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-[10px] text-warning">
           <span className="min-w-0 flex-1">{t('This file changed on disk.')}</span>
           <button
@@ -619,7 +688,7 @@ export function FileEditorPane({
       {buffer.disk === 'deleted' ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-danger/40 bg-danger/10 px-3 py-1.5 text-[10px] text-danger">
           <span className="min-w-0 flex-1">{t('This file was deleted on disk.')}</span>
-          {!raster ? (
+          {!raster && !isPdf ? (
             <button
               type="button"
               className="rounded border border-danger/40 px-1.5 py-0.5 hover:bg-danger/10"
@@ -730,6 +799,56 @@ export function FileEditorPane({
                 errorDetail={path}
                 labels={imageLabels}
               />
+            )}
+          </div>
+        ) : isPdf ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            {buffer.disk === 'deleted' ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
+                  <FileIcon className="h-5 w-5" />
+                </span>
+                <p className="text-[12px] font-medium text-ink">{t('This file was deleted on disk.')}</p>
+                <p className="max-w-full break-all text-[11px] text-muted">{path}</p>
+              </div>
+            ) : pdfLoadFailed ? (
+              <div className="p-4">
+                <Alert
+                  type="error"
+                  showIcon
+                  message={t('PDF preview is unavailable.')}
+                  action={(
+                    <Button
+                      size="small"
+                      type="text"
+                      onClick={() => setPdfLoadNonce((current) => current + 1)}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  )}
+                />
+              </div>
+            ) : PdfPreviewComponent !== null ? (
+              <PdfPreviewComponent
+                key={`${buffer.etag ?? ''}:${buffer.size}:${pdfReloadNonce}`}
+                size={buffer.size}
+                etag={buffer.etag ?? ''}
+                readRange={pdfReadRange}
+                labels={pdfLabels}
+                fileName={path}
+                scaleKey={`icode.pdf.scale\u0000${hostId}\u0000${worktreeId}\u0000${path}`}
+                scrollKey={`${hostId}\u0000${worktreeId}\u0000${path}`}
+              />
+            ) : (
+              <div className="space-y-2 p-4" aria-busy="true">
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
+                  <div
+                    key={row}
+                    className="h-3 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none"
+                    style={{ width: `${54 + (row % 4) * 10}%` }}
+                  />
+                ))}
+              </div>
             )}
           </div>
         ) : buffer.binary ? (

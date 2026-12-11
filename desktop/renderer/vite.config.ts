@@ -1,14 +1,16 @@
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type PluginOption } from 'vite'
+
+import { createPdfjsAssetsPlugin } from '../../shared/build/pdfjs-assets.mjs'
 
 const apiURL = process.env.ICODE_API_URL ?? 'http://127.0.0.1:8787'
 
-// shared/markdown imports these packages, and Vite resolves bare specifiers
-// relative to the importing file; shared/ has no node_modules. Keep this list
-// in sync with web/vite.config.ts and web/vitest.config.ts.
-const markdownPackages = [
+// shared/markdown and shared/pdf import these packages, and Vite resolves
+// bare specifiers relative to the importing file; shared/ has no node_modules.
+// Keep this list in sync with web/vite.config.ts and web/vitest.config.ts.
+const sharedPackages = [
   'react-markdown',
   'remark-gfm',
   'remark-frontmatter',
@@ -20,17 +22,20 @@ const markdownPackages = [
   'rehype-katex',
   'mermaid',
   'dompurify',
+  'pdfjs-dist',
 ]
-const markdownAliases = Object.fromEntries(
-  markdownPackages.map((name) => [
+const sharedAliases = Object.fromEntries(
+  sharedPackages.map((name) => [
     name,
     fileURLToPath(new URL(`node_modules/${name}`, import.meta.url)),
   ]),
 )
 
+const plugins: PluginOption[] = [react(), tailwindcss(), createPdfjsAssetsPlugin()]
+
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss()],
+  plugins,
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {
@@ -39,7 +44,7 @@ export default defineConfig({
       // relative to the importing file; shared/ has no node_modules.
       '@xterm/xterm': fileURLToPath(new URL('node_modules/@xterm/xterm', import.meta.url)),
       '@xterm/addon-fit': fileURLToPath(new URL('node_modules/@xterm/addon-fit', import.meta.url)),
-      ...markdownAliases,
+      ...sharedAliases,
     },
   },
   build: {

@@ -1,0 +1,219 @@
+/* PDF viewer chrome. pdf.js DOM is isolated from Tailwind preflight below. */
+
+.pdf-preview {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--ic-bg);
+  color: var(--ic-text);
+  font-family: var(--ic-font-ui);
+  font-size: 12px;
+}
+
+.pdf-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pdf-canvas-host {
+  all: revert;
+  position: absolute;
+  inset: 0;
+}
+
+.pdf-scroll-container {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--ic-canvas);
+  outline: none;
+}
+
+.pdf-scroll-container:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ic-ring);
+}
+
+.pdf-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: var(--ic-bg);
+  color: var(--ic-muted);
+  text-align: center;
+  font-size: 12.5px;
+}
+
+.pdf-error-title {
+  color: var(--ic-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pdf-error-file {
+  max-width: 70%;
+  overflow-wrap: anywhere;
+  color: var(--ic-muted);
+  font-size: 11.5px;
+}
+
+.pdf-retry-button {
+  height: 28px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--ic-border-strong);
+  border-radius: var(--ic-radius-sm);
+  background: var(--ic-bg);
+  color: var(--ic-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pdf-retry-button:hover {
+  background: var(--ic-hover);
+}
+
+.pdf-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ic-border);
+  border-top-color: var(--ic-text);
+  border-radius: 50%;
+  animation: pdf-spin 0.8s linear infinite;
+}
+
+@keyframes pdf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-spinner {
+    animation-duration: 1.6s;
+  }
+}
+
+.pdf-toolbar {
+  display: flex;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-top: 1px solid var(--ic-border);
+  background: var(--ic-bg);
+  color: var(--ic-muted);
+}
+
+.pdf-toolbar-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--ic-border);
+}
+
+.pdf-toolbar-percent {
+  min-width: 38px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-toolbar-pages {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-toolbar-file {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--ic-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-icon-button {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--ic-radius-sm);
+  background: transparent;
+  color: var(--ic-muted);
+  cursor: pointer;
+}
+
+.pdf-icon-button:hover:not(:disabled) {
+  background: var(--ic-hover);
+  color: var(--ic-text);
+}
+
+.pdf-icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.pdf-icon-button:focus-visible {
+  outline: 2px solid var(--ic-ring);
+  outline-offset: 1px;
+}
+
+.pdf-findbar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 20;
+  display: flex;
+  width: 320px;
+  max-width: calc(100% - 20px);
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--ic-border-strong);
+  border-radius: var(--ic-radius);
+  background: var(--ic-bg);
+  box-shadow: var(--ic-elev-2);
+  font-size: 12px;
+}
+
+.pdf-findbar-input {
+  min-width: 0;
+  height: 24px;
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  color: var(--ic-text);
+  font: inherit;
+  outline: none;
+}
+
+.pdf-findbar-input::placeholder {
+  color: var(--ic-faint);
+}
+
+.pdf-findbar-count {
+  flex: 0 0 auto;
+  color: var(--ic-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-findbar-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--ic-border);
+}

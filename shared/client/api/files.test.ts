@@ -5,6 +5,7 @@ import {
   listFiles,
   moveFiles,
   readFile,
+  readFileRange,
   removeFiles,
   writeFile,
 } from './files'
@@ -78,6 +79,27 @@ describe('file api', () => {
       .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/preview?path=assets%2Flogo.png&v=sha256%3Aabc')
     expect(imagePreviewPath('hst/one', 'wt two', 'a b.png'))
       .toBe('/v1/hosts/hst%2Fone/worktrees/wt%20two/file/preview?path=a+b.png')
+  })
+
+  it('reads a bounded PDF range with offset and length', async () => {
+    const range = {
+      path: 'docs/spec.pdf',
+      offset: 1024,
+      length: 3,
+      size: 4096,
+      eof: false,
+      dataB64: 'JVBE',
+      etag: 'sha256:doc',
+    }
+    fetchMock.mockResolvedValue(jsonResponse(200, range))
+
+    const result = await readFileRange('hst_1', 'wt_1', 'docs/spec.pdf', 1024, 3)
+
+    expect(result).toEqual(range)
+    const [rangePath] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(rangePath).toBe(
+      '/v1/hosts/hst_1/worktrees/wt_1/file/range?path=docs%2Fspec.pdf&offset=1024&length=3',
+    )
   })
 
   it('preserves file error codes', async () => {

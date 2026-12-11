@@ -104,4 +104,63 @@ describe('file buffers', () => {
     await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
     expect(fileBuffers.get(key)?.disk).toBe('deleted')
   })
+
+  it('loads PDFs as metadata only, with no size cap', async () => {
+    statSize = 200 * 1024 * 1024
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+
+    expect(buffer.load).toBe('ready')
+    expect(buffer.text).toBe('')
+    expect(buffer.binary).toBe(true)
+    expect(buffer.tooLarge).toBe(false)
+    expect(buffer.etag).toBe('etag-1')
+    expect(buffer.size).toBe(statSize)
+    expect(fileBuffers.get(key)?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
+
+  it('refreshes PDF metadata on watch reconciliation', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    statEtag = 'etag-2'
+    statSize = 20
+    await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    const buffer = fileBuffers.get(key)
+    expect(buffer?.etag).toBe('etag-2')
+    expect(buffer?.size).toBe(20)
+    expect(buffer?.disk).toBe('current')
+    expect(buffer?.text).toBe('')
+  })
+
+  it('marks a missing PDF as deleted and reloads it from stat only', async () => {
+    const key = bufferKey('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    deleted = true
+    await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    expect(fileBuffers.get(key)?.disk).toBe('deleted')
+
+    deleted = false
+    statEtag = 'etag-3'
+    statSize = 33
+    const outcome = await fileBuffers.reload(key)
+    expect(outcome).toEqual({ kind: 'saved', etag: 'etag-3' })
+    expect(fileBuffers.get(key)?.etag).toBe('etag-3')
+    expect(fileBuffers.get(key)?.size).toBe(33)
+    expect(fileBuffers.get(key)?.disk).toBe('current')
+    expect(fileBuffers.get(key)?.text).toBe('')
+    expect(fetchMock.mock.calls.some(([input]) =>
+      new URL(String(input), 'http://test.local').pathname.endsWith('/file'))).toBe(false)
+  })
+
+  it('re-stats a ready PDF when the tab is reactivated', async () => {
+    await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    statEtag = 'etag-hot-exit'
+    statSize = 77
+    const buffer = await fileBuffers.load('hst_1', 'repo_1', 'wt_1', 'docs/spec.pdf')
+    expect(buffer.etag).toBe('etag-hot-exit')
+    expect(buffer.size).toBe(77)
+    expect(buffer.load).toBe('ready')
+  })
 })
