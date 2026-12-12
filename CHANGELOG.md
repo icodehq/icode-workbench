@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-12
+
+### Added
+
+- The left tree now shows sessions as a compact list under each worktree. The
+  worktree row carries a summary (`Running`, `2 sessions · 1 needs you`,
+  `No sessions`) that stays visible while collapsed; expanding reveals the
+  existing session rows and actions. Empty worktrees are leaves and no longer
+  add a separate “No sessions” child row.
+- Worktree summaries and rows are filled from the host-wide session list, so
+  they are present before a worktree has ever been expanded; loading a worktree
+  still refreshes its authoritative list.
+
 ## [0.56.3] - 2026-12-12
 
 ### Changed
