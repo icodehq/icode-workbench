@@ -1,7 +1,6 @@
 import { Badge, type TreeNode } from '../ui'
 import {
   emptyHostKey,
-  emptySessionsKey,
   emptyWorktreesKey,
   missingPrimaryKey,
   truncatedSessionsKey,
@@ -9,6 +8,7 @@ import {
   type HostRow,
   type RepoRow,
   type SessionRow,
+  type SessionStateTone,
   type WorktreeRow,
 } from './tree-model'
 import { BranchIcon, ServerIcon, WorktreeIcon } from './icons'
@@ -93,37 +93,65 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
   }
 }
 
+function summaryToneClass(tone: SessionStateTone): string {
+  if (tone === 'error') return 'text-danger'
+  if (tone === 'warning' || tone === 'processing') return 'text-warning'
+  if (tone === 'success') return 'text-success'
+  return 'text-muted'
+}
+
+function summaryDotClass(tone: SessionStateTone): string {
+  if (tone === 'error') return 'bg-danger'
+  if (tone === 'warning') return 'bg-warning'
+  if (tone === 'processing') return 'bg-warning animate-pulse motion-reduce:animate-none'
+  if (tone === 'success') return 'bg-success'
+  return 'bg-muted'
+}
+
 function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow): TreeNode {
+  const summary = row.sessionSummary
+  const summaryTone: SessionStateTone = summary?.tone ?? 'default'
+  const summaryLabel = summary?.label ?? (row.emptySessions ? tr('No sessions') : '')
+  const sessions = row.sessions
+  const hasChildren = sessions !== null
+    && (sessions.length > 0 || row.truncatedSessions)
   return {
     key: row.key,
-    isLeaf: false,
+    isLeaf: sessions !== null && !hasChildren,
     icon: <WorktreeIcon />,
     menu: true,
     menuLabel: row.label,
     title: (
-      <span className="flex min-w-0 items-center gap-2" title={row.worktree.path}>
-        <span className="truncate">{row.label}</span>
-        {row.isPrimary ? (
-          <span className="shrink-0 rounded-[4px] border border-line px-1 py-px font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
-            {tr('Primary')}
+      <span className="flex min-w-0 flex-col gap-[1px]" title={row.worktree.path}>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{row.label}</span>
+          {row.isPrimary ? (
+            <span className="shrink-0 rounded-[4px] border border-line px-1 py-px font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
+              {tr('Primary')}
+            </span>
+          ) : null}
+          {row.worktree.state !== 'ready' ? (
+            <Badge className="shrink-0" status={row.stateTone} text={row.stateLabel} />
+          ) : null}
+        </span>
+        {summaryLabel ? (
+          <span
+            className={`flex min-w-0 items-center gap-1.5 text-[11px] ${summaryToneClass(summaryTone)}`}
+            title={summaryLabel}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${summaryDotClass(summaryTone)}`}
+            />
+            <span className="truncate">{summaryLabel}</span>
           </span>
-        ) : null}
-        {row.worktree.state !== 'ready' ? (
-          <Badge className="shrink-0" status={row.stateTone} text={row.stateLabel} />
         ) : null}
       </span>
     ),
-    children: row.sessions === null
+    children: sessions === null || !hasChildren
       ? undefined
       : [
-          ...(row.emptySessions
-            ? [{
-                key: emptySessionsKey(hostRow.host.id, repoRow.repo.id, row.worktree.id),
-                title: <span className="text-[10.5px] text-muted">{tr('No sessions')}</span>,
-                isLeaf: true,
-                selectable: false,
-              }]
-            : row.sessions.map((sessionRow) => buildSessionNode(sessionRow))),
+          ...sessions.map((sessionRow) => buildSessionNode(sessionRow)),
           ...(row.truncatedSessions ? [{
             key: truncatedSessionsKey(hostRow.host.id, repoRow.repo.id, row.worktree.id),
             title: (

@@ -7,6 +7,7 @@ import {
   orderIds,
   type SidebarOrder,
 } from '@shared/workbench/sidebar-order'
+import { attentionReason } from './attention'
 import { translate as tr } from '../../i18n'
 
 export type WorkbenchSelection =
@@ -32,6 +33,13 @@ export type ParsedWorkbenchKey =
 export type WorktreeStateTone = 'success' | 'processing' | 'warning'
 export type SessionStateTone = 'success' | 'processing' | 'default' | 'error' | 'warning'
 
+export interface WorktreeSessionSummary {
+  count: number
+  label: string
+  tone: SessionStateTone
+  attention: boolean
+}
+
 export interface SessionRow {
   key: string
   session: Session
@@ -48,6 +56,7 @@ export interface WorktreeRow {
   stateLabel: string
   stateTone: WorktreeStateTone
   sessions: SessionRow[] | null
+  sessionSummary: WorktreeSessionSummary | null
   emptySessions: boolean
   truncatedSessions: boolean
 }
@@ -269,6 +278,100 @@ export function sessionStateTone(state: string): SessionStateTone {
   return 'warning'
 }
 
+function summaryToneForAttention(tone: 'danger' | 'warning' | 'success'): SessionStateTone {
+  if (tone === 'danger') return 'error'
+  if (tone === 'warning') return 'warning'
+  return 'success'
+}
+
+/**
+ * One readable line for all sessions under a worktree. Attention outranks
+ * running, which outranks failures and ordinary stops. Null when there is no
+ * loaded session list; an empty list is rendered as "No sessions" by the view.
+ */
+export function worktreeSessionSummary(
+  sessions: readonly Session[],
+): WorktreeSessionSummary | null {
+  if (sessions.length === 0) return null
+  const count = sessions.length
+  if (count === 1) {
+    const session = sessions[0]
+    if (session === undefined) return null
+    const reason = attentionReason(session)
+    return {
+      count,
+      label: reason?.label ?? sessionStateDetail(session),
+      tone: reason === null ? sessionStateToneFor(session) : summaryToneForAttention(reason.tone),
+      attention: reason !== null,
+    }
+  }
+
+  const reasons = sessions
+    .map((session) => attentionReason(session))
+    .filter((reason) => reason !== null)
+  if (reasons.length > 0) {
+    return {
+      count,
+      label: `${tr('{count} sessions', { count })} · ${
+        reasons.length === 1
+          ? tr('1 needs you')
+          : tr('{count} need you', { count: reasons.length })
+      }`,
+      tone: reasons.some((reason) => reason.tone === 'danger')
+        ? 'error'
+        : reasons.some((reason) => reason.tone === 'warning')
+          ? 'warning'
+          : 'success',
+      attention: true,
+    }
+  }
+
+  const running = sessions.filter(
+    (session) => session.state === 'live' || session.state === 'starting',
+  ).length
+  if (running > 0) {
+    return {
+      count,
+      label: `${tr('{count} sessions', { count })} · ${
+        running === 1
+          ? tr('1 running')
+          : tr('{count} running', { count: running })
+      }`,
+      tone: 'success',
+      attention: false,
+    }
+  }
+
+  const failed = sessions.filter((session) => session.state === 'failed').length
+  if (failed > 0) {
+    return {
+      count,
+      label: `${tr('{count} sessions', { count })} · ${tr('{count} failed', { count: failed })}`,
+      tone: 'error',
+      attention: false,
+    }
+  }
+
+  const unavailable = sessions.filter((session) => session.state === 'unavailable').length
+  if (unavailable > 0) {
+    return {
+      count,
+      label: `${tr('{count} sessions', { count })} · ${
+        tr('{count} unavailable', { count: unavailable })
+      }`,
+      tone: 'warning',
+      attention: false,
+    }
+  }
+
+  return {
+    count,
+    label: `${tr('{count} sessions', { count })} · ${tr('Stopped')}`,
+    tone: 'default',
+    attention: false,
+  }
+}
+
 export {
   isTerminalSessionState,
   sessionActionAvailability,
@@ -362,9 +465,45 @@ function buildWorktreeRow(
           stateLabel: sessionStateDetail(session),
           stateTone: sessionStateToneFor(session),
         })),
+    sessionSummary: sessions === undefined ? null : worktreeSessionSummary(sessions),
     emptySessions: sessions !== undefined && sessions.length === 0,
     truncatedSessions: truncated,
   }
+}
+
+/**
+ * Fill worktree session caches from the host-wide fleet list so a collapsed
+ * worktree can show its summary and expand without another host round trip.
+ * Loaded per-worktree lists stay authoritative.
+ */
+export function mergeFleetSessions(
+  data: WorkbenchData,
+  fleetSessionsByHost: Record<string, Session[]>,
+): WorkbenchData {
+  const byHostWorktree = new Map<string, Session[]>()
+  for (const [hostId, sessions] of Object.entries(fleetSessionsByHost)) {
+    for (const session of sessions) {
+      const key = `${hostId}:${session.worktreeId}`
+      const list = byHostWorktree.get(key)
+      if (list === undefined) byHostWorktree.set(key, [session])
+      else list.push(session)
+    }
+  }
+  let sessionsByWorktree: Record<string, Session[]> | undefined
+  for (const [repoKeyValue, worktrees] of Object.entries(data.worktreesByRepo)) {
+    const parsed = parseWorkbenchKey(repoKeyValue)
+    if (parsed?.kind !== 'repo' || fleetSessionsByHost[parsed.hostId] === undefined) continue
+    for (const worktree of worktrees) {
+      const sessionKeyValue = worktreeKey(parsed.hostId, parsed.repoId, worktree.id)
+      if (data.sessionsByWorktree[sessionKeyValue] !== undefined) continue
+      sessionsByWorktree ??= { ...data.sessionsByWorktree }
+      sessionsByWorktree[sessionKeyValue] =
+        byHostWorktree.get(`${parsed.hostId}:${worktree.id}`) ?? []
+    }
+  }
+  return sessionsByWorktree === undefined
+    ? data
+    : { ...data, sessionsByWorktree }
 }
 
 function orderWorktrees(

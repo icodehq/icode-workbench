@@ -39,6 +39,7 @@ import {
 import {
   buildHostRows,
   hostKey,
+  mergeFleetSessions,
   parseWorkbenchKey,
   repoKey,
   repoPrimaryLabel,
@@ -659,8 +660,11 @@ export function HostTree({
     truncatedByWorktree,
   }
   dataRef.current = data
-  const treeData = buildWorkbenchTreeData(buildHostRows(data, sidebarOrder))
-  const reorderEntries = buildSidebarReorderEntries(treeData, data)
+  // Collapsed worktrees need the fleet list for their summary and rows; the
+  // lazy per-worktree cache remains authoritative once loaded.
+  const fleetData = mergeFleetSessions(data, fleetSessions)
+  const treeData = buildWorkbenchTreeData(buildHostRows(fleetData, sidebarOrder))
+  const reorderEntries = buildSidebarReorderEntries(treeData, fleetData)
 
   function moveSidebarRow(selection: WorkbenchSelection, direction: 'up' | 'down'): void {
     const entry = reorderEntries.get(selectionKey(selection))
@@ -999,7 +1003,7 @@ export function HostTree({
   }
 
   function openNodeMenu(node: TreeNode, anchor: MenuAnchor): void {
-    const selection = resolveSelection(String(node.key), data)
+    const selection = resolveSelection(String(node.key), fleetData)
     if (selection === null) return
     setMenu({ key: String(node.key), anchor, selection })
   }
@@ -1194,20 +1198,17 @@ export function HostTree({
 
   useEffect(() => {
     if (!selectedKey || initialLoading) return
-    if (!resolveSelection(selectedKey, data)) {
+    if (!resolveSelection(selectedKey, fleetData)) {
       onSelect(null)
     }
-  }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
+  }, [fleetSessions, hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
   useEffect(() => {
     if (initialLoading) return
-    const snapshot = dataRef.current
     onSelectionChangeRef.current?.(
-      selectedKey === null || snapshot === null
-        ? null
-        : resolveSelection(selectedKey, snapshot),
+      selectedKey === null ? null : resolveSelection(selectedKey, fleetData),
     )
-  }, [hosts, initialLoading, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
+  }, [fleetSessions, hosts, initialLoading, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
   const visibleAttention = showAllAttention
     ? attentionItems
@@ -1406,7 +1407,7 @@ export function HostTree({
           treeData={treeData}
           selectedKeys={selectedKey ? [selectedKey] : []}
           onSelect={(_keys, info) => {
-            const selection = resolveSelection(String(info.node.key), data)
+            const selection = resolveSelection(String(info.node.key), fleetData)
             const next = info.selected ? selection : null
             onSelect(next)
             if (next !== null && next.kind === 'session') {

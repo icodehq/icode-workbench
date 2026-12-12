@@ -33,6 +33,7 @@ import { moveId } from '@shared/workbench/sidebar-order'
 import {
   buildHostRows,
   hostKey,
+  mergeFleetSessions,
   parseWorkbenchKey,
   repoKey,
   repoPrimaryLabel,
@@ -764,6 +765,9 @@ export function HostTree({
     truncatedByWorktree,
   }
   dataRef.current = data
+  // Collapsed worktrees need the fleet list for their summary and rows; the
+  // lazy per-worktree cache remains authoritative once loaded.
+  const fleetData = mergeFleetSessions(data, fleetSessions)
 
   function isFixedSidebarKey(key: string): boolean {
     const parsed = parseWorkbenchKey(key)
@@ -1062,7 +1066,7 @@ export function HostTree({
   }
 
   function openNodeMenu(node: TreeNode, anchor: MenuAnchor): void {
-    const selection = resolveSelection(String(node.key), data)
+    const selection = resolveSelection(String(node.key), fleetData)
     if (selection === null) return
     setMenu({ key: String(node.key), anchor, selection })
   }
@@ -1241,7 +1245,7 @@ export function HostTree({
     onHostRevoked?.(host)
   }
 
-  const fullTreeData = buildWorkbenchTreeData(buildHostRows(data))
+  const fullTreeData = buildWorkbenchTreeData(buildHostRows(fleetData))
   const treeData = applySidebarPrefs(
     hosts.length === 1 && fullTreeData.length === 1
       ? fullTreeData[0]?.children ?? []
@@ -1256,7 +1260,7 @@ export function HostTree({
     if (online.length === 0) return []
     // The plus button acts on the host you're already working in. Other hosts
     // keep their own Open/Clone actions in the host row menu.
-    const selected = selectedKey !== null ? resolveSelection(selectedKey, data) : null
+    const selected = selectedKey !== null ? resolveSelection(selectedKey, fleetData) : null
     const selectedHost = selected?.host
     const host = selectedHost !== undefined && selectedHost.online ? selectedHost : online[0]
     if (host === undefined) return []
@@ -1395,20 +1399,17 @@ export function HostTree({
 
   useEffect(() => {
     if (!selectedKey || initialLoading) return
-    if (!resolveSelection(selectedKey, data)) {
+    if (!resolveSelection(selectedKey, fleetData)) {
       onSelect(null)
     }
-  }, [hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
+  }, [fleetSessions, hosts, initialLoading, onSelect, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
   useEffect(() => {
     if (initialLoading) return
-    const snapshot = dataRef.current
     onSelectionChangeRef.current?.(
-      selectedKey === null || snapshot === null
-        ? null
-        : resolveSelection(selectedKey, snapshot),
+      selectedKey === null ? null : resolveSelection(selectedKey, fleetData),
     )
-  }, [hosts, initialLoading, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
+  }, [fleetSessions, hosts, initialLoading, reposByHost, selectedKey, sessionsByWorktree, truncatedByRepo, truncatedByWorktree, worktreesByRepo])
 
   useEffect(() => {
     try {
@@ -1533,7 +1534,7 @@ export function HostTree({
           onExpand={(keys) => setExpandedKeys(keys.map(String))}
           selectedKeys={selectedKey ? [selectedKey] : []}
           onSelect={(_keys, info) => {
-            const selection = resolveSelection(String(info.node.key), data)
+            const selection = resolveSelection(String(info.node.key), fleetData)
             // Clicking a branch row toggles it; keep the branch selected instead
             // of clearing the workspace when it was already active.
             const next = info.selected || info.node.isLeaf !== true ? selection : null

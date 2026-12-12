@@ -9,6 +9,7 @@ import {
   emptySessionsKey,
   emptyWorktreesKey,
   hostKey,
+  mergeFleetSessions,
   parseWorkbenchKey,
   repoKey,
   repoPrimaryLabel,
@@ -26,6 +27,7 @@ import {
   worktreeKey,
   worktreeKindLabel,
   worktreePrimaryLabel,
+  worktreeSessionSummary,
   worktreeStateLabel,
   worktreeStateTone,
   type WorkbenchData,
@@ -102,6 +104,41 @@ const stoppedSession: Session = {
   title: 'Review auth flow',
   state: 'exited',
   exitCode: 0,
+}
+
+const failedSession: Session = {
+  ...liveSession,
+  id: 'ses_failed',
+  title: 'Fix flaky test',
+  state: 'failed',
+  exitCode: 1,
+}
+
+const startingSession: Session = {
+  ...liveSession,
+  id: 'ses_starting',
+  title: 'Start review',
+  state: 'starting',
+}
+
+function waitingSession(kind: 'permission' | 'question'): Session {
+  return {
+    ...liveSession,
+    id: `ses_waiting_${kind}`,
+    title: `Waiting for ${kind}`,
+    activity: {
+      state: 'waiting',
+      toolName: null,
+      unread: false,
+      outcome: null,
+      since: Date.parse(liveSession.updatedAt),
+      source: 'hook',
+      prompt: null,
+      message: null,
+      attentionKind: kind,
+      subagents: [],
+    },
+  }
 }
 
 const repoKeyValue = repoKey(host.id, repo.id)
@@ -246,6 +283,12 @@ describe('workbench tree model', () => {
       stateTone: 'default',
     })
     expect(primaryRow).toMatchObject({ emptySessions: false, truncatedSessions: false })
+    expect(primaryRow?.sessionSummary).toMatchObject({
+      count: 2,
+      label: '2 sessions · 1 running',
+      tone: 'success',
+      attention: false,
+    })
   })
 
   it('marks empty and truncated session lists', () => {
@@ -254,12 +297,126 @@ describe('workbench tree model', () => {
     }))[0]?.repos?.[0]?.worktrees?.[0]
     expect(empty).toMatchObject({ emptySessions: true, truncatedSessions: false })
     expect(empty?.sessions).toEqual([])
+    expect(empty?.sessionSummary).toBeNull()
 
     const truncated = buildHostRows(data({
       sessionsByWorktree: { [primaryWorktreeKey]: [liveSession] },
       truncatedByWorktree: { [primaryWorktreeKey]: true },
     }))[0]?.repos?.[0]?.worktrees?.[0]
     expect(truncated).toMatchObject({ emptySessions: false, truncatedSessions: true })
+    expect(truncated?.sessionSummary).toMatchObject({
+      count: 1,
+      label: 'Running',
+      tone: 'success',
+    })
+  })
+
+  it('summarizes zero, one, and many sessions by priority', () => {
+    expect(worktreeSessionSummary([])).toBeNull()
+    expect(worktreeSessionSummary([liveSession])).toEqual({
+      count: 1,
+      label: 'Running',
+      tone: 'success',
+      attention: false,
+    })
+    expect(worktreeSessionSummary([{ ...liveSession, state: 'starting' }])).toMatchObject({
+      count: 1,
+      label: 'Starting',
+      tone: 'processing',
+    })
+    expect(worktreeSessionSummary([stoppedSession])).toMatchObject({
+      count: 1,
+      label: 'Stopped',
+      tone: 'default',
+      attention: false,
+    })
+
+    const permission = worktreeSessionSummary([waitingSession('permission')])
+    expect(permission).toMatchObject({
+      count: 1,
+      label: 'Needs permission',
+      tone: 'warning',
+      attention: true,
+    })
+
+    expect(worktreeSessionSummary([
+      stoppedSession,
+      waitingSession('permission'),
+      failedSession,
+    ])).toMatchObject({
+      count: 3,
+      label: '3 sessions · 2 need you',
+      tone: 'error',
+      attention: true,
+    })
+
+    expect(worktreeSessionSummary([liveSession, startingSession, stoppedSession])).toMatchObject({
+      count: 3,
+      label: '3 sessions · 2 running',
+      tone: 'success',
+      attention: false,
+    })
+
+    expect(worktreeSessionSummary([
+      { ...failedSession, attentionAcked: true },
+      stoppedSession,
+      { ...stoppedSession, id: 'ses_stopped_2' },
+    ])).toMatchObject({
+      count: 3,
+      label: '3 sessions · 1 failed',
+      tone: 'error',
+      attention: false,
+    })
+
+    expect(worktreeSessionSummary([
+      { ...liveSession, state: 'unavailable', error: null },
+      stoppedSession,
+    ])).toMatchObject({
+      count: 2,
+      label: '2 sessions · 1 unavailable',
+      tone: 'warning',
+      attention: false,
+    })
+
+    expect(worktreeSessionSummary([
+      stoppedSession,
+      { ...stoppedSession, id: 'ses_stopped_2' },
+    ])).toMatchObject({
+      count: 2,
+      label: '2 sessions · Stopped',
+      tone: 'default',
+      attention: false,
+    })
+  })
+
+  it('fills unloaded worktrees from the fleet session list', () => {
+    const managedKey = worktreeKey(host.id, repo.id, managedWorktree.id)
+    const merged = mergeFleetSessions(data(), {
+      [host.id]: [liveSession],
+    })
+    expect(merged.sessionsByWorktree[primaryWorktreeKey]).toEqual([liveSession])
+    expect(merged.sessionsByWorktree[managedKey]).toEqual([])
+
+    const loadedSession: Session = { ...liveSession, id: 'ses_loaded', title: 'Loaded list' }
+    const authoritative = mergeFleetSessions(data({
+      sessionsByWorktree: { [primaryWorktreeKey]: [loadedSession] },
+    }), { [host.id]: [liveSession] })
+    expect(authoritative.sessionsByWorktree[primaryWorktreeKey]).toEqual([loadedSession])
+
+    const noFleet = mergeFleetSessions(data(), {})
+    expect(noFleet.sessionsByWorktree).toEqual({})
+  })
+
+  it('ignores fleet sessions for worktrees outside the loaded rows', () => {
+    const merged = mergeFleetSessions(data(), {
+      [host.id]: [{ ...liveSession, id: 'ses_unknown', worktreeId: 'wt_unknown' }],
+    })
+    expect(Object.keys(merged.sessionsByWorktree).sort()).toEqual([
+      primaryWorktreeKey,
+      worktreeKey(host.id, repo.id, managedWorktree.id),
+    ].sort())
+    expect(Object.values(merged.sessionsByWorktree).flat().map((session) => session.id))
+      .not.toContain('ses_unknown')
   })
 
   it('applies stored order per scope and keeps the primary worktree first', () => {
