@@ -320,6 +320,10 @@ export const zhCN: Record<string, string> = {
   'Unsaved changes': '未保存的更改',
   'Unsaved': '未保存',
   'Close tab': '关闭标签页',
+  'Close other sessions': '关闭其他会话',
+  'Close sessions to the right': '关闭右侧会话',
+  'Session tab actions': '会话标签操作',
+  'Remove session…': '移除会话…',
 
   // Inspector
   'Select a worktree': '选择工作区',

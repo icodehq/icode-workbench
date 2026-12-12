@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Badge } from '../ui'
+import { Badge, type MenuAnchor } from '../ui'
 import { CloseIcon, FileIcon } from './icons'
 import { sessionStateLabel, sessionStateTone } from './tree-model'
-import type { WorkspaceTab } from './workspace-tabs'
+import type { SessionWorkspaceTab, WorkspaceTab } from './workspace-tabs'
 import { useT } from '../../i18n'
 
 export interface WorkspaceTabsProps {
@@ -14,6 +14,7 @@ export interface WorkspaceTabsProps {
   onClose: (key: string) => void
   onPin?: (key: string) => void
   onSaveAll?: () => void
+  onTabContextMenu?: (tab: SessionWorkspaceTab, anchor: MenuAnchor) => void
 }
 
 interface TabDragState {
@@ -51,6 +52,7 @@ export function WorkspaceTabs({
   onClose,
   onPin,
   onSaveAll,
+  onTabContextMenu,
 }: WorkspaceTabsProps) {
   const t = useT()
   const tabRefs = useRef(new Map<string, HTMLDivElement>())
@@ -201,6 +203,21 @@ export function WorkspaceTabs({
     index: number,
   ): void {
     if (
+      tab.kind === 'session'
+      && onTabContextMenu !== undefined
+      && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+    ) {
+      event.preventDefault()
+      const element = tabRefs.current.get(tab.key) ?? null
+      const rect = element?.getBoundingClientRect()
+      onTabContextMenu(tab, {
+        x: rect?.left ?? 0,
+        y: rect?.bottom ?? 0,
+        element,
+      })
+      return
+    }
+    if (
       event.altKey &&
       onReorder !== undefined &&
       (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
@@ -297,6 +314,15 @@ export function WorkspaceTabs({
               onDoubleClick={() => {
                 if (suppressClick.current) return
                 if (preview) onPin?.(tab.key)
+              }}
+              onContextMenu={(event) => {
+                if (tab.kind !== 'session' || onTabContextMenu === undefined) return
+                event.preventDefault()
+                onTabContextMenu(tab, {
+                  x: event.clientX,
+                  y: event.clientY,
+                  element: event.currentTarget,
+                })
               }}
               onKeyDown={(event) => onTabKeyDown(event, tab, index)}
             >

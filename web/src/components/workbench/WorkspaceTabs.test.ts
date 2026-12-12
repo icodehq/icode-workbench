@@ -211,6 +211,76 @@ describe('WorkspaceTabs interaction', () => {
     expect(container.querySelector('[data-testid="closed"]')?.textContent).toBe(tabs[1]?.key)
   })
 
+  it('opens the context menu for session tabs with the mouse and keyboard', async () => {
+    const onTabContextMenu = vi.fn()
+    await act(async () => {
+      root.render(createElement(WorkspaceTabs, {
+        tabs,
+        activeKey: tabs[0]?.key ?? null,
+        onActivate: () => {},
+        onClose: () => {},
+        onTabContextMenu,
+      }))
+    })
+    const [first] = tabElements()
+    expect(first).toBeDefined()
+
+    await act(async () => {
+      first?.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 30,
+      }))
+    })
+    expect(onTabContextMenu).toHaveBeenCalledTimes(1)
+    expect(onTabContextMenu.mock.calls[0]?.[0]).toBe(tabs[0])
+    expect(onTabContextMenu.mock.calls[0]?.[1]).toMatchObject({ x: 120, y: 30 })
+
+    onTabContextMenu.mockClear()
+    await act(async () => {
+      first?.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'F10',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    expect(onTabContextMenu).toHaveBeenCalledTimes(1)
+    expect(onTabContextMenu.mock.calls[0]?.[0]).toBe(tabs[0])
+  })
+
+  it('does not open a context menu on file tabs', async () => {
+    const onTabContextMenu = vi.fn()
+    const file: WorkspaceTab = {
+      kind: 'file',
+      key: 'file:hst_1:repo_1:wt_main:src%2Fmain.ts',
+      hostId: 'hst_1',
+      repoId: 'repo_1',
+      worktreeId: 'wt_main',
+      path: 'src/main.ts',
+      title: 'main.ts',
+      preview: false,
+      pinned: true,
+    }
+    await act(async () => {
+      root.render(createElement(WorkspaceTabs, {
+        tabs: [file],
+        activeKey: file.key,
+        onActivate: () => {},
+        onClose: () => {},
+        onTabContextMenu,
+      }))
+    })
+    await act(async () => {
+      tabElements()[0]?.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    expect(onTabContextMenu).not.toHaveBeenCalled()
+  })
+
   it('does not activate the tab when its close button is clicked', async () => {
     await renderHarness()
     const closeB = container.querySelector('button[aria-label="Close Session B"]')

@@ -16,6 +16,7 @@ import {
   closeSessionTab,
   closeSessionTabByIdentity,
   closeTab,
+  closeTabs,
   closeRepoTabs,
   closeWorktreeTabs,
   createWorkspaceTabsState,
@@ -260,6 +261,52 @@ describe('workspace tabs model', () => {
     const closeC = closeTab(closeB.state, worktreeKeyValue, cKey)
     expect(closeC.nextSelectionKey).toBe('session:hst_1:repo_1:wt_main:ses_a')
     expect(sessionTab(closeC.state)?.sessionId).toBe('ses_a')
+  })
+
+  it('closes a batch around the active tab with a preferred fallback', () => {
+    let state = open(createWorkspaceTabsState(), session('ses_a'))
+    state = open(state, session('ses_b'))
+    state = open(state, session('ses_c'))
+    const worktreeKeyValue = state.activeWorktreeKey
+    if (!worktreeKeyValue) throw new Error('missing worktree')
+    const aKey = 'session:hst_1:repo_1:wt_main:ses_a'
+    const bKey = 'session:hst_1:repo_1:wt_main:ses_b'
+    const activatedB = activateTab(state, worktreeKeyValue, bKey)
+    if (!activatedB) throw new Error('missing b activation')
+
+    const removed = closeTabs(
+      activatedB.state,
+      worktreeKeyValue,
+      ['session:hst_1:repo_1:wt_main:ses_a', 'session:hst_1:repo_1:wt_main:ses_c'],
+      { activeTabKey: bKey },
+    )
+    expect(removed.activeClosed).toBe(false)
+    expect(removed.nextSelectionKey).toBeNull()
+    expect(removed.state.worktrees[worktreeKeyValue]?.tabs.map((tab) => tab.key))
+      .toEqual([bKey])
+
+    const activeRemoved = closeTabs(
+      activatedB.state,
+      worktreeKeyValue,
+      [bKey],
+      { activeTabKey: aKey },
+    )
+    expect(activeRemoved.activeClosed).toBe(true)
+    expect(activeRemoved.nextSelectionKey).toBe(aKey)
+    expect(activeRemoved.state.worktrees[worktreeKeyValue]?.activeTabKey).toBe(aKey)
+  })
+
+  it('ignores an unknown batch and does not move another worktree selection', () => {
+    let state = open(createWorkspaceTabsState(), session('ses_a'))
+    state = open(state, session('ses_b'), feature)
+    const mainKey = 'worktree:hst_1:repo_1:wt_main'
+    const aKey = 'session:hst_1:repo_1:wt_main:ses_a'
+
+    expect(closeTabs(state, mainKey, ['session:nope']).state).toBe(state)
+    const result = closeTabs(state, mainKey, [aKey])
+    expect(result.activeClosed).toBe(true)
+    expect(result.nextSelectionKey).toBeNull()
+    expect(result.state.activeWorktreeKey).toBe('worktree:hst_1:repo_1:wt_feature')
   })
 
   it('keeps an empty worktree and selects the worktree after the last tab', () => {

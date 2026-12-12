@@ -17,6 +17,7 @@ import {
   closeSessionTab as closeSessionTabInState,
   closeSessionTabByIdentity as closeSessionTabByIdentityInState,
   closeTab as closeTabInState,
+  closeTabs as closeTabsInState,
   closeWorktreeTabs as closeWorktreeTabsInState,
   createWorkspaceTabsState,
   openDiffTab,
@@ -65,6 +66,12 @@ export interface WorkspaceTabsController {
   closeTab: (
     worktreeKey: string,
     tabKey: string,
+  ) => Omit<CloseTabResult, 'state'>
+  /** Close several tab views, preferring `activeTabKey` as the fallback. */
+  closeTabs: (
+    worktreeKey: string,
+    tabKeys: string[],
+    activeTabKey?: string | null,
   ) => Omit<CloseTabResult, 'state'>
   setTabState: (
     worktreeKey: string,
@@ -183,6 +190,19 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     }
   }, [state])
 
+  const closeTabs = useCallback((
+    worktreeKey: string,
+    tabKeys: string[],
+    activeTabKey?: string | null,
+  ): Omit<CloseTabResult, 'state'> => {
+    const result = closeTabsInState(state, worktreeKey, tabKeys, { activeTabKey })
+    setState(result.state)
+    return {
+      activeClosed: result.activeClosed,
+      nextSelectionKey: result.nextSelectionKey,
+    }
+  }, [state])
+
   const setTabState = useCallback((
     worktreeKey: string,
     tabKey: string,
@@ -287,6 +307,7 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     activateTab,
     reorderTab,
     closeTab,
+    closeTabs,
     setTabState,
     syncSession,
     applySessionSnapshot,

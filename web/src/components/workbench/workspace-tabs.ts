@@ -627,6 +627,81 @@ export function closeTab(
   }
 }
 
+/**
+ * Close several tab views at once. When the active tab is among them, prefer
+ * `options.activeTabKey` (the tab the menu was opened on), then the nearest
+ * surviving tab to the right, then to the left.
+ */
+export function closeTabs(
+  state: WorkspaceTabsState,
+  worktreeKeyValue: string,
+  tabKeys: readonly string[],
+  options: { activeTabKey?: string | null } = {},
+): CloseTabResult {
+  const worktree = state.worktrees[worktreeKeyValue]
+  if (!worktree || tabKeys.length === 0) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+
+  const removing = new Set(tabKeys)
+  const tabs = worktree.tabs.filter((tab) => !removing.has(tab.key))
+  if (tabs.length === worktree.tabs.length) {
+    return { state, activeClosed: false, nextSelectionKey: null }
+  }
+
+  const activeTabKey = worktree.activeTabKey
+  const activeClosed = activeTabKey !== null && removing.has(activeTabKey)
+  const activeIndex = activeTabKey === null
+    ? -1
+    : worktree.tabs.findIndex((tab) => tab.key === activeTabKey)
+  const preferredKey = options.activeTabKey
+  const preferred = preferredKey !== undefined && preferredKey !== null && !removing.has(preferredKey)
+    ? tabs.find((tab) => tab.key === preferredKey)
+    : undefined
+
+  let nextActiveTab = preferred
+  if (activeClosed && nextActiveTab === undefined) {
+    for (let index = activeIndex; index < worktree.tabs.length; index += 1) {
+      const candidate = worktree.tabs[index]
+      if (candidate !== undefined && !removing.has(candidate.key)) {
+        nextActiveTab = candidate
+        break
+      }
+    }
+  }
+  if (activeClosed && nextActiveTab === undefined) {
+    for (let index = activeIndex - 1; index >= 0; index -= 1) {
+      const candidate = worktree.tabs[index]
+      if (candidate !== undefined && !removing.has(candidate.key)) {
+        nextActiveTab = candidate
+        break
+      }
+    }
+  }
+
+  const nextActiveKey = activeClosed ? nextActiveTab?.key ?? null : activeTabKey
+  const affectsActiveWorkspace = state.activeWorktreeKey === worktreeKeyValue
+  const nextSelectionKey = activeClosed && affectsActiveWorkspace
+    ? nextActiveTab === undefined
+      ? worktreeKeyValue
+      : nextActiveTab.kind === 'session'
+        ? nextActiveTab.key
+        : worktreeKeyValue
+    : null
+
+  return {
+    state: {
+      ...state,
+      worktrees: {
+        ...state.worktrees,
+        [worktreeKeyValue]: { ...worktree, tabs, activeTabKey: nextActiveKey },
+      },
+    },
+    activeClosed,
+    nextSelectionKey,
+  }
+}
+
 export function setTabState(
   state: WorkspaceTabsState,
   worktreeKeyValue: string,

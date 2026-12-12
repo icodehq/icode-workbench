@@ -296,6 +296,17 @@ export function AppShell() {
     }
   }
 
+  function closeTabs(
+    worktreeKey: string,
+    tabKeys: string[],
+    activeTabKey?: string | null,
+  ): void {
+    const result = workspace.closeTabs(worktreeKey, tabKeys, activeTabKey)
+    if (result.activeClosed && result.nextSelectionKey !== null) {
+      setSelectedKey(result.nextSelectionKey)
+    }
+  }
+
   async function saveAndCloseTab(): Promise<void> {
     if (pendingClose === null) return
     setCloseSaving(true)
@@ -646,6 +657,7 @@ export function AppShell() {
             onActivateTab={activateTab}
             onReorderTab={workspace.reorderTab}
             onCloseTab={closeTab}
+            onCloseTabs={closeTabs}
             onTabState={workspace.setTabState}
             onPinTab={workspace.pinTab}
             onFilesChanged={syncFiles}

@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, type ReactNode } from 'react'
 import type { Session, SessionState } from '@shared/client/types/session'
-import { Alert, Button } from '../ui'
+import { renameSession } from '@shared/client/api/sessions'
+import { Alert, Button, Menu, type MenuAnchor, type MenuItem } from '../ui'
 import {
   WorkspaceTabs,
   workspacePanelDomId,
@@ -10,9 +11,11 @@ import { FilesIcon } from './icons'
 import {
   activeTab,
   type SessionTabIdentity,
+  type SessionWorkspaceTab,
   type WorkspaceTabsState,
   type WorktreeTabIdentity,
 } from './workspace-tabs'
+import { RenameDialog } from './actions/RenameDialog'
 import { SessionTabPane } from '@shared/session/SessionTabPane'
 import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/SessionStatusView'
 import type { SessionActionKind } from '@shared/session/session-status'
@@ -28,6 +31,11 @@ export interface WorkspaceSurfaceProps {
   onActivateTab: (worktreeKey: string, tabKey: string) => void
   onReorderTab?: (worktreeKey: string, tabKey: string, toIndex: number) => void
   onCloseTab: (worktreeKey: string, tabKey: string) => void
+  onCloseTabs?: (
+    worktreeKey: string,
+    tabKeys: string[],
+    activeTabKey?: string | null,
+  ) => void
   onTabState: (worktreeKey: string, tabKey: string, state: SessionState) => void
   onBrowseFiles?: (identity: WorktreeTabIdentity) => void
   onPinTab?: (worktreeKey: string, tabKey: string) => void
@@ -68,12 +76,22 @@ function EmptyState({
   )
 }
 
+function sessionIdentity(tab: SessionWorkspaceTab): SessionTabIdentity {
+  return {
+    hostId: tab.hostId,
+    repoId: tab.repoId,
+    worktreeId: tab.worktreeId,
+    sessionId: tab.sessionId,
+  }
+}
+
 export function WorkspaceSurface({
   state,
   visible,
   onActivateTab,
   onReorderTab,
   onCloseTab,
+  onCloseTabs,
   onTabState,
   onBrowseFiles,
   onPinTab,
@@ -103,6 +121,12 @@ export function WorkspaceSurface({
   }), [t])
   const bufferVersion = useFileBufferVersion()
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
+  const [tabMenu, setTabMenu] = useState<{
+    worktreeKey: string
+    tab: SessionWorkspaceTab
+    anchor: MenuAnchor
+  } | null>(null)
+  const [renameTab, setRenameTab] = useState<SessionWorkspaceTab | null>(null)
   const worktree = state.activeWorktreeKey === null
     ? null
     : state.worktrees[state.activeWorktreeKey] ?? null
@@ -135,6 +159,83 @@ export function WorkspaceSurface({
     }
   }, [bufferVersion, onPinTab, state])
 
+  const menuWorktree = tabMenu === null ? null : state.worktrees[tabMenu.worktreeKey] ?? null
+  const menuIndex = tabMenu === null || menuWorktree === null
+    ? -1
+    : menuWorktree.tabs.findIndex((entry) => entry.key === tabMenu.tab.key)
+  const otherSessionKeys = tabMenu === null || menuWorktree === null
+    ? []
+    : menuWorktree.tabs
+      .filter((entry) => entry.kind === 'session' && entry.key !== tabMenu.tab.key)
+      .map((entry) => entry.key)
+  const rightSessionKeys = menuWorktree === null || menuIndex < 0
+    ? []
+    : menuWorktree.tabs
+      .slice(menuIndex + 1)
+      .filter((entry) => entry.kind === 'session')
+      .map((entry) => entry.key)
+  const tabMenuItems: MenuItem[] = tabMenu === null
+    ? []
+    : [
+        {
+          key: 'close',
+          label: t('Close tab'),
+          onSelect: () => onCloseTab(tabMenu.worktreeKey, tabMenu.tab.key),
+        },
+        {
+          key: 'close-others',
+          label: t('Close other sessions'),
+          disabled: otherSessionKeys.length === 0 || onCloseTabs === undefined,
+          onSelect: () => onCloseTabs?.(
+            tabMenu.worktreeKey,
+            otherSessionKeys,
+            tabMenu.tab.key,
+          ),
+        },
+        {
+          key: 'close-right',
+          label: t('Close sessions to the right'),
+          disabled: rightSessionKeys.length === 0 || onCloseTabs === undefined,
+          onSelect: () => onCloseTabs?.(
+            tabMenu.worktreeKey,
+            rightSessionKeys,
+            tabMenu.tab.key,
+          ),
+        },
+        {
+          key: 'rename',
+          label: t('Rename session'),
+          separatorBefore: true,
+          disabled: pendingSessionId === tabMenu.tab.sessionId && pendingAction !== null,
+          onSelect: () => setRenameTab(tabMenu.tab),
+        },
+        ...(tabMenu.tab.state === 'live' ? [{
+          key: 'stop',
+          label: t('Stop session'),
+          separatorBefore: true,
+          disabled: pendingSessionId === tabMenu.tab.sessionId && pendingAction !== null,
+          onSelect: () => onSessionAction?.(
+            'stop',
+            sessionIdentity(tabMenu.tab),
+            tabMenu.tab.title,
+          ),
+        }] : []),
+        ...(tabMenu.tab.state === 'exited'
+          || tabMenu.tab.state === 'failed'
+          || tabMenu.tab.state === 'unavailable' ? [{
+          key: 'remove',
+          label: t('Remove session…'),
+          danger: true,
+          separatorBefore: true,
+          disabled: pendingSessionId === tabMenu.tab.sessionId && pendingAction !== null,
+          onSelect: () => onSessionAction?.(
+            'remove',
+            sessionIdentity(tabMenu.tab),
+            tabMenu.tab.title,
+          ),
+        }] : []),
+      ]
+
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       {worktree && worktree.tabs.length > 0 ? (
@@ -147,6 +248,11 @@ export function WorkspaceSurface({
           onClose={(tabKey) => onCloseTab(worktree.key, tabKey)}
           onPin={(tabKey) => onPinTab?.(worktree.key, tabKey)}
           onSaveAll={() => void saveAll()}
+          onTabContextMenu={(tab, anchor) => setTabMenu({
+            worktreeKey: worktree.key,
+            tab,
+            anchor,
+          })}
         />
       ) : null}
       {saveNotice !== null ? (
@@ -267,6 +373,30 @@ export function WorkspaceSurface({
           />
         ) : null}
       </div>
+      <Menu
+        open={tabMenu !== null}
+        anchor={tabMenu?.anchor ?? null}
+        items={tabMenuItems}
+        onClose={() => setTabMenu(null)}
+        ariaLabel={t('Session tab actions')}
+      />
+      {renameTab !== null ? (
+        <RenameDialog
+          open
+          title={t('Rename session')}
+          label={t('Session title')}
+          initialValue={renameTab.title}
+          onClose={() => setRenameTab(null)}
+          onSubmit={async (title) => {
+            const result = await renameSession(
+              renameTab.hostId,
+              renameTab.sessionId,
+              title,
+            )
+            onSessionSnapshot?.(sessionIdentity(renameTab), result.session)
+          }}
+        />
+      ) : null}
     </section>
   )
 }

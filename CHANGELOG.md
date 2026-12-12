@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Session tabs now have a right-click menu with Close tab, Close other
+  sessions, Close sessions to the right, Rename session, and Stop session or
+  Remove session… depending on lifecycle state. File and diff tabs keep their
+  existing behavior.
+
 ## [0.57.0] - 2026-12-12
 
 ### Added

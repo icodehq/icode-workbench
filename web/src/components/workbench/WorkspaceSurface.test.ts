@@ -1,10 +1,13 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
-import type { SessionState } from '@shared/client/types/session'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Session, SessionState } from '@shared/client/types/session'
 import { WorkspaceSurface } from './WorkspaceSurface'
 import type { WorkspaceTab, WorkspaceTabsState } from './workspace-tabs'
+
+const { renameSessionMock } = vi.hoisted(() => ({ renameSessionMock: vi.fn() }))
+vi.mock('@shared/client/api/sessions', () => ({ renameSession: renameSessionMock }))
 
 vi.mock('@shared/session/SessionTabPane', async () => {
   const { createElement: h, useState } = await import('react')
@@ -101,6 +104,155 @@ describe('WorkspaceSurface', () => {
     const panel = host.querySelector('[role="tabpanel"]')
 
     expect(panel?.hasAttribute('hidden')).toBe(true)
+  })
+})
+
+describe('WorkspaceSurface session tab menu', () => {
+  let container: HTMLDivElement
+  let root: ReturnType<typeof createRoot>
+
+  beforeEach(() => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    renameSessionMock.mockReset()
+  })
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  const live = tab('ses_a', 'Session A')
+  const ended = tab('ses_b', 'Session B', 'exited')
+
+  function menuItem(text: string): HTMLButtonElement {
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((entry) => entry.textContent?.trim() === text)
+    expect(item).toBeDefined()
+    return item as HTMLButtonElement
+  }
+
+  function labels(): string[] {
+    return Array.from(document.querySelectorAll('[role="menuitem"]'))
+      .map((entry) => entry.textContent?.trim() ?? '')
+  }
+
+  async function renderMenu(
+    index: number,
+    props: Partial<Parameters<typeof WorkspaceSurface>[0]> = {},
+  ) {
+    await act(async () => {
+      root.render(createElement(WorkspaceSurface, {
+        state: stateWith([live, ended], live.key),
+        visible: true,
+        onActivateTab: () => {},
+        onCloseTab: () => {},
+        onTabState: () => {},
+        ...props,
+      }))
+    })
+    const target = container.querySelectorAll<HTMLElement>('[role="tab"]')[index]
+    expect(target).toBeDefined()
+    await act(async () => {
+      target?.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 100,
+        clientY: 20,
+      }))
+    })
+  }
+
+  it('shows view and lifecycle actions for a live session', async () => {
+    const onSessionAction = vi.fn()
+    await renderMenu(0, { onSessionAction })
+
+    expect(labels()).toEqual([
+      'Close tab',
+      'Close other sessions',
+      'Close sessions to the right',
+      'Rename session',
+      'Stop session',
+    ])
+    await act(async () => {
+      menuItem('Stop session').click()
+    })
+    expect(onSessionAction).toHaveBeenCalledWith(
+      'stop',
+      { hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_main', sessionId: 'ses_a' },
+      'Session A',
+    )
+  })
+
+  it('shows Remove instead of Stop for an ended session', async () => {
+    const onSessionAction = vi.fn()
+    await renderMenu(1, { onSessionAction })
+
+    expect(labels()).toContain('Remove session…')
+    expect(labels()).not.toContain('Stop session')
+    await act(async () => {
+      menuItem('Remove session…').click()
+    })
+    expect(onSessionAction).toHaveBeenCalledWith(
+      'remove',
+      { hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_main', sessionId: 'ses_b' },
+      'Session B',
+    )
+  })
+
+  it('closes only the other session tabs', async () => {
+    const onCloseTabs = vi.fn()
+    await renderMenu(0, { onCloseTabs })
+
+    await act(async () => {
+      menuItem('Close other sessions').click()
+    })
+    expect(onCloseTabs).toHaveBeenCalledWith(worktreeKey, [ended.key], live.key)
+  })
+
+  it('renames the session and updates its snapshot', async () => {
+    const onSessionSnapshot = vi.fn()
+    const renamed: Session = {
+      id: 'ses_a',
+      worktreeId: 'wt_main',
+      title: 'Renamed session',
+      harness: 'claude',
+      providerId: '',
+      state: 'live',
+      exitCode: null,
+      exitRequested: false,
+      error: null,
+      resumeAvailable: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }
+    renameSessionMock.mockResolvedValue({ session: renamed })
+    await renderMenu(0, { onSessionSnapshot })
+
+    await act(async () => {
+      menuItem('Rename session').click()
+    })
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    expect(input).not.toBeNull()
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(input, 'Renamed session')
+      input?.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const form = document.querySelector<HTMLFormElement>('[role="dialog"] form')
+    await act(async () => {
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+    expect(renameSessionMock).toHaveBeenCalledWith('hst_1', 'ses_a', 'Renamed session')
+    expect(onSessionSnapshot).toHaveBeenCalledWith(
+      { hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_main', sessionId: 'ses_a' },
+      renamed,
+    )
   })
 })
 
