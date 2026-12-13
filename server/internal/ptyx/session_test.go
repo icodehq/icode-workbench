@@ -121,9 +121,11 @@ drained:
 	if out.String() != "bye" {
 		t.Fatalf("events = %q, want bye", out.String())
 	}
+	// Events and Done both close during finish; their close order is not
+	// guaranteed, so wait for Done instead of assuming it is already closed.
 	select {
 	case <-attachment.Done:
-	default:
+	case <-time.After(time.Second):
 		t.Fatal("Done is not closed after exit")
 	}
 	status, ok := session.ExitStatus()

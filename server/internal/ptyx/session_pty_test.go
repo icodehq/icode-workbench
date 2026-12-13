@@ -44,9 +44,11 @@ func TestSessionTerminateRetainsScrollback(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("events did not close")
 	}
+	// Done may close just after Events; wait instead of assuming it is
+	// already closed.
 	select {
 	case <-attachment.Done:
-	default:
+	case <-time.After(time.Second):
 		t.Fatal("Done is not closed")
 	}
 	if err := session.Close(); err != nil {
