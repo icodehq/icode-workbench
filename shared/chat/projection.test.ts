@@ -57,6 +57,50 @@ describe('projectChat', () => {
     expect(projection.rows[5]).toMatchObject({ kind: 'receipt', title: 'Run command?', answer: 'allow' })
   })
 
+  it('keeps the readable target across tool events and strips result quotes', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:a1', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'call_00_abc', name: 'Read', input: { file_path: 'src/a.ts' } },
+          status: 'completed', updatedAt: 0,
+        },
+        {
+          id: 'tool:a2', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'call_00_abc' },
+          status: 'completed', updatedAt: 0,
+        },
+        {
+          id: 'tool:b1', ordinal: 3, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'call_00_def', name: 'Bash', command: 'pnpm test' },
+          status: 'completed', updatedAt: 0,
+        },
+        {
+          id: 'tool:b2', ordinal: 4, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'call_00_def', result: '29 passed' },
+          status: 'completed', updatedAt: 0,
+        },
+        {
+          id: 'tool:c', ordinal: 5, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'call_00_ghi' },
+          status: 'completed', updatedAt: 0,
+        },
+      ],
+      requests: [],
+    })
+    const tools = projection.rows.find((row) => row.kind === 'tools')
+    expect(tools).toMatchObject({
+      items: [
+        { name: 'Read', title: 'src/a.ts' },
+        { name: 'Bash', title: 'pnpm test', output: '29 passed' },
+        { name: 'Tool', title: '' },
+      ],
+    })
+  })
+
   it('renders live deltas, failed turns and optimistic sends', () => {
     const projection = projectChat({
       ...EMPTY_CHAT_STATE,

@@ -9,10 +9,11 @@ import {
 } from 'react'
 import ReactMarkdown from 'react-markdown'
 
-import { handoffChatToTerminal, listChatCommands } from '@shared/client/api/chat'
+import { handoffChatToTerminal, listChatCommands, stageChatFile } from '@shared/client/api/chat'
 import { listFiles } from '@shared/client/api/files'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listSessions, updateSession } from '@shared/client/api/sessions'
+import { buildFileIndex, fuzzyScore, withFolderPaths } from '@shared/files/quick-open'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
 import type { FileEntry } from '@shared/client/types/files'
 import type { Harness } from '@shared/client/types/harness'
@@ -32,6 +33,7 @@ import './chat.css'
 
 const RENDER_WINDOW = 120
 const RENDER_STEP = 120
+const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 const MODE_LABELS: Record<string, string> = {
   ask: 'Ask every time',
@@ -66,12 +68,50 @@ function deriveComposerPicker(value: string, caret: number): ComposerPicker | nu
   return null
 }
 
-/** `@src/ma` lists `src` and filters on `ma`. */
-function splitMentionQuery(query: string): { directory: string; filter: string } {
-  const slash = query.lastIndexOf('/')
-  return slash === -1
-    ? { directory: '', filter: query }
-    : { directory: query.slice(0, slash), filter: query.slice(slash + 1) }
+function mentionPathParts(path: string): { name: string; parent: string; folder: boolean } {
+  const folder = path.endsWith('/')
+  const clean = folder ? path.slice(0, -1) : path
+  const slash = clean.lastIndexOf('/')
+  return {
+    folder,
+    name: `${clean.slice(slash + 1)}${folder ? '/' : ''}`,
+    parent: slash === -1 ? '' : clean.slice(0, slash + 1),
+  }
+}
+
+/** Quote the rare path that a bare `@` token cannot hold, the way Orca writes it. */
+function formatMentionPath(path: string): string {
+  if (!/[\s@]/u.test(path) && !/^["']/u.test(path)) return `@${path}`
+  if (!path.includes('"')) return `@"${path}"`
+  if (!path.includes("'")) return `@'${path}'`
+  return `@"${path.replaceAll('"', '\\"')}"`
+}
+
+/** Orca stacks the command description under its name instead of pushing it to the row edge. */
+function CommandPickerContent({ command }: { command: ChatCommand }) {
+  const skill = command.kind === 'skill'
+  return (
+    <>
+      {skill ? <span className="chat-picker-icon">◆</span> : null}
+      <span className="chat-picker-command">
+        <span className="chat-picker-name">{skill ? '$' : '/'}{command.name}</span>
+        <span className="chat-picker-description">{command.description ?? command.kind}</span>
+      </span>
+    </>
+  )
+}
+
+function FilePickerContent({ path }: { path: string }) {
+  const parts = mentionPathParts(path)
+  return (
+    <>
+      <span className="chat-picker-icon">{parts.folder ? '▸' : '·'}</span>
+      <span className="chat-picker-file">
+        <span className="chat-picker-name">{parts.name}</span>
+        {parts.parent !== '' ? <span className="chat-picker-description">{parts.parent}</span> : null}
+      </span>
+    </>
+  )
 }
 
 export interface ChatSessionPaneProps {
@@ -175,9 +215,10 @@ export function ChatSessionPane({
   const [picker, setPicker] = useState<ComposerPicker | null>(null)
   const [pickerActive, setPickerActive] = useState(0)
   const [dismissedPickerKey, setDismissedPickerKey] = useState<string | null>(null)
-  const [typedMentionEntries, setTypedMentionEntries] = useState<FileEntry[]>([])
-  const [typedMentionLoading, setTypedMentionLoading] = useState(false)
-  const [typedMentionError, setTypedMentionError] = useState<string | null>(null)
+  const [mentionIndex, setMentionIndex] = useState<string[]>([])
+  const [mentionIndexLoading, setMentionIndexLoading] = useState(false)
+  const [mentionIndexLoaded, setMentionIndexLoaded] = useState(false)
+  const [mentionIndexError, setMentionIndexError] = useState<string | null>(null)
   const [handoffPending, setHandoffPending] = useState(false)
   const [handoffError, setHandoffError] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -211,6 +252,9 @@ export function ChatSessionPane({
     setCommandLoaded(false)
     setPicker(null)
     setDismissedPickerKey(null)
+    setMentionIndex([])
+    setMentionIndexLoaded(false)
+    setMentionIndexError(null)
   }, [hostId, sessionId])
 
   useEffect(() => {
@@ -261,21 +305,66 @@ export function ChatSessionPane({
     setPinned(element.scrollHeight - element.scrollTop - element.clientHeight < 90)
   }, [])
 
-  const uploadFiles = useCallback(async (files: File[]) => {
-    const images = files.filter((file) => file.type.startsWith('image/'))
-    if (images.length === 0) return
+  const insertDraftText = useCallback((insertion: string) => {
+    const element = inputRef.current
+    const current = element?.value ?? draft
+    if (element === null) {
+      setDraft((value) => value + insertion)
+      return
+    }
+    const start = element.selectionStart ?? current.length
+    const end = element.selectionEnd ?? start
+    const next = current.slice(0, start) + insertion + current.slice(end)
+    setDraft(next)
+    requestAnimationFrame(() => {
+      element.focus()
+      const caret = start + insertion.length
+      element.setSelectionRange(caret, caret)
+    })
+  }, [draft])
+
+  const attachFiles = useCallback(async (files: File[]) => {
+    if (session === null || files.length === 0) return
     setAttachmentError(null)
-    setUploading((count) => count + images.length)
-    for (const file of images) {
-      try {
-        await store.uploadAttachment(file)
-      } catch (cause) {
-        setAttachmentError(cause instanceof Error ? cause.message : 'The image could not be attached.')
-      } finally {
-        setUploading((count) => Math.max(0, count - 1))
+    const imageSlots = Math.max(0, 8 - state.attachments.length)
+    const images = harness?.capabilities.chatImages === true
+      ? files.filter((file) => INLINE_IMAGE_TYPES.has(file.type)).slice(0, imageSlots)
+      : []
+    const staged = files.filter((file) => !images.includes(file))
+    if (images.length > 0) {
+      setUploading((count) => count + images.length)
+      for (const file of images) {
+        try {
+          await store.uploadAttachment(file)
+        } catch (cause) {
+          setAttachmentError(cause instanceof Error ? cause.message : 'The image could not be attached.')
+        } finally {
+          setUploading((count) => Math.max(0, count - 1))
+        }
       }
     }
-  }, [store])
+    if (staged.length > 0) {
+      const insertions: string[] = []
+      for (const file of staged) {
+        try {
+          const result = await stageChatFile(hostId, sessionId, file)
+          insertions.push(`${formatMentionPath(result.path)} `)
+        } catch (cause) {
+          setAttachmentError(cause instanceof Error ? cause.message : 'The file could not be attached.')
+        }
+      }
+      if (insertions.length > 0) insertDraftText(insertions.join(''))
+    }
+  }, [
+    draft,
+    harness?.capabilities.chatImages,
+    hostId,
+    insertDraftText,
+    session,
+    sessionId,
+    state.attachments.length,
+    store,
+  ])
 
   const send = useCallback(async (value: string) => {
     const text = value.trim()
@@ -293,36 +382,31 @@ export function ChatSessionPane({
     }
   }, [busy, needsYou, state.attachments, store, terminal])
 
-  const typedMentionParts = useMemo(
-    () => (picker?.kind === 'mention' ? splitMentionQuery(picker.query) : null),
-    [picker],
-  )
-  const typedMentionDirectory = typedMentionParts?.directory ?? null
+  const mentionPickerOpen = picker?.kind === 'mention'
 
   useEffect(() => {
-    if (worktreeId === null || typedMentionDirectory === null) return
+    if (!mentionPickerOpen || worktreeId === null) return
     let cancelled = false
-    setTypedMentionLoading(true)
-    setTypedMentionError(null)
-    setTypedMentionEntries([])
-    listFiles(hostId, worktreeId, typedMentionDirectory)
-      .then((listing) => {
-        if (cancelled) return
-        setTypedMentionEntries(listing.entries.slice().sort((a, b) => {
-          if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1
-          return a.name.localeCompare(b.name)
-        }))
+    setMentionIndexLoading(true)
+    setMentionIndexError(null)
+    buildFileIndex(hostId, worktreeId)
+      .then((files) => {
+        if (!cancelled) setMentionIndex([...withFolderPaths(files)])
       })
       .catch((cause: unknown) => {
-        if (cancelled) return
-        setTypedMentionEntries([])
-        setTypedMentionError(cause instanceof Error ? cause.message : 'Files could not be listed.')
+        if (!cancelled) {
+          setMentionIndex([])
+          setMentionIndexError(cause instanceof Error ? cause.message : 'Files could not be listed.')
+        }
       })
       .finally(() => {
-        if (!cancelled) setTypedMentionLoading(false)
+        if (!cancelled) {
+          setMentionIndexLoading(false)
+          setMentionIndexLoaded(true)
+        }
       })
     return () => { cancelled = true }
-  }, [hostId, typedMentionDirectory, worktreeId])
+  }, [hostId, mentionPickerOpen, worktreeId])
 
   const pickerCommandItems = useMemo(() => {
     if (picker?.kind !== 'command') return []
@@ -334,11 +418,15 @@ export function ChatSessionPane({
 
   const pickerMentionItems = useMemo(() => {
     if (picker?.kind !== 'mention') return []
-    const filter = typedMentionParts?.filter.toLowerCase() ?? ''
-    return typedMentionEntries
-      .filter((entry) => filter === '' || entry.name.toLowerCase().includes(filter))
-      .slice(0, 40)
-  }, [picker?.kind, typedMentionEntries, typedMentionParts?.filter])
+    const query = picker.query.trim()
+    const ranked: Array<{ path: string; score: number }> = []
+    for (const path of mentionIndex) {
+      const score = fuzzyScore(path, query)
+      if (score !== null) ranked.push({ path, score })
+    }
+    ranked.sort((left, right) => right.score - left.score || left.path.localeCompare(right.path))
+    return ranked.slice(0, 20).map((entry) => entry.path)
+  }, [mentionIndex, picker])
 
   useEffect(() => {
     if (picker === null) return
@@ -371,22 +459,10 @@ export function ChatSessionPane({
       replace(`${item.kind === 'skill' ? '$' : '/'}${item.name}${space}`)
       return
     }
-    const entry = pickerMentionItems[index]
-    if (entry === undefined) return
-    if (entry.kind === 'directory') {
-      pickerSignatureRef.current = `mention:${picker.tokenKey}:${entry.path}/`
-      setPickerActive(0)
-      setPicker({
-        kind: 'mention',
-        query: `${entry.path}/`,
-        tokenStart: picker.tokenStart,
-        tokenKey: picker.tokenKey,
-      })
-      replace(`@${entry.path}/`)
-      return
-    }
+    const path = pickerMentionItems[index]
+    if (path === undefined) return
     setPicker(null)
-    replace(`@${entry.path}${space}`)
+    replace(`${formatMentionPath(path)}${space}`)
   }, [draft, picker, pickerCommandItems, pickerMentionItems])
 
   const onComposerKey = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -776,16 +852,15 @@ export function ChatSessionPane({
           if (!(next instanceof Node) || !event.currentTarget.contains(next)) setPicker(null)
         }}
         onDragOver={(event) => {
-          if (harness?.capabilities.chatImages === true && Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) {
+          if (Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) {
             event.preventDefault()
           }
         }}
         onDrop={(event) => {
-          if (harness?.capabilities.chatImages !== true) return
           const files = Array.from(event.dataTransfer.files)
-          if (files.some((file) => file.type.startsWith('image/'))) {
+          if (files.length > 0) {
             event.preventDefault()
-            void uploadFiles(files)
+            void attachFiles(files)
           }
         }}
       >
@@ -817,9 +892,9 @@ export function ChatSessionPane({
           onKeyDown={onComposerKey}
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files)
-            if (files.some((file) => file.type.startsWith('image/'))) {
+            if (files.length > 0) {
               event.preventDefault()
-              void uploadFiles(files)
+              void attachFiles(files)
             }
           }}
           aria-label={translate('Message')}
@@ -861,16 +936,14 @@ export function ChatSessionPane({
               void loadMention('')
             }}
           >@</button>
-          {harness?.capabilities.chatImages === true ? (
-            <button
-              type="button"
-              className="chat-tool-button"
-              title={translate('Attach an image')}
-              aria-label={translate('Attach an image')}
-              disabled={disabled || uploading > 0 || state.attachments.length >= 8}
-              onClick={() => fileInputRef.current?.click()}
-            >+</button>
-          ) : null}
+          <button
+            type="button"
+            className="chat-tool-button"
+            title={translate('Attach a file')}
+            aria-label={translate('Attach a file')}
+            disabled={disabled || uploading > 0}
+            onClick={() => fileInputRef.current?.click()}
+          >+</button>
           {harness?.capabilities.chatCommands === true ? (
             <button
               type="button"
@@ -909,13 +982,12 @@ export function ChatSessionPane({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
           multiple
           hidden
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
             event.target.value = ''
-            void uploadFiles(files)
+            void attachFiles(files)
           }}
         />
         {picker !== null ? (
@@ -933,13 +1005,13 @@ export function ChatSessionPane({
             {picker.kind === 'command' && commandLoaded && commandError === null && pickerCommandItems.length === 0 ? (
               <div className="chat-mention-empty">{translate('No commands available.')}</div>
             ) : null}
-            {picker.kind === 'mention' && typedMentionLoading && pickerMentionItems.length === 0 ? (
+            {picker.kind === 'mention' && (!mentionIndexLoaded || mentionIndexLoading) && pickerMentionItems.length === 0 ? (
               <div className="chat-mention-empty">{translate('Loading files…')}</div>
             ) : null}
-            {picker.kind === 'mention' && typedMentionError !== null ? (
-              <div className="chat-mention-empty chat-card-error">{typedMentionError}</div>
+            {picker.kind === 'mention' && mentionIndexError !== null ? (
+              <div className="chat-mention-empty chat-card-error">{mentionIndexError}</div>
             ) : null}
-            {picker.kind === 'mention' && !typedMentionLoading && typedMentionError === null && pickerMentionItems.length === 0 ? (
+            {picker.kind === 'mention' && mentionIndexLoaded && !mentionIndexLoading && mentionIndexError === null && pickerMentionItems.length === 0 ? (
               <div className="chat-mention-empty">{translate('No matching files.')}</div>
             ) : null}
             {picker.kind === 'command' && pickerCommandItems.length > 0 ? (
@@ -955,18 +1027,16 @@ export function ChatSessionPane({
                     onMouseEnter={() => setPickerActive(index)}
                     onClick={() => acceptPicker(index)}
                   >
-                    <span>{command.kind === 'skill' ? '◆' : '/'}</span>
-                    <span>{command.name}</span>
-                    <small>{command.description ?? command.kind}</small>
+                    <CommandPickerContent command={command} />
                   </button>
                 ))}
               </div>
             ) : null}
             {picker.kind === 'mention' && pickerMentionItems.length > 0 ? (
               <div className="chat-mention-list" role="listbox" ref={pickerListRef} aria-label={translate('Mention a file')}>
-                {pickerMentionItems.map((entry, index) => (
+                {pickerMentionItems.map((path, index) => (
                   <button
-                    key={entry.path}
+                    key={path}
                     type="button"
                     role="option"
                     aria-selected={index === Math.min(pickerActive, pickerMentionItems.length - 1)}
@@ -975,9 +1045,7 @@ export function ChatSessionPane({
                     onMouseEnter={() => setPickerActive(index)}
                     onClick={() => acceptPicker(index)}
                   >
-                    <span>{entry.kind === 'directory' ? '▸' : '·'}</span>
-                    <span>{entry.name}</span>
-                    <small>{entry.kind === 'directory' ? 'folder' : entry.path}</small>
+                    <FilePickerContent path={path} />
                   </button>
                 ))}
               </div>
@@ -1012,9 +1080,7 @@ export function ChatSessionPane({
                 .filter((command) => commandFilter === '' || command.name.toLowerCase().includes(commandFilter.toLowerCase()))
                 .map((command) => (
                   <button key={command.name} type="button" onClick={() => insertCommand(command.name, command.kind)}>
-                    <span>{command.kind === 'skill' ? '◆' : '/'}</span>
-                    <span>{command.name}</span>
-                    <small>{command.description ?? command.kind}</small>
+                    <CommandPickerContent command={command} />
                   </button>
                 ))}
               {!commandLoading && commandError === null && commands.length === 0 ? (
@@ -1048,9 +1114,7 @@ export function ChatSessionPane({
                     type="button"
                     onClick={() => entry.kind === 'directory' ? void loadMention(entry.path) : insertMention(entry.path)}
                   >
-                    <span>{entry.kind === 'directory' ? '▸' : '·'}</span>
-                    <span>{entry.name}</span>
-                    <small>{entry.kind === 'directory' ? 'folder' : entry.path}</small>
+                    <FilePickerContent path={entry.kind === 'directory' ? `${entry.path}/` : entry.path} />
                   </button>
                 ))}
             </div>
@@ -1201,47 +1265,210 @@ function ChatQueueCards({
   )
 }
 
-function ChatTools({ items }: { items: ChatToolRow[] }) {
-  const running = items.some((item) => item.status === 'running')
+type ToolCategory = 'command' | 'read' | 'edit' | 'search' | 'web' | 'plan' | 'agent' | 'other'
+
+const TOOL_ICON_PATHS = {
+  command: <><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></>,
+  read: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>,
+  edit: <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />,
+  search: <><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>,
+  web: <><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>,
+  plan: <><path d="M3 6h.01M3 12h.01M3 18h.01" /><path d="m7 6 2 2 4-4" /><path d="m7 12 2 2 4-4" /><path d="m7 18 2 2 4-4" /></>,
+  agent: <><rect x="4" y="8" width="16" height="12" rx="2" /><path d="M12 8V4H8" /><circle cx="9" cy="14" r="1" /><circle cx="15" cy="14" r="1" /></>,
+  other: <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />,
+}
+
+function ToolIcon({ category }: { category: ToolCategory }) {
   return (
-    <details className="chat-tools" open>
+    <svg
+      className="chat-tool-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {TOOL_ICON_PATHS[category]}
+    </svg>
+  )
+}
+
+function toolCategory(name: string): ToolCategory {
+  const value = name.toLowerCase()
+  if (/(bash|shell|command|exec|terminal)/u.test(value)) return 'command'
+  if (/(read|view|cat)/u.test(value)) return 'read'
+  if (/(edit|write|patch|replace|create)/u.test(value)) return 'edit'
+  if (/(grep|glob|search|find)/u.test(value)) return 'search'
+  if (/(web|fetch|http|browser)/u.test(value)) return 'web'
+  if (/(todo|plan)/u.test(value)) return 'plan'
+  if (/(task|agent|subagent)/u.test(value)) return 'agent'
+  return 'other'
+}
+
+function toolVerb(category: ToolCategory, status: string): string {
+  const running = status === 'running'
+  const failed = status === 'failed'
+  switch (category) {
+    case 'command': return running ? 'Running' : failed ? 'Failed to run' : 'Ran'
+    case 'read': return running ? 'Reading' : failed ? 'Failed to read' : 'Read'
+    case 'edit': return running ? 'Editing' : failed ? 'Failed to edit' : 'Edited'
+    case 'search': return running ? 'Searching' : failed ? 'Failed to search' : 'Searched'
+    case 'web': return running ? 'Fetching' : failed ? 'Failed to fetch' : 'Fetched'
+    case 'plan': return running ? 'Updating plan' : failed ? 'Failed to update plan' : 'Updated plan'
+    case 'agent': return running ? 'Running agent' : failed ? 'Agent failed' : 'Ran agent'
+    case 'other': return running ? 'Using' : failed ? 'Failed' : 'Used'
+  }
+}
+
+function toolSummaryPart(category: ToolCategory, count: number, running: boolean): string {
+  const one = count === 1
+  switch (category) {
+    case 'command': return `${running ? 'Running' : 'Ran'} ${String(count)} ${one ? 'command' : 'commands'}`
+    case 'read': return `${running ? 'Reading' : 'Read'} ${String(count)} ${one ? 'file' : 'files'}`
+    case 'edit': return `${running ? 'Editing' : 'Edited'} ${String(count)} ${one ? 'file' : 'files'}`
+    case 'search': return `${running ? 'Searching' : 'Searched'} ${String(count)} ${one ? 'time' : 'times'}`
+    case 'web': return `${running ? 'Fetching' : 'Fetched'} ${String(count)} ${one ? 'page' : 'pages'}`
+    case 'plan': return running ? 'Updating the plan' : 'Updated the plan'
+    case 'agent': return `${running ? 'Running' : 'Ran'} ${String(count)} ${one ? 'agent' : 'agents'}`
+    case 'other': return `${running ? 'Using' : 'Used'} ${String(count)} ${one ? 'tool' : 'tools'}`
+  }
+}
+
+/** A run reads as a sentence ("Read 2 files · Ran 1 command"), the way Orca summarizes tools. */
+function toolRunSummary(items: ChatToolRow[], running: boolean): string {
+  const counts = new Map<ToolCategory, number>()
+  for (const item of items) {
+    const category = toolCategory(item.name)
+    counts.set(category, (counts.get(category) ?? 0) + 1)
+  }
+  const order: ToolCategory[] = ['command', 'read', 'edit', 'search', 'web', 'plan', 'agent', 'other']
+  const parts = order.flatMap((category) => {
+    const count = counts.get(category) ?? 0
+    return count > 0 ? [toolSummaryPart(category, count, running)] : []
+  })
+  return parts.length > 0 ? parts.join(' · ') : (running ? 'Running tools' : 'Ran tools')
+}
+
+function diffLineKind(line: string): 'add' | 'del' | 'meta' | 'context' {
+  if (/^(?:@@|diff |index |--- |\+\+\+ |\\ No newline)/u.test(line)) return 'meta'
+  if (line.startsWith('+')) return 'add'
+  if (line.startsWith('-')) return 'del'
+  return 'context'
+}
+
+function DiffBlock({ value, limit = 80 }: { value: string; limit?: number }) {
+  const [expanded, setExpanded] = useState(false)
+  const lines = value.split('\n')
+  const visible = expanded ? lines : lines.slice(0, limit)
+  return (
+    <div className="chat-diff">
+      {visible.map((line, index) => {
+        const kind = diffLineKind(line)
+        const text = kind === 'add' || kind === 'del' ? line.slice(1) : line
+        return (
+          <div key={index} className={`chat-diff-line ${kind}`}>
+            <span className="chat-diff-mark" aria-hidden="true">{kind === 'add' ? '+' : kind === 'del' ? '−' : ' '}</span>
+            <span className="chat-diff-text">{text}</span>
+          </div>
+        )
+      })}
+      {lines.length > limit ? (
+        <button type="button" className="chat-diff-more" onClick={() => setExpanded((current) => !current)}>
+          {expanded ? 'Show less' : `Show ${String(lines.length - limit)} more lines`}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+function ToolOutput({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const limit = 4000
+  const shown = expanded || text.length <= limit ? text : `${text.slice(0, limit)}\n…`
+  return (
+    <>
+      <pre className="chat-output">{shown}</pre>
+      {text.length > limit ? (
+        <button type="button" className="chat-output-more" onClick={() => setExpanded((current) => !current)}>
+          {expanded ? 'Show less' : 'Show full output'}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
+function ChatTool({ item }: { item: ChatToolRow }) {
+  const category = toolCategory(item.name)
+  const target = item.title.trim()
+  const label = target !== ''
+    ? toolVerb(category, item.status)
+    : item.name !== 'Tool' ? item.name : 'Tool call'
+  const hasDetail = item.diff !== '' || item.output !== ''
+  const row = (
+    <>
+      <ToolIcon category={category} />
+      <span className="chat-tool-label">
+        <span className="chat-tool-verb">{label}</span>
+        {target !== '' ? <span className="chat-tool-target" title={target}>{target}</span> : null}
+      </span>
+      {item.status === 'running' ? <span className="chat-tool-state running">running</span> : null}
+      {item.status === 'failed' ? <span className="chat-tool-state failed">failed</span> : null}
+      {hasDetail ? <span className="chat-tool-chevron" aria-hidden="true">›</span> : null}
+    </>
+  )
+  if (!hasDetail) {
+    return <div className="chat-tool chat-tool-static">{row}</div>
+  }
+  return (
+    <details className="chat-tool">
+      <summary>{row}</summary>
+      {item.diff ? <DiffBlock value={item.diff} /> : null}
+      {item.output ? <ToolOutput text={item.output} /> : null}
+    </details>
+  )
+}
+
+const TOOL_RUN_WINDOW = 30
+
+function ChatTools({ items }: { items: ChatToolRow[] }) {
+  const [showAll, setShowAll] = useState(false)
+  const running = items.some((item) => item.status === 'running')
+  const failedCount = items.filter((item) => item.status === 'failed').length
+  const hiddenCount = showAll ? 0 : Math.max(0, items.length - TOOL_RUN_WINDOW)
+  const visible = hiddenCount > 0 ? items.slice(hiddenCount) : items
+  const summary = toolRunSummary(items, running)
+  return (
+    <details className="chat-tools">
       <summary>
-        <i className={running ? 'chat-dot-running' : 'chat-dot-done'} />
-        {running ? 'Running' : 'Ran'} {items.length} {items.length === 1 ? 'tool' : 'tools'}
+        <i className={running ? 'chat-dot-running' : failedCount > 0 ? 'chat-dot-failed' : 'chat-dot-done'} />
+        <span className="chat-tools-label">
+          {summary}{failedCount > 0 ? ` · ${String(failedCount)} failed` : ''}
+        </span>
       </summary>
       <div>
-        {items.map((item) => (
-          <details key={item.id} className="chat-tool">
-            <summary>
-              <span className="chat-tool-name">{item.name}</span>
-              <span className="chat-tool-title">{item.title}</span>
-              <span className={`chat-tool-status ${item.status}`}>{item.status === 'running' ? 'running…' : item.status}</span>
-            </summary>
-            {item.diff ? <pre className="chat-diff">{formatDiff(item.diff)}</pre> : null}
-            {item.output ? <pre className="chat-output">{item.output}</pre> : null}
-            {item.path && !item.diff ? <span className="chat-tool-path">{item.path}</span> : null}
-          </details>
-        ))}
+        {hiddenCount > 0 ? (
+          <button type="button" className="chat-tools-more" onClick={() => setShowAll(true)}>
+            Show {hiddenCount} earlier {hiddenCount === 1 ? 'call' : 'calls'}
+          </button>
+        ) : null}
+        {visible.map((item) => <ChatTool key={item.id} item={item} />)}
       </div>
     </details>
   )
 }
 
 function ChatFile({ row }: { row: Extract<ChatRow, { kind: 'file' }> }) {
-  const lines = row.diff === '' ? [] : row.diff.split('\n').slice(0, 40)
   return (
     <div className="chat-file">
       <div className="chat-file-head">
         <span>{row.path}</span>
         <span className="chat-file-stats"><i>+{row.additions}</i> <b>−{row.deletions}</b></span>
       </div>
-      {lines.length > 0 ? <pre>{lines.map((line) => <div key={line} className={line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : ''}>{line}</div>)}</pre> : null}
+      {row.diff !== '' ? <DiffBlock value={row.diff} limit={40} /> : null}
     </div>
   )
-}
-
-function formatDiff(value: string): string {
-  return value.split('\n').slice(0, 80).join('\n')
 }
 
 function ChatRequestCard({

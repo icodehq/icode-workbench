@@ -92,6 +92,16 @@ func TestChatSessionRPCs(t *testing.T) {
 	if uploaded.(protocol.SessionAttachmentUploadResult).Attachment.AttachmentID != "att_fixture" {
 		t.Fatalf("uploaded = %+v", uploaded)
 	}
+	staged, err := agent.handleRequest(ctx, protocol.MethodSessionStageFile,
+		mustJSON(t, protocol.SessionStageFileParams{
+			SessionID: "ses_chat", Name: "notes.txt", Data: protocol.EncodeBase64([]byte("note")),
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged.(protocol.SessionStageFileResult).Path != ".icode/drops/notes.txt" {
+		t.Fatalf("staged = %+v", staged)
+	}
 	listed, err := agent.handleRequest(ctx, protocol.MethodSessionAttachments,
 		mustJSON(t, protocol.SessionAttachmentsListParams{SessionID: "ses_chat"}))
 	if err != nil {

@@ -15,7 +15,7 @@ test('fits a phone viewport and keeps touch targets usable', async ({ page }) =>
 
   const box = await composer(page)
   await expect(box).toHaveCSS('font-size', '16px')
-  for (const name of ['Mention a file', 'Attach an image', 'Commands and skills', 'Send']) {
+  for (const name of ['Mention a file', 'Attach a file', 'Commands and skills', 'Send']) {
     const button = page.getByRole('button', { name })
     const bounds = await button.boundingBox()
     expect(bounds?.height ?? 0).toBeGreaterThanOrEqual(32)

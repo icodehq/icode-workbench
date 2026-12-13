@@ -12,6 +12,7 @@ import {
   queueChatPrompt,
   respondChatPermission,
   respondChatQuestion,
+  stageChatFile,
   steerChat,
   steerQueuedChatPrompt,
   updateQueuedChatPrompt,
@@ -150,5 +151,19 @@ describe('chat api', () => {
     expect((call(1)[1].headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
     expect(call(2)[0]).toBe('/v1/hosts/h/sessions/s/attachments/att_1')
     expect(call(2)[1].method).toBe('DELETE')
+  })
+
+  it('stages a picked file for a worktree reference', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {
+      path: '.icode/drops/notes.txt', name: 'notes.txt', size: 4,
+    }))
+    const file = new File(['note'], 'notes.txt', { type: 'text/plain' })
+    const staged = await stageChatFile('h', 's', file)
+
+    expect(staged.path).toBe('.icode/drops/notes.txt')
+    expect(call(0)[0]).toBe('/v1/hosts/h/sessions/s/staged-files?name=notes.txt')
+    expect(call(0)[1].method).toBe('POST')
+    expect((call(0)[1].headers as Headers).get('Content-Type')).toBe('text/plain')
+    expect(call(0)[1].body).toBe(file)
   })
 })

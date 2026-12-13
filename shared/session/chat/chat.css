@@ -209,32 +209,57 @@
 .chat-tools > summary:hover { background: var(--ic-hover); color: var(--ic-text); }
 .chat-tools > summary::before { content: "▸"; color: var(--ic-faint); font-size: 9px; }
 .chat-tools[open] > summary::before { content: "▾"; }
-.chat-dot-done, .chat-dot-running { width: 6px; height: 6px; border-radius: 50%; background: var(--ic-green); flex: 0 0 auto; }
+.chat-tools-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-dot-done, .chat-dot-running, .chat-dot-failed { width: 6px; height: 6px; border-radius: 50%; background: var(--ic-green); flex: 0 0 auto; }
 .chat-dot-running { background: var(--ic-blue); animation: chat-pulse 1.4s infinite; }
+.chat-dot-failed { background: var(--ic-red); }
 @media (prefers-reduced-motion: reduce) { .chat-dot-running { animation: none; } }
 
 .chat-tool { margin: 1px 0 1px 14px; }
-.chat-tool > summary {
+.chat-tool > summary, .chat-tool-static {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
+  min-height: 24px;
   padding: 4px 6px;
   margin: 0 -6px;
   border-radius: 5px;
-  cursor: pointer;
+  color: var(--ic-muted);
+  font-size: 11.5px;
   list-style: none;
 }
+.chat-tool > summary { cursor: pointer; }
 .chat-tool > summary::-webkit-details-marker { display: none; }
 .chat-tool > summary:hover { background: var(--ic-hover); }
-.chat-tool-name { color: var(--ic-text); font-family: var(--ic-font-mono); font-size: 11px; white-space: nowrap; }
-.chat-tool-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-tool-status { margin-left: auto; color: var(--ic-faint); font-size: 10px; white-space: nowrap; }
-.chat-tool-status.failed { color: var(--ic-red); }
-.chat-tool-path { display: block; margin: 3px 0 6px 12px; color: var(--ic-faint); font-family: var(--ic-font-mono); font-size: 11px; }
-.chat-output, .chat-diff {
+.chat-tool-static { cursor: default; }
+.chat-tool-icon { flex: 0 0 auto; width: 13px; height: 13px; color: var(--ic-faint); }
+.chat-tool-label { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 1 1 auto; }
+.chat-tool-verb { flex: 0 0 auto; color: var(--ic-muted); white-space: nowrap; }
+.chat-tool-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ic-faint); font-family: var(--ic-font-mono); font-size: 10.5px; }
+.chat-tool-state { flex: 0 0 auto; color: var(--ic-faint); font-size: 10px; }
+.chat-tool-state.running { color: var(--ic-blue); }
+.chat-tool-state.failed { color: var(--ic-red); }
+.chat-tool-chevron { flex: 0 0 auto; color: var(--ic-faint); font-size: 12px; transition: transform 0.15s; }
+.chat-tool[open] .chat-tool-chevron { transform: rotate(90deg); }
+.chat-tools-more, .chat-output-more {
+  display: block;
+  padding: 3px 6px;
+  margin: 2px 0 2px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ic-muted);
+  font: inherit;
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-tools-more:hover, .chat-output-more:hover { color: var(--ic-text); }
+.chat-output {
   margin: 4px 0 7px 12px;
   padding: 8px 10px;
+  max-height: 256px;
+  overflow: auto;
   border: 1px solid var(--ic-border);
   border-radius: 6px;
   background: var(--ic-surface);
@@ -243,10 +268,39 @@
   font-size: 11.5px;
   line-height: 1.5;
   white-space: pre-wrap;
-  overflow-x: auto;
+  overflow-wrap: anywhere;
 }
-.chat-diff .add { color: var(--ic-green); }
-.chat-diff .del { color: var(--ic-red); }
+.chat-output-more { margin-left: 12px; }
+.chat-diff {
+  margin: 4px 0 7px 12px;
+  border: 1px solid var(--ic-border);
+  border-radius: 6px;
+  background: var(--ic-surface);
+  overflow: hidden;
+  font-family: var(--ic-font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.chat-diff-line { display: flex; gap: 6px; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-diff-mark { flex: 0 0 auto; width: 8px; color: var(--ic-faint); user-select: none; }
+.chat-diff-text { min-width: 0; }
+.chat-diff-line.add { background: var(--ic-add); color: var(--ic-green); }
+.chat-diff-line.del { background: var(--ic-del); color: var(--ic-red); }
+.chat-diff-line.meta { color: var(--ic-faint); }
+.chat-diff-more {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--ic-border);
+  background: transparent;
+  color: var(--ic-muted);
+  font: inherit;
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-diff-more:hover { background: var(--ic-hover); color: var(--ic-text); }
 
 .chat-file {
   margin: 8px 0;
@@ -268,16 +322,7 @@
 .chat-file-stats { margin-left: auto; font-family: var(--ic-font-ui); font-size: 10.5px; }
 .chat-file-stats i { color: var(--ic-green); font-style: normal; }
 .chat-file-stats b { color: var(--ic-red); font-weight: 400; }
-.chat-file pre {
-  margin: 0;
-  padding: 8px 10px;
-  overflow-x: auto;
-  font-family: var(--ic-font-mono);
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-.chat-file pre .add { background: var(--ic-add); color: var(--ic-green); }
-.chat-file pre .del { background: var(--ic-del); color: var(--ic-red); }
+.chat-file .chat-diff { margin: 0; border: 0; border-radius: 0; }
 
 .chat-notice {
   display: flex;
@@ -705,7 +750,12 @@
 .chat-mention-list button:hover { background: var(--ic-hover); }
 .chat-mention-list button[aria-selected="true"] { background: var(--ic-hover); }
 .chat-mention-inline { max-height: 280px; }
-.chat-mention-list button > span:first-child { color: var(--ic-faint); width: 10px; }
-.chat-mention-list button > span:nth-child(2) { white-space: nowrap; }
-.chat-mention-list button small { margin-left: auto; color: var(--ic-faint); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-picker-icon { flex: 0 0 auto; width: 10px; color: var(--ic-faint); }
+.chat-picker-command { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
+.chat-picker-file { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 7px; }
+.chat-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-picker-command .chat-picker-name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.chat-picker-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ic-faint); font-size: 10px; }
+.chat-picker-file .chat-picker-name { flex: 0 0 auto; max-width: 100%; }
+.chat-picker-file .chat-picker-description { flex: 0 1 auto; }
 .chat-mention-empty { padding: 10px; color: var(--ic-muted); font-size: 11px; }

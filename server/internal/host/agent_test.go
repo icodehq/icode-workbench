@@ -352,6 +352,9 @@ func (b *fakeBackend) ChatAttachments(context.Context, string) ([]session.ChatAt
 func (b *fakeBackend) UploadChatAttachment(context.Context, string, string, string, []byte) (session.ChatAttachment, error) {
 	return session.ChatAttachment{AttachmentID: "att_fixture", Name: "shot.png", Mime: "image/png", Size: 3}, nil
 }
+func (b *fakeBackend) StageChatFile(context.Context, string, string, []byte) (session.StagedFile, error) {
+	return session.StagedFile{Path: ".icode/drops/notes.txt", Name: "notes.txt", Size: 4}, nil
+}
 func (b *fakeBackend) DeleteChatAttachment(context.Context, string, string) error { return nil }
 func (b *fakeBackend) QueuedChat(context.Context, string) ([]session.ChatQueueItem, error) {
 	return []session.ChatQueueItem{{QueueID: "que_fixture", Position: 1, Text: "queued"}}, nil
