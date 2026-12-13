@@ -227,6 +227,37 @@ describe('ChatSessionPane', () => {
     expect(sessionApi.updateSession).toHaveBeenCalledWith('hst_1', 'ses_chat', { permissionMode: 'auto' })
   })
 
+  it('tails a hidden pane to the bottom when it becomes visible', async () => {
+    let revealed = false
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(() => (revealed ? 1200 : 0))
+    const clientHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(() => (revealed ? 400 : 0))
+    try {
+      const { root: paneRoot, container: element } = await mountPane({ visible: false })
+      const scroll = element.querySelector<HTMLDivElement>('.chat-scroll')
+      expect(scroll).not.toBeNull()
+      revealed = true
+      await act(async () => {
+        paneRoot.render(createElement(ChatSessionPane, {
+          hostId: 'hst_1',
+          sessionId: 'ses_chat',
+          title: 'Fix the rule',
+          visible: true,
+          isAdmin: false,
+          labels,
+          translate: (key: string) => key,
+          onAction: () => undefined,
+        }))
+      })
+      await flush()
+      expect(scroll?.scrollTop).toBe(1200)
+    } finally {
+      scrollHeight.mockRestore()
+      clientHeight.mockRestore()
+    }
+  })
+
   it('renders the transcript, permission dock and sends a prompt', async () => {
     container = document.createElement('div')
     document.body.appendChild(container)

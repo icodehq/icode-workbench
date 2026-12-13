@@ -226,6 +226,9 @@ const server = createServer(async (request, response) => {
       if (session !== null) {
         if (typeof body.title === 'string') session.title = body.title
         if (typeof body.permissionMode === 'string') session.permissionMode = body.permissionMode
+        if (typeof body.state === 'string') session.state = body.state
+        if (body.error !== undefined) session.error = body.error
+        if (typeof body.resumeAvailable === 'boolean') session.resumeAvailable = body.resumeAvailable
         session.updatedAt = now()
       }
       json(response, 200, { session })

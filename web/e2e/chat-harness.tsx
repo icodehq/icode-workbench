@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { dispatchChatEvents } from '@shared/chat/events'
@@ -35,6 +35,8 @@ const labels: SessionStatusLabels = {
 const translate: SessionTranslate = (key: string) => key
 
 function Harness() {
+  const [visible, setVisible] = useState(params.get('visible') !== '0')
+  const showControls = params.get('controls') === '1'
   useEffect(() => {
     let cancelled = false
     let since = 0
@@ -60,19 +62,26 @@ function Harness() {
   }, [])
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col bg-canvas">
-      <ChatSessionPane
-        hostId={hostId}
-        sessionId={sessionId}
-        title="E2E chat"
-        visible
-        isAdmin
-        labels={labels}
-        translate={translate}
-        onSessionSnapshot={() => undefined}
-        onAction={() => undefined}
-      />
-    </div>
+    <>
+      {showControls ? (
+        <button type="button" onClick={() => setVisible((value) => !value)}>
+          {visible ? 'Hide pane' : 'Show pane'}
+        </button>
+      ) : null}
+      <div className={visible ? 'flex h-dvh min-h-0 flex-col bg-canvas' : 'hidden'}>
+        <ChatSessionPane
+          hostId={hostId}
+          sessionId={sessionId}
+          title="E2E chat"
+          visible={visible}
+          isAdmin
+          labels={labels}
+          translate={translate}
+          onSessionSnapshot={() => undefined}
+          onAction={() => undefined}
+        />
+      </div>
+    </>
   )
 }
 

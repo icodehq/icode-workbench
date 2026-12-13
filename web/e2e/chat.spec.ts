@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import {
-  baseSession, composer, emit, gotoChat, resetFixture, send,
+  HOST_ID, SESSION_ID, baseSession, composer, emit, gotoChat, resetFixture, send,
 } from './helpers'
 
 test.beforeEach(async ({ request }) => {
@@ -405,6 +405,97 @@ test('inserts mentions and commands from the real pickers', async ({ page, reque
   await page.getByRole('option', { name: /review/ }).click()
   await expect(page).toHaveURL(/chat-fixture/)
   await expect(box).toHaveValue('@README.md /review ')
+})
+
+test('tails a transcript that loaded while its pane was hidden', async ({ page, request }) => {
+  const items = Array.from({ length: 80 }, (_, index) => ({
+    ordinal: index + 2,
+    turnId: 'trn_hidden',
+    kind: 'message.completed',
+    payload: { messageId: `h${index}`, text: `Hidden message ${index}` },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_hidden', state: 'completed', prompt: 'Hidden',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items,
+  })
+  await page.goto(
+    `/e2e/chat-fixture.html?hostId=${HOST_ID}&sessionId=${SESSION_ID}&theme=light&visible=0&controls=1`,
+  )
+  await expect(page.locator('.chat-row')).toHaveCount(81)
+  await page.getByRole('button', { name: 'Show pane' }).click()
+
+  const scroll = page.locator('.chat-scroll')
+  await expect.poll(() => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))).toBe(true)
+})
+
+test('keeps a pinned transcript at the bottom when the pane shrinks', async ({ page, request }) => {
+  const items = Array.from({ length: 80 }, (_, index) => ({
+    ordinal: index + 2,
+    turnId: 'trn_shrink',
+    kind: 'message.completed',
+    payload: { messageId: `s${index}`, text: `Shrink message ${index}` },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_shrink', state: 'completed', prompt: 'Shrink',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items,
+  })
+  await gotoChat(page)
+  const scroll = page.locator('.chat-scroll')
+  const atBottom = (): Promise<boolean> => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))
+  await expect.poll(atBottom).toBe(true)
+
+  await page.setViewportSize({ width: 1440, height: 520 })
+  await expect.poll(atBottom).toBe(true)
+})
+
+test('keeps a pinned transcript at the bottom when the terminal banner appears', async ({ page, request }) => {
+  const items = Array.from({ length: 80 }, (_, index) => ({
+    ordinal: index + 2,
+    turnId: 'trn_banner',
+    kind: 'message.completed',
+    payload: { messageId: `b${index}`, text: `Banner message ${index}` },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_banner', state: 'completed', prompt: 'Banner',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items,
+  })
+  await gotoChat(page)
+  const scroll = page.locator('.chat-scroll')
+  const atBottom = (): Promise<boolean> => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))
+  await expect.poll(atBottom).toBe(true)
+
+  const response = await request.patch(`/v1/hosts/${HOST_ID}/sessions/${SESSION_ID}`, {
+    data: {
+      state: 'failed',
+      error: { code: 'host_restarted', message: 'host restarted before the session terminated' },
+      resumeAvailable: true,
+    },
+  })
+  expect(response.ok()).toBe(true)
+  await expect(page.locator('.chat-banner'))
+    .toContainText('host restarted before the session terminated', { timeout: 15_000 })
+  await expect.poll(atBottom).toBe(true)
 })
 
 test('keeps a long transcript anchored while reading history and jumps to latest', async ({ page, request }) => {

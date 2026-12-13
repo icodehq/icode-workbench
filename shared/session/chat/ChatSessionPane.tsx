@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -331,29 +332,32 @@ export function ChatSessionPane({
     return () => window.clearInterval(timer)
   }, [visible])
 
-  useEffect(() => {
-    if (!pinned) return
+  useLayoutEffect(() => {
+    if (!visible || !pinned) return
     const element = scrollRef.current
     if (element === null) return
     element.scrollTop = element.scrollHeight
-  }, [projection.rows.length, pinned, state.streaming])
+  }, [projection.rows.length, pinned, state.streaming, visible, session?.state])
 
   useEffect(() => {
     pinnedRef.current = pinned
   }, [pinned])
 
   // Paced text and the live line grow without a store update; keep a pinned
-  // transcript at the bottom while they reveal.
+  // transcript at the bottom while they reveal. The scroll element itself is
+  // observed too: a banner appearing above it shrinks the viewport without
+  // changing the content height.
   useEffect(() => {
     if (!visible) return
     const content = transcriptRef.current
-    if (content === null || typeof ResizeObserver === 'undefined') return
+    const element = scrollRef.current
+    if (content === null || element === null || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       if (!pinnedRef.current) return
-      const element = scrollRef.current
-      if (element !== null) element.scrollTop = element.scrollHeight
+      element.scrollTop = element.scrollHeight
     })
     observer.observe(content)
+    observer.observe(element)
     return () => observer.disconnect()
   }, [visible, sessionId])
 
