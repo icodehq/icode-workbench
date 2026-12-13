@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -10,13 +11,11 @@ import {
 import ReactMarkdown from 'react-markdown'
 
 import { handoffChatToTerminal, listChatCommands, stageChatFile } from '@shared/client/api/chat'
-import { listFiles } from '@shared/client/api/files'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listSessions, updateSession } from '@shared/client/api/sessions'
 import { loadFileIndex, rankPathsWithHistory, withFolderPaths } from '@shared/files/quick-open'
 import { readQuickOpenHistory, recordQuickOpenHistory } from '@shared/files/quick-open-history'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
-import type { FileEntry } from '@shared/client/types/files'
 import type { Harness } from '@shared/client/types/harness'
 import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/markdown-plugins'
 import {
@@ -29,6 +28,13 @@ import { useSessionSnapshot } from '@shared/session/use-session-snapshot'
 import { Button } from '@shared/ui'
 import { useChatSession } from '@shared/chat/use-chat-session'
 import { projectChat, type ChatRow, type ChatToolRow } from '@shared/chat/projection'
+import {
+  buildCommandPickerItems,
+  preferredCommandPickerIndex,
+  skillSigilFor,
+  type CommandPickerItem,
+  type CommandTrigger,
+} from '@shared/session/chat/command-picker'
 import type { ChatCommand, ChatQueueItem, ChatRequest } from '@shared/client/types/chat'
 import './chat.css'
 
@@ -46,19 +52,43 @@ const MODE_LABELS: Record<string, string> = {
 const LEADING_COMMAND_TRIGGER = /^\/(\S*)$/u
 const MID_COMMAND_TRIGGER = /\s\/(\S*)$/u
 const MENTION_TRIGGER = /(?:^|\s)@(\S*)$/u
+const SKILL_SIGIL_TRIGGER = /(?:^|\s)\$(\S*)$/u
+const COMMON_ENV_VARS = new Set(
+  'PATH HOME USER SHELL PWD TMPDIR TEMP TMP LANG TERM XDG_CONFIG_HOME'.split(' '),
+)
 
 type ComposerPicker =
   | { kind: 'mention'; query: string; tokenStart: number; tokenKey: string }
-  | { kind: 'command'; query: string; tokenStart: number; tokenKey: string }
+  | { kind: 'command'; trigger: CommandTrigger; query: string; tokenStart: number; tokenKey: string }
 
-/** The `/` or `@` token the caret sits in, the way Orca opens its pickers from typed text. */
-function deriveComposerPicker(value: string, caret: number): ComposerPicker | null {
+/** Match a caret `$` skill query, leaving shell forms like `$HOME` as prose. */
+function matchSkillSigil(before: string): string | null {
+  const query = before.match(SKILL_SIGIL_TRIGGER)?.[1] ?? null
+  if (query === null || query === '') return query
+  const name = query.match(/^[\w:-]*/u)?.[0] ?? ''
+  if (name === '' || name === '_' || /^[-\d]/u.test(name)) return null
+  return !/[a-z]/u.test(name) && COMMON_ENV_VARS.has(name.toUpperCase()) ? null : query
+}
+
+/** The `/`, `$`, or `@` token the caret sits in, the way Orca opens its pickers from typed text. */
+function deriveComposerPicker(
+  value: string,
+  caret: number,
+  skillSigil: '$' | '/',
+): ComposerPicker | null {
   const before = value.slice(0, caret)
   const command = before.match(LEADING_COMMAND_TRIGGER) ?? before.match(MID_COMMAND_TRIGGER)
   if (command !== null) {
     const query = command[1] ?? ''
     const tokenStart = before.length - query.length - 1
-    return { kind: 'command', query, tokenStart, tokenKey: `/:${String(tokenStart)}` }
+    return { kind: 'command', trigger: '/', query, tokenStart, tokenKey: `/:${String(tokenStart)}` }
+  }
+  if (skillSigil === '$') {
+    const query = matchSkillSigil(before)
+    if (query !== null) {
+      const tokenStart = before.length - query.length - 1
+      return { kind: 'command', trigger: '$', query, tokenStart, tokenKey: `$:${String(tokenStart)}` }
+    }
   }
   const mention = before.match(MENTION_TRIGGER)
   if (mention !== null) {
@@ -89,14 +119,29 @@ function formatMentionPath(path: string): string {
 }
 
 /** Orca stacks the command description under its name instead of pushing it to the row edge. */
-function CommandPickerContent({ command }: { command: ChatCommand }) {
-  const skill = command.kind === 'skill'
+function CommandPickerContent({ item }: { item: CommandPickerItem }) {
+  const description = item.command.description
   return (
     <>
-      {skill ? <span className="chat-picker-icon">◆</span> : null}
+      {item.section === 'skills' ? <span className="chat-picker-icon">◆</span> : null}
       <span className="chat-picker-command">
-        <span className="chat-picker-name">{skill ? '$' : '/'}{command.name}</span>
-        <span className="chat-picker-description">{command.description ?? command.kind}</span>
+        <span className="chat-picker-token-row">
+          <span className="chat-picker-name">{item.token}</span>
+          {item.command.argumentHint !== undefined && item.command.argumentHint !== '' ? (
+            <span className="chat-picker-hint">{item.command.argumentHint}</span>
+          ) : null}
+          {item.scopeLabel !== undefined ? (
+            <span className="chat-picker-scope">{item.scopeLabel}</span>
+          ) : null}
+        </span>
+        {description !== undefined && description !== '' ? (
+          <span className="chat-picker-description">{description}</span>
+        ) : null}
+        {item.annotation !== undefined ? (
+          <span className="chat-picker-annotation" title={item.annotation}>
+            {item.annotation}
+          </span>
+        ) : null}
       </span>
     </>
   )
@@ -201,14 +246,6 @@ export function ChatSessionPane({
   const [modeError, setModeError] = useState<string | null>(null)
   const [draft, setDraft] = useState(() => readDraft(hostId, sessionId))
   const [sendError, setSendError] = useState<string | null>(null)
-  const [mentionOpen, setMentionOpen] = useState(false)
-  const [mentionPath, setMentionPath] = useState('')
-  const [mentionFilter, setMentionFilter] = useState('')
-  const [mentionEntries, setMentionEntries] = useState<FileEntry[]>([])
-  const [mentionLoading, setMentionLoading] = useState(false)
-  const [mentionError, setMentionError] = useState<string | null>(null)
-  const [commandOpen, setCommandOpen] = useState(false)
-  const [commandFilter, setCommandFilter] = useState('')
   const [commands, setCommands] = useState<ChatCommand[]>([])
   const [commandLoading, setCommandLoading] = useState(false)
   const [commandError, setCommandError] = useState<string | null>(null)
@@ -414,13 +451,31 @@ export function ChatSessionPane({
     return () => { cancelled = true }
   }, [hostId, mentionPickerOpen, worktreeId])
 
+  const commandSkillSigil = skillSigilFor(harness?.id ?? session?.harness)
   const pickerCommandItems = useMemo(() => {
     if (picker?.kind !== 'command') return []
-    const query = picker.query.toLowerCase()
-    return commands
-      .filter((command) => query === '' || command.name.toLowerCase().includes(query))
-      .slice(0, 40)
-  }, [commands, picker])
+    return buildCommandPickerItems(commands, picker.query, {
+      trigger: picker.trigger,
+      skillSigil: commandSkillSigil,
+    })
+  }, [commandSkillSigil, commands, picker])
+  const commandPickerHasCommands = pickerCommandItems.some((item) => item.section === 'commands')
+  const commandPickerHasSkills = pickerCommandItems.some((item) => item.section === 'skills')
+
+  // The catalog usually arrives after the picker opens; land on the best match
+  // once it does instead of leaving a stale highlight on the first row.
+  const commandItemsRef = useRef<CommandPickerItem[] | null>(null)
+  useEffect(() => {
+    if (picker?.kind !== 'command') {
+      commandItemsRef.current = null
+      return
+    }
+    const previous = commandItemsRef.current
+    commandItemsRef.current = pickerCommandItems
+    if (previous !== null && previous.length === 0 && pickerCommandItems.length > 0) {
+      setPickerActive(preferredCommandPickerIndex(pickerCommandItems, picker.query))
+    }
+  }, [picker, pickerCommandItems])
 
   const pickerMentionItems = useMemo(() => {
     if (picker?.kind !== 'mention') return []
@@ -438,7 +493,7 @@ export function ChatSessionPane({
     element?.scrollIntoView({ block: 'nearest' })
   }, [picker, pickerActive])
 
-  const acceptPicker = useCallback((index: number) => {
+  const completePicker = useCallback((index: number) => {
     if (picker === null) return
     const element = inputRef.current
     const caret = element?.selectionStart ?? draft.length
@@ -458,7 +513,7 @@ export function ChatSessionPane({
       const item = pickerCommandItems[index]
       if (item === undefined) return
       setPicker(null)
-      replace(`${item.kind === 'skill' ? '$' : '/'}${item.name}${space}`)
+      replace(`${item.token}${space}`)
       return
     }
     const path = pickerMentionItems[index]
@@ -469,6 +524,14 @@ export function ChatSessionPane({
     setPicker(null)
     replace(`${formatMentionPath(path)}${space}`)
   }, [draft, hostId, picker, pickerCommandItems, pickerMentionItems, worktreeId])
+
+  /** Enter on a leading slash runs the command, the way Orca dispatches from its menu. */
+  const dispatchPickerCommand = useCallback((item: CommandPickerItem) => {
+    if (needsYou || terminal) return
+    setPicker(null)
+    setDismissedPickerKey(null)
+    void send(item.token)
+  }, [needsYou, send, terminal])
 
   const onComposerKey = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
     const composing = (event.nativeEvent as unknown as { isComposing?: boolean }).isComposing
@@ -482,7 +545,20 @@ export function ChatSessionPane({
       }
       if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && itemCount > 0) {
         event.preventDefault()
-        acceptPicker(Math.min(pickerActive, itemCount - 1))
+        const index = Math.min(pickerActive, itemCount - 1)
+        if (
+          picker.kind === 'command' &&
+          event.key === 'Enter' &&
+          picker.trigger === '/' &&
+          picker.tokenStart === 0
+        ) {
+          const item = pickerCommandItems[index]
+          if (item !== undefined && item.section === 'commands') {
+            dispatchPickerCommand(item)
+            return
+          }
+        }
+        completePicker(index)
         return
       }
       if (event.key === 'Escape') {
@@ -509,45 +585,7 @@ export function ChatSessionPane({
       event.preventDefault()
       void store.cancelActive().catch(() => undefined)
     }
-  }, [acceptPicker, busy, draft, harness?.capabilities.chatSteer, picker, pickerActive, pickerCommandItems.length, pickerMentionItems.length, send, store])
-
-  const loadMention = useCallback(async (path: string) => {
-    if (session === null) return
-    setMentionLoading(true)
-    setMentionError(null)
-    try {
-      const listing = await listFiles(hostId, session.worktreeId, path)
-      setMentionPath(path)
-      setMentionEntries(listing.entries.slice().sort((a, b) => {
-        if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1
-        return a.name.localeCompare(b.name)
-      }))
-    } catch (cause) {
-      setMentionError(cause instanceof Error ? cause.message : 'Files could not be listed.')
-    } finally {
-      setMentionLoading(false)
-    }
-  }, [hostId, session])
-
-  const insertMention = useCallback((path: string) => {
-    const element = inputRef.current
-    const insertion = '@' + path + ' '
-    if (element === null) {
-      setDraft((current) => current + insertion)
-    } else {
-      const start = element.selectionStart ?? draft.length
-      const end = element.selectionEnd ?? start
-      const next = draft.slice(0, start) + insertion + draft.slice(end)
-      setDraft(next)
-      requestAnimationFrame(() => {
-        element.focus()
-        const caret = start + insertion.length
-        element.setSelectionRange(caret, caret)
-      })
-    }
-    setMentionOpen(false)
-    setMentionFilter('')
-  }, [draft])
+  }, [busy, completePicker, dispatchPickerCommand, draft, harness?.capabilities.chatSteer, picker, pickerActive, pickerCommandItems, pickerMentionItems.length, send, store])
 
   const loadCommands = useCallback(async () => {
     if (commandRequestRef.current) return
@@ -556,7 +594,8 @@ export function ChatSessionPane({
     setCommandError(null)
     try {
       const result = await listChatCommands(hostId, sessionId)
-      setCommands(result.commands.slice().sort((a, b) => a.name.localeCompare(b.name)))
+      // Provider order is meaningful (built-ins first); do not re-sort here.
+      setCommands(result.commands)
     } catch (cause) {
       setCommandError(cause instanceof Error ? cause.message : 'Commands could not be loaded.')
     } finally {
@@ -566,30 +605,8 @@ export function ChatSessionPane({
     }
   }, [hostId, sessionId])
 
-  const insertCommand = useCallback((name: string, kind: string = 'command') => {
-    const element = inputRef.current
-    const insertion = (kind === 'skill' ? '$' : '/') + name + ' '
-    if (element === null) {
-      setDraft((current) => insertion + current)
-    } else {
-      const caret = element.selectionStart ?? draft.length
-      const tokenStart = Math.max(draft.lastIndexOf('/', caret), draft.lastIndexOf('$', caret))
-      const beforeToken = tokenStart > 0 ? draft.slice(tokenStart - 1, tokenStart) : ''
-      const start = tokenStart >= 0 && (tokenStart === 0 || /\s/.test(beforeToken)) ? tokenStart : caret
-      const next = draft.slice(0, start) + insertion + draft.slice(caret)
-      setDraft(next)
-      requestAnimationFrame(() => {
-        element.focus()
-        const position = start + insertion.length
-        element.setSelectionRange(position, position)
-      })
-    }
-    setCommandOpen(false)
-    setCommandFilter('')
-  }, [draft])
-
   const syncPicker = useCallback((value: string, caret: number) => {
-    const next = deriveComposerPicker(value, caret)
+    const next = deriveComposerPicker(value, caret, commandSkillSigil)
     if (next === null) {
       pickerSignatureRef.current = null
       setDismissedPickerKey(null)
@@ -611,17 +628,42 @@ export function ChatSessionPane({
       setPicker(null)
       return
     }
-    setMentionOpen(false)
-    setCommandOpen(false)
     // A caret move within the same token must not reset arrow-key navigation.
     const signature = `${next.kind}:${next.tokenKey}:${next.query}`
     if (pickerSignatureRef.current !== signature) {
       pickerSignatureRef.current = signature
-      setPickerActive(0)
+      if (next.kind === 'command') {
+        const items = buildCommandPickerItems(commands, next.query, {
+          trigger: next.trigger,
+          skillSigil: commandSkillSigil,
+        })
+        setPickerActive(preferredCommandPickerIndex(items, next.query))
+      } else {
+        setPickerActive(0)
+      }
     }
     setPicker(next)
     if (next.kind === 'command' && !commandLoaded) void loadCommands()
-  }, [commandLoaded, dismissedPickerKey, harness?.capabilities.chatCommands, loadCommands, worktreeId])
+  }, [commandLoaded, commandSkillSigil, commands, dismissedPickerKey, harness?.capabilities.chatCommands, loadCommands, worktreeId])
+
+  /** Toolbar `@` and `/` insert their trigger and open the same picker as typing. */
+  const insertTrigger = useCallback((trigger: '@' | '/') => {
+    const element = inputRef.current
+    const start = element?.selectionStart ?? draft.length
+    const end = element?.selectionEnd ?? start
+    const prefix = start > 0 && !/\s/u.test(draft[start - 1] ?? '') ? ' ' : ''
+    const next = draft.slice(0, start) + prefix + trigger + draft.slice(end)
+    const caret = start + prefix.length + 1
+    // Move focus before React commits so the next keypress (Escape) reaches
+    // the composer rather than the toolbar button that was just clicked.
+    element?.focus()
+    setDraft(next)
+    syncPicker(next, caret)
+    requestAnimationFrame(() => {
+      element?.focus()
+      element?.setSelectionRange(caret, caret)
+    })
+  }, [draft, syncPicker])
 
   const openHistory = useCallback(async () => {
     if (historyOpen) { setHistoryOpen(false); return }
@@ -932,14 +974,7 @@ export function ChatSessionPane({
             title={translate('Mention a file')}
             aria-label={translate('Mention a file')}
             disabled={session === null || disabled}
-            onClick={() => {
-              if (mentionOpen) { setMentionOpen(false); return }
-              setPicker(null)
-              setCommandOpen(false)
-              setMentionOpen(true)
-              setMentionFilter('')
-              void loadMention('')
-            }}
+            onClick={() => insertTrigger('@')}
           >@</button>
           <button
             type="button"
@@ -956,14 +991,7 @@ export function ChatSessionPane({
               title={translate('Commands and skills')}
               aria-label={translate('Commands and skills')}
               disabled={disabled}
-              onClick={() => {
-                if (commandOpen) { setCommandOpen(false); return }
-                setPicker(null)
-                setMentionOpen(false)
-                setCommandOpen(true)
-                setCommandFilter('')
-                if (commands.length === 0) void loadCommands()
-              }}
+              onClick={() => insertTrigger('/')}
             >/</button>
           ) : null}
           <span className="chat-composer-hint">
@@ -1008,7 +1036,11 @@ export function ChatSessionPane({
               <div className="chat-mention-empty chat-card-error">{commandError}</div>
             ) : null}
             {picker.kind === 'command' && commandLoaded && commandError === null && pickerCommandItems.length === 0 ? (
-              <div className="chat-mention-empty">{translate('No commands available.')}</div>
+              <div className="chat-mention-empty">
+                {picker.query === ''
+                  ? translate('No commands available.')
+                  : translate('No matching commands.')}
+              </div>
             ) : null}
             {picker.kind === 'mention' && (!mentionIndexLoaded || mentionIndexLoading) && pickerMentionItems.length === 0 ? (
               <div className="chat-mention-empty">{translate('Loading files…')}</div>
@@ -1024,19 +1056,31 @@ export function ChatSessionPane({
             ) : null}
             {picker.kind === 'command' && pickerCommandItems.length > 0 ? (
               <div className="chat-mention-list" role="listbox" ref={pickerListRef} aria-label={translate('Commands and skills')}>
-                {pickerCommandItems.map((command, index) => (
-                  <button
-                    key={command.name}
-                    type="button"
-                    role="option"
-                    aria-selected={index === Math.min(pickerActive, pickerCommandItems.length - 1)}
-                    data-picker-index={index}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setPickerActive(index)}
-                    onClick={() => acceptPicker(index)}
-                  >
-                    <CommandPickerContent command={command} />
-                  </button>
+                {pickerCommandItems.map((item, index) => (
+                  <Fragment key={item.id}>
+                    {commandPickerHasSkills &&
+                    commandPickerHasCommands &&
+                    item.section === 'commands' &&
+                    pickerCommandItems[index - 1]?.section !== 'commands' ? (
+                      <div className="chat-picker-group">{translate('Commands')}</div>
+                    ) : null}
+                    {commandPickerHasSkills &&
+                    item.section === 'skills' &&
+                    pickerCommandItems[index - 1]?.section !== 'skills' ? (
+                      <div className="chat-picker-group">{translate('Skills')}</div>
+                    ) : null}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={index === Math.min(pickerActive, pickerCommandItems.length - 1)}
+                      data-picker-index={index}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setPickerActive(index)}
+                      onClick={() => completePicker(index)}
+                    >
+                      <CommandPickerContent item={item} />
+                    </button>
+                  </Fragment>
                 ))}
               </div>
             ) : null}
@@ -1051,81 +1095,13 @@ export function ChatSessionPane({
                     data-picker-index={index}
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setPickerActive(index)}
-                    onClick={() => acceptPicker(index)}
+                    onClick={() => completePicker(index)}
                   >
                     <FilePickerContent path={path} />
                   </button>
                 ))}
               </div>
             ) : null}
-          </div>
-        ) : null}
-        {commandOpen ? (
-          <div className="chat-mention" role="dialog" aria-label={translate('Commands and skills')}>
-            <div className="chat-mention-head">
-              <input
-                autoFocus
-                value={commandFilter}
-                placeholder={translate('Search commands and skills…')}
-                onChange={(event) => setCommandFilter(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') setCommandOpen(false)
-                  if (event.key === 'Enter') {
-                    const first = commands.find((command) => command.name.toLowerCase().includes(commandFilter.toLowerCase()))
-                    if (first !== undefined) {
-                      event.preventDefault()
-                      insertCommand(first.name, first.kind)
-                    }
-                  }
-                }}
-              />
-              <button type="button" onClick={() => setCommandOpen(false)}>×</button>
-            </div>
-            {commandLoading ? <div className="chat-mention-empty">{translate('Loading commands…')}</div> : null}
-            {commandError ? <div className="chat-mention-empty chat-card-error">{commandError}</div> : null}
-            <div className="chat-mention-list">
-              {commands
-                .filter((command) => commandFilter === '' || command.name.toLowerCase().includes(commandFilter.toLowerCase()))
-                .map((command) => (
-                  <button key={command.name} type="button" onClick={() => insertCommand(command.name, command.kind)}>
-                    <CommandPickerContent command={command} />
-                  </button>
-                ))}
-              {!commandLoading && commandError === null && commands.length === 0 ? (
-                <div className="chat-mention-empty">{translate('No commands available.')}</div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-        {mentionOpen ? (
-          <div className="chat-mention" role="dialog" aria-label={translate('Mention a file')}>
-            <div className="chat-mention-head">
-              {mentionPath !== '' ? <button type="button" onClick={() => void loadMention(mentionPath.split('/').slice(0, -1).join('/'))}>..</button> : null}
-              <input
-                autoFocus
-                value={mentionFilter}
-                placeholder={translate('Search files…')}
-                onChange={(event) => setMentionFilter(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Escape') setMentionOpen(false) }}
-              />
-              <button type="button" onClick={() => setMentionOpen(false)}>×</button>
-            </div>
-            {mentionLoading ? <div className="chat-mention-empty">{translate('Loading files…')}</div> : null}
-            {mentionError ? <div className="chat-mention-empty chat-card-error">{mentionError}</div> : null}
-            <div className="chat-mention-list">
-              {mentionEntries
-                .filter((entry) => mentionFilter === '' || entry.name.toLowerCase().includes(mentionFilter.toLowerCase()))
-                .slice(0, 40)
-                .map((entry) => (
-                  <button
-                    key={entry.path}
-                    type="button"
-                    onClick={() => entry.kind === 'directory' ? void loadMention(entry.path) : insertMention(entry.path)}
-                  >
-                    <FilePickerContent path={entry.kind === 'directory' ? `${entry.path}/` : entry.path} />
-                  </button>
-                ))}
-            </div>
           </div>
         ) : null}
       </form>

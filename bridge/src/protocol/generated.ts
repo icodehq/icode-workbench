@@ -215,6 +215,11 @@ export interface CommandInfo {
   name: string
   description?: string
   kind: 'command' | 'skill'
+  argumentHint?: string
+  aliases?: string[]
+  builtin?: boolean
+  path?: string
+  scope?: string
   [k: string]: unknown
 }
 export interface CommandsListParams {

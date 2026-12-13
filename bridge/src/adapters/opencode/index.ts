@@ -63,6 +63,7 @@ class OpencodeSession implements AgentSession {
   private closed = false
   private turnCompleted = false
   private abortController: AbortController | null = null
+  private commandNames: Set<string> | null = null
 
   get providerHandle(): string | null {
     return this.sessionId
@@ -135,6 +136,24 @@ class OpencodeSession implements AgentSession {
     this.assistantText = ''
     this.turnCompleted = false
     this.abortController = new AbortController()
+    const command = await this.leadingCommand(input)
+    if (command !== null) {
+      // OpenCode executes slash commands through its command endpoint; a prompt
+      // containing `/name` would reach the model as plain text instead. The
+      // endpoint answers when the turn ends, so acknowledge now and let its
+      // events stream like a prompt; the response is a completion fallback.
+      void this.client.session.command({
+        path: { id: this.sessionId },
+        query: { directory: this.cwd },
+        body: { command: command.name, arguments: command.arguments },
+      }).then(
+        (result) => { this.finishCommand(result, turnId) },
+        (cause: unknown) => {
+          this.failTurn(turnId, cause instanceof Error ? cause.message : String(cause))
+        },
+      )
+      return
+    }
     const result = await this.client.session.promptAsync({
       path: { id: this.sessionId },
       query: { directory: this.cwd },
@@ -150,13 +169,62 @@ class OpencodeSession implements AgentSession {
         ],
       },
     })
-    if ((result as { error?: unknown }).error !== undefined) {
-      this.ctx.emit({
-        type: 'turn.failed',
-        turnId,
-        data: { reason: String((result as { error?: unknown }).error) },
-      })
+    this.reportTurnError(result, turnId)
+  }
+
+  /** A leading `/name args` the server knows as a command; attachments keep the prompt path. */
+  private async leadingCommand(
+    input: PromptInput,
+  ): Promise<{ name: string; arguments: string } | null> {
+    if ((input.attachments ?? []).length > 0) return null
+    const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(input.text)
+    if (match === null) return null
+    const name = match[1] ?? ''
+    if (this.commandNames === null) {
+      try {
+        this.commandNames = new Set((await this.listCommands()).map((command) => command.name))
+      } catch {
+        return null
+      }
     }
+    if (!this.commandNames.has(name)) return null
+    return { name, arguments: (match[2] ?? '').trim() }
+  }
+
+  private reportTurnError(result: unknown, turnId: string): void {
+    const error = (result as { error?: unknown }).error
+    if (error !== undefined) this.failTurn(turnId, String(error))
+  }
+
+  /** A synchronous command response is the last resort when its events did not finish the turn. */
+  private finishCommand(result: unknown, turnId: string): void {
+    if ((result as { error?: unknown }).error !== undefined) {
+      this.reportTurnError(result, turnId)
+      return
+    }
+    if (this.currentTurnId !== turnId || this.turnCompleted) return
+    const data = (result as { data?: unknown }).data
+    if (isRecord(data)) {
+      const info = isRecord(data['info']) ? data['info'] : null
+      const messageId = info?.['id']
+      if (this.currentMessageId === null && typeof messageId === 'string') {
+        this.currentMessageId = messageId
+      }
+      if (this.assistantText === '' && Array.isArray(data['parts'])) {
+        this.assistantText = data['parts']
+          .flatMap((part) => (isRecord(part) && part['type'] === 'text' && typeof part['text'] === 'string'
+            ? [part['text']]
+            : []))
+          .join('')
+      }
+    }
+    this.completeTurn()
+  }
+
+  private failTurn(turnId: string, reason: string): void {
+    if (this.closed || this.turnCompleted || this.currentTurnId !== turnId) return
+    this.currentTurnId = null
+    this.ctx.emit({ type: 'turn.failed', turnId, data: { reason } })
   }
 
   async cancel(turnId: string): Promise<void> {

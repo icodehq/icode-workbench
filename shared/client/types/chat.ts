@@ -58,6 +58,11 @@ export interface ChatCommand {
   name: string
   description?: string
   kind: 'command' | 'skill' | string
+  argumentHint?: string
+  aliases?: string[]
+  builtin?: boolean
+  path?: string
+  scope?: string
 }
 
 export interface ChatAttachment {

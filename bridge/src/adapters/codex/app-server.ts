@@ -154,13 +154,25 @@ class CodexAppServerSession implements AgentSession {
       if (!Array.isArray(skills)) continue
       for (const skill of skills) {
         if (typeof skill !== 'object' || skill === null) continue
-        const value = skill as { name?: unknown; description?: unknown; enabled?: unknown }
+        const value = skill as {
+          name?: unknown
+          description?: unknown
+          enabled?: unknown
+          path?: unknown
+          scope?: unknown
+        }
         if (typeof value.name !== 'string' || value.name === '' || value.enabled === false) continue
         const description = typeof value.description === 'string' ? value.description : undefined
-        commands.set(value.name, {
+        const path = typeof value.path === 'string' && value.path !== '' ? value.path : undefined
+        const scope = typeof value.scope === 'string' && value.scope !== '' ? value.scope : undefined
+        // A skill's file is its identity: same-named skills in different scopes stay
+        // separate rows instead of collapsing into one.
+        commands.set(`${value.name}\u0000${path ?? ''}`, {
           name: value.name,
           ...(description === undefined || description === '' ? {} : { description }),
           kind: 'skill',
+          ...(path === undefined ? {} : { path }),
+          ...(scope === undefined ? {} : { scope }),
         })
       }
     }

@@ -92,9 +92,14 @@ type ChatTurn struct {
 // ChatQueueItem is one host-owned waiting prompt.
 // ChatCommand is one slash command or skill offered by a live agent.
 type ChatCommand struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Kind        string `json:"kind"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	Kind         string   `json:"kind"`
+	ArgumentHint string   `json:"argumentHint,omitempty"`
+	Aliases      []string `json:"aliases,omitempty"`
+	Builtin      bool     `json:"builtin,omitempty"`
+	Path         string   `json:"path,omitempty"`
+	Scope        string   `json:"scope,omitempty"`
 }
 
 type ChatQueueItem = hostdata.ChatQueueItem

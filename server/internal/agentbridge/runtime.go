@@ -86,7 +86,14 @@ func (r *chatRuntime) Commands(ctx context.Context) ([]session.ChatCommand, erro
 	commands := make([]session.ChatCommand, 0, len(result.Commands))
 	for _, command := range result.Commands {
 		commands = append(commands, session.ChatCommand{
-			Name: command.Name, Description: command.Description, Kind: command.Kind,
+			Name:         command.Name,
+			Description:  command.Description,
+			Kind:         command.Kind,
+			ArgumentHint: command.ArgumentHint,
+			Aliases:      command.Aliases,
+			Builtin:      command.Builtin,
+			Path:         command.Path,
+			Scope:        command.Scope,
 		})
 	}
 	return commands, nil

@@ -22,7 +22,7 @@ test('renders the transcript and streams an answer for a real prompt', async ({ 
   expect(turn?.state).toBe('completed')
 })
 
-test('opens the command picker from a typed slash and completes with Enter', async ({ page }) => {
+test('opens the command picker from a typed slash and dispatches with Enter', async ({ page, request }) => {
   await gotoChat(page)
   const box = await composer(page)
   await box.fill('/rev')
@@ -30,7 +30,23 @@ test('opens the command picker from a typed slash and completes with Enter', asy
   await expect(menu).toBeVisible()
   await expect(menu.getByText('Review the current diff')).toBeVisible()
   await box.press('Enter')
-  await expect(box).toHaveValue('/review ')
+  await expect(box).toHaveValue('')
+  await expect.poll(async () => {
+    const state = await (await request.get('/v1/e2e/state')).json()
+    return state.turns.some((entry: { prompt: string }) => entry.prompt === '/review')
+  }).toBe(true)
+})
+
+test('opens Codex skills from a typed dollar and completes with Enter', async ({ page }) => {
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('$fixt')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByText('A fixture skill')).toBeVisible()
+  await expect(menu.getByText('Review the current diff')).toHaveCount(0)
+  await box.press('Enter')
+  await expect(box).toHaveValue('$fixture-skill ')
 })
 
 test('opens the file mention picker from a typed @ and completes with Enter', async ({ page }) => {
@@ -101,8 +117,10 @@ test('moves the command picker highlight with arrow keys', async ({ page }) => {
   await expect(menu).toBeVisible()
   await expect(menu.getByText('Review the current diff')).toBeVisible()
   await box.press('ArrowDown')
+  await expect(menu.locator('[aria-selected="true"]')).toContainText('fixture-skill')
+  await box.press('ArrowUp')
   await expect(menu.locator('[aria-selected="true"]')).toContainText('review')
-  await box.press('Enter')
+  await box.press('Tab')
   await expect(box).toHaveValue('/review ')
 })
 
@@ -304,13 +322,13 @@ test('inserts mentions and commands from the real pickers', async ({ page, reque
 
   await page.getByRole('button', { name: 'Mention a file' }).click()
   await expect(page.locator('.chat-mention-list').getByText('README.md').first()).toBeVisible()
-  await page.getByRole('button', { name: /README\.md/ }).click()
+  await page.getByRole('option', { name: /README\.md/ }).click()
   const box = await composer(page)
   await expect(box).toHaveValue('@README.md ')
 
   await page.getByRole('button', { name: 'Commands and skills' }).click()
   await expect(page.getByText('Review the current diff')).toBeVisible()
-  await page.getByRole('button', { name: /review/ }).click()
+  await page.getByRole('option', { name: /review/ }).click()
   await expect(page).toHaveURL(/chat-fixture/)
   await expect(box).toHaveValue('@README.md /review ')
 })
