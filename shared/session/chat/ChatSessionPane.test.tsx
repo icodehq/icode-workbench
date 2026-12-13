@@ -30,7 +30,6 @@ const sessionApi = vi.hoisted(() => ({
 }))
 const harnessApi = vi.hoisted(() => ({ listHarnesses: vi.fn() }))
 const filesApi = vi.hoisted(() => ({
-  listFiles: vi.fn(),
   getFileIndex: vi.fn(),
 }))
 
@@ -131,27 +130,6 @@ beforeEach(() => {
   sessionApi.getSession.mockResolvedValue({ session })
   sessionApi.updateSession.mockResolvedValue({ session })
   sessionApi.listSessions.mockResolvedValue({ sessions: [session], truncated: false })
-  filesApi.listFiles.mockImplementation((_hostId: string, _worktreeId: string, path: string) =>
-    Promise.resolve({
-      path,
-      entries: path === ''
-        ? [
-            { name: 'docs', path: 'docs', kind: 'directory' },
-            { name: 'src', path: 'src', kind: 'directory' },
-            { name: 'README.md', path: 'README.md', kind: 'file' },
-          ]
-        : path === 'src'
-          ? [
-              { name: 'main.ts', path: 'src/main.ts', kind: 'file' },
-              { name: 'claude.ts', path: 'src/claude.ts', kind: 'file' },
-            ]
-          : path === 'docs'
-            ? [
-                { name: 'Release notes.md', path: 'docs/Release notes.md', kind: 'file' },
-              ]
-            : [],
-      truncated: false,
-    }))
   filesApi.getFileIndex.mockResolvedValue({
     paths: ['README.md', 'src/main.ts', 'src/claude.ts', 'docs/Release notes.md'],
     truncated: false,
@@ -311,7 +289,7 @@ describe('ChatSessionPane', () => {
     expect(textarea?.value).toBe('/review ')
   })
 
-  it('opens the command picker from a typed slash and completes with Enter', async () => {
+  it('opens the command picker from a typed slash and dispatches with Enter', async () => {
     harnessApi.listHarnesses.mockResolvedValue({
       harnesses: [{
         id: 'codex', label: 'Codex', group: 'primary', status: 'available',
@@ -333,7 +311,103 @@ describe('ChatSessionPane', () => {
     expect(container?.textContent).toContain('Review the diff')
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '/review', [])
+    expect(textarea.value).toBe('')
+  })
+
+  it('opens Codex skills on a typed dollar and inserts on Enter', async () => {
+    harnessApi.listHarnesses.mockResolvedValue({
+      harnesses: [{
+        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+        capabilities: {
+          hook: false, program: false, title: false, plugin: false, chat: true,
+          chatCommands: true, chatPermissionModes: ['ask', 'auto', 'full-access'],
+        },
+      }],
+    })
+    chatApi.listChatCommands.mockResolvedValue({
+      commands: [
+        { name: 'review', description: 'Review the diff', kind: 'command' },
+        {
+          name: 'deploy',
+          description: 'Deploy the app',
+          kind: 'skill',
+          path: '/repo/.codex/skills/deploy/SKILL.md',
+          scope: 'repo',
+        },
+      ],
+    })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '$dep') })
+    await flush()
+    expect(container?.textContent).toContain('$deploy')
+    expect(container?.textContent).not.toContain('/review')
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(textarea.value).toBe('$deploy ')
+    expect(chatApi.promptSession).not.toHaveBeenCalled()
+  })
+
+  it('completes a command with Tab without running it', async () => {
+    harnessApi.listHarnesses.mockResolvedValue({
+      harnesses: [{
+        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+        capabilities: {
+          hook: false, program: false, title: false, plugin: false, chat: true,
+          chatCommands: true, chatPermissionModes: ['ask', 'auto', 'full-access'],
+        },
+      }],
+    })
+    chatApi.listChatCommands.mockResolvedValue({
+      commands: [{ name: 'review', description: 'Review the diff', kind: 'command' }],
+    })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '/rev') })
+    await flush()
+    await act(async () => { keydown(textarea, { key: 'Tab' }) })
+    await flush()
     expect(textarea.value).toBe('/review ')
+    expect(chatApi.promptSession).not.toHaveBeenCalled()
+  })
+
+  it('shows command and skill sections with hints, scope, and skill path', async () => {
+    harnessApi.listHarnesses.mockResolvedValue({
+      harnesses: [{
+        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+        capabilities: {
+          hook: false, program: false, title: false, plugin: false, chat: true,
+          chatCommands: true, chatPermissionModes: ['ask', 'auto', 'full-access'],
+        },
+      }],
+    })
+    chatApi.listChatCommands.mockResolvedValue({
+      commands: [
+        { name: 'review', description: 'Review the diff', kind: 'command', argumentHint: '<diff>' },
+        {
+          name: 'deploy',
+          description: 'Deploy the app',
+          kind: 'skill',
+          argumentHint: '<target>',
+          path: '/repo/.codex/skills/deploy/SKILL.md',
+          scope: 'repo',
+        },
+      ],
+    })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '/') })
+    await flush()
+    expect(container?.textContent).toContain('Commands')
+    expect(container?.textContent).toContain('Skills')
+    expect(container?.textContent).toContain('<diff>')
+    expect(container?.textContent).toContain('<target>')
+    expect(container?.textContent).toContain('Project')
+    expect(container?.textContent).toContain('/repo/.codex/skills/deploy/SKILL.md')
   })
 
   it('opens the file mention picker from a typed @ and completes with Enter', async () => {
@@ -757,7 +831,7 @@ describe('ChatSessionPane', () => {
     expect(container?.textContent).toContain('command-01')
   })
 
-  it('inserts a file mention from the @ picker', async () => {
+  it('inserts a file mention from the @ button', async () => {
     chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
     await mountPane()
     const mention = [...(container?.querySelectorAll('button') ?? [])]
@@ -765,7 +839,7 @@ describe('ChatSessionPane', () => {
     await act(async () => { click(mention) })
     await flush()
     await flush()
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '')
+    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1')
     const file = [...(container?.querySelectorAll('.chat-mention-list button') ?? [])]
       .find((button) => button.textContent?.includes('README.md'))
     await act(async () => { click(file) })

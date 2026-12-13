@@ -97,9 +97,14 @@ type CommandsListParams struct {
 }
 
 type CommandInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Kind        string `json:"kind"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	Kind         string   `json:"kind"`
+	ArgumentHint string   `json:"argumentHint,omitempty"`
+	Aliases      []string `json:"aliases,omitempty"`
+	Builtin      bool     `json:"builtin,omitempty"`
+	Path         string   `json:"path,omitempty"`
+	Scope        string   `json:"scope,omitempty"`
 }
 
 type CommandsListResult struct {

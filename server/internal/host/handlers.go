@@ -381,7 +381,14 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		result := protocol.SessionCommandsResult{Commands: make([]protocol.ChatCommandSnapshot, 0, len(commands))}
 		for _, command := range commands {
 			result.Commands = append(result.Commands, protocol.ChatCommandSnapshot{
-				Name: command.Name, Description: command.Description, Kind: command.Kind,
+				Name:         command.Name,
+				Description:  command.Description,
+				Kind:         command.Kind,
+				ArgumentHint: command.ArgumentHint,
+				Aliases:      command.Aliases,
+				Builtin:      command.Builtin,
+				Path:         command.Path,
+				Scope:        command.Scope,
 			})
 		}
 		return result, nil

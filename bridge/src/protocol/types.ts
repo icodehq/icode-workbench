@@ -220,6 +220,16 @@ export interface CommandInfo {
   name: string
   description?: string
   kind: 'command' | 'skill'
+  /** How the agent invokes the command with arguments, e.g. `<objective>`. */
+  argumentHint?: string
+  /** Alternate names that resolve to this command. */
+  aliases?: string[]
+  /** True when the command ships with the agent rather than a user or project. */
+  builtin?: boolean
+  /** Skill file the agent reported, when it reports one. */
+  path?: string
+  /** Agent-reported skill scope (repo, home, bundled, plugin). */
+  scope?: string
 }
 
 export interface CommandsListParams {

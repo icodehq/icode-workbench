@@ -712,27 +712,6 @@
   overflow: hidden;
   z-index: 12;
 }
-.chat-mention-head { display: flex; align-items: center; gap: 4px; padding: 6px; border-bottom: 1px solid var(--ic-border); }
-.chat-mention-head input {
-  flex: 1;
-  height: 26px;
-  padding: 0 7px;
-  border: 1px solid var(--ic-border);
-  border-radius: 5px;
-  background: var(--ic-bg);
-  color: var(--ic-text);
-  font: inherit;
-  font-size: 11.5px;
-}
-.chat-mention-head button {
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
-  color: var(--ic-muted);
-  font: inherit;
-  font-size: 12px;
-}
-.chat-mention-head button:hover { background: var(--ic-hover); color: var(--ic-text); }
 .chat-mention-list { overflow-y: auto; padding: 4px; }
 .chat-mention-list button {
   display: flex;
@@ -755,7 +734,12 @@
 .chat-picker-file { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 7px; }
 .chat-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-picker-command .chat-picker-name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.chat-picker-token-row { display: flex; min-width: 0; align-items: baseline; gap: 6px; }
+.chat-picker-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ic-faint); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; }
+.chat-picker-scope { flex: 0 0 auto; margin-left: auto; color: var(--ic-faint); font-size: 10px; }
 .chat-picker-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ic-faint); font-size: 10px; }
+.chat-picker-annotation { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ic-faint); font-size: 10px; opacity: 0.85; }
+.chat-picker-group { padding: 6px 8px 3px; color: var(--ic-faint); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .chat-picker-file .chat-picker-name { flex: 0 0 auto; max-width: 100%; }
 .chat-picker-file .chat-picker-description { flex: 0 1 auto; }
 .chat-mention-empty { padding: 10px; color: var(--ic-muted); font-size: 11px; }

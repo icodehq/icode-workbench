@@ -81,6 +81,11 @@ func TestChatSessionRPCs(t *testing.T) {
 	if len(commands.(protocol.SessionCommandsResult).Commands) != 1 {
 		t.Fatalf("commands = %+v", commands)
 	}
+	command := commands.(protocol.SessionCommandsResult).Commands[0]
+	if command.ArgumentHint != "<target>" || len(command.Aliases) != 1 || !command.Builtin ||
+		command.Path != "/fixture/SKILL.md" || command.Scope != "repo" {
+		t.Fatalf("command metadata = %+v", command)
+	}
 
 	uploaded, err := agent.handleRequest(ctx, protocol.MethodSessionUploadAttachment,
 		mustJSON(t, protocol.SessionAttachmentUploadParams{

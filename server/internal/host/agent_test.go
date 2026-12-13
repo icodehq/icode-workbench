@@ -377,7 +377,16 @@ func (b *fakeBackend) ChatHistory(context.Context, string, int64, int) (session.
 	return session.ChatHistoryPage{}, nil
 }
 func (b *fakeBackend) ChatCommands(context.Context, string) ([]session.ChatCommand, error) {
-	return []session.ChatCommand{{Name: "fixture-command", Description: "Fixture command", Kind: "command"}}, nil
+	return []session.ChatCommand{{
+		Name:         "fixture-command",
+		Description:  "Fixture command",
+		Kind:         "command",
+		ArgumentHint: "<target>",
+		Aliases:      []string{"fixture"},
+		Builtin:      true,
+		Path:         "/fixture/SKILL.md",
+		Scope:        "repo",
+	}}, nil
 }
 func (b *fakeBackend) HandoffChatToTerminal(_ context.Context, _ string) (session.LaunchResult, error) {
 	return session.LaunchResult{Session: b.snapshot}, nil

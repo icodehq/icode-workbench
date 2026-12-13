@@ -183,6 +183,11 @@ class ClaudeSession implements AgentSession {
         name: command.name,
         ...(command.description === '' ? {} : { description: command.description }),
         kind: 'command' as const,
+        ...(command.argumentHint === '' ? {} : { argumentHint: command.argumentHint }),
+        ...(command.aliases === undefined || command.aliases.length === 0
+          ? {}
+          : { aliases: command.aliases }),
+        ...(command.builtin === true ? { builtin: true } : {}),
       }))
   }
 

@@ -43,6 +43,8 @@ const sdk = vi.hoisted(() => {
     stream: null as FakeStream | null,
     created: 0,
     promptCalls: [] as any[],
+    commandCalls: [] as any[],
+    commandResponse: {} as any,
     permissionResponse: null as any,
     abort: vi.fn(async () => ({})),
     summarize: vi.fn(async () => ({})),
@@ -64,6 +66,10 @@ const sdk = vi.hoisted(() => {
         promptAsync: async (args: any) => {
           state.promptCalls.push(args)
           return {}
+        },
+        command: async (args: any) => {
+          state.commandCalls.push(args)
+          return state.commandResponse
         },
         abort: state.abort,
         summarize: state.summarize,
@@ -104,6 +110,8 @@ function launch(env?: Record<string, string>) {
 async function createHost(): Promise<HostDriver> {
   sdk.state.created = 0
   sdk.state.promptCalls = []
+  sdk.state.commandCalls = []
+  sdk.state.commandResponse = {}
   sdk.state.permissionResponse = null
   sdk.state.abort.mockClear()
   sdk.state.summarize.mockClear()
@@ -152,6 +160,47 @@ describe('opencode adapter contract', () => {
       sessionId: 'oc-commands',
     })).resolves.toEqual({
       commands: [{ name: 'fixture-command', description: 'Fixture command', kind: 'command' }],
+    })
+  })
+
+  it('executes a leading known command through the command endpoint', async () => {
+    const host = await createHost()
+    await host.call('session.create', { sessionId: 'oc-command', harness: 'opencode', launch: launch() })
+    await host.prompt('oc-command', '/fixture-command deploy now')
+    await expect.poll(() => sdk.state.commandCalls.length).toBe(1)
+    expect(sdk.state.commandCalls[0]).toMatchObject({
+      path: { id: 'oc-session-fixture' },
+      query: { directory: process.cwd() },
+      body: { command: 'fixture-command', arguments: 'deploy now' },
+    })
+    expect(sdk.state.promptCalls).toHaveLength(0)
+    // The response alone finishes the turn when the event stream stays quiet.
+    await host.waitForEventType('turn.completed', 'oc-command')
+  })
+
+  it('completes a command from its response parts when no events arrive', async () => {
+    const host = await createHost()
+    sdk.state.commandResponse = {
+      data: {
+        info: { id: 'message-cmd' },
+        parts: [{ type: 'text', text: 'Command finished' }],
+      },
+    }
+    await host.call('session.create', { sessionId: 'oc-command-text', harness: 'opencode', launch: launch() })
+    await host.prompt('oc-command-text', '/fixture-command now')
+    const message = await host.waitForEventType('message.completed', 'oc-command-text')
+    expect(message.data).toMatchObject({ text: 'Command finished', messageId: 'message-cmd' })
+    await host.waitForEventType('turn.completed', 'oc-command-text')
+  })
+
+  it('keeps an unknown leading slash as prompt text', async () => {
+    const host = await createHost()
+    await host.call('session.create', { sessionId: 'oc-unknown', harness: 'opencode', launch: launch() })
+    await host.prompt('oc-unknown', '/fixture-unknown hello')
+    await expect.poll(() => sdk.state.promptCalls.length).toBe(1)
+    expect(sdk.state.commandCalls).toHaveLength(0)
+    expect(sdk.state.promptCalls[0]).toMatchObject({
+      body: { parts: [{ type: 'text', text: '/fixture-unknown hello' }] },
     })
   })
 

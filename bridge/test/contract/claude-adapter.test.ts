@@ -14,7 +14,13 @@ const sdk = vi.hoisted(() => {
       mode: state.permissionModeAnswer ?? mode,
     }))
     readonly supportedCommands = vi.fn(async () => [
-      { name: 'fixture-command', description: 'Fixture command', argumentHint: '' },
+      {
+        name: 'fixture-command',
+        description: 'Fixture command',
+        argumentHint: '<target>',
+        aliases: ['fixture'],
+        builtin: true,
+      },
     ])
     readonly return = vi.fn(async () => {
       this.end()
@@ -288,7 +294,14 @@ describe('claude adapter contract', () => {
       harness: 'claude',
       sessionId: 'claude-commands',
     })).resolves.toEqual({
-      commands: [{ name: 'fixture-command', description: 'Fixture command', kind: 'command' }],
+      commands: [{
+        name: 'fixture-command',
+        description: 'Fixture command',
+        kind: 'command',
+        argumentHint: '<target>',
+        aliases: ['fixture'],
+        builtin: true,
+      }],
     })
   })
 

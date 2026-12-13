@@ -683,6 +683,24 @@
             "command",
             "skill"
           ]
+        },
+        "argumentHint": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "builtin": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
         }
       }
     },

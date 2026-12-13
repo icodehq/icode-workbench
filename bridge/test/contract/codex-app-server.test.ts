@@ -89,7 +89,13 @@ describe('codex app-server adapter contract', () => {
       harness: 'codex',
       sessionId: 'codex-commands',
     })).resolves.toEqual({
-      commands: [{ name: 'fixture-skill', description: 'Fixture skill', kind: 'skill' }],
+      commands: [{
+        name: 'fixture-skill',
+        description: 'Fixture skill',
+        kind: 'skill',
+        path: '/fixture/SKILL.md',
+        scope: 'repo',
+      }],
     })
     const log = readLog()
     expect(log.find((entry) => entry.skills !== undefined)?.skills)
