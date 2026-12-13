@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-12-14
+
+### Fixed
+
+- The Windows Go test job no longer fails on the storage migration tests:
+  `git worktree list` prints forward-slash paths, so the tests now compare
+  normalized paths. This was a test-only failure; the migration itself
+  worked on Windows. 0.60.1 supersedes 0.60.0, whose release build was
+  blocked by that job, and contains the same storage and chat changes.
+
 ## [0.60.0] - 2026-12-14
 
 ### Added
