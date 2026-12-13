@@ -98,6 +98,7 @@ class PiSession implements AgentSession {
   private closed = false
   private turnCompleted = false
   private turnError: string | null = null
+  private reasoningSequence = 0
   private settledTimer: NodeJS.Timeout | null = null
 
   get providerHandle(): string | null {
@@ -238,6 +239,14 @@ class PiSession implements AgentSession {
         return
       }
       this.turnError = null
+      const reasoning = messageReasoning(record.message.content)
+      if (reasoning.trim() !== '') {
+        this.reasoningSequence += 1
+        this.emit('reasoning.completed', {
+          reasoningId: `reasoning:${this.currentTurnId ?? 'turn'}:${String(this.reasoningSequence)}`,
+          text: reasoning,
+        })
+      }
       const text = messageText(record.message.content)
       if (text !== '') this.emit('message.completed', { text })
       return
@@ -411,6 +420,14 @@ function messageText(content: PiMessageContent | undefined): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content.map((block) => typeof block.text === 'string' ? block.text : '').join('')
+}
+
+function messageReasoning(content: PiMessageContent | undefined): string {
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((block) => block.type === 'thinking' && typeof block.thinking === 'string')
+    .map((block) => block.thinking)
+    .join('\n')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

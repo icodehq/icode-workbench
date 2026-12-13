@@ -111,8 +111,39 @@ describe('projectChat', () => {
       pending: [{ id: 'p1', text: 'Queued locally' }],
     })
     expect(projection.rows.some((row) => row.kind === 'assistant' && row.text === 'partial')).toBe(true)
-    expect(projection.rows.some((row) => row.kind === 'reasoning' && row.text === 'thinking')).toBe(true)
+    expect(projection.rows.some((row) => row.kind === 'reasoning')).toBe(false)
+    expect(projection.liveLine).toBeNull()
     expect(projection.rows.some((row) => row.kind === 'notice' && row.message === 'boom')).toBe(true)
     expect(projection.rows.some((row) => row.kind === 'user' && row.pending === true)).toBe(true)
+  })
+
+  it('puts live reasoning on the activity line instead of a row', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, state: 'streaming', endedAt: null }],
+      streaming: { trn_1: 'partial answer' },
+      reasoning: { trn_1: 'thinking it through' },
+    })
+    expect(projection.liveLine).toEqual({
+      turnId: 'trn_1',
+      label: 'thinking',
+      reasoning: { text: 'thinking it through', key: 'reasoning:trn_1' },
+    })
+    expect(projection.rows.at(-1)).toMatchObject({
+      kind: 'assistant',
+      text: 'partial answer',
+      paceKey: 'stream:trn_1',
+      streaming: true,
+    })
+  })
+
+  it('shows a working line for an active turn without reasoning', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, state: 'streaming', endedAt: null }],
+    })
+    expect(projection.liveLine).toEqual({ turnId: 'trn_1', label: 'working', reasoning: null })
   })
 })

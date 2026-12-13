@@ -13,16 +13,24 @@ export interface ChatToolRow {
 
 export type ChatRow =
   | { kind: 'user'; id: string; text: string; attachments?: string[]; pending?: boolean }
-  | { kind: 'assistant'; id: string; text: string }
-  | { kind: 'reasoning'; id: string; text: string; title?: string }
+  | { kind: 'assistant'; id: string; text: string; paceKey?: string; streaming?: boolean }
+  | { kind: 'reasoning'; id: string; text: string; title?: string; reasoningKey?: string }
   | { kind: 'tools'; id: string; items: ChatToolRow[] }
   | { kind: 'file'; id: string; path: string; diff: string; additions: number; deletions: number }
   | { kind: 'plan'; id: string; text: string; steps: string[] }
   | { kind: 'notice'; id: string; level: 'info' | 'warning' | 'error'; title: string; message?: string; details?: string }
   | { kind: 'receipt'; id: string; title: string; answer: string; by: string }
 
+/** The active turn's frontier: the live activity line drawn after the rows. */
+export interface ChatLiveLine {
+  turnId: string
+  label: 'thinking' | 'working'
+  reasoning: { text: string; key: string } | null
+}
+
 export interface ChatProjection {
   rows: ChatRow[]
+  liveLine: ChatLiveLine | null
   pendingRequests: ChatRequest[]
 }
 
@@ -96,6 +104,7 @@ function receiptFor(request: ChatRequest): ChatRow {
 
 export function projectChat(state: ChatTranscriptState): ChatProjection {
   const rows: ChatRow[] = []
+  let liveLine: ChatLiveLine | null = null
   const turns = state.turns.slice().sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   for (const turn of turns) {
     if (turn.prompt !== '' || (turn.attachments !== undefined && turn.attachments.length > 0)) {
@@ -106,6 +115,8 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       .sort((a, b) => a.ordinal - b.ordinal)
     const tools = toolRows(turn, items)
     let toolsPlaced = false
+    let lastAssistantIndex = -1
+    let sawReasoning = false
     for (const item of items) {
       if (item.kind.startsWith('tool.')) {
         if (!toolsPlaced && tools.length > 0) {
@@ -117,8 +128,18 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       const payload = item.payload ?? {}
       if (item.kind === 'message.completed' && textOf(payload.text) !== '') {
         rows.push({ kind: 'assistant', id: item.id, text: textOf(payload.text) })
+        lastAssistantIndex = rows.length - 1
       } else if (item.kind === 'reasoning.completed' && textOf(payload.text) !== '') {
-        rows.push({ kind: 'reasoning', id: item.id, title: 'Thought for a moment', text: textOf(payload.text) })
+        rows.push({
+          kind: 'reasoning',
+          id: item.id,
+          title: 'Thought for a moment',
+          text: textOf(payload.text),
+          // The live line keys its thought by turn; the first settled block
+          // keeps that key so an opened thought stays open.
+          ...(sawReasoning ? {} : { reasoningKey: 'reasoning:' + turn.turnId }),
+        })
+        sawReasoning = true
       } else if (item.kind === 'file.changed') {
         rows.push({
           kind: 'file',
@@ -155,12 +176,31 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       rows.push({ kind: 'tools', id: 'tools:' + turn.turnId, items: tools })
     }
     const live = state.streaming[turn.turnId] ?? ''
-    if (live !== '') {
-      rows.push({ kind: 'assistant', id: 'stream:' + turn.turnId, text: live })
-    }
     const liveReasoning = state.reasoning[turn.turnId] ?? ''
-    if (liveReasoning !== '') {
-      rows.push({ kind: 'reasoning', id: 'live-reasoning:' + turn.turnId, title: 'Thinking', text: liveReasoning })
+    if (live !== '') {
+      rows.push({
+        kind: 'assistant',
+        id: 'stream:' + turn.turnId,
+        text: live,
+        paceKey: 'stream:' + turn.turnId,
+        streaming: true,
+      })
+    } else if (lastAssistantIndex >= 0) {
+      // The just-settled message keeps the live row's pacing key so a tail
+      // still revealing finishes in place instead of jumping to full text.
+      const last = rows[lastAssistantIndex]
+      if (last !== undefined && last.kind === 'assistant') {
+        rows[lastAssistantIndex] = { ...last, paceKey: 'stream:' + turn.turnId }
+      }
+    }
+    if (turn.state === 'streaming') {
+      liveLine = {
+        turnId: turn.turnId,
+        label: liveReasoning !== '' ? 'thinking' : 'working',
+        reasoning: liveReasoning !== ''
+          ? { text: liveReasoning, key: 'reasoning:' + turn.turnId }
+          : null,
+      }
     }
     if (turn.state === 'failed') {
       rows.push({
@@ -193,6 +233,7 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   }
   return {
     rows,
+    liveLine,
     pendingRequests: state.requests.filter((request) => request.state === 'pending'),
   }
 }

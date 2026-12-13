@@ -64,6 +64,7 @@ class OpencodeSession implements AgentSession {
   private turnCompleted = false
   private abortController: AbortController | null = null
   private commandNames: Set<string> | null = null
+  private readonly reasoningParts = new Map<string, { text: string }>()
 
   get providerHandle(): string | null {
     return this.sessionId
@@ -229,6 +230,7 @@ class OpencodeSession implements AgentSession {
 
   async cancel(turnId: string): Promise<void> {
     if (this.currentTurnId !== turnId) return
+    this.finishReasoning()
     this.currentTurnId = null
     this.abortController?.abort()
     this.abortController = null
@@ -276,7 +278,7 @@ class OpencodeSession implements AgentSession {
         this.assistantText = part['text']
         this.emit('message.delta', { text: typeof delta === 'string' ? delta : part['text'] })
       } else if (part['type'] === 'reasoning' && typeof part['text'] === 'string') {
-        this.emit('reasoning.delta', { text: typeof delta === 'string' ? delta : part['text'] })
+        this.trackReasoning(part, typeof delta === 'string' ? delta : undefined)
       } else if (part['type'] === 'tool') {
         this.handleToolPart(part)
       }
@@ -367,9 +369,38 @@ class OpencodeSession implements AgentSession {
     }).catch(() => undefined)
   }
 
+  /**
+   * OpenCode streams cumulative reasoning parts. Emit only the new suffix, and
+   * remember each part so the turn's end can journal the finished thought.
+   */
+  private trackReasoning(part: Record<string, unknown>, delta: string | undefined): void {
+    const text = typeof part['text'] === 'string' ? part['text'] : ''
+    if (text === '') return
+    const id = typeof part['id'] === 'string' && part['id'] !== ''
+      ? `reasoning:${part['id']}`
+      : `reasoning:${this.currentMessageId ?? this.sessionId}:${String(this.reasoningParts.size + 1)}`
+    const current = this.reasoningParts.get(id)
+    this.reasoningParts.set(id, { text })
+    const appended = current === undefined || !text.startsWith(current.text)
+      ? text
+      : text.slice(current.text.length)
+    const emitted = delta !== undefined && delta !== '' ? delta : appended
+    if (emitted !== '') this.emit('reasoning.delta', { text: emitted })
+  }
+
+  private finishReasoning(): void {
+    for (const [reasoningId, part] of this.reasoningParts) {
+      if (part.text.trim() !== '') {
+        this.emit('reasoning.completed', { reasoningId, text: part.text })
+      }
+    }
+    this.reasoningParts.clear()
+  }
+
   private completeTurn(): void {
     if (this.currentTurnId === null || this.turnCompleted) return
     this.turnCompleted = true
+    this.finishReasoning()
     const turnId = this.currentTurnId
     if (this.assistantText !== '') {
       this.ctx.emit({
