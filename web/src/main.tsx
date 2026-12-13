@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { applyMotionPreference } from '@shared/motion/motion-preference'
 import { App } from './AppRoot'
 import { AuthProvider } from './state/AuthProvider'
 import { detectShell } from './shell'
@@ -15,6 +16,7 @@ if (!root) {
 // waiting for React, and the choice survives keyboard/rotation resizes.
 const shell = detectShell()
 document.documentElement.dataset.shell = shell
+applyMotionPreference()
 
 createRoot(root).render(
   <StrictMode>

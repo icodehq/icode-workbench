@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 
 import { dispatchChatEvents } from '@shared/chat/events'
 import type { ChatEvent } from '@shared/client/types/chat'
+import { applyMotionPreference } from '@shared/motion/motion-preference'
 import { ChatSessionPane } from '@shared/session/chat/ChatSessionPane'
 import type { SessionStatusLabels } from '@shared/session/SessionStatusView'
 import type { SessionTranslate } from '@shared/session/session-status'
@@ -12,6 +13,7 @@ import 'katex/dist/katex.min.css'
 const params = new URLSearchParams(window.location.search)
 const hostId = params.get('hostId') ?? 'hst_e2e'
 const sessionId = params.get('sessionId') ?? 'ses_e2e'
+applyMotionPreference()
 const theme = params.get('theme')
 if (theme === 'light' || theme === 'dark') {
   document.documentElement.dataset.theme = theme

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listHosts } from '@shared/client/api/hosts'
 import { listProviders } from '@shared/client/api/providers'
+import { readMotionPreference, setMotionPreference, type MotionPreference } from '@shared/motion/motion-preference'
 import type { Harness } from '@shared/client/types/harness'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
@@ -111,6 +112,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
   const workbench = useWorkbenchPreferences()
   const updates = useUpdates()
   const [theme, setTheme] = useState<ThemePreference>(readThemePreference)
+  const [motion, setMotion] = useState<MotionPreference>(readMotionPreference)
   const [hosts, setHosts] = useState<Host[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
   const [harnesses, setHarnesses] = useState<Harness[]>([])
@@ -185,6 +187,11 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
     setThemePreference(next)
   }
 
+  function chooseMotion(next: MotionPreference): void {
+    setMotion(next)
+    setMotionPreference(next)
+  }
+
   function resetRecommendedDefaults(): void {
     updateWorkbenchPreferences(DEFAULT_WORKBENCH_PREFERENCES)
     chooseBlame(true)
@@ -242,6 +249,29 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                     }`}
                   >
                     {option.label}
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            <Card
+              title={t('Motion')}
+              description={t('Chat and progress animations. Reduce motion turns them off.')}
+            >
+              <div className="inline-flex flex-wrap gap-1 rounded-[8px] border border-line bg-canvas p-1">
+                {(['full', 'reduced'] as MotionPreference[]).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={motion === option}
+                    onClick={() => chooseMotion(option)}
+                    className={`h-8 rounded-[6px] px-2.5 text-[11.5px] transition-colors ${
+                      motion === option
+                        ? 'bg-panel-raised text-ink shadow-[var(--ic-elev-1)]'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {option === 'full' ? t('Full animations') : t('Reduce motion')}
                   </button>
                 ))}
               </div>

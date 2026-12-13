@@ -73,7 +73,7 @@
 .chat-status-failed { color: var(--ic-red); border-color: color-mix(in srgb, var(--ic-red) 30%, var(--ic-border)); background: var(--ic-red-soft); }
 .chat-status-failed i { background: var(--ic-red); }
 @keyframes chat-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .chat-status-working i { animation: none; } }
+html[data-motion="reduced"] .chat-status-working i { animation: none; }
 
 .chat-mode {
   display: inline-flex;
@@ -196,7 +196,7 @@
 .chat-dot-done, .chat-dot-running, .chat-dot-failed { width: 6px; height: 6px; border-radius: 50%; background: var(--ic-green); flex: 0 0 auto; }
 .chat-dot-running { background: var(--ic-blue); animation: chat-pulse 1.4s infinite; }
 .chat-dot-failed { background: var(--ic-red); }
-@media (prefers-reduced-motion: reduce) { .chat-dot-running { animation: none; } }
+html[data-motion="reduced"] .chat-dot-running { animation: none; }
 
 .chat-tool { margin: 1px 0 1px 14px; }
 .chat-tool .chat-disclosure-summary, .chat-tool-static {
@@ -834,31 +834,28 @@
 
 .chat-tools-live .chat-tools-label { animation: chat-pulse 1.4s ease-in-out infinite; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .chat-markdown[data-word-fade] [data-word],
-  .chat-markdown[data-word-fade] a,
-  .chat-markdown[data-word-fade] :not(pre) > code,
-  .chat-markdown[data-block-fade] > :is(pre, div, table, hr, ul, ol, blockquote) {
-    transition: opacity 300ms ease-out;
+/* New words and blocks fade in unless the reader chose Reduce motion. */
+.chat-markdown[data-word-fade] [data-word],
+.chat-markdown[data-word-fade] a,
+.chat-markdown[data-word-fade] :not(pre) > code,
+.chat-markdown[data-block-fade] > :is(pre, div, table, hr, ul, ol, blockquote) {
+  transition: opacity 300ms ease-out;
 
-    @starting-style {
-      opacity: 0;
-    }
+  @starting-style {
+    opacity: 0;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chat-disclosure-chevron,
-  .chat-disclosure-content,
-  .chat-disclosure.is-open .chat-disclosure-content,
-  .chat-markdown[data-word-fade] [data-word],
-  .chat-markdown[data-word-fade] a,
-  .chat-markdown[data-word-fade] :not(pre) > code,
-  .chat-markdown[data-block-fade] > :is(pre, div, table, hr, ul, ol, blockquote) {
-    transition: none;
-  }
-  .chat-spinner-ring { display: none; }
-  .chat-spinner-still { display: inline; }
-  .chat-live-leave { display: none; }
-  .chat-tools-live .chat-tools-label { animation: none; }
+html[data-motion="reduced"] .chat-disclosure-chevron,
+html[data-motion="reduced"] .chat-disclosure-content,
+html[data-motion="reduced"] .chat-disclosure.is-open .chat-disclosure-content,
+html[data-motion="reduced"] .chat-markdown[data-word-fade] [data-word],
+html[data-motion="reduced"] .chat-markdown[data-word-fade] a,
+html[data-motion="reduced"] .chat-markdown[data-word-fade] :not(pre) > code,
+html[data-motion="reduced"] .chat-markdown[data-block-fade] > :is(pre, div, table, hr, ul, ol, blockquote) {
+  transition: none;
 }
+html[data-motion="reduced"] .chat-spinner-ring { display: none; }
+html[data-motion="reduced"] .chat-spinner-still { display: inline; }
+html[data-motion="reduced"] .chat-live-leave { display: none; }
+html[data-motion="reduced"] .chat-tools-live .chat-tools-label { animation: none; }

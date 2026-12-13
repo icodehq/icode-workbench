@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { setSocketOrigin } from '@shared/client/api/base'
+import { applyMotionPreference } from '@shared/motion/motion-preference'
 import { App } from './App'
 import { DesktopWorkbench } from './DesktopWorkbench'
 import { applyThemePreference, readThemePreference } from './theme'
@@ -12,6 +13,7 @@ if (!container) throw new Error('missing #root')
 
 const preview = new URLSearchParams(window.location.search).get('preview') === '1'
 document.documentElement.dataset.shellPlatform = window.icodeShell?.platform ?? 'browser'
+applyMotionPreference()
 
 async function bootstrap(): Promise<void> {
   applyThemePreference(readThemePreference())

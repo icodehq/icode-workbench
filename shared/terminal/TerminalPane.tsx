@@ -357,7 +357,10 @@ export function TerminalPane({
     const term = new Terminal({
       allowProposedApi: false,
       convertEol: false,
-      cursorBlink: false,
+      // Blink follows focus, not the input lease; xterm draws the inactive
+      // outline when the pane is not focused. The lease still gates stdin.
+      cursorBlink: true,
+      cursorInactiveStyle: 'outline',
       disableStdin: true,
       fontFamily: TERMINAL_FONT,
       fontSize: 12,
@@ -516,7 +519,6 @@ export function TerminalPane({
         const lost = !held && controlHeld
         controlHeld = held
         term.options.disableStdin = !held
-        term.options.cursorBlink = held
         if (gained && visibleRef.current) {
           if (autoFocusRef.current) term.focus()
           scheduleFit()
