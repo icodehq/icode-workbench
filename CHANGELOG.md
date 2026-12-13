@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.6] - 2026-12-13
+
+### Added
+
+- A host-side recursive file index now backs chat `@` mentions and Quick
+  Open. The host builds one bounded index per worktree, caches it for 30
+  seconds, and invalidates it on file mutations and worktree-changing Git
+  operations. It is exposed at
+  `GET /v1/hosts/{host}/worktrees/{worktree}/file-index`; clients fall back
+  to the renderer crawl on older hosts.
+- Quick Open and `@` now share a recent-file history, so recently opened or
+  mentioned files rank first.
+
+### Fixed
+
+- `@` mention ranking now caps folder candidates, keeps empty-query results
+  folder-free, labels truncated indexes, and sizes the picker to the
+  composer width instead of a fixed 560px.
+
 ## [0.59.5] - 2026-12-13
 
 ### Added
