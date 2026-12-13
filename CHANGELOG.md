@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.2] - 2026-12-14
+
+### Fixed
+
+- After a data move, each managed worktree's path key is recomputed once
+  the destination directory exists. This keeps symlinked data roots (for
+  example macOS `/var`) canonical and prevents the workspace consistency
+  checks from marking moved worktrees inconsistent. 0.60.2 supersedes
+  0.60.0 and 0.60.1, whose release builds were blocked by test-only
+  failures.
+
 ## [0.60.1] - 2026-12-14
 
 ### Fixed
