@@ -703,6 +703,8 @@
   min-width: 0;
 }
 .chat-mention-list button:hover { background: var(--ic-hover); }
+.chat-mention-list button[aria-selected="true"] { background: var(--ic-hover); }
+.chat-mention-inline { max-height: 280px; }
 .chat-mention-list button > span:first-child { color: var(--ic-faint); width: 10px; }
 .chat-mention-list button > span:nth-child(2) { white-space: nowrap; }
 .chat-mention-list button small { margin-left: auto; color: var(--ic-faint); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
