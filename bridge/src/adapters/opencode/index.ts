@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 import { createOpencodeClient } from '@opencode-ai/sdk'
+import { spawnCommand } from '../../process/command'
 import type { AgentAdapter, AgentSession, SessionContext } from '../types'
 import type {
   Capabilities,
@@ -94,7 +95,7 @@ class OpencodeSession implements AgentSession {
     const port = await freePort()
     const program = params.launch.program ?? 'opencode'
     const args = [...(params.launch.args ?? []), 'serve', `--hostname=127.0.0.1`, `--port=${port}`]
-    const server = spawn(program, args, {
+    const server = spawnCommand(program, args, {
       cwd: params.launch.cwd,
       env: { ...process.env, ...(params.launch.env ?? {}) },
       stdio: ['ignore', 'pipe', 'pipe'],

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { spawnCommand } from './command'
 
 export interface ChildOptions {
   cwd: string
@@ -10,7 +11,7 @@ export function spawnChild(
   args: readonly string[],
   options: ChildOptions,
 ): ChildProcess {
-  return spawn(program, [...args], {
+  return spawnCommand(program, args, {
     cwd: options.cwd,
     env: options.env,
     stdio: ['pipe', 'pipe', 'pipe'],
