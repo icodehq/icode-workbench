@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.3] - 2026-12-13
+
+### Fixed
+
+- Chat sessions now work for WSL worktrees. Desktop packages ship
+  `icode-bridge` with the WSL guest binary, install it into the guest, and
+  start it with the Node binary discovered from the user's login shell. When
+  Node is unavailable, WSL terminals keep working and Chat stays hidden.
+
 ## [0.59.2] - 2026-12-13
 
 ### Fixed
