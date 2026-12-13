@@ -1212,6 +1212,16 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireRemoveSession(result), nil
+	case protocol.MethodStorageInfo:
+		return a.handleStorageInfo(ctx)
+	case protocol.MethodStorageMove:
+		var request protocol.StorageMoveParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid storage move request")
+		}
+		return a.handleStorageMove(ctx, request)
+	case protocol.MethodStorageCleanup:
+		return a.handleStorageCleanup()
 	case protocol.MethodHarnessList:
 		harnesses, err := a.backend.Harnesses(ctx)
 		if err != nil {

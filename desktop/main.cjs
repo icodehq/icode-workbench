@@ -76,6 +76,26 @@ const PROFILE_DIR = process.env.ICODE_PROFILE_DIR
 fs.mkdirSync(PROFILE_DIR, { recursive: true });
 app.setPath('userData', PROFILE_DIR);
 app.setPath('sessionData', PROFILE_DIR);
+// The host data directory can move; this pointer stays in the fixed profile.
+const HOST_LOCATION_FILE = path.join(PROFILE_DIR, 'host-location.json');
+const PENDING_MOVE_FILE = `${HOST_LOCATION_FILE}.pending`;
+
+function readHostLocation() {
+  try {
+    const raw = fs.readFileSync(HOST_LOCATION_FILE, 'utf8');
+    const value = JSON.parse(raw);
+    if (value && typeof value === 'object' && typeof value.dataDir === 'string' && path.isAbsolute(value.dataDir)) {
+      return value;
+    }
+  } catch {
+    // Missing or malformed: fall back to the legacy profile layout.
+  }
+  return null;
+}
+
+function readHostDataDir() {
+  return readHostLocation()?.dataDir || PROFILE_DIR;
+}
 // The old app scoped its WSL host and worktree directories this way. Reuse the
 // same scope so an in-place update keeps the existing worktrees.
 const WSL_SCOPE = crypto.createHash('sha256').update(path.resolve(PROFILE_DIR)).digest('hex').slice(0, 12);
@@ -94,6 +114,13 @@ let updateState = { status: 'disabled', checkedAt: null };
 const UPDATE_PREFS_FILE = path.join(PROFILE_DIR, 'desktop-updates.json');
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const embeddedRuntime = { api: null, host: null, wsl: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '' };
+let hostBridgeEnv = process.env;
+let hostStopping = false;
+let hostRestartAttempt = 0;
+let hostRestartTimer = null;
+let appQuitting = false;
+const HOST_RESTART_DELAYS = [2000, 5000, 10000];
+const HOST_STABLE_RESET_MS = 60_000;
 
 function parseArgs(raw) {
   if (!raw) return [];
@@ -163,6 +190,88 @@ function spawnRuntime(name, binary, args, env = process.env) {
   child.on('error', (error) => log(`${name} error`, error.message));
   child.on('exit', (code, signal) => log(`${name} exited`, { code, signal }));
   return child;
+}
+
+function hostRunArgs() {
+  return [
+    'run',
+    '--data-dir',
+    readHostDataDir(),
+    '--location-file',
+    HOST_LOCATION_FILE,
+    '--api-ca',
+    embeddedRuntime.caPath,
+  ];
+}
+
+function startEmbeddedHost() {
+  if (hostStopping || appQuitting || !embeddedRuntime.api) return;
+  if (hostRestartTimer !== null) {
+    clearTimeout(hostRestartTimer);
+    hostRestartTimer = null;
+  }
+  if (fs.existsSync(PENDING_MOVE_FILE)) {
+    runPendingStorageMove();
+    return;
+  }
+  const child = spawnRuntime('runtime:host', RUNTIME_HOST, hostRunArgs(), hostBridgeEnv);
+  embeddedRuntime.host = child;
+  const stableTimer = setTimeout(() => {
+    if (embeddedRuntime.host === child) hostRestartAttempt = 0;
+  }, HOST_STABLE_RESET_MS);
+  child.on('exit', (code, signal) => {
+    clearTimeout(stableTimer);
+    if (embeddedRuntime.host === child) embeddedRuntime.host = null;
+    if (hostStopping || appQuitting) return;
+    if (fs.existsSync(PENDING_MOVE_FILE)) {
+      runPendingStorageMove();
+      return;
+    }
+    if (hostRestartAttempt >= HOST_RESTART_DELAYS.length) {
+      log('embedded host restart limit reached', { code, signal });
+      return;
+    }
+    const delay = HOST_RESTART_DELAYS[hostRestartAttempt];
+    hostRestartAttempt += 1;
+    log('embedded host will restart', { delay, attempt: hostRestartAttempt });
+    hostRestartTimer = setTimeout(() => {
+      hostRestartTimer = null;
+      startEmbeddedHost();
+    }, delay);
+  });
+}
+
+function runPendingStorageMove() {
+  if (hostStopping || appQuitting) return;
+  if (hostRestartTimer !== null) {
+    clearTimeout(hostRestartTimer);
+    hostRestartTimer = null;
+  }
+  log('storage move pending; running migration');
+  let settled = false;
+  const finish = (failed, reason) => {
+    if (settled) return;
+    settled = true;
+    if (failed) {
+      log('storage move failed', reason);
+      try {
+        fs.unlinkSync(PENDING_MOVE_FILE);
+      } catch {
+        // Already gone.
+      }
+    }
+    hostRestartAttempt = 0;
+    startEmbeddedHost();
+  };
+  const child = spawn(RUNTIME_HOST, ['storage-move', '--pending-file', PENDING_MOVE_FILE], {
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  child.stdout.on('data', (chunk) => log('[storage-move]', chunk.toString().trim()));
+  child.stderr.on('data', (chunk) => log('[storage-move:err]', chunk.toString().trim()));
+  child.on('error', (error) => finish(true, error.message));
+  child.on('exit', (code, signal) => finish(code !== 0, { code, signal }));
 }
 
 function sleep(ms) {
@@ -334,12 +443,12 @@ async function startWSLBridge() {
   }
 }
 
-function migrateLocalHost() {
+function migrateLocalHost(hostData) {
   const legacyDB = path.join(PROFILE_DIR, 'icode.sqlite');
   if (!fs.existsSync(legacyDB)) return;
   const result = spawnSync(
     RUNTIME_HOST,
-    ['migrate', '--legacy-db', legacyDB, '--data-dir', PROFILE_DIR, '--host-kind', 'local'],
+    ['migrate', '--legacy-db', legacyDB, '--data-dir', hostData, '--host-kind', 'local'],
     { encoding: 'utf8', timeout: 120000 },
   );
   if (result.status !== 0) {
@@ -351,12 +460,13 @@ function migrateLocalHost() {
 }
 
 async function startEmbeddedRuntime() {
+  hostStopping = false;
   const root = PROFILE_DIR;
   const apiData = root;
-  const hostData = root;
+  const hostData = readHostDataDir();
   fs.mkdirSync(apiData, { recursive: true, mode: 0o700 });
   fs.mkdirSync(hostData, { recursive: true, mode: 0o700 });
-  migrateLocalHost();
+  migrateLocalHost(hostData);
 
   const enrolled = fs.existsSync(path.join(hostData, 'host.json'));
   const tlsDir = path.join(root, 'tls');
@@ -420,23 +530,24 @@ async function startEmbeddedRuntime() {
         ICODE_BRIDGE_ENV: JSON.stringify({ ELECTRON_RUN_AS_NODE: '1' }),
       }
     : process.env;
-  embeddedRuntime.host = spawnRuntime('runtime:host', RUNTIME_HOST, [
-    'run',
-    '--data-dir',
-    hostData,
-    '--api-ca',
-    embeddedRuntime.caPath,
-  ], bridgeEnv);
+  hostBridgeEnv = bridgeEnv;
+  startEmbeddedHost();
   await waitForHost();
   log('embedded runtime ready', {
     api: `https://127.0.0.1:${port}`,
     host: os.hostname() || 'local',
     dataRoot: root,
+    hostData,
   });
   void startWSLBridge();
 }
 
 function stopEmbeddedRuntime() {
+  hostStopping = true;
+  if (hostRestartTimer !== null) {
+    clearTimeout(hostRestartTimer);
+    hostRestartTimer = null;
+  }
   for (const [name, child] of [
     ['wsl', embeddedRuntime.wsl],
     ['host', embeddedRuntime.host],
@@ -1068,10 +1179,12 @@ ipcMain.handle('clipboard:write-text', (event, text) => {
 ipcMain.handle('dialog:pick-directory', async (event, options = {}) => {
   if (!isShellSender(event) || !win || win.isDestroyed()) return null;
   const defaultPath = typeof options?.defaultPath === 'string' ? options.defaultPath : undefined;
+  const title = typeof options?.title === 'string' ? options.title : 'Add a project';
+  const buttonLabel = typeof options?.buttonLabel === 'string' ? options.buttonLabel : 'Add project';
   const result = await dialog.showOpenDialog(win, {
-    title: 'Add a project',
-    buttonLabel: 'Add project',
-    properties: ['openDirectory'],
+    title,
+    buttonLabel,
+    properties: ['openDirectory', 'createDirectory'],
     ...(defaultPath ? { defaultPath } : {}),
   });
   if (result.canceled || result.filePaths.length === 0) return null;
@@ -1239,6 +1352,7 @@ if (!hasLock) {
   });
 
   app.on('before-quit', () => {
+    appQuitting = true;
     cleanupDownloadTempDirs();
     stopHost();
     stopEmbeddedRuntime();

@@ -116,7 +116,7 @@ func runBridge(ctx context.Context, opts Options) error {
 			opts.Logger.Warn("wsl chat bridge disabled: node was not found in the guest")
 		}
 	}
-	if strings.TrimSpace(opts.LegacyDB) != "" {
+	if strings.TrimSpace(opts.LegacyDB) != "" && !guestLocationExists(ctx, distro, scope) {
 		if err := migrateGuest(ctx, opts, distro, scope); err != nil {
 			// Migration is best-effort: a failure must not keep the host down.
 			opts.Logger.Warn("wsl legacy migration failed", "error", err)
@@ -130,24 +130,118 @@ func runBridge(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	guest, err := startGuest(ctx, opts, distro, scope, identity, bridgeNode)
-	if err != nil {
-		return err
-	}
-	defer guest.Close()
+	return superviseGuest(ctx, opts, distro, scope, identity, bridgeNode)
+}
 
-	guestWS, err := dialGuest(ctx, guest)
-	if err != nil {
-		return err
+// superviseGuest keeps the WSL guest host and its API bridge alive. A guest
+// exit after a storage move runs the off-process migration before restarting;
+// other exits restart with backoff.
+func superviseGuest(ctx context.Context, opts Options, distro, scope string, identity host.Identity, bridgeNode string) error {
+	backoff := time.Second
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		guest, err := startGuest(ctx, opts, distro, scope, identity, bridgeNode)
+		if err != nil {
+			opts.Logger.Warn("wsl guest start failed", "error", err)
+			if !sleepContext(ctx, backoff) {
+				return ctx.Err()
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		guestWS, err := dialGuest(ctx, guest)
+		if err != nil {
+			guest.Close()
+			opts.Logger.Warn("wsl guest dial failed", "error", err)
+			if !sleepContext(ctx, backoff) {
+				return ctx.Err()
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		apiWS, err := dialAPI(ctx, identity, opts)
+		if err != nil {
+			guestWS.CloseNow()
+			guest.Close()
+			opts.Logger.Warn("wsl api dial failed", "error", err)
+			if !sleepContext(ctx, backoff) {
+				return ctx.Err()
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		backoff = time.Second
+		opts.Logger.Info("wsl bridge connected", "distro", distro, "hostId", identity.HostID)
+		pumpErr := pump(ctx, apiWS, guestWS)
+		guestWS.CloseNow()
+		apiWS.CloseNow()
+		guest.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		opts.Logger.Warn("wsl bridge disconnected", "error", pumpErr)
+		if guestHasPendingMove(ctx, distro, scope) {
+			if err := runGuestStorageMove(ctx, opts.Logger, distro, scope); err != nil {
+				opts.Logger.Warn("wsl storage move failed", "error", err)
+			}
+		}
+		if !sleepContext(ctx, time.Second) {
+			return ctx.Err()
+		}
 	}
-	defer guestWS.CloseNow()
-	apiWS, err := dialAPI(ctx, identity, opts)
-	if err != nil {
-		return err
+}
+
+func nextBackoff(current time.Duration) time.Duration {
+	next := current * 2
+	if next > 10*time.Second {
+		return 10 * time.Second
 	}
-	defer apiWS.CloseNow()
-	opts.Logger.Info("wsl bridge connected", "distro", distro, "hostId", identity.HostID)
-	return pump(ctx, apiWS, guestWS)
+	return next
+}
+
+func sleepContext(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func guestHasPendingMove(ctx context.Context, distro, scope string) bool {
+	cmd := wslShellCommand(ctx, distro,
+		`test -f "$HOME/.icode/locations/$1.json.pending" && printf yes || true`, scope)
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "yes"
+}
+
+func guestLocationExists(ctx context.Context, distro, scope string) bool {
+	cmd := wslShellCommand(ctx, distro,
+		`test -f "$HOME/.icode/locations/$1.json" && printf yes || true`, scope)
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "yes"
+}
+
+func runGuestStorageMove(ctx context.Context, logger *slog.Logger, distro, scope string) error {
+	script := `set -e
+pending="$HOME/.icode/locations/$1.json.pending"
+"$HOME/.icode/host/$1/icodelet" storage-move --pending-file "$pending"`
+	cmd := wslShellCommand(ctx, distro, script, scope)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		_ = wslShellCommand(ctx, distro, `rm -f "$HOME/.icode/locations/$1.json.pending"`, scope).Run()
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if line := strings.TrimSpace(stdout.String()); line != "" {
+		logger.Info("wsl storage move complete", "result", line)
+	}
+	return nil
 }
 
 func selectDistro(ctx context.Context, requested string) (string, error) {
@@ -474,7 +568,8 @@ func startGuest(ctx context.Context, opts Options, distro, scope string, identit
 	if name == "" {
 		name = displayName(distro)
 	}
-	script := `exec "$HOME/.icode/host/$1/icodelet" run --serve 0.0.0.0:0 --host-id "$2" --host-name "$3" --data-dir "$HOME/.icode/host/$1" --worktree-root "$HOME/.icode/worktrees/$1"`
+	script := `mkdir -p "$HOME/.icode/locations"
+exec "$HOME/.icode/host/$1/icodelet" run --serve 0.0.0.0:0 --host-id "$2" --host-name "$3" --data-dir "$HOME/.icode/host/$1" --worktree-root "$HOME/.icode/worktrees/$1" --location-file "$HOME/.icode/locations/$1.json"`
 	args := []string{scope, identity.HostID, name}
 	if bridgeNode != "" {
 		script += ` --bridge-node "$4" --bridge-script "$HOME/.icode/host/$1/icode-bridge.mjs"`

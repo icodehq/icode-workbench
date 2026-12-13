@@ -2,10 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listHosts } from '@shared/client/api/hosts'
 import { listProviders } from '@shared/client/api/providers'
+import { cleanupStorage, getStorageInfo, moveStorage } from '@shared/client/api/storage'
 import { readMotionPreference, setMotionPreference, type MotionPreference } from '@shared/motion/motion-preference'
 import type { Harness } from '@shared/client/types/harness'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
+import type { StorageInfo } from '@shared/client/types/storage'
 import { Button, Checkbox, Select } from './components/ui'
 import { GearIcon } from './components/GearIcon'
 import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
@@ -100,6 +102,26 @@ function readBlamePreference(): boolean {
   }
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+}
+
+function windowsPathToWsl(path: string): string {
+  const match = /^([A-Za-z]):[\\/](.*)$/.exec(path)
+  if (match === null) return path
+  const drive = match[1] ?? ''
+  const rest = match[2] ?? ''
+  return `/mnt/${drive.toLowerCase()}/${rest.replaceAll('\\', '/')}`
+}
+
 function statusTone(status: Harness['status']): string {
   if (status === 'available') return 'bg-success'
   if (status === 'detection_failed') return 'bg-warning'
@@ -122,11 +144,138 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
   const [runtime, setRuntime] = useState<{ embedded: boolean; apiOrigin: string | null } | null>(null)
   const [blame, setBlame] = useState(readBlamePreference)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [storage, setStorage] = useState<StorageInfo | null>(null)
+  const [storageLoading, setStorageLoading] = useState(false)
+  const [storageError, setStorageError] = useState<string | null>(null)
+  const [storagePath, setStoragePath] = useState('')
+  const [storageConfirm, setStorageConfirm] = useState(false)
+  const [storageMoving, setStorageMoving] = useState(false)
+  const [storageMoveTarget, setStorageMoveTarget] = useState('')
+  const [storageMoveError, setStorageMoveError] = useState<string | null>(null)
+  const [storageMessage, setStorageMessage] = useState<string | null>(null)
+  const [storageCleanupConfirm, setStorageCleanupConfirm] = useState(false)
+  const [storageCleanupBusy, setStorageCleanupBusy] = useState(false)
+  const [storageRefresh, setStorageRefresh] = useState(0)
 
   const activeHost = hosts.find((entry) => entry.id === hostId)
     ?? hosts.find((entry) => entry.online)
     ?? hosts[0]
     ?? null
+  const shellPlatform = typeof window === 'undefined' ? undefined : window.icodeShell?.platform
+  const isLocalStorageHost = activeHost !== null
+    && (shellPlatform === 'win32' ? activeHost.platform === 'windows' : shellPlatform === activeHost.platform)
+
+  useEffect(() => {
+    if (activeHost === null) {
+      setStorage(null)
+      return
+    }
+    let cancelled = false
+    setStorageLoading(true)
+    getStorageInfo(activeHost.id)
+      .then((info) => {
+        if (cancelled) return
+        setStorage(info)
+        setStoragePath(info.dataDir)
+        setStorageError(null)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setStorageError(cause instanceof Error ? cause.message : t('Unable to load storage information.'))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setStorageLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [activeHost?.id, storageRefresh, t])
+
+  useEffect(() => {
+    if (!storageMoving || activeHost === null || storageMoveTarget === '') return
+    let cancelled = false
+    const started = Date.now()
+    const timer = window.setInterval(() => {
+      void getStorageInfo(activeHost.id)
+        .then((info) => {
+          if (cancelled) return
+          if (info.dataDir === storageMoveTarget) {
+            setStorage(info)
+            setStoragePath(info.dataDir)
+            setStorageMoving(false)
+            setStorageConfirm(false)
+            setStorageMoveError(null)
+            setStorageMessage(t('Data moved to {path}.', { path: info.dataDir }))
+            setStorageRefresh((value) => value + 1)
+            return
+          }
+          if (Date.now() - started > 20_000) {
+            setStorage(info)
+            setStoragePath(info.dataDir)
+            setStorageMoving(false)
+            setStorageMoveError(t('The move did not complete. The host is still using {path}.', { path: info.dataDir }))
+          }
+        })
+        .catch(() => {
+          // The host is offline while the migration runs or restarts.
+        })
+      if (Date.now() - started > 30 * 60_000) {
+        setStorageMoving(false)
+        setStorageMoveError(t('The move is taking too long. Check the host logs.'))
+      }
+    }, 2000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [storageMoving, activeHost?.id, storageMoveTarget, t])
+
+  async function pickStoragePath(): Promise<void> {
+    if (activeHost === null) return
+    const picker = typeof window === 'undefined' ? undefined : window.icodeShell?.dialog
+    if (picker === undefined) return
+    const selected = await picker.pickDirectory({
+      title: t('Choose data location'),
+      buttonLabel: t('Use this folder'),
+      defaultPath: storage?.dataDir,
+    })
+    if (selected === null) return
+    setStoragePath(isLocalStorageHost ? selected : windowsPathToWsl(selected))
+  }
+
+  async function startStorageMove(): Promise<void> {
+    if (activeHost === null || storagePath.trim() === '') return
+    const target = storagePath.trim()
+    setStorageMoveTarget(target)
+    setStorageMoveError(null)
+    setStorageMessage(null)
+    setStorageMoving(true)
+    try {
+      await moveStorage(activeHost.id, target)
+    } catch (cause: unknown) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      if (!/offline|network|fetch|host/i.test(message)) {
+        setStorageMoving(false)
+        setStorageMoveError(message)
+      }
+      // A disconnect after the host accepted the move is expected; the poll
+      // above waits for it to come back at the new path.
+    }
+  }
+
+  async function deleteOldStorage(): Promise<void> {
+    if (activeHost === null) return
+    setStorageCleanupBusy(true)
+    try {
+      const result = await cleanupStorage(activeHost.id)
+      setStorageCleanupConfirm(false)
+      setStorageMessage(t('Freed {size}.', { size: formatBytes(result.freedBytes) }))
+      setStorageRefresh((value) => value + 1)
+    } catch (cause: unknown) {
+      setStorageMoveError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setStorageCleanupBusy(false)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -479,6 +628,105 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                   <Row label={t('Runtime')}>
                     {runtime === null ? '—' : runtime.embedded ? t('Embedded local API') : t('External API')}
                   </Row>
+                </div>
+              )}
+            </Card>
+
+            <Card
+              title={t('Storage')}
+              description={activeHost === null
+                ? t('No host is connected.')
+                : t('Project, session, and worktree data for this host.')}
+              action={storageLoading ? <span className="text-[10.5px] text-muted">{t('Loading…')}</span> : null}
+            >
+              {storageError !== null ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 flex-1 text-[11px] text-danger">{storageError}</p>
+                  <Button size="small" type="text" onClick={() => setStorageRefresh((value) => value + 1)}>
+                    {t('Retry')}
+                  </Button>
+                </div>
+              ) : storage === null ? (
+                <p className="text-[11px] text-muted">{t('No storage information.')}</p>
+              ) : (
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="text-[10.5px] text-muted">{t('Data location')}</div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <input
+                        value={storagePath}
+                        onChange={(event) => setStoragePath(event.target.value)}
+                        spellCheck={false}
+                        aria-label={t('Data location')}
+                        className="h-8 min-w-0 flex-1 rounded-[6px] border border-line bg-canvas px-2 font-mono text-[10.5px] text-ink outline-none focus:border-accent"
+                      />
+                      <Button size="small" type="text" onClick={() => void pickStoragePath()}>{t('Browse…')}</Button>
+                    </div>
+                  </div>
+                  <Row label={t('Host data')}>{formatBytes(storage.usage.hostBytes)}</Row>
+                  <Row label={t('Worktrees')}>{formatBytes(storage.usage.worktreeBytes)}</Row>
+                  <Row label={t('Free on volume')}>{formatBytes(storage.freeBytes)}</Row>
+                  {activeHost !== null && activeHost.platform === 'linux' && !isLocalStorageHost && storagePath.startsWith('/mnt/') ? (
+                    <p className="text-[10.5px] leading-relaxed text-warning">
+                      {t('Data on /mnt is slower than ext4, and the WSL disk image will not shrink automatically after a move.')}
+                    </p>
+                  ) : null}
+                  {storageMoveError !== null ? <p className="text-[11px] text-danger">{storageMoveError}</p> : null}
+                  {storageMessage !== null ? <p className="text-[10.5px] text-muted">{storageMessage}</p> : null}
+                  {storageMoving ? (
+                    <p className="text-[10.5px] leading-relaxed text-muted">
+                      {t('Moving data… The host will restart and reconnect when the copy finishes.')}
+                    </p>
+                  ) : storageConfirm ? (
+                    <div className="rounded-[7px] border border-warning/40 bg-warning/5 px-2.5 py-2">
+                      <p className="text-[10.5px] leading-relaxed text-warning">
+                        {t('Move all data for {host} to {path}? Running sessions will stop and the host will restart. The current data is kept as a backup.', {
+                          host: activeHost?.name ?? '',
+                          path: storagePath,
+                        })}
+                      </p>
+                      <div className="mt-2 flex justify-end gap-2">
+                        <Button size="small" type="text" onClick={() => setStorageConfirm(false)}>{t('Cancel')}</Button>
+                        <Button size="small" type="primary" onClick={() => void startStorageMove()}>{t('Move data')}</Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2.5">
+                      <Button
+                        size="small"
+                        type="primary"
+                        disabled={!storage.canMove || storagePath.trim() === '' || storagePath.trim() === storage.dataDir}
+                        onClick={() => setStorageConfirm(true)}
+                      >
+                        {t('Change location…')}
+                      </Button>
+                      {storage.activeSessions > 0 ? (
+                        <span className="text-[10px] text-faint">
+                          {t('{count} active session(s) will be stopped.', { count: storage.activeSessions })}
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                  {storage.old !== undefined ? (
+                    <div className="border-t border-line/60 pt-2.5">
+                      <Row label={t('Previous data')}>
+                        {`${storage.old.dataDir} · ${formatBytes(storage.old.sizeBytes)}`}
+                      </Row>
+                      {storageCleanupConfirm ? (
+                        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                          <span className="min-w-0 flex-1 text-[10.5px] text-warning">
+                            {t('Delete the previous data? It cannot be recovered.')}
+                          </span>
+                          <Button size="small" type="text" onClick={() => setStorageCleanupConfirm(false)}>{t('Keep')}</Button>
+                          <Button size="small" type="primary" loading={storageCleanupBusy} onClick={() => void deleteOldStorage()}>
+                            {t('Delete')}
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button size="small" type="text" onClick={() => setStorageCleanupConfirm(true)}>{t('Delete old data')}</Button>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               )}
             </Card>

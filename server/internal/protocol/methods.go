@@ -95,6 +95,9 @@ const (
 	MethodHostOverview           = "host.overview"
 	MethodHostSubscribe          = "host.subscribe"
 	MethodSessionUpdate          = "session.update"
+	MethodStorageInfo            = "storage.info"
+	MethodStorageMove            = "storage.move"
+	MethodStorageCleanup         = "storage.cleanup"
 )
 
 // API -> host git methods.
