@@ -1,4 +1,4 @@
-import { listFiles } from '@shared/client/api/files'
+import { getFileIndex, listFiles } from '@shared/client/api/files'
 
 const SKIP_DIRECTORIES = new Set([
   '.git',
@@ -15,9 +15,24 @@ const SKIP_DIRECTORIES = new Set([
 
 export const QUICK_OPEN_LIMIT = 5000
 
+const FILES_PER_FOLDER = 8
+const MIN_FOLDER_LIMIT = 256
+
+function folderPathLimit(fileCount: number): number {
+  return Math.max(MIN_FOLDER_LIMIT, Math.ceil(fileCount / FILES_PER_FOLDER))
+}
+
+function folderDepth(folder: string): number {
+  let depth = 0
+  for (let index = folder.indexOf('/'); index !== -1; index = folder.indexOf('/', index + 1)) {
+    depth += 1
+  }
+  return depth
+}
+
 const foldersByListing = new WeakMap<readonly string[], readonly string[]>()
 
-/** Files plus every folder that holds one, as `dir/`, for pickers that mention folders. */
+/** Files plus at most one folder per eight files, shallowest first, as `dir/`. */
 export function withFolderPaths(files: readonly string[]): readonly string[] {
   const cached = foldersByListing.get(files)
   if (cached !== undefined) return cached
@@ -27,7 +42,15 @@ export function withFolderPaths(files: readonly string[]): readonly string[] {
       folders.add(file.slice(0, slash + 1))
     }
   }
-  const paths = folders.size === 0 ? files : [...files, ...folders]
+  const limit = folderPathLimit(files.length)
+  const chosen = folders.size <= limit
+    ? [...folders]
+    : [...folders]
+        .map((folder) => ({ folder, depth: folderDepth(folder) }))
+        .sort((left, right) => left.depth - right.depth)
+        .slice(0, limit)
+        .map(({ folder }) => folder)
+  const paths = chosen.length === 0 ? files : [...files, ...chosen]
   foldersByListing.set(files, paths)
   return paths
 }
@@ -92,8 +115,71 @@ export function rankQuickOpen(
   return results.slice(0, limit)
 }
 
+/** Recent matches preserve their recency order, then the remaining paths are scored. */
+export function rankQuickOpenWithHistory(
+  paths: readonly string[],
+  query: string,
+  history: readonly string[],
+  limit = 50,
+): QuickOpenResult[] {
+  const available = new Set(paths)
+  const recent = history.filter((path) => available.has(path))
+  const recency = new Map(recent.map((path, index) => [path, index]))
+  const recentResults = rankQuickOpen(recent, query, recent.length)
+  recentResults.sort((left, right) =>
+    (recency.get(left.path) ?? 0) - (recency.get(right.path) ?? 0))
+  const recentPaths = new Set(recentResults.map((result) => result.path))
+  const rest = rankQuickOpen(
+    paths.filter((path) => !recentPaths.has(path)),
+    query,
+    limit,
+  )
+  return [...recentResults, ...rest].slice(0, limit)
+}
+
+/** Mention ranking: recent paths first, then fuzzy matches; an empty query favors shallow paths. */
+export function rankPathsWithHistory(
+  paths: readonly string[],
+  query: string,
+  history: readonly string[],
+  limit = 20,
+): Array<{ path: string; score: number }> {
+  const available = new Set(paths)
+  const recent = history.filter((path) => available.has(path))
+  const recency = new Map(recent.map((path, index) => [path, index]))
+  const recentMatches = recent.flatMap((path) => {
+    const score = fuzzyScore(path, query)
+    return score === null ? [] : [{ path, score }]
+  })
+  recentMatches.sort((left, right) =>
+    (recency.get(left.path) ?? 0) - (recency.get(right.path) ?? 0))
+  const used = new Set(recentMatches.map((result) => result.path))
+  const rest: Array<{ path: string; score: number }> = []
+  for (const path of paths) {
+    if (used.has(path)) continue
+    const score = fuzzyScore(path, query)
+    if (score !== null) rest.push({ path, score })
+  }
+  const needle = query.trim()
+  rest.sort((left, right) => {
+    if (needle === '') {
+      const depth = folderDepth(left.path) - folderDepth(right.path)
+      if (depth !== 0) return depth
+    }
+    return right.score - left.score || left.path.localeCompare(right.path)
+  })
+  return [...recentMatches, ...rest].slice(0, limit)
+}
+
 interface IndexEntry {
   paths: string[]
+  truncated: boolean
+  builtAt: number
+}
+
+export interface FileIndexSnapshot {
+  paths: string[]
+  truncated: boolean
   builtAt: number
 }
 
@@ -102,6 +188,37 @@ const INDEX_TTL_MS = 30_000
 
 export function invalidateFileIndex(hostId: string, worktreeId: string): void {
   indexCache.delete(`${hostId}\u0000${worktreeId}`)
+}
+
+/** Host index first; older hosts fall back to the renderer's bounded crawl. */
+export async function loadFileIndex(
+  hostId: string,
+  worktreeId: string,
+): Promise<FileIndexSnapshot> {
+  const key = `${hostId}\u0000${worktreeId}`
+  const cached = indexCache.get(key)
+  if (cached !== undefined && Date.now() - cached.builtAt < INDEX_TTL_MS) {
+    return cached
+  }
+  try {
+    const result = await getFileIndex(hostId, worktreeId)
+    const snapshot: FileIndexSnapshot = {
+      paths: result.paths,
+      truncated: result.truncated,
+      builtAt: Date.now(),
+    }
+    indexCache.set(key, snapshot)
+    return snapshot
+  } catch {
+    const paths = await buildFileIndex(hostId, worktreeId, { force: true })
+    const snapshot: FileIndexSnapshot = {
+      paths,
+      truncated: paths.length >= QUICK_OPEN_LIMIT,
+      builtAt: Date.now(),
+    }
+    indexCache.set(key, snapshot)
+    return snapshot
+  }
 }
 
 /**
@@ -146,6 +263,10 @@ export async function buildFileIndex(
     }
     options.onProgress?.(files.length)
   }
-  indexCache.set(key, { paths: files, builtAt: Date.now() })
+  indexCache.set(key, {
+    paths: files,
+    truncated: files.length >= QUICK_OPEN_LIMIT,
+    builtAt: Date.now(),
+  })
   return files
 }

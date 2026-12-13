@@ -70,6 +70,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/repos/{repoId}/worktrees", s.user(s.handleWorktreeCreate))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeGet))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/files", s.user(s.handleFileList))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file-index", s.user(s.handleFileIndex))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file", s.user(s.handleFileRead))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/preview", s.user(s.handleFilePreview))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/file/range", s.user(s.handleFileRange))
@@ -635,6 +636,20 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 	}
 	var result protocol.FileListing
 	if err := s.callHost(r.Context(), conn, protocol.MethodFileList, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileIndex(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileIndexParams{WorktreeID: r.PathValue("worktreeId")}
+	var result protocol.FileIndexResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileIndex, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}

@@ -109,7 +109,11 @@ func (s *Service) GitPull(ctx context.Context, worktreeID string, rebase bool) (
 	if err != nil {
 		return gitx.UpstreamResult{}, err
 	}
-	return handle.Pull(ctx, gitx.PullOptions{Rebase: rebase})
+	result, err := handle.Pull(ctx, gitx.PullOptions{Rebase: rebase})
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // GitPush pushes the current branch to its upstream.
@@ -145,7 +149,11 @@ func (s *Service) GitMerge(ctx context.Context, worktreeID, ref string) (gitx.In
 	if err != nil {
 		return gitx.IntegrationResult{}, err
 	}
-	return handle.Merge(ctx, ref)
+	result, err := handle.Merge(ctx, ref)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // GitCherryPick applies one commit to the worktree.
@@ -154,7 +162,11 @@ func (s *Service) GitCherryPick(ctx context.Context, worktreeID, oid string) (gi
 	if err != nil {
 		return gitx.IntegrationResult{}, err
 	}
-	return handle.CherryPick(ctx, oid)
+	result, err := handle.CherryPick(ctx, oid)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // GitRevert reverts one commit in the worktree.
@@ -163,7 +175,11 @@ func (s *Service) GitRevert(ctx context.Context, worktreeID, oid string) (gitx.I
 	if err != nil {
 		return gitx.IntegrationResult{}, err
 	}
-	return handle.Revert(ctx, oid)
+	result, err := handle.Revert(ctx, oid)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // GitReset moves HEAD to one commit.
@@ -176,7 +192,11 @@ func (s *Service) GitReset(ctx context.Context, worktreeID, oid, mode string) (g
 	if err != nil {
 		return gitx.ResetResult{}, err
 	}
-	return handle.Reset(ctx, oid, resetMode)
+	result, err := handle.Reset(ctx, oid, resetMode)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // GitOperationState reports the worktree's in-progress operation.
@@ -194,7 +214,11 @@ func (s *Service) GitContinueOperation(ctx context.Context, worktreeID string) (
 	if err != nil {
 		return gitx.IntegrationResult{}, err
 	}
-	return handle.ContinueOperation(ctx)
+	result, err := handle.ContinueOperation(ctx)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // GitAbortOperation aborts a merge/rebase/cherry-pick/revert.
@@ -203,7 +227,11 @@ func (s *Service) GitAbortOperation(ctx context.Context, worktreeID string) (git
 	if err != nil {
 		return gitx.OperationNone, err
 	}
-	return handle.AbortOperation(ctx)
+	result, err := handle.AbortOperation(ctx)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 func (s *Service) gitWorktree(ctx context.Context, worktreeID string) (*gitx.Worktree, error) {

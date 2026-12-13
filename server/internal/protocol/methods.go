@@ -42,6 +42,7 @@ const (
 	MethodSessionStageFile         = "session.stageFile"
 	MethodSessionDeleteAttachment  = "session.deleteAttachment"
 	MethodFileList                 = "file.list"
+	MethodFileIndex                = "file.index"
 	MethodFileRead                 = "file.read"
 	MethodFilePreview              = "file.preview"
 	MethodFileRange                = "file.range"

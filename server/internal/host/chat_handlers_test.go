@@ -215,6 +215,20 @@ func TestChatRPCErrorCodes(t *testing.T) {
 	}
 }
 
+func TestFileIndexRPC(t *testing.T) {
+	backend := &fakeBackend{}
+	agent := &Agent{backend: backend}
+	result, err := agent.handleRequest(context.Background(), protocol.MethodFileIndex,
+		mustJSON(t, protocol.FileIndexParams{WorktreeID: "wt_1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, ok := result.(protocol.FileIndexResult)
+	if !ok || len(index.Paths) != 2 || index.Paths[0] != "README.md" || index.BuiltAt != 1 {
+		t.Fatalf("index = %+v", result)
+	}
+}
+
 func mustJSON(t *testing.T, value any) json.RawMessage {
 	t.Helper()
 	data, err := json.Marshal(value)

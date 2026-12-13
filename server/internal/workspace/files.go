@@ -188,7 +188,11 @@ func (s *Service) WriteFile(
 		return fsx.WriteResult{}, err
 	}
 	defer handle.Close()
-	return handle.Write(ctx, path, data, opts)
+	result, err := handle.Write(ctx, path, data, opts)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // StatFile returns metadata without reading the file body.
@@ -216,7 +220,11 @@ func (s *Service) CreateFile(ctx context.Context, worktreeID, path string, kind 
 		return fsx.Stat{}, err
 	}
 	defer handle.Close()
-	return handle.Create(ctx, path, kind)
+	result, err := handle.Create(ctx, path, kind)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
 }
 
 // RenameFile renames or moves one path.
@@ -230,7 +238,11 @@ func (s *Service) RenameFile(ctx context.Context, worktreeID, from, to string) e
 		return err
 	}
 	defer handle.Close()
-	return handle.Rename(ctx, from, to)
+	if err := handle.Rename(ctx, from, to); err != nil {
+		return err
+	}
+	s.invalidateFileIndex(worktreeID)
+	return nil
 }
 
 // MoveFiles renames or moves pairs of paths, returning per-item outcomes.
@@ -281,6 +293,7 @@ func (s *Service) transferFiles(
 			break
 		}
 	}
+	s.invalidateFileIndex(worktreeID)
 	return results, nil
 }
 
@@ -320,6 +333,7 @@ func (s *Service) RemoveFiles(
 			break
 		}
 	}
+	s.invalidateFileIndex(worktreeID)
 	return results, nil
 }
 

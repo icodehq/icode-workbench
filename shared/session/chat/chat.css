@@ -701,7 +701,7 @@
   left: 50%;
   bottom: 96px;
   transform: translateX(-50%);
-  width: min(560px, calc(100% - 40px));
+  width: min(800px, calc(100% - 40px));
   max-height: 320px;
   display: flex;
   flex-direction: column;
@@ -759,3 +759,4 @@
 .chat-picker-file .chat-picker-name { flex: 0 0 auto; max-width: 100%; }
 .chat-picker-file .chat-picker-description { flex: 0 1 auto; }
 .chat-mention-empty { padding: 10px; color: var(--ic-muted); font-size: 11px; }
+.chat-mention-note { padding: 4px 8px; border-bottom: 1px solid var(--ic-border); color: var(--ic-faint); font-size: 10px; }

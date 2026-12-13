@@ -64,6 +64,7 @@ type Backend interface {
 	Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error)
 	Worktree(ctx context.Context, id string) (workspace.Worktree, error)
 	ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error)
+	FileIndex(ctx context.Context, worktreeID string) (workspace.FileIndex, error)
 	ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error)
 	ReadFilePreview(ctx context.Context, worktreeID, path string) (workspace.ImagePreview, error)
 	ReadFileRange(ctx context.Context, worktreeID, path string, offset, length int64) (fsx.FileRange, error)
@@ -234,6 +235,10 @@ func (b serviceBackend) Worktree(ctx context.Context, id string) (workspace.Work
 
 func (b serviceBackend) ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error) {
 	return b.workspace.ListFiles(ctx, worktreeID, dir)
+}
+
+func (b serviceBackend) FileIndex(ctx context.Context, worktreeID string) (workspace.FileIndex, error) {
+	return b.workspace.FileIndex(ctx, worktreeID)
 }
 
 func (b serviceBackend) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error) {

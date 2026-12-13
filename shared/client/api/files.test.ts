@@ -3,6 +3,7 @@ import { FileRangeAbortError, FileSourceChangedError } from '../file-range'
 import {
   copyFilePaths,
   fileDownloadPath,
+  getFileIndex,
   imagePreviewPath,
   listFiles,
   mediaPreviewPath,
@@ -76,6 +77,19 @@ describe('file api', () => {
     expect(result).toEqual(content)
     const [readPath] = fetchMock.mock.calls[1] as [string, RequestInit]
     expect(readPath).toBe('/v1/hosts/hst_1/worktrees/wt_1/file?path=src%2Fmain.ts')
+  })
+
+  it('loads the host file index route', async () => {
+    const index = { paths: ['README.md', 'src/main.ts'], truncated: false, builtAt: 1 }
+    fetchMock.mockResolvedValue(jsonResponse(200, index))
+
+    const result = await getFileIndex('hst_1', 'wt_1')
+
+    expect(result).toEqual(index)
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/hosts/hst_1/worktrees/wt_1/file-index',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    )
   })
 
   it('builds a raw image preview URL with an optional version', () => {

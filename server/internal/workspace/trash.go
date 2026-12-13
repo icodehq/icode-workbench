@@ -133,6 +133,7 @@ func (s *Service) TrashFiles(
 	if err != nil {
 		if allowPermanentFallback && errors.Is(err, trashx.ErrUnavailable) {
 			permanent := s.removePermanently(ctx, handle, items)
+			s.invalidateFileIndex(worktreeID)
 			return TrashResult{
 				Results:               combineTrashResults(prepared, nil, permanent),
 				PermanentFallbackUsed: true,
@@ -170,6 +171,7 @@ func (s *Service) TrashFiles(
 			})
 		}
 	}
+	s.invalidateFileIndex(worktreeID)
 	return TrashResult{
 		OperationID:           operation.ID,
 		CreatedAtMillis:       operation.CreatedAtMillis,
@@ -217,6 +219,7 @@ func (s *Service) RestoreTrash(ctx context.Context, worktreeID, operationID stri
 			handle.Invalidate(result.RelPath)
 		}
 	}
+	s.invalidateFileIndex(worktreeID)
 	return restored, nil
 }
 
