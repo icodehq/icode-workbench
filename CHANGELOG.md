@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-13
+
+### Added
+
+- Chat sessions: create a Chat session beside Terminal sessions from the New
+  Session dialog, with a permission mode chosen at launch and kept editable in
+  the chat header. Chat sessions run Claude, Codex, OpenCode, or Pi through the
+  new `icode-bridge` sidecar, which normalizes provider events over JSON-RPC.
+- A full chat surface in desktop and web: streaming markdown, collapsible
+  reasoning, grouped tool runs, inline diffs, plans, notices, usage receipts,
+  and resolved request receipts.
+- Composer control plane: send, stop, host-owned queue with edit/delete/steer,
+  steering on Claude and Codex where the adapter supports it, IME-safe Enter
+  handling, per-session drafts, and truthful capability-gated controls.
+- Image attachments: upload, clipboard paste, and drag/drop; host-staged
+  attachments survive drafts and failed sends, travel with queued prompts, and
+  restore when a queued prompt is deleted. Claude, Codex, and OpenCode receive
+  images through their native input formats.
+- Composer intelligence: `@` file mentions from the worktree and `/` commands
+  and skills discovered from the live agent (Claude commands, Codex skills,
+  OpenCode commands).
+- Permission and question dock: allow once, always allow, deny; single and
+  multi-select questions; recommended options, free-text answers, and receipts
+  that record the answer on both clients.
+- Conversation history for the worktree, and chat-to-terminal handoff that stops
+  the chat and resumes the same provider conversation in a terminal session.
+- Long-transcript handling with windowed rendering, native containment,
+  older-page loading, scroll anchoring, and jump-to-latest; responsive chat
+  layout with touch-sized controls and mobile-safe inputs.
+- Capability-driven adapter support: steering (Claude, Codex), questions,
+  images, commands, and permission modes are exposed per harness and hidden when
+  the installed provider cannot honor them.
+- Host persistence schema v6: chat turns, items, requests, provider handles,
+  host-owned queue, and staged attachments with migration from v5.
+
+### Fixed
+
+- Claude activity hooks no longer fail with `PostToolUse:Read hook failed` when
+  a Read or Bash result exceeds the ingress budget. The activity ingress now
+  accepts payloads up to 1 MiB and records metadata without the body for larger
+  payloads instead of returning HTTP 413.
+
 ## [0.58.0] - 2026-12-12
 
 ### Added

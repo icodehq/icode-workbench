@@ -33,6 +33,7 @@ server/**/bin/
 
 # Local design references (prototype, mascot assets). Not versioned.
 design/
+prototype/
 
 # Desktop runtime binaries and renderer output
 /desktop/runtime/
