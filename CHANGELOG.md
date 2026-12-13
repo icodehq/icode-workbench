@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.11] - 2026-12-13
+
+### Fixed
+
+- Confirmation dialogs no longer render an empty padded body when they
+  have no extra content. The blank strip between the description and the
+  footer is gone, so dialogs such as Remove session now go straight from
+  the message to Cancel / Remove.
+
 ## [0.59.10] - 2026-12-13
 
 ### Changed
