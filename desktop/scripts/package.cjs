@@ -94,6 +94,7 @@ run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icod
 if (goos === 'windows') {
   const wslRuntime = path.join(runtime, 'wsl')
   fs.mkdirSync(wslRuntime, { recursive: true })
+  fs.copyFileSync(path.join(bridge, 'dist', 'icode-bridge.mjs'), path.join(wslRuntime, 'icode-bridge.mjs'))
   for (const guestArch of ['amd64', 'arm64']) {
     run(
       'go',

@@ -34,6 +34,8 @@ import (
 
 const bridgeHeader = "X-ICode-Bridge-Secret"
 
+const guestBridgeName = "icode-bridge.mjs"
+
 func run(ctx context.Context, args []string, version string) error {
 	flags := flag.NewFlagSet("wsl-bridge", flag.ContinueOnError)
 	apiURL := flags.String("api", "", "icode-api base URL")
@@ -98,6 +100,22 @@ func runBridge(ctx context.Context, opts Options) error {
 	if err := provisionGuest(ctx, opts.Logger, distro, source, scope); err != nil {
 		return err
 	}
+	// Chat is optional in WSL. Install the bridge and resolve a Node binary
+	// from the user's login shell; when either is unavailable the guest keeps
+	// serving terminal sessions without chat capabilities.
+	bridgeNode := ""
+	bridgeSource := filepath.Join(guestDir, guestBridgeName)
+	if info, err := os.Stat(bridgeSource); err == nil && info.Mode().IsRegular() {
+		if node := resolveGuestNode(ctx, distro); node != "" {
+			if err := provisionGuestBridge(ctx, opts.Logger, distro, bridgeSource, scope); err != nil {
+				opts.Logger.Warn("wsl chat bridge install failed", "error", err)
+			} else {
+				bridgeNode = node
+			}
+		} else {
+			opts.Logger.Warn("wsl chat bridge disabled: node was not found in the guest")
+		}
+	}
 	if strings.TrimSpace(opts.LegacyDB) != "" {
 		if err := migrateGuest(ctx, opts, distro, scope); err != nil {
 			// Migration is best-effort: a failure must not keep the host down.
@@ -112,7 +130,7 @@ func runBridge(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	guest, err := startGuest(ctx, opts, distro, scope, identity)
+	guest, err := startGuest(ctx, opts, distro, scope, identity, bridgeNode)
 	if err != nil {
 		return err
 	}
@@ -179,6 +197,70 @@ func distroArch(ctx context.Context, distro string) (string, error) {
 		return "", err
 	}
 	return mapArch(string(out))
+}
+
+func resolveGuestNode(ctx context.Context, distro string) string {
+	callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(callCtx, "wsl.exe", "-d", distro, "--exec", "bash", "-lic",
+		"command -v node 2>/dev/null || command -v nodejs 2>/dev/null", "bash")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return nodePathFromLoginOutput(decodeWSLOutput(out))
+}
+
+func nodePathFromLoginOutput(output string) string {
+	lines := strings.Split(output, "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		candidate := strings.TrimSpace(lines[index])
+		if !strings.HasPrefix(candidate, "/") {
+			continue
+		}
+		switch filepath.Base(candidate) {
+		case "node", "nodejs":
+			return candidate
+		}
+	}
+	return ""
+}
+
+func provisionGuestBridge(ctx context.Context, logger *slog.Logger, distro, source, scope string) error {
+	sum, err := fileSHA256(source)
+	if err != nil {
+		return err
+	}
+	check := `test -f "$HOME/.icode/host/$1/icode-bridge.mjs" && test "$(cat "$HOME/.icode/host/$1/icode-bridge.mjs.sha256" 2>/dev/null)" = "$2"`
+	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	checkErr := wslShellCommand(checkCtx, distro, check, scope, sum).Run()
+	cancel()
+	if checkErr == nil {
+		return nil
+	}
+	copyScript := `set -e
+root="$HOME/.icode/host/$1"
+mkdir -p "$root"
+cat > "$root/icode-bridge.mjs.new"
+mv "$root/icode-bridge.mjs.new" "$root/icode-bridge.mjs"
+printf '%s' "$2" > "$root/icode-bridge.mjs.sha256"`
+	copyCtx, cancelCopy := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancelCopy()
+	cmd := wslShellCommand(copyCtx, distro, copyScript, scope, sum)
+	file, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	cmd.Stdin = file
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("wslbridge: install chat bridge: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	logger.Info("wsl chat bridge installed", "sha256", sum)
+	return nil
 }
 
 func provisionGuest(ctx context.Context, logger *slog.Logger, distro, source, scope string) error {
@@ -379,7 +461,7 @@ func (g *guestProcess) Close() {
 	})
 }
 
-func startGuest(ctx context.Context, opts Options, distro, scope string, identity host.Identity) (*guestProcess, error) {
+func startGuest(ctx context.Context, opts Options, distro, scope string, identity host.Identity, bridgeNode string) (*guestProcess, error) {
 	secretBytes := make([]byte, 32)
 	if _, err := rand.Read(secretBytes); err != nil {
 		return nil, err
@@ -393,8 +475,13 @@ func startGuest(ctx context.Context, opts Options, distro, scope string, identit
 		name = displayName(distro)
 	}
 	script := `exec "$HOME/.icode/host/$1/icodelet" run --serve 0.0.0.0:0 --host-id "$2" --host-name "$3" --data-dir "$HOME/.icode/host/$1" --worktree-root "$HOME/.icode/worktrees/$1"`
+	args := []string{scope, identity.HostID, name}
+	if bridgeNode != "" {
+		script += ` --bridge-node "$4" --bridge-script "$HOME/.icode/host/$1/icode-bridge.mjs"`
+		args = append(args, bridgeNode)
+	}
 	guestCtx, cancel := context.WithCancel(ctx)
-	cmd := wslShellCommand(guestCtx, distro, script, scope, identity.HostID, name)
+	cmd := wslShellCommand(guestCtx, distro, script, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
