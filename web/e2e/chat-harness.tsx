@@ -70,7 +70,6 @@ function Harness() {
         labels={labels}
         translate={translate}
         onSessionSnapshot={() => undefined}
-        onOpenSession={() => undefined}
         onAction={() => undefined}
       />
     </div>

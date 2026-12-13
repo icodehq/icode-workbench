@@ -18,7 +18,6 @@ const chatApi = vi.hoisted(() => ({
   steerChat: vi.fn(),
   listChatAttachments: vi.fn(),
   listChatCommands: vi.fn(),
-  handoffChatToTerminal: vi.fn(),
   uploadChatAttachment: vi.fn(),
   stageChatFile: vi.fn(),
   deleteChatAttachment: vi.fn(),
@@ -26,7 +25,6 @@ const chatApi = vi.hoisted(() => ({
 const sessionApi = vi.hoisted(() => ({
   getSession: vi.fn(),
   updateSession: vi.fn(),
-  listSessions: vi.fn(),
 }))
 const harnessApi = vi.hoisted(() => ({ listHarnesses: vi.fn() }))
 const filesApi = vi.hoisted(() => ({
@@ -130,10 +128,8 @@ beforeEach(() => {
   chatApi.listChatCommands.mockResolvedValue({ commands: [] })
   chatApi.deleteChatAttachment.mockResolvedValue({ ok: true })
   chatApi.stageChatFile.mockResolvedValue({ path: '.icode/drops/file', name: 'file', size: 4 })
-  chatApi.handoffChatToTerminal.mockResolvedValue({ session: { ...session, id: 'ses_terminal', kind: 'terminal' }, warnings: null })
   sessionApi.getSession.mockResolvedValue({ session })
   sessionApi.updateSession.mockResolvedValue({ session })
-  sessionApi.listSessions.mockResolvedValue({ sessions: [session], truncated: false })
   filesApi.getFileIndex.mockResolvedValue({
     paths: ['README.md', 'src/main.ts', 'src/claude.ts', 'docs/Release notes.md'],
     truncated: false,
@@ -214,6 +210,23 @@ function harnessCapabilities(capabilities: Record<string, unknown>): void {
 }
 
 describe('ChatSessionPane', () => {
+  it('keeps the permission picker in the composer', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    expect(container?.querySelector('.chat-header')).toBeNull()
+    const select = container?.querySelector<HTMLSelectElement>('select[aria-label="Permission mode"]')
+    expect(select).not.toBeNull()
+    expect(select?.closest('.chat-composer-row')).not.toBeNull()
+    await act(async () => {
+      if (select !== null) {
+        select.value = 'auto'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    })
+    await flush()
+    expect(sessionApi.updateSession).toHaveBeenCalledWith('hst_1', 'ses_chat', { permissionMode: 'auto' })
+  })
+
   it('renders the transcript, permission dock and sends a prompt', async () => {
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -491,49 +504,6 @@ describe('ChatSessionPane', () => {
     expect(container?.textContent).toContain('Index truncated to 5,000 files.')
   })
 
-  it('browses and opens earlier conversations', async () => {
-    const openSession = vi.fn()
-    const earlier: Session = {
-      ...session,
-      id: 'ses_earlier',
-      title: 'Earlier terminal work',
-      kind: 'terminal',
-      state: 'exited',
-    }
-    sessionApi.listSessions.mockResolvedValue({ sessions: [session, earlier], truncated: false })
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => {
-      root?.render(createElement(ChatSessionPane, {
-        hostId: 'hst_1',
-        sessionId: 'ses_chat',
-        title: 'Fix the rule',
-        visible: true,
-        isAdmin: false,
-        labels,
-        translate: (key: string) => key,
-        onOpenSession: openSession,
-        onAction: () => undefined,
-      }))
-    })
-    await flush()
-
-    const historyButton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'History')
-    expect(historyButton).toBeDefined()
-    await act(async () => { historyButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    await flush()
-    await flush()
-    expect(sessionApi.listSessions).toHaveBeenCalledWith('hst_1', 'wt_1')
-    expect(container.textContent).toContain('Earlier terminal work')
-
-    const earlierButton = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent?.includes('Earlier terminal work'),
-    )
-    await act(async () => { earlierButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    expect(openSession).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_earlier' }))
-  })
-
   it('answers a multi-option question with a free-text answer', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [],
@@ -723,19 +693,6 @@ describe('ChatSessionPane', () => {
       .toBe('@.icode/drops/shot.png ')
   })
 
-  it('opens the provider conversation in a terminal', async () => {
-    const openSession = vi.fn()
-    await mountPane({ onOpenSession: openSession })
-    const terminal = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Terminal')
-    await act(async () => { click(terminal) })
-    await flush()
-    expect(chatApi.handoffChatToTerminal).toHaveBeenCalledWith('hst_1', 'ses_chat')
-    expect(openSession).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'ses_terminal', kind: 'terminal',
-    }))
-  })
-
   it('renders reasoning, tools, diffs, plans, notices and receipts', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{
@@ -887,15 +844,5 @@ describe('ChatSessionPane', () => {
     expect(container?.textContent).toContain('network down')
   })
 
-  it('shows a handoff error without losing the chat', async () => {
-    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
-    chatApi.handoffChatToTerminal.mockRejectedValue(new Error('No agent conversation yet'))
-    await mountPane()
-    const terminal = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Terminal')
-    await act(async () => { click(terminal) })
-    await flush()
-    expect(container?.textContent).toContain('No agent conversation yet')
-    expect(container?.querySelector('textarea')).toBeDefined()
-  })
+
 })
