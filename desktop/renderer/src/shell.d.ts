@@ -47,7 +47,11 @@ declare global {
         } | null>
       }
       dialog: {
-        pickDirectory: (options?: { defaultPath?: string }) => Promise<string | null>
+        pickDirectory: (options?: {
+          defaultPath?: string
+          title?: string
+          buttonLabel?: string
+        }) => Promise<string | null>
       }
       clipboard: {
         readText: () => Promise<string>

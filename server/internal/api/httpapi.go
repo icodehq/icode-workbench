@@ -149,6 +149,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}/attachments/{attachmentId}", s.user(s.handleSessionAttachmentDelete))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionRemove))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/harnesses", s.user(s.handleHarnesses))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/storage", s.user(s.handleStorageInfo))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/storage/move", s.admin(s.handleStorageMove))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/storage/cleanup", s.admin(s.handleStorageCleanup))
 
 	s.mux.HandleFunc("GET /v1/users", s.admin(s.handleUsers))
 	s.mux.HandleFunc("POST /v1/users", s.admin(s.handleUserCreate))
@@ -2297,6 +2300,50 @@ func (s *Server) handleHarnesses(w http.ResponseWriter, r *http.Request) {
 	}
 	var result protocol.HarnessListResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodHarnessList, nil, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleStorageInfo(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.StorageInfoResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodStorageInfo, nil, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleStorageMove(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body protocol.StorageMoveParams
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	var result protocol.StorageMoveResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodStorageMove, body, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleStorageCleanup(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.StorageCleanupResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodStorageCleanup, nil, &result, 10*time.Minute); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}

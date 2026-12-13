@@ -34,6 +34,9 @@ type Options struct {
 	// WorktreeRoot overrides the managed worktree directory. Empty uses
 	// <DataDir>/worktrees, which is the legacy local-app layout.
 	WorktreeRoot string
+	// LocationFile is a fixed file outside DataDir that records a moved host
+	// data directory. Empty disables storage.info/move for this host.
+	LocationFile string
 	Version      string
 	Identity     Identity
 	Backend      Backend
@@ -70,6 +73,8 @@ type Agent struct {
 	fileWatches   map[string]*fileWatchBridge
 	searches      map[string]*searchEntry
 	closed        bool
+	// moveExit is overridable by tests; production exits after the RPC reply.
+	moveExit func()
 }
 
 type searchEntry struct {
@@ -136,6 +141,14 @@ func New(opts Options) (*Agent, error) {
 		terminals:     make(map[string]*terminalBridge),
 		fileWatches:   make(map[string]*fileWatchBridge),
 		searches:      make(map[string]*searchEntry),
+		moveExit: func() {
+			// Give the RPC response time to reach the API before the supervisor
+			// observes the exit and runs the off-process migration.
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				os.Exit(0)
+			}()
+		},
 	}
 	agent.resolver = &remoteResolver{agent: agent}
 	if opts.Backend != nil {

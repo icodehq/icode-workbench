@@ -16,6 +16,7 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/host"
 	"github.com/icodehq/icode-workbench/server/internal/legacy"
+	"github.com/icodehq/icode-workbench/server/internal/storage"
 	"github.com/icodehq/icode-workbench/server/internal/wslbridge"
 )
 
@@ -33,6 +34,8 @@ func main() {
 		runAgent(os.Args[2:])
 	case "migrate":
 		runMigrate(os.Args[2:])
+	case "storage-move":
+		runStorageMove(os.Args[2:])
 	case "wsl-bridge":
 		runWSLBridge(os.Args[2:])
 	case "version", "--version", "-v":
@@ -53,6 +56,7 @@ commands:
   enroll      redeem an enrollment token and write host.json
   run         connect to icode-api and serve host requests
   migrate     import the pre-rewrite profile database into this host
+  storage-move migrate host data to a new directory (run by the supervisor)
   wsl-bridge  bridge a WSL guest host into icode-api (Windows)
   version     print the build version
 `)
@@ -92,6 +96,7 @@ func runAgent(args []string) {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
 	dataDir := flags.String("data-dir", "", "host data directory")
 	worktreeRoot := flags.String("worktree-root", "", "managed worktree directory (default <data-dir>/worktrees)")
+	locationFile := flags.String("location-file", "", "fixed host data location file (overrides data/worktree directories)")
 	caFile := flags.String("api-ca", "", "extra CA certificate PEM")
 	insecure := flags.Bool("insecure-dev", false, "allow plaintext loopback API")
 	serveAddr := flags.String("serve", "", "serve a local bridge listener on this address")
@@ -108,6 +113,23 @@ func runAgent(args []string) {
 			fatal(err)
 		}
 		*dataDir = dir
+	}
+	if *worktreeRoot == "" {
+		*worktreeRoot = storage.DefaultWorktreeRoot(*dataDir)
+	}
+	if *locationFile != "" {
+		if err := storage.Recover(*locationFile); err != nil {
+			fatal(fmt.Errorf("storage recovery: %w", err))
+		}
+		location, err := storage.ResolveLocation(*dataDir, *worktreeRoot, *locationFile)
+		if err != nil {
+			fatal(err)
+		}
+		*dataDir = location.DataDir
+		*worktreeRoot = location.WorktreeRoot
+	}
+	if _, err := os.Stat(*dataDir); err != nil {
+		fatal(fmt.Errorf("host data directory %s is unavailable: %w", *dataDir, err))
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -130,7 +152,7 @@ func runAgent(args []string) {
 			EnrolledAt: time.Now().UTC(),
 		}
 		agent, err := host.New(host.Options{
-			DataDir: *dataDir, WorktreeRoot: *worktreeRoot,
+			DataDir: *dataDir, WorktreeRoot: *worktreeRoot, LocationFile: *locationFile,
 			Version: version, Logger: logger, Identity: identity,
 			BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
 		})
@@ -155,7 +177,7 @@ func runAgent(args []string) {
 	}
 
 	agent, err := host.New(host.Options{
-		DataDir: *dataDir, WorktreeRoot: *worktreeRoot,
+		DataDir: *dataDir, WorktreeRoot: *worktreeRoot, LocationFile: *locationFile,
 		Version: version, Logger: logger,
 		CAFile: *caFile, Insecure: *insecure,
 		BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
@@ -201,6 +223,42 @@ func runMigrate(args []string) {
 	}
 	fmt.Printf("migrated repositories=%d worktrees=%d sessions=%d skipped=%d\n",
 		report.Repositories, report.Worktrees, report.Sessions, report.Skipped)
+}
+
+func runStorageMove(args []string) {
+	flags := flag.NewFlagSet("storage-move", flag.ExitOnError)
+	pendingFile := flags.String("pending-file", "", "pending move file written by the host")
+	_ = flags.Parse(args)
+	if *pendingFile == "" {
+		fmt.Fprintln(os.Stderr, "storage-move requires --pending-file")
+		os.Exit(2)
+	}
+	pending, err := storage.LoadPending(*pendingFile)
+	if err != nil {
+		fatal(fmt.Errorf("load pending move: %w", err))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := storage.Recover(pending.LocationFile); err != nil {
+		fatal(fmt.Errorf("recover previous move: %w", err))
+	}
+	report := func(progress storage.Progress) {
+		message := progress.Phase
+		if progress.Current != "" {
+			message += " " + progress.Current
+		}
+		fmt.Fprintf(os.Stderr, "storage-move: %s\n", message)
+	}
+	result, err := storage.Move(ctx, storage.MoveOptions{
+		From: pending.From, To: pending.To,
+		LocationFile: pending.LocationFile, PendingFile: *pendingFile,
+		Report: report,
+	})
+	if err != nil {
+		fatal(fmt.Errorf("storage move: %w", err))
+	}
+	fmt.Printf("moved host data to %s (worktrees=%d bytes=%d)\n",
+		result.DataDir, result.MovedWorktrees, result.Bytes)
 }
 
 func runWSLBridge(args []string) {

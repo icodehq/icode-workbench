@@ -619,6 +619,41 @@ ORDER BY created_at, attachment_id`, sessionID)
 	return out, mapSQLError(rows.Err())
 }
 
+// AllAttachments lists every attachment row. Storage migration uses it to
+// rewrite paths after the data directory moves.
+func (s ChatStore) AllAttachments(ctx context.Context) ([]ChatAttachment, error) {
+	rows, err := s.q.QueryContext(ctx, `
+SELECT attachment_id, session_id, name, mime, size, path, state, created_at
+FROM chat_attachments ORDER BY created_at, attachment_id`)
+	if err != nil {
+		return nil, mapSQLError(err)
+	}
+	defer rows.Close()
+	var out []ChatAttachment
+	for rows.Next() {
+		attachment, err := scanChatAttachment(rows)
+		if err != nil {
+			return nil, mapSQLError(err)
+		}
+		out = append(out, attachment)
+	}
+	return out, mapSQLError(rows.Err())
+}
+
+// UpdateAttachmentPath rewrites one attachment's stored path.
+func (s ChatStore) UpdateAttachmentPath(ctx context.Context, sessionID, attachmentID, path string) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE chat_attachments SET path = ? WHERE session_id = ? AND attachment_id = ?`,
+		path, sessionID, attachmentID))
+	if err != nil {
+		return mapSQLError(err)
+	}
+	if !ok {
+		return notFound("chat attachment", attachmentID)
+	}
+	return nil
+}
+
 // GetAttachment reads one staged or sent attachment.
 func (s ChatStore) GetAttachment(ctx context.Context, sessionID, attachmentID string) (ChatAttachment, error) {
 	row := s.q.QueryRowContext(ctx, `

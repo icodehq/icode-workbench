@@ -149,6 +149,21 @@ UPDATE worktrees SET branch = ?, updated_at = ? WHERE id = ?`,
 	return nil
 }
 
+// UpdatePath rewrites a worktree's stored checkout path and its normalized
+// path key. Storage migration uses it after moving the worktree directory.
+func (s WorktreeStore) UpdatePath(ctx context.Context, id, path, pathKey string, now time.Time) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE worktrees SET path = ?, path_key = ?, updated_at = ? WHERE id = ?`,
+		path, pathKey, epochMillis(now), id))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("worktree", id)
+	}
+	return nil
+}
+
 // Delete removes a worktree. Sessions must be removed first; the foreign key
 // enforces that.
 func (s WorktreeStore) Delete(ctx context.Context, id string) error {
