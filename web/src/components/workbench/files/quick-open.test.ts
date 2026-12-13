@@ -3,6 +3,8 @@ import {
   fuzzyScore,
   parseQuickOpenQuery,
   rankQuickOpen,
+  rankQuickOpenWithHistory,
+  withFolderPaths,
 } from './quick-open'
 
 describe('quick open', () => {
@@ -29,5 +31,26 @@ describe('quick open', () => {
     expect(results).toHaveLength(3)
     expect(results[0]?.line).toBe(7)
     expect(results.every((result) => result.path.includes('main'))).toBe(true)
+  })
+
+  it('keeps recently opened matches first', () => {
+    const results = rankQuickOpenWithHistory(
+      ['src/main.ts', 'vendor/legacy/main.ts', 'README.md'],
+      'main',
+      ['vendor/legacy/main.ts'],
+      10,
+    )
+    expect(results.map((result) => result.path)).toEqual([
+      'vendor/legacy/main.ts',
+      'src/main.ts',
+    ])
+  })
+
+  it('caps folder candidates while keeping shallow folders', () => {
+    const files = Array.from({ length: 3000 }, (_, index) => `src/f${String(index)}/file.ts`)
+    const paths = withFolderPaths(files)
+    const folders = paths.slice(files.length)
+    expect(folders).toHaveLength(375)
+    expect(folders).toContain('src/')
   })
 })

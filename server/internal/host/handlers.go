@@ -562,6 +562,18 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireFileListing(listing), nil
+	case protocol.MethodFileIndex:
+		var request protocol.FileIndexParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
+			return nil, protocol.InvalidParamsError("invalid file index request")
+		}
+		index, err := a.backend.FileIndex(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileIndexResult{
+			Paths: index.Paths, Truncated: index.Truncated, BuiltAt: index.BuiltAt,
+		}, nil
 	case protocol.MethodFileRead:
 		var request protocol.FileReadParams
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Path == "" {

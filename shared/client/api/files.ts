@@ -67,6 +67,24 @@ export function listFiles(
   return request<FileListing>(filesPath(hostId, worktreeId, 'files', path), { signal })
 }
 
+export interface FileIndexResult {
+  paths: string[]
+  truncated: boolean
+  builtAt: number
+}
+
+/** One bounded recursive file index for a worktree, shared by quick open and @. */
+export function getFileIndex(
+  hostId: string,
+  worktreeId: string,
+  signal?: AbortSignal,
+): Promise<FileIndexResult> {
+  return request<FileIndexResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file-index`,
+    { signal },
+  )
+}
+
 export function readFile(
   hostId: string,
   worktreeId: string,

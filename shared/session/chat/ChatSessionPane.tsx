@@ -13,7 +13,8 @@ import { handoffChatToTerminal, listChatCommands, stageChatFile } from '@shared/
 import { listFiles } from '@shared/client/api/files'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listSessions, updateSession } from '@shared/client/api/sessions'
-import { buildFileIndex, fuzzyScore, withFolderPaths } from '@shared/files/quick-open'
+import { loadFileIndex, rankPathsWithHistory, withFolderPaths } from '@shared/files/quick-open'
+import { readQuickOpenHistory, recordQuickOpenHistory } from '@shared/files/quick-open-history'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
 import type { FileEntry } from '@shared/client/types/files'
 import type { Harness } from '@shared/client/types/harness'
@@ -218,6 +219,7 @@ export function ChatSessionPane({
   const [mentionIndex, setMentionIndex] = useState<string[]>([])
   const [mentionIndexLoading, setMentionIndexLoading] = useState(false)
   const [mentionIndexLoaded, setMentionIndexLoaded] = useState(false)
+  const [mentionIndexTruncated, setMentionIndexTruncated] = useState(false)
   const [mentionIndexError, setMentionIndexError] = useState<string | null>(null)
   const [handoffPending, setHandoffPending] = useState(false)
   const [handoffError, setHandoffError] = useState<string | null>(null)
@@ -254,6 +256,7 @@ export function ChatSessionPane({
     setDismissedPickerKey(null)
     setMentionIndex([])
     setMentionIndexLoaded(false)
+    setMentionIndexTruncated(false)
     setMentionIndexError(null)
   }, [hostId, sessionId])
 
@@ -389,13 +392,16 @@ export function ChatSessionPane({
     let cancelled = false
     setMentionIndexLoading(true)
     setMentionIndexError(null)
-    buildFileIndex(hostId, worktreeId)
-      .then((files) => {
-        if (!cancelled) setMentionIndex([...withFolderPaths(files)])
+    loadFileIndex(hostId, worktreeId)
+      .then((snapshot) => {
+        if (cancelled) return
+        setMentionIndex(snapshot.paths)
+        setMentionIndexTruncated(snapshot.truncated)
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
           setMentionIndex([])
+          setMentionIndexTruncated(false)
           setMentionIndexError(cause instanceof Error ? cause.message : 'Files could not be listed.')
         }
       })
@@ -419,14 +425,10 @@ export function ChatSessionPane({
   const pickerMentionItems = useMemo(() => {
     if (picker?.kind !== 'mention') return []
     const query = picker.query.trim()
-    const ranked: Array<{ path: string; score: number }> = []
-    for (const path of mentionIndex) {
-      const score = fuzzyScore(path, query)
-      if (score !== null) ranked.push({ path, score })
-    }
-    ranked.sort((left, right) => right.score - left.score || left.path.localeCompare(right.path))
-    return ranked.slice(0, 20).map((entry) => entry.path)
-  }, [mentionIndex, picker])
+    const history = readQuickOpenHistory(hostId, worktreeId ?? '')
+    const candidates = query === '' ? mentionIndex : withFolderPaths(mentionIndex)
+    return rankPathsWithHistory(candidates, query, history, 20).map((entry) => entry.path)
+  }, [hostId, mentionIndex, picker, worktreeId])
 
   useEffect(() => {
     if (picker === null) return
@@ -461,9 +463,12 @@ export function ChatSessionPane({
     }
     const path = pickerMentionItems[index]
     if (path === undefined) return
+    if (worktreeId !== null && !path.endsWith('/')) {
+      recordQuickOpenHistory(hostId, worktreeId, path)
+    }
     setPicker(null)
     replace(`${formatMentionPath(path)}${space}`)
-  }, [draft, picker, pickerCommandItems, pickerMentionItems])
+  }, [draft, hostId, picker, pickerCommandItems, pickerMentionItems, worktreeId])
 
   const onComposerKey = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
     const composing = (event.nativeEvent as unknown as { isComposing?: boolean }).isComposing
@@ -1010,6 +1015,9 @@ export function ChatSessionPane({
             ) : null}
             {picker.kind === 'mention' && mentionIndexError !== null ? (
               <div className="chat-mention-empty chat-card-error">{mentionIndexError}</div>
+            ) : null}
+            {picker.kind === 'mention' && mentionIndexTruncated ? (
+              <div className="chat-mention-note">{translate('Index truncated to 5,000 files.')}</div>
             ) : null}
             {picker.kind === 'mention' && mentionIndexLoaded && !mentionIndexLoading && mentionIndexError === null && pickerMentionItems.length === 0 ? (
               <div className="chat-mention-empty">{translate('No matching files.')}</div>

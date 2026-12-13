@@ -29,7 +29,10 @@ const sessionApi = vi.hoisted(() => ({
   listSessions: vi.fn(),
 }))
 const harnessApi = vi.hoisted(() => ({ listHarnesses: vi.fn() }))
-const filesApi = vi.hoisted(() => ({ listFiles: vi.fn() }))
+const filesApi = vi.hoisted(() => ({
+  listFiles: vi.fn(),
+  getFileIndex: vi.fn(),
+}))
 
 vi.mock('@shared/client/api/chat', () => chatApi)
 vi.mock('@shared/client/api/sessions', () => sessionApi)
@@ -37,6 +40,11 @@ vi.mock('@shared/client/api/harnesses', () => harnessApi)
 vi.mock('@shared/client/api/files', () => filesApi)
 
 import { disposeChatSessionStore } from '@shared/chat/registry'
+import { invalidateFileIndex } from '@shared/files/quick-open'
+import {
+  recordQuickOpenHistory,
+  resetQuickOpenHistoryCache,
+} from '@shared/files/quick-open-history'
 import { ChatSessionPane } from './ChatSessionPane'
 
 const session: Session = {
@@ -81,6 +89,8 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   localStorage.clear()
+  resetQuickOpenHistoryCache()
+  invalidateFileIndex('hst_1', 'wt_1')
   chatApi.getChatHistory.mockResolvedValue({
     turns: [{
       turnId: 'trn_1', state: 'completed', prompt: 'Fix the rule',
@@ -142,6 +152,11 @@ beforeEach(() => {
             : [],
       truncated: false,
     }))
+  filesApi.getFileIndex.mockResolvedValue({
+    paths: ['README.md', 'src/main.ts', 'src/claude.ts', 'docs/Release notes.md'],
+    truncated: false,
+    builtAt: Date.now(),
+  })
   harnessApi.listHarnesses.mockResolvedValue({
     harnesses: [{
       id: 'codex', label: 'Codex', group: 'primary', status: 'available',
@@ -327,7 +342,7 @@ describe('ChatSessionPane', () => {
     const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
     await act(async () => { setText(textarea, '@REA') })
     await flush()
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '')
+    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1')
     expect(container?.textContent).toContain('README.md')
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
@@ -356,6 +371,46 @@ describe('ChatSessionPane', () => {
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
     expect(textarea.value).toBe('@"docs/Release notes.md" ')
+  })
+
+  it('puts a recent file first in an empty mention picker', async () => {
+    recordQuickOpenHistory('hst_1', 'wt_1', 'src/claude.ts')
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '@') })
+    await flush()
+    const names = [...(container?.querySelectorAll('.chat-picker-name') ?? [])]
+      .map((node) => node.textContent)
+    expect(names[0]).toBe('claude.ts')
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(textarea.value).toBe('@src/claude.ts ')
+  })
+
+  it('does not list folders for an empty mention query', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '@') })
+    await flush()
+    const folderNames = [...(container?.querySelectorAll('.chat-picker-name') ?? [])]
+      .filter((node) => node.textContent?.endsWith('/'))
+    expect(folderNames).toHaveLength(0)
+  })
+
+  it('labels a truncated mention index', async () => {
+    filesApi.getFileIndex.mockResolvedValue({
+      paths: ['README.md'],
+      truncated: true,
+      builtAt: Date.now(),
+    })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '@') })
+    await flush()
+    expect(container?.textContent).toContain('Index truncated to 5,000 files.')
   })
 
   it('browses and opens earlier conversations', async () => {

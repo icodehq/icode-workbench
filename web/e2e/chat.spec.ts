@@ -44,6 +44,22 @@ test('opens the file mention picker from a typed @ and completes with Enter', as
   await expect(box).toHaveValue('@README.md ')
 })
 
+test('puts recently opened files first in the @ picker', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('icode.quick-open-history.v1', JSON.stringify([
+      ['hst_e2e\u0000wt_e2e', ['src/claude.ts']],
+    ]))
+  })
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('@')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.locator('.chat-picker-name').first()).toHaveText('claude.ts')
+  await box.press('Enter')
+  await expect(box).toHaveValue('@src/claude.ts ')
+})
+
 test('finds nested files from a typed mention', async ({ page }) => {
   await gotoChat(page)
   const box = await composer(page)

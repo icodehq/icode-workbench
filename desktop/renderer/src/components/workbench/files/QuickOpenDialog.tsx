@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Dialog, Input } from '../../ui'
-import { buildFileIndex, rankQuickOpen } from './quick-open'
+import {
+  loadFileIndex,
+  rankQuickOpenWithHistory,
+} from './quick-open'
+import {
+  readQuickOpenHistory,
+  recordQuickOpenHistory,
+} from '@shared/files/quick-open-history'
 import { useT } from '../../../i18n'
 
 interface QuickOpenDialogProps {
@@ -21,6 +28,7 @@ export function QuickOpenDialog({
   const t = useT()
   const [query, setQuery] = useState('')
   const [paths, setPaths] = useState<string[]>([])
+  const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [active, setActive] = useState(0)
@@ -30,13 +38,16 @@ export function QuickOpenDialog({
     if (!open) return
     setQuery('')
     setPaths([])
+    setTruncated(false)
     setError(null)
     setActive(0)
     setLoading(true)
     let cancelled = false
-    void buildFileIndex(hostId, worktreeId)
+    void loadFileIndex(hostId, worktreeId)
       .then((result) => {
-        if (!cancelled) setPaths(result)
+        if (cancelled) return
+        setPaths(result.paths)
+        setTruncated(result.truncated)
       })
       .catch(() => {
         if (!cancelled) setError(t('Unable to index this worktree.'))
@@ -49,7 +60,10 @@ export function QuickOpenDialog({
     }
   }, [hostId, open, worktreeId])
 
-  const results = useMemo(() => rankQuickOpen(paths, query), [paths, query])
+  const results = useMemo(
+    () => rankQuickOpenWithHistory(paths, query, readQuickOpenHistory(hostId, worktreeId)),
+    [hostId, paths, query, worktreeId],
+  )
 
   useEffect(() => {
     setActive(0)
@@ -58,6 +72,7 @@ export function QuickOpenDialog({
   function openResult(index: number): void {
     const result = results[index]
     if (result === undefined) return
+    recordQuickOpenHistory(hostId, worktreeId, result.path)
     onOpen(result.path, result.line)
     onClose()
   }
@@ -130,9 +145,11 @@ export function QuickOpenDialog({
           )}
         </div>
         <p className="text-[10px] text-muted">
-          {loading
-            ? t('Indexing… {count} files', { count: paths.length })
-            : t('{count} files indexed', { count: paths.length })}
+          {truncated
+            ? t('Index truncated to 5,000 files.')
+            : loading
+              ? t('Indexing… {count} files', { count: paths.length })
+              : t('{count} files indexed', { count: paths.length })}
         </p>
       </div>
     </Dialog>

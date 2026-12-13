@@ -27,6 +27,19 @@ type FileListing struct {
 	Truncated bool        `json:"truncated"`
 }
 
+// FileIndexParams asks the host for one worktree's bounded recursive index.
+type FileIndexParams struct {
+	WorktreeID string `json:"worktreeId"`
+}
+
+// FileIndexResult is the host's cached recursive file listing. BuiltAt is
+// epoch milliseconds so clients can share the host's freshness window.
+type FileIndexResult struct {
+	Paths     []string `json:"paths"`
+	Truncated bool     `json:"truncated"`
+	BuiltAt   int64    `json:"builtAt"`
+}
+
 // FileReadParams reads one worktree-relative file.
 type FileReadParams struct {
 	WorktreeID string `json:"worktreeId"`

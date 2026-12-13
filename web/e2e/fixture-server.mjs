@@ -372,6 +372,19 @@ const server = createServer(async (request, response) => {
     }
   }
 
+  const indexMatch = rest.match(/^\/worktrees\/([^/]+)\/file-index$/)
+  if (indexMatch !== null && method === 'GET') {
+    const paths = [
+      ...(state.files ?? []).filter((entry) => entry.kind === 'file').map((entry) => entry.path),
+      ...Object.values(state.fileTree ?? {})
+        .flat()
+        .filter((entry) => entry.kind === 'file')
+        .map((entry) => entry.path),
+    ]
+    json(response, 200, { paths, truncated: false, builtAt: Date.now() })
+    return
+  }
+
   const filesMatch = rest.match(/^\/worktrees\/([^/]+)\/files$/)
   if (filesMatch !== null && method === 'GET') {
     const requested = url.searchParams.get('path') ?? ''

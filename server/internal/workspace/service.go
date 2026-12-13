@@ -49,6 +49,9 @@ type Service struct {
 	prepSubs   map[string]map[uint64]chan PreparationProgress
 	prepLast   map[string]PreparationProgress
 	prepSeq    uint64
+
+	fileIndexMu sync.Mutex
+	fileIndexes map[string]fileIndexEntry
 }
 
 // New validates options and constructs the service.
