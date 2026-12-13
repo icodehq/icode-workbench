@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.13] - 2026-12-13
+
+### Fixed
+
+- Creating a chat session on Windows no longer fails at the spawn stage
+  when the harness CLI is an npm-installed `.cmd` shim, such as Claude
+  Code installed with npm. Node 24 rejects batch files with
+  `spawn EINVAL`, so iCode now resolves the shim to its real executable
+  or script, runs scripts on the bridge's Node, and falls back to
+  `cmd.exe` when needed. The fix covers Claude, Codex, OpenCode, and Pi.
+- Session launch errors now include the underlying cause in the New
+  Session dialog (`session launch failed at spawn: ...`) instead of only
+  the failed stage. The full message remains on the failed session's
+  status page.
+
 ## [0.59.12] - 2026-12-13
 
 ### Fixed
