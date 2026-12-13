@@ -147,6 +147,7 @@ function setText(element: HTMLInputElement | HTMLTextAreaElement, value: string)
     ? HTMLTextAreaElement.prototype
     : HTMLInputElement.prototype
   Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value)
+  element.setSelectionRange(value.length, value.length)
   element.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
@@ -276,6 +277,44 @@ describe('ChatSessionPane', () => {
     await flush()
     const textarea = container.querySelector('textarea')
     expect(textarea?.value).toBe('/review ')
+  })
+
+  it('opens the command picker from a typed slash and completes with Enter', async () => {
+    harnessApi.listHarnesses.mockResolvedValue({
+      harnesses: [{
+        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+        capabilities: {
+          hook: false, program: false, title: false, plugin: false, chat: true,
+          chatCommands: true, chatPermissionModes: ['ask', 'auto', 'full-access'],
+        },
+      }],
+    })
+    chatApi.listChatCommands.mockResolvedValue({
+      commands: [{ name: 'review', description: 'Review the diff', kind: 'command' }],
+    })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '/rev') })
+    await flush()
+    expect(chatApi.listChatCommands).toHaveBeenCalledWith('hst_1', 'ses_chat')
+    expect(container?.textContent).toContain('Review the diff')
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(textarea.value).toBe('/review ')
+  })
+
+  it('opens the file mention picker from a typed @ and completes with Enter', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '@REA') })
+    await flush()
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '')
+    expect(container?.textContent).toContain('README.md')
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(textarea.value).toBe('@README.md ')
   })
 
   it('browses and opens earlier conversations', async () => {

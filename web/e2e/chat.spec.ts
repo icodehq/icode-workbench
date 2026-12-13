@@ -22,6 +22,29 @@ test('renders the transcript and streams an answer for a real prompt', async ({ 
   expect(turn?.state).toBe('completed')
 })
 
+test('opens the command picker from a typed slash and completes with Enter', async ({ page }) => {
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('/rev')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByText('Review the current diff')).toBeVisible()
+  await box.press('Enter')
+  await expect(box).toHaveValue('/review ')
+})
+
+test('opens the file mention picker from a typed @ and completes with arrow keys', async ({ page }) => {
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('@')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByText('README.md').first()).toBeVisible()
+  await box.press('ArrowDown')
+  await box.press('Enter')
+  await expect(box).toHaveValue('@README.md ')
+})
+
 test('answers and resolves a permission request from the dock', async ({ page, request }) => {
   await resetFixture(request, {
     requests: [{
