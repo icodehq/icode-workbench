@@ -413,6 +413,20 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return protocol.SessionAttachmentUploadResult{Attachment: chatAttachmentSnapshot(attachment)}, nil
+	case protocol.MethodSessionStageFile:
+		var request protocol.SessionStageFileParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid file stage request")
+		}
+		data, err := protocol.DecodeBase64(request.Data, protocol.MaxChatStagedFileBytes)
+		if err != nil {
+			return nil, protocol.InvalidParamsError("invalid file data")
+		}
+		file, err := a.backend.StageChatFile(ctx, request.SessionID, request.Name, data)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionStageFileResult{Path: file.Path, Name: file.Name, Size: file.Size}, nil
 	case protocol.MethodSessionDeleteAttachment:
 		var request protocol.SessionAttachmentDeleteParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.AttachmentID == "" {

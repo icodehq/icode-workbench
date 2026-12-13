@@ -134,6 +134,7 @@ type Backend interface {
 	ChatCommands(ctx context.Context, sessionID string) ([]session.ChatCommand, error)
 	HandoffChatToTerminal(ctx context.Context, sessionID string) (session.LaunchResult, error)
 	UploadChatAttachment(ctx context.Context, sessionID, name, mime string, data []byte) (session.ChatAttachment, error)
+	StageChatFile(ctx context.Context, sessionID, name string, data []byte) (session.StagedFile, error)
 	ChatAttachments(ctx context.Context, sessionID string) ([]session.ChatAttachment, error)
 	DeleteChatAttachment(ctx context.Context, sessionID, attachmentID string) error
 	ChatAdapters() []session.ChatAdapterInfo
@@ -558,6 +559,10 @@ func (b serviceBackend) HandoffChatToTerminal(ctx context.Context, sessionID str
 
 func (b serviceBackend) UploadChatAttachment(ctx context.Context, sessionID, name, mime string, data []byte) (session.ChatAttachment, error) {
 	return b.service.UploadChatAttachment(ctx, sessionID, name, mime, data)
+}
+
+func (b serviceBackend) StageChatFile(ctx context.Context, sessionID, name string, data []byte) (session.StagedFile, error) {
+	return b.service.StageChatFile(ctx, sessionID, name, data)
 }
 
 func (b serviceBackend) ChatAttachments(ctx context.Context, sessionID string) ([]session.ChatAttachment, error) {

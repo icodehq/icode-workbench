@@ -39,6 +39,7 @@ const (
 	MethodSessionHandoffTerminal   = "session.handoffTerminal"
 	MethodSessionAttachments       = "session.attachments"
 	MethodSessionUploadAttachment  = "session.uploadAttachment"
+	MethodSessionStageFile         = "session.stageFile"
 	MethodSessionDeleteAttachment  = "session.deleteAttachment"
 	MethodFileList                 = "file.list"
 	MethodFileRead                 = "file.read"

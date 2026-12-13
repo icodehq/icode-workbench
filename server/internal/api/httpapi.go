@@ -144,6 +144,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/commands", s.user(s.handleSessionCommands))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentsList))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentUpload))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/staged-files", s.user(s.handleSessionStageFile))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}/attachments/{attachmentId}", s.user(s.handleSessionAttachmentDelete))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionRemove))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/harnesses", s.user(s.handleHarnesses))
@@ -2042,6 +2043,31 @@ func (s *Server) handleSessionAttachmentUpload(w http.ResponseWriter, r *http.Re
 	}
 	var result protocol.SessionAttachmentUploadResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodSessionUploadAttachment, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionStageFile(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, protocol.MaxChatStagedFileBytes))
+	if err != nil {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrInvalidRequest, "file is too large")
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		name = "file"
+	}
+	params := protocol.SessionStageFileParams{
+		SessionID: r.PathValue("sessionId"), Name: name, Data: protocol.EncodeBase64(body),
+	}
+	var result protocol.SessionStageFileResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionStageFile, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}

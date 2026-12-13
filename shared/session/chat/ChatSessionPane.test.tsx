@@ -20,6 +20,7 @@ const chatApi = vi.hoisted(() => ({
   listChatCommands: vi.fn(),
   handoffChatToTerminal: vi.fn(),
   uploadChatAttachment: vi.fn(),
+  stageChatFile: vi.fn(),
   deleteChatAttachment: vi.fn(),
 }))
 const sessionApi = vi.hoisted(() => ({
@@ -115,16 +116,32 @@ beforeEach(() => {
   chatApi.listChatAttachments.mockResolvedValue({ attachments: [] })
   chatApi.listChatCommands.mockResolvedValue({ commands: [] })
   chatApi.deleteChatAttachment.mockResolvedValue({ ok: true })
+  chatApi.stageChatFile.mockResolvedValue({ path: '.icode/drops/file', name: 'file', size: 4 })
   chatApi.handoffChatToTerminal.mockResolvedValue({ session: { ...session, id: 'ses_terminal', kind: 'terminal' }, warnings: null })
   sessionApi.getSession.mockResolvedValue({ session })
   sessionApi.updateSession.mockResolvedValue({ session })
   sessionApi.listSessions.mockResolvedValue({ sessions: [session], truncated: false })
-  filesApi.listFiles.mockResolvedValue({
-    entries: [
-      { name: 'src', path: 'src', kind: 'directory' },
-      { name: 'README.md', path: 'README.md', kind: 'file' },
-    ],
-  })
+  filesApi.listFiles.mockImplementation((_hostId: string, _worktreeId: string, path: string) =>
+    Promise.resolve({
+      path,
+      entries: path === ''
+        ? [
+            { name: 'docs', path: 'docs', kind: 'directory' },
+            { name: 'src', path: 'src', kind: 'directory' },
+            { name: 'README.md', path: 'README.md', kind: 'file' },
+          ]
+        : path === 'src'
+          ? [
+              { name: 'main.ts', path: 'src/main.ts', kind: 'file' },
+              { name: 'claude.ts', path: 'src/claude.ts', kind: 'file' },
+            ]
+          : path === 'docs'
+            ? [
+                { name: 'Release notes.md', path: 'docs/Release notes.md', kind: 'file' },
+              ]
+            : [],
+      truncated: false,
+    }))
   harnessApi.listHarnesses.mockResolvedValue({
     harnesses: [{
       id: 'codex', label: 'Codex', group: 'primary', status: 'available',
@@ -222,7 +239,7 @@ describe('ChatSessionPane', () => {
     expect(container.textContent).toContain('Fix the rule')
     expect(container.textContent).toContain('All tests pass.')
     expect(container.textContent).toContain('Run command?')
-    expect(container.textContent).toContain('Bash')
+    expect(container.textContent).toContain('pnpm test')
 
     const allow = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Allow once'))
     expect(allow).toBeDefined()
@@ -315,6 +332,30 @@ describe('ChatSessionPane', () => {
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
     expect(textarea.value).toBe('@README.md ')
+  })
+
+  it('finds nested files from a typed file mention', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '@claude') })
+    await flush()
+    expect(container?.textContent).toContain('claude.ts')
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(textarea.value).toBe('@src/claude.ts ')
+  })
+
+  it('quotes a mention path that contains spaces', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, '@notes') })
+    await flush()
+    expect(container?.textContent).toContain('Release notes.md')
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(textarea.value).toBe('@"docs/Release notes.md" ')
   })
 
   it('browses and opens earlier conversations', async () => {
@@ -508,6 +549,47 @@ describe('ChatSessionPane', () => {
     expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'])
   })
 
+  it('stages non-image files and inserts a worktree mention', async () => {
+    harnessCapabilities({ chatImages: true })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.stageChatFile.mockResolvedValue({
+      path: '.icode/drops/notes.txt', name: 'notes.txt', size: 4,
+    })
+    await mountPane()
+    const fileInput = container?.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(['note'], 'notes.txt', { type: 'text/plain' })
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    await flush()
+    expect(chatApi.stageChatFile).toHaveBeenCalledWith('hst_1', 'ses_chat', file)
+    expect(chatApi.uploadChatAttachment).not.toHaveBeenCalled()
+    expect((container?.querySelector('textarea') as HTMLTextAreaElement).value)
+      .toBe('@.icode/drops/notes.txt ')
+  })
+
+  it('stages images when the harness cannot inline them', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.stageChatFile.mockResolvedValue({
+      path: '.icode/drops/shot.png', name: 'shot.png', size: 3,
+    })
+    await mountPane()
+    const fileInput = container?.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(['png'], 'shot.png', { type: 'image/png' })
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    await flush()
+    expect(chatApi.stageChatFile).toHaveBeenCalledWith('hst_1', 'ses_chat', file)
+    expect(chatApi.uploadChatAttachment).not.toHaveBeenCalled()
+    expect((container?.querySelector('textarea') as HTMLTextAreaElement).value)
+      .toBe('@.icode/drops/shot.png ')
+  })
+
   it('opens the provider conversation in a terminal', async () => {
     const openSession = vi.fn()
     await mountPane({ onOpenSession: openSession })
@@ -587,6 +669,37 @@ describe('ChatSessionPane', () => {
     await act(async () => { click(earlier) })
     await flush()
     expect(container?.querySelectorAll('.chat-row')).toHaveLength(151)
+  })
+
+  it('windows long tool runs and reveals earlier calls on demand', async () => {
+    const items = Array.from({ length: 35 }, (_, index) => ({
+      ordinal: index + 1,
+      turnId: 'trn_tools',
+      kind: 'tool.started',
+      payload: {
+        toolCallId: `t${index}`,
+        name: 'Bash',
+        command: `command-${String(index + 1).padStart(2, '0')}`,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }))
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_tools', state: 'completed', prompt: '',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items,
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    expect(container?.textContent).toContain('Show 5 earlier calls')
+    expect(container?.textContent).not.toContain('command-01')
+    const more = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Show 5 earlier calls')
+    await act(async () => { click(more) })
+    expect(container?.textContent).toContain('command-01')
   })
 
   it('inserts a file mention from the @ picker', async () => {

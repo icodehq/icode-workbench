@@ -33,16 +33,61 @@ test('opens the command picker from a typed slash and completes with Enter', asy
   await expect(box).toHaveValue('/review ')
 })
 
-test('opens the file mention picker from a typed @ and completes with arrow keys', async ({ page }) => {
+test('opens the file mention picker from a typed @ and completes with Enter', async ({ page }) => {
   await gotoChat(page)
   const box = await composer(page)
-  await box.fill('@')
+  await box.fill('@REA')
   const menu = page.locator('.chat-mention-inline')
   await expect(menu).toBeVisible()
   await expect(menu.getByText('README.md').first()).toBeVisible()
-  await box.press('ArrowDown')
   await box.press('Enter')
   await expect(box).toHaveValue('@README.md ')
+})
+
+test('finds nested files from a typed mention', async ({ page }) => {
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('@claude')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByText('claude.ts').first()).toBeVisible()
+  await box.press('Enter')
+  await expect(box).toHaveValue('@src/claude.ts ')
+})
+
+test('quotes a mention path that contains spaces', async ({ page }) => {
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('@notes')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByText('release notes.md').first()).toBeVisible()
+  await box.press('Enter')
+  await expect(box).toHaveValue('@"src/release notes.md" ')
+})
+
+test('stages a non-image attachment and inserts a worktree reference', async ({ page }) => {
+  await gotoChat(page)
+  const input = page.locator('input[type="file"]')
+  await input.setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('note'),
+  })
+  await expect(await composer(page)).toHaveValue('@.icode/drops/notes.txt ')
+})
+
+test('moves the command picker highlight with arrow keys', async ({ page }) => {
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('/')
+  const menu = page.locator('.chat-mention-inline')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByText('Review the current diff')).toBeVisible()
+  await box.press('ArrowDown')
+  await expect(menu.locator('[aria-selected="true"]')).toContainText('review')
+  await box.press('Enter')
+  await expect(box).toHaveValue('/review ')
 })
 
 test('answers and resolves a permission request from the dock', async ({ page, request }) => {

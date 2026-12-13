@@ -17,6 +17,9 @@ type ChatEvent struct {
 // MaxChatAttachmentBytes bounds one staged chat attachment.
 const MaxChatAttachmentBytes = 3 << 20
 
+// MaxChatStagedFileBytes bounds one file staged into the worktree for an @ reference.
+const MaxChatStagedFileBytes = 8 << 20
+
 type ChatPromptInput struct {
 	Text        string   `json:"text"`
 	Attachments []string `json:"attachments,omitempty"`
@@ -159,6 +162,18 @@ type SessionAttachmentUploadParams struct {
 
 type SessionAttachmentUploadResult struct {
 	Attachment ChatAttachmentSnapshot `json:"attachment"`
+}
+
+type SessionStageFileParams struct {
+	SessionID string `json:"sessionId"`
+	Name      string `json:"name"`
+	Data      string `json:"data"`
+}
+
+type SessionStageFileResult struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 type SessionAttachmentDeleteParams struct {

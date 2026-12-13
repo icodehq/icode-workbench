@@ -30,6 +30,18 @@ function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/** A readable target when the provider omits a title: command, path, query, URL, or description. */
+function summarizeToolInput(input: unknown): string {
+  if (typeof input === 'string') return input.trim()
+  if (input === null || typeof input !== 'object') return ''
+  const record = input as Record<string, unknown>
+  for (const key of ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'text']) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+  }
+  return ''
+}
+
 function toolRows(turn: ChatTurn, items: ChatItemView[]): ChatToolRow[] {
   const merged = new Map<string, ChatToolRow>()
   for (const item of items) {
@@ -41,9 +53,10 @@ function toolRows(turn: ChatTurn, items: ChatItemView[]): ChatToolRow[] {
     const name = textOf(payload.name) || current?.name || 'Tool'
     const command = textOf(payload.command) || textOf(input.command)
     const path = textOf(payload.path) || textOf(input.path) || textOf(input.file_path)
-    const title = textOf(payload.title) || command || path || textOf(payload.toolCallId) || toolId
-    const output = textOf(payload.output)
+    const title = textOf(payload.title) || command || path || summarizeToolInput(input) || current?.title || ''
+    const resultText = textOf(payload.result)
       || (payload.result === undefined || payload.result === null ? '' : JSON.stringify(payload.result, null, 2))
+    const output = textOf(payload.output) || resultText
     const failed = payload.isError === true || payload.status === 'failed'
     const status = failed
       ? 'failed'
@@ -57,7 +70,7 @@ function toolRows(turn: ChatTurn, items: ChatItemView[]): ChatToolRow[] {
       status: current?.status === 'failed' ? 'failed' : status,
       output: output || current?.output || (payload.exitCode !== undefined ? 'exit ' + String(payload.exitCode) : ''),
       diff: textOf(payload.diff) || current?.diff || '',
-      path,
+      path: path || current?.path || '',
     })
   }
   return [...merged.values()]

@@ -154,6 +154,29 @@ export function uploadChatAttachment(
   )
 }
 
+export interface StagedChatFile {
+  path: string
+  name: string
+  size: number
+}
+
+/** Copy a picked file into the worktree's ignored drop folder so the agent can read it via @path. */
+export function stageChatFile(
+  hostId: string,
+  sessionId: string,
+  file: File,
+): Promise<StagedChatFile> {
+  const query = new URLSearchParams({ name: file.name || 'file' })
+  return request<StagedChatFile>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/staged-files?${query.toString()}`,
+    {
+      method: 'POST',
+      rawBody: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    },
+  )
+}
+
 export function deleteChatAttachment(
   hostId: string,
   sessionId: string,

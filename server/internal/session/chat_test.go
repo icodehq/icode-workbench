@@ -15,6 +15,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
 	"github.com/icodehq/icode-workbench/server/internal/ptyx"
 )
@@ -1144,6 +1145,72 @@ func TestChatAttachmentsRejectUnsupportedAndInvalid(t *testing.T) {
 	if _, err := service.UploadChatAttachment(context.Background(), result.Session.ID,
 		"big.png", "image/png", make([]byte, maxChatAttachmentBytes+1)); !errors.Is(err, ErrChatAttachmentInvalid) {
 		t.Fatalf("oversize = %v", err)
+	}
+}
+
+func TestChatStageFileCopiesIntoIgnoredDropDir(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	staged, err := service.StageChatFile(context.Background(), sessionID,
+		"Release notes.txt", []byte("notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged.Path != ".icode/drops/Release notes.txt" || staged.Name != "Release notes.txt" || staged.Size != 5 {
+		t.Fatalf("staged = %+v", staged)
+	}
+	data, err := os.ReadFile(filepath.Join(target.Path, ".icode", "drops", "Release notes.txt"))
+	if err != nil || string(data) != "notes" {
+		t.Fatalf("drop file = %q, %v", data, err)
+	}
+	gitignore, err := os.ReadFile(filepath.Join(target.Path, ".icode", "drops", ".gitignore"))
+	if err != nil || string(gitignore) != "*\n" {
+		t.Fatalf("gitignore = %q, %v", gitignore, err)
+	}
+	second, err := service.StageChatFile(context.Background(), sessionID,
+		"Release notes.txt", []byte("again"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Path == staged.Path || second.Name == staged.Name {
+		t.Fatalf("duplicate staged with the same name: %+v", second)
+	}
+	if _, err := service.StageChatFile(context.Background(), sessionID, "empty.txt", nil); !errors.Is(err, ErrChatAttachmentInvalid) {
+		t.Fatalf("empty = %v", err)
+	}
+	if _, err := service.StageChatFile(context.Background(), sessionID, "big.bin",
+		make([]byte, protocol.MaxChatStagedFileBytes+1)); !errors.Is(err, ErrChatAttachmentInvalid) {
+		t.Fatalf("oversize = %v", err)
+	}
+}
+
+func TestChatStageFileRejectsSymlinkedDropDir(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	link := filepath.Join(target.Path, ".icode")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := service.StageChatFile(context.Background(), result.Session.ID,
+		"notes.txt", []byte("notes")); !errors.Is(err, ErrChatAttachmentInvalid) {
+		t.Fatalf("symlinked drops = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "drops", "notes.txt")); !os.IsNotExist(err) {
+		t.Fatalf("wrote outside the worktree: %v", err)
 	}
 }
 

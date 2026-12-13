@@ -46,6 +46,13 @@ function freshState() {
       { name: 'src', path: 'src', kind: 'directory' },
       { name: 'README.md', path: 'README.md', kind: 'file' },
     ],
+    fileTree: {
+      src: [
+        { name: 'claude.ts', path: 'src/claude.ts', kind: 'file' },
+        { name: 'main.ts', path: 'src/main.ts', kind: 'file' },
+        { name: 'release notes.md', path: 'src/release notes.md', kind: 'file' },
+      ],
+    },
     events: [],
     holdTurns: false,
     failHistory: 0,
@@ -349,6 +356,12 @@ const server = createServer(async (request, response) => {
       json(response, 200, { commands: state.commands })
       return
     }
+    if (tail === '/staged-files' && method === 'POST') {
+      const data = await readBody(request)
+      const name = url.searchParams.get('name') ?? 'file'
+      json(response, 200, { path: `.icode/drops/${name}`, name, size: data.length })
+      return
+    }
     if (tail === '/handoff/terminal' && method === 'POST') {
       const terminal = {
         ...baseSession('ses_terminal_e2e'), title: session?.title ?? 'E2E chat', kind: 'terminal',
@@ -361,8 +374,11 @@ const server = createServer(async (request, response) => {
 
   const filesMatch = rest.match(/^\/worktrees\/([^/]+)\/files$/)
   if (filesMatch !== null && method === 'GET') {
+    const requested = url.searchParams.get('path') ?? ''
     json(response, 200, {
-      path: url.searchParams.get('path') ?? '', entries: state.files, truncated: false,
+      path: requested,
+      entries: requested === '' ? state.files : (state.fileTree?.[requested] ?? []),
+      truncated: false,
     })
     return
   }
