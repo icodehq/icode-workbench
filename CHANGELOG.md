@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.2] - 2026-12-13
+
+### Fixed
+
+- Opening **New session…** from a worktree row now offers the **Surface**
+  choice and permission mode, so Chat sessions can be created from the tree.
+  Previously that dialog still created terminal sessions only; the choice
+  existed only on the session status page.
+
 ## [0.59.1] - 2026-12-13
 
 ### Added
