@@ -132,11 +132,11 @@ func TestMoveCopiesDataAndRepairsWorktrees(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(newData, "chat-attachments", "ses_1", "att_1-a.png")); err != nil {
 		t.Fatalf("attachment not copied: %v", err)
 	}
-	list := runGit(t, repo, "worktree", "list", "--porcelain")
-	if !strings.Contains(list, newWorktree) {
+	list := filepath.ToSlash(runGit(t, repo, "worktree", "list", "--porcelain"))
+	if !strings.Contains(list, filepath.ToSlash(newWorktree)) {
 		t.Fatalf("worktree list missing new path:\n%s", list)
 	}
-	if strings.Contains(list, worktree) {
+	if strings.Contains(list, filepath.ToSlash(worktree)) {
 		t.Fatalf("worktree list still contains old path:\n%s", list)
 	}
 	newStore, err := hostdata.Open(filepath.Join(newData, "host.db"))
@@ -256,8 +256,8 @@ func TestRecoverRollsBackRepairedWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, repo, "worktree", "repair", newWorktree)
-	list := runGit(t, repo, "worktree", "list", "--porcelain")
-	if !strings.Contains(list, newWorktree) {
+	list := filepath.ToSlash(runGit(t, repo, "worktree", "list", "--porcelain"))
+	if !strings.Contains(list, filepath.ToSlash(newWorktree)) {
 		t.Fatalf("setup repair failed:\n%s", list)
 	}
 	locationFile := filepath.Join(root, "location", LocationFileName)
@@ -274,11 +274,11 @@ func TestRecoverRollsBackRepairedWorktree(t *testing.T) {
 	if err := Recover(locationFile); err != nil {
 		t.Fatal(err)
 	}
-	list = runGit(t, repo, "worktree", "list", "--porcelain")
-	if !strings.Contains(list, oldWorktree) {
+	list = filepath.ToSlash(runGit(t, repo, "worktree", "list", "--porcelain"))
+	if !strings.Contains(list, filepath.ToSlash(oldWorktree)) {
 		t.Fatalf("old worktree not restored:\n%s", list)
 	}
-	if strings.Contains(list, newWorktree) {
+	if strings.Contains(list, filepath.ToSlash(newWorktree)) {
 		t.Fatalf("new worktree still registered:\n%s", list)
 	}
 	if _, err := os.Stat(newData); !errors.Is(err, os.ErrNotExist) {
