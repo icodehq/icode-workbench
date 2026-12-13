@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.12] - 2026-12-13
+
+### Fixed
+
+- The terminal pane no longer draws a rounded bordered card inside the
+  pane. The xterm host now sits in a 4px gutter with no inner border or
+  radius, matching Orca's pane padding; fit and scroll behavior are
+  unchanged.
+
 ## [0.59.11] - 2026-12-13
 
 ### Fixed
