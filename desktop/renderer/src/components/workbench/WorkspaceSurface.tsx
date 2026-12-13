@@ -51,7 +51,6 @@ export interface WorkspaceSurfaceProps {
     title: string,
   ) => void
   onSessionSnapshot?: (identity: SessionTabIdentity, session: Session) => void
-  onOpenSession?: (identity: SessionTabIdentity, session: Session) => void
   pendingSessionId?: string | null
   pendingAction?: SessionActionKind | 'close' | null
   statusIllustration?: ReactNode
@@ -104,7 +103,6 @@ export function WorkspaceSurface({
   isAdmin = false,
   onSessionAction,
   onSessionSnapshot,
-  onOpenSession,
   pendingSessionId = null,
   pendingAction = null,
   statusIllustration,
@@ -306,12 +304,6 @@ export function WorkspaceSurface({
                         },
                         session,
                       )}
-                      onOpenSession={(session) => onOpenSession?.({
-                        hostId: tab.hostId,
-                        repoId: tab.repoId,
-                        worktreeId: tab.worktreeId,
-                        sessionId: session.id,
-                      }, session)}
                       onAction={(action) => onSessionAction?.(
                         action,
                         {

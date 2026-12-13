@@ -26,13 +26,6 @@ test('fits a phone viewport and keeps touch targets usable', async ({ page }) =>
   await page.locator('.chat-mention-list button').filter({ hasText: 'README.md' }).tap()
   await expect(box).toHaveValue('@README.md ')
 
-  await page.getByRole('button', { name: 'History' }).tap()
-  const history = page.getByRole('dialog', { name: 'Conversation history' })
-  await expect(history).toBeVisible()
-  const historyBounds = await history.boundingBox()
-  expect(historyBounds?.width ?? 0).toBeLessThanOrEqual(390 - 20)
-  await history.getByRole('button', { name: 'Close' }).tap()
-
   await expect(page.locator('.chat-pane')).toHaveScreenshot('chat-mobile.png')
 })
 

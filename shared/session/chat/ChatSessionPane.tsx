@@ -10,9 +10,9 @@ import {
 } from 'react'
 import ReactMarkdown from 'react-markdown'
 
-import { handoffChatToTerminal, listChatCommands, stageChatFile } from '@shared/client/api/chat'
+import { listChatCommands, stageChatFile } from '@shared/client/api/chat'
 import { listHarnesses } from '@shared/client/api/harnesses'
-import { listSessions, updateSession } from '@shared/client/api/sessions'
+import { updateSession } from '@shared/client/api/sessions'
 import { loadFileIndex, rankPathsWithHistory, withFolderPaths } from '@shared/files/quick-open'
 import { readQuickOpenHistory, recordQuickOpenHistory } from '@shared/files/quick-open-history'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
@@ -175,7 +175,6 @@ export interface ChatSessionPaneProps {
   labels: SessionStatusLabels
   translate: SessionTranslate
   onSessionSnapshot?: (session: Session) => void
-  onOpenSession?: (session: Session) => void
   onAction: (action: SessionStatusAction) => void
 }
 
@@ -213,18 +212,6 @@ function requestOptions(payload: Record<string, any>): Array<{ label: string; de
     .filter((option) => option.label !== '')
 }
 
-function statusLabel(session: Session | null, active: boolean, needsYou: boolean): string {
-  if (needsYou) return 'Needs you'
-  if (active) return 'Working'
-  if (session === null) return 'Loading'
-  if (session.state === 'starting') return 'Starting'
-  if (session.state === 'live') return 'Ready'
-  if (session.state === 'failed') return 'Failed'
-  if (session.state === 'unavailable') return 'Unavailable'
-  if (session.state === 'exited') return 'Stopped'
-  return session.state
-}
-
 export function ChatSessionPane({
   hostId,
   sessionId,
@@ -235,7 +222,6 @@ export function ChatSessionPane({
   labels,
   translate,
   onSessionSnapshot,
-  onOpenSession,
   onAction,
 }: ChatSessionPaneProps) {
   const { store, state } = useChatSession(hostId, sessionId)
@@ -263,12 +249,6 @@ export function ChatSessionPane({
   const [mentionIndexLoaded, setMentionIndexLoaded] = useState(false)
   const [mentionIndexTruncated, setMentionIndexTruncated] = useState(false)
   const [mentionIndexError, setMentionIndexError] = useState<string | null>(null)
-  const [handoffPending, setHandoffPending] = useState(false)
-  const [handoffError, setHandoffError] = useState<string | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyError, setHistoryError] = useState<string | null>(null)
-  const [historySessions, setHistorySessions] = useState<Session[]>([])
   const [pinned, setPinned] = useState(true)
   const [renderLimit, setRenderLimit] = useState(RENDER_WINDOW)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
@@ -711,35 +691,6 @@ export function ChatSessionPane({
     })
   }, [draft, syncPicker])
 
-  const openHistory = useCallback(async () => {
-    if (historyOpen) { setHistoryOpen(false); return }
-    if (session === null) return
-    setHistoryOpen(true)
-    setHistoryLoading(true)
-    setHistoryError(null)
-    try {
-      const result = await listSessions(hostId, session.worktreeId)
-      setHistorySessions(result.sessions.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
-    } catch (cause) {
-      setHistoryError(cause instanceof Error ? cause.message : 'Conversations could not be loaded.')
-    } finally {
-      setHistoryLoading(false)
-    }
-  }, [historyOpen, hostId, session])
-
-  const handoff = useCallback(async () => {
-    setHandoffPending(true)
-    setHandoffError(null)
-    try {
-      const result = await handoffChatToTerminal(hostId, sessionId)
-      onOpenSession?.(result.session)
-    } catch (cause) {
-      setHandoffError(cause instanceof Error ? cause.message : 'The terminal session could not be opened.')
-    } finally {
-      setHandoffPending(false)
-    }
-  }, [hostId, sessionId, onOpenSession])
-
   const changeMode = useCallback(async (next: ChatPermissionMode) => {
     setMode(next)
     setModeSaving(true)
@@ -798,78 +749,7 @@ export function ChatSessionPane({
 
   return (
     <section className="chat-pane" aria-label={title}>
-      <header className="chat-header">
-        <span className="chat-agent-mark" aria-hidden="true">{agentInitial(session?.harness)}</span>
-        <div className="chat-header-text">
-          <strong>{session?.title ?? title}</strong>
-          <span>{session?.harness ?? 'agent'} · {session?.state ?? 'loading'}</span>
-        </div>
-        <span className={`chat-status chat-status-${needsYou ? 'attention' : busy ? 'working' : terminal ? 'failed' : 'ready'}`}>
-          <i />{statusLabel(session, busy, needsYou)}
-        </span>
-        <span className="chat-header-grow" />
-        <button
-          type="button"
-          className={`chat-handoff ${historyOpen ? 'chat-handoff-active' : ''}`}
-          disabled={session === null}
-          title={translate('Conversation history')}
-          onClick={() => void openHistory()}
-        >{translate('History')}</button>
-        <button
-          type="button"
-          className="chat-handoff"
-          disabled={handoffPending || session === null || session.state === 'starting'}
-          title={translate('Open this conversation in a terminal')}
-          onClick={() => void handoff()}
-        >{handoffPending ? translate('Opening…') : translate('Terminal')}</button>
-        <label className="chat-mode">
-          <span>{translate('Permissions')}</span>
-          <select
-            value={mode}
-            disabled={modeSaving || harness?.capabilities.chat !== true}
-            onChange={(event) => void changeMode(event.target.value as ChatPermissionMode)}
-            aria-label={translate('Permission mode')}
-          >
-            {modes.map((value) => <option key={value} value={value}>{MODE_LABELS[value] ?? value}</option>)}
-          </select>
-        </label>
-      </header>
-
-      {historyOpen ? (
-        <div className="chat-history" role="dialog" aria-label={translate('Conversation history')}>
-          <div className="chat-history-head">
-            <strong>{translate('Conversations')}</strong>
-            <span>{session?.worktreeId ?? ''}</span>
-            <button type="button" onClick={() => setHistoryOpen(false)} aria-label={translate('Close')}>×</button>
-          </div>
-          {historyLoading ? <div className="chat-history-empty">{translate('Loading conversations…')}</div> : null}
-          {historyError ? <div className="chat-history-empty chat-card-error">{historyError}</div> : null}
-          <div className="chat-history-list">
-            {historySessions.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                className={entry.id === sessionId ? 'chat-history-current' : ''}
-                onClick={() => {
-                  setHistoryOpen(false)
-                  if (entry.id !== sessionId) onOpenSession?.(entry)
-                }}
-              >
-                <span className="chat-history-title">{entry.title}</span>
-                <span className="chat-history-meta">
-                  {entry.harness} · {entry.kind === 'chat' ? translate('Chat') : translate('Terminal')} · {entry.state}
-                </span>
-                <span className="chat-history-time">{formatSessionTime(entry.updatedAt)}</span>
-              </button>
-            ))}
-            {!historyLoading && historyError === null && historySessions.length === 0 ? (
-              <div className="chat-history-empty">{translate('No conversations yet.')}</div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
       {modeError ? <div className="chat-banner"><span>{modeError}</span></div> : null}
-      {handoffError ? <div className="chat-banner chat-banner-error"><span>{handoffError}</span></div> : null}
       {terminal ? (
         <div className={`chat-banner ${session?.state === 'failed' ? 'chat-banner-error' : ''}`}>
           <span>{session?.error?.message ?? translate('This chat is not running.')}</span>
@@ -1047,6 +927,17 @@ export function ChatSessionPane({
               onClick={() => insertTrigger('/')}
             >/</button>
           ) : null}
+          <label className="chat-mode">
+            <span>{translate('Permissions')}</span>
+            <select
+              value={mode}
+              disabled={modeSaving || harness?.capabilities.chat !== true}
+              onChange={(event) => void changeMode(event.target.value as ChatPermissionMode)}
+              aria-label={translate('Permission mode')}
+            >
+              {modes.map((value) => <option key={value} value={value}>{MODE_LABELS[value] ?? value}</option>)}
+            </select>
+          </label>
           <span className="chat-composer-hint">
             {busy
               ? (harness?.capabilities.chatSteer === true ? 'Enter queues · ⌘Enter steers · Esc stops' : 'Enter queues · Esc stops')
@@ -1160,17 +1051,6 @@ export function ChatSessionPane({
       </form>
     </section>
   )
-}
-
-function formatSessionTime(value: string): string {
-  const time = Date.parse(value)
-  if (!Number.isFinite(time)) return ''
-  const delta = Date.now() - time
-  if (delta < 60_000) return 'now'
-  if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m`
-  if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h`
-  if (delta < 7 * 86_400_000) return `${Math.floor(delta / 86_400_000)}d`
-  return new Date(time).toLocaleDateString()
 }
 
 function agentInitial(harness: string | undefined): string {

@@ -15,7 +15,6 @@ test('renders the transcript and streams an answer for a real prompt', async ({ 
 
   await send(page, 'hello E2E')
   await expect(page.getByText('Echo: hello E2E')).toBeVisible()
-  await expect(page.locator('.chat-status')).toContainText('Ready')
 
   const state = await (await request.get('/v1/e2e/state')).json()
   const turn = state.turns.find((entry: { prompt: string }) => entry.prompt === 'hello E2E')
@@ -406,24 +405,6 @@ test('inserts mentions and commands from the real pickers', async ({ page, reque
   await page.getByRole('option', { name: /review/ }).click()
   await expect(page).toHaveURL(/chat-fixture/)
   await expect(box).toHaveValue('@README.md /review ')
-})
-
-test('opens conversation history and hands the chat to a terminal session', async ({ page, request }) => {
-  const earlier = {
-    ...baseSession, id: 'ses_earlier', title: 'Earlier terminal work', kind: 'terminal', state: 'exited',
-  }
-  await resetFixture(request, { sessions: [baseSession, earlier] })
-  await gotoChat(page)
-
-  await page.getByRole('button', { name: 'History' }).click()
-  await expect(page.getByText('Earlier terminal work')).toBeVisible()
-  await page.getByRole('button', { name: /Earlier terminal work/ }).click()
-
-  await page.getByRole('button', { name: 'Terminal' }).click()
-  await expect.poll(async () => {
-    const state = await (await request.get('/v1/e2e/state')).json()
-    return state.sessions.some((entry: { id: string }) => entry.id === 'ses_terminal_e2e')
-  }).toBe(true)
 })
 
 test('keeps a long transcript anchored while reading history and jumps to latest', async ({ page, request }) => {
