@@ -22,6 +22,38 @@ test('renders the transcript and streams an answer for a real prompt', async ({ 
   expect(turn?.state).toBe('completed')
 })
 
+test('keeps iCode animations when the OS asks for reduced motion', async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await resetFixture(request, { turns: [], items: [], requests: [], holdTurns: true })
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('hello motion')
+  await box.press('Enter')
+  const ring = page.locator('.chat-spinner-ring')
+  await expect(ring).toBeVisible()
+  const first = await ring.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { animationName: style.animationName, display: style.display, transform: style.transform }
+  })
+  expect(first.animationName).toBe('chat-spin')
+  expect(first.display).toBe('block')
+  await page.waitForTimeout(200)
+  const second = await ring.evaluate((element) => getComputedStyle(element).transform)
+  expect(second).not.toBe(first.transform)
+})
+
+test('honors the in-app Reduce motion setting', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('icode.motion', 'reduced'))
+  await resetFixture(request, { turns: [], items: [], requests: [], holdTurns: true })
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('hello reduced')
+  await box.press('Enter')
+  await expect(page.locator('.chat-spinner-ring')).toBeHidden()
+  await expect(page.locator('.chat-spinner-still')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced')
+})
+
 test('shows a live activity line while a turn is running', async ({ page, request }) => {
   await resetFixture(request, { turns: [], items: [], requests: [], holdTurns: true })
   await gotoChat(page)

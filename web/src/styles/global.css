@@ -472,3 +472,19 @@ button:disabled {
     box-shadow: none;
   }
 }
+
+/* iCode owns its motion choice: full animations ignore the OS reduce query,
+   and the in-app Reduce motion setting disables the shared utilities. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion='full'] .animate-pulse {
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  html[data-motion='full'] .animate-spin {
+    animation: spin 1s linear infinite;
+  }
+}
+html[data-motion='reduced'] .animate-pulse,
+html[data-motion='reduced'] .animate-spin,
+html[data-motion='reduced'] .loading-spinner {
+  animation: none;
+}
