@@ -378,6 +378,17 @@ func TestChatCreatePromptAndHistory(t *testing.T) {
 		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
 
 	page := waitForChatItem(t, service, sessionID)
+	// Events are journaled asynchronously; the item can land before the turn's
+	// terminal state, so wait for both instead of racing the writer.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(page.Items) == 1 && page.Items[0].Kind == "message.completed" &&
+			len(page.Turns) == 1 && page.Turns[0].State == "completed" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+		page, _ = service.ChatHistory(context.Background(), sessionID, 0, 50)
+	}
 	if len(page.Items) != 1 || page.Items[0].Kind != "message.completed" {
 		t.Fatalf("items = %+v", page.Items)
 	}
