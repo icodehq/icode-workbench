@@ -33,6 +33,7 @@ const (
 	SourceProgram Source = "program"
 	SourceTitle   Source = "title"
 	SourcePlugin  Source = "plugin"
+	SourceChat    Source = "chat"
 	SourceNone    Source = "none"
 )
 
@@ -56,7 +57,7 @@ const (
 
 const (
 	// HookPayloadMaxBytes is the hook ingress body budget.
-	HookPayloadMaxBytes = 8 << 10
+	HookPayloadMaxBytes = 1 << 20
 	// PluginPayloadMaxBytes is the OpenCode snapshot budget.
 	PluginPayloadMaxBytes = 64 << 10
 	// EventSkew is how much delivery jitter the service accepts before treating
@@ -134,6 +135,20 @@ type Transition struct {
 	Next             Summary
 	HarnessSessionID string
 	Attention        string // "done", "waiting", or ""
+}
+
+// ChatUpdate is one structured-chat activity transition.
+type ChatUpdate struct {
+	SessionID     string
+	IncarnationID string
+	Harness       string
+	State         TerminalState
+	Kind          *ProgramKind
+	ToolName      *string
+	Prompt        *string
+	Message       *string
+	Unread        bool
+	Outcome       *Outcome
 }
 
 // Snapshot is one session's current summary.

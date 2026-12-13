@@ -92,8 +92,10 @@ func (s *Service) handleClaudeHook(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := readLimitedBody(w, r.Body, HookPayloadMaxBytes)
 	if err != nil {
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-		return
+		// Tool hooks carry the full tool response. Large reads and command
+		// output are normal, and the ingress only needs the hook metadata, so
+		// record the event without the body instead of failing the hook.
+		body = nil
 	}
 	var payload struct {
 		HookEventName string  `json:"hook_event_name"`

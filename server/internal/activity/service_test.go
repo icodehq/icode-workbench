@@ -74,6 +74,18 @@ func TestPrepareClaudeAndHookIngress(t *testing.T) {
 	if got.State != StateWaiting || got.AttentionKind == nil || *got.AttentionKind != AttentionPermission || !got.Unread {
 		t.Fatalf("permission activity = %+v", got)
 	}
+	postHook(t, url, token, "PostToolUse", map[string]any{
+		"hook_event_name": "PostToolUse",
+		"session_id":      "claude-1",
+		"tool_name":       "Read",
+		"tool_response":   map[string]any{"content": strings.Repeat("read output ", 8192)},
+	})
+	postHook(t, url, token, "PostToolUse", map[string]any{
+		"hook_event_name": "PostToolUse",
+		"session_id":      "claude-1",
+		"tool_name":       "Bash",
+		"tool_response":   map[string]any{"content": strings.Repeat("x", int(HookPayloadMaxBytes)+1024)},
+	})
 	postHook(t, url, token, "Stop", map[string]any{
 		"hook_event_name": "Stop",
 		"session_id":      "claude-1",
