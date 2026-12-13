@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.10] - 2026-12-13
+
+### Changed
+
+- The chat pane no longer renders a title/status header. The workspace tab
+  and sidebar row already name the session, the tab badge and composer
+  hint carry running state, and the stopped/failed banner keeps its
+  actions. The transcript now starts at the top of the pane.
+- Permissions moved into the composer control row, next to the mention,
+  attach, and command buttons — the placement Orca uses. The label hides
+  on narrow widths and the select compacts on phones.
+
+### Removed
+
+- The chat pane's duplicate History button and conversation dialog;
+  session switching stays in the sidebar tree and tab strip.
+- The chat-to-terminal handoff button and its pending/error banner. The
+  host endpoint remains available but has no UI.
+
 ## [0.59.9] - 2026-12-13
 
 ### Added
