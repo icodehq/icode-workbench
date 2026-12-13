@@ -138,6 +138,7 @@ func Move(ctx context.Context, opts MoveOptions) (result MoveResult, err error) 
 	}
 	now := time.Now().UTC()
 	type movedWorktree struct {
+		id       string
 		repoPath string
 		oldPath  string
 		newPath  string
@@ -162,7 +163,7 @@ func Move(ctx context.Context, opts MoveOptions) (result MoveResult, err error) 
 			_ = store.Close()
 			return MoveResult{}, err
 		}
-		moved = append(moved, movedWorktree{repoPath: repoPath, oldPath: wt.Path, newPath: newPath})
+		moved = append(moved, movedWorktree{id: wt.ID, repoPath: repoPath, oldPath: wt.Path, newPath: newPath})
 	}
 	attachments, err := store.Chat().AllAttachments(ctx)
 	if err != nil {
@@ -215,6 +216,26 @@ func Move(ctx context.Context, opts MoveOptions) (result MoveResult, err error) 
 	}
 	cleanupStaging = false
 	journal.Staging = ""
+
+	// PathKey resolves symlinks (macOS /var -> /private/var). The final path
+	// did not exist when the staged DB was updated, so refresh the keys now
+	// that the target is in place.
+	finalStore, err := hostdata.Open(filepath.Join(opts.To.DataDir, "host.db"))
+	if err != nil {
+		rollbackErr := rollbackMove(context.Background(), journalPath, journal, nil)
+		return MoveResult{}, errors.Join(fmt.Errorf("storage: reopen moved database: %w", err), rollbackErr)
+	}
+	for _, wt := range moved {
+		if err := finalStore.Worktrees().UpdatePath(ctx, wt.id, wt.newPath, hostdata.PathKey(wt.newPath), now); err != nil {
+			_ = finalStore.Close()
+			rollbackErr := rollbackMove(context.Background(), journalPath, journal, nil)
+			return MoveResult{}, errors.Join(fmt.Errorf("storage: refresh worktree path key: %w", err), rollbackErr)
+		}
+	}
+	if err := finalStore.Close(); err != nil {
+		rollbackErr := rollbackMove(context.Background(), journalPath, journal, nil)
+		return MoveResult{}, errors.Join(err, rollbackErr)
+	}
 
 	runner, err := execx.NewLocal(execx.Options{})
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -233,6 +234,68 @@ func TestMoveRejectsNonEmptyTarget(t *testing.T) {
 	}
 	if _, err := os.Stat(locationFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("location should not be written: %v", err)
+	}
+}
+
+func TestMoveRefreshesPathKeyAfterSymlinkedTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks on Windows needs extra privileges")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	repo, worktree := initRepoWithWorktree(t, root)
+	oldData := filepath.Join(root, "old")
+	if err := os.MkdirAll(oldData, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	store, err := hostdata.Open(filepath.Join(oldData, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Repositories().Insert(ctx, hostdata.Repository{
+		ID: "repo_1", Path: repo, PathKey: hostdata.PathKey(repo), Name: "repo",
+		DefaultBranch: "main", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Worktrees().Insert(ctx, hostdata.Worktree{
+		ID: "wt_1", RepoID: "repo_1", Kind: hostdata.WorktreeKindManaged,
+		Path: worktree, PathKey: hostdata.PathKey(worktree), Branch: "feature",
+		State: hostdata.WorktreeStateReady, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	realTarget := t.TempDir()
+	linkParent := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(realTarget, linkParent); err != nil {
+		t.Fatal(err)
+	}
+	newData := filepath.Join(linkParent, "data")
+	locationFile := filepath.Join(root, "location", LocationFileName)
+	_, err = Move(ctx, MoveOptions{
+		From:         Location{DataDir: oldData, WorktreeRoot: filepath.Join(root, "worktrees")},
+		To:           Location{DataDir: newData, WorktreeRoot: filepath.Join(newData, "worktrees")},
+		LocationFile: locationFile,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newWorktree := filepath.Join(newData, "worktrees", "repo_1", "wt_1")
+	newStore, err := hostdata.Open(filepath.Join(newData, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newStore.Close()
+	record, err := newStore.Worktrees().Get(ctx, "wt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := hostdata.PathKey(newWorktree); record.PathKey != want {
+		t.Fatalf("path key = %q, want resolved %q", record.PathKey, want)
 	}
 }
 
