@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.4] - 2026-12-13
+
+### Fixed
+
+- The chat composer now opens its pickers from typed text, matching Orca:
+  `@` shows the inline file mention list (including `@dir/` path drill-down)
+  and `/` shows commands and skills. Arrow keys move the highlight, Enter or
+  Tab completes the token, and Escape dismisses the picker. The placeholder
+  now advertises both triggers.
+
 ## [0.59.3] - 2026-12-13
 
 ### Fixed
