@@ -94,6 +94,10 @@ class ClaudeSession implements AgentSession {
   private query: Query | null = null
   private currentTurnId: string | null = null
   private sawTextDelta = false
+  private sawThinkingDelta = false
+  private thinkingOpen = false
+  private thinkingText = ''
+  private thinkingSequence = 0
   private closed = false
 
   get providerHandle(): string | null {
@@ -141,6 +145,9 @@ class ClaudeSession implements AgentSession {
     if (this.closed) throw new Error('Claude session is closed')
     this.currentTurnId = turnId
     this.sawTextDelta = false
+    this.sawThinkingDelta = false
+    this.thinkingOpen = false
+    this.thinkingText = ''
     const content = this.contentFor(input)
     this.queue.push({
       type: 'user',
@@ -268,6 +275,21 @@ class ClaudeSession implements AgentSession {
     }
     if (message.type === 'stream_event') {
       const event = message.event
+      if (event.type === 'content_block_start') {
+        if (event.content_block.type === 'thinking') {
+          this.thinkingOpen = true
+          this.thinkingText = ''
+        }
+        return
+      }
+      if (event.type === 'content_block_stop') {
+        if (this.thinkingOpen) {
+          this.thinkingOpen = false
+          this.emitReasoningCompleted(this.thinkingText)
+          this.thinkingText = ''
+        }
+        return
+      }
       if (event.type === 'content_block_delta') {
         if (event.delta.type === 'text_delta') {
           this.sawTextDelta = true
@@ -277,6 +299,12 @@ class ClaudeSession implements AgentSession {
             data: { text: event.delta.text },
           })
         } else if (event.delta.type === 'thinking_delta') {
+          this.sawThinkingDelta = true
+          if (!this.thinkingOpen) {
+            this.thinkingOpen = true
+            this.thinkingText = ''
+          }
+          this.thinkingText += event.delta.thinking
           this.ctx.emit({
             type: 'reasoning.delta',
             ...(this.currentTurnId === null ? {} : { turnId: this.currentTurnId }),
@@ -297,6 +325,7 @@ class ClaudeSession implements AgentSession {
             data: { messageId: message.uuid, text: content },
           })
         }
+        this.sawThinkingDelta = false
         return
       }
       const text = content
@@ -323,14 +352,16 @@ class ClaudeSession implements AgentSession {
             ...(turnId === undefined ? {} : { turnId }),
             data: { text: block.text },
           })
-        } else if (block.type === 'thinking' && !this.sawTextDelta) {
+        } else if (block.type === 'thinking' && !this.sawThinkingDelta) {
           this.ctx.emit({
             type: 'reasoning.delta',
             ...(turnId === undefined ? {} : { turnId }),
             data: { text: block.thinking },
           })
+          this.emitReasoningCompleted(block.thinking)
         }
       }
+      this.sawThinkingDelta = false
       return
     }
     if (message.type === 'user') {
@@ -354,6 +385,12 @@ class ClaudeSession implements AgentSession {
     }
     if (message.type === 'result') {
       const turnId = this.currentTurnId ?? undefined
+      // A stopped or interrupted turn can end with the thinking block open.
+      if (this.thinkingOpen) {
+        this.thinkingOpen = false
+        this.emitReasoningCompleted(this.thinkingText)
+        this.thinkingText = ''
+      }
       this.currentTurnId = null
       this.ctx.emit({
         type: 'usage.updated',
@@ -374,6 +411,20 @@ class ClaudeSession implements AgentSession {
         })
       }
     }
+  }
+
+  /** Journal a thinking block so the finished thought survives the turn. */
+  private emitReasoningCompleted(text: string): void {
+    if (text.trim() === '') return
+    this.thinkingSequence += 1
+    this.ctx.emit({
+      type: 'reasoning.completed',
+      ...(this.currentTurnId === null ? {} : { turnId: this.currentTurnId }),
+      data: {
+        reasoningId: `thinking:${this.sessionId ?? 'pending'}:${String(this.thinkingSequence)}`,
+        text,
+      },
+    })
   }
 
   private async onPermission(

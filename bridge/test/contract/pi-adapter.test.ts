@@ -62,6 +62,17 @@ describe('pi adapter contract', () => {
     expect(types.indexOf('message.completed')).toBeLessThan(types.indexOf('turn.completed'))
   })
 
+  it('journals a finished thinking block from the message end', async () => {
+    const host = await createHost()
+    await createSession(host, 'pi-think')
+    await host.prompt('pi-think', 'think please')
+    const reasoning = await host.waitForEventType('reasoning.completed', 'pi-think')
+    expect(reasoning.data).toMatchObject({ text: 'pondering' })
+    await host.waitForEventType('turn.completed', 'pi-think')
+    const types = host.eventsFor('pi-think').map((event) => event.type)
+    expect(types.indexOf('reasoning.completed')).toBeLessThan(types.indexOf('message.completed'))
+  })
+
   it('accepts only the implicit full-access mode at creation', async () => {
     const host = await createHost()
     await host.call('session.create', {

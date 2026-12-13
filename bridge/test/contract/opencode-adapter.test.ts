@@ -204,6 +204,27 @@ describe('opencode adapter contract', () => {
     })
   })
 
+  it('journals reasoning parts when the turn goes idle', async () => {
+    const host = await createHost()
+    await host.call('session.create', { sessionId: 'oc-reasoning', harness: 'opencode', launch: launch() })
+    await host.prompt('oc-reasoning', 'think')
+    push({ type: 'message.part.updated', properties: {
+      part: { sessionID: 'oc-session-fixture', id: 'reason-1', type: 'reasoning', text: 'step one' },
+    } })
+    push({ type: 'message.part.updated', properties: {
+      delta: ' two',
+      part: { sessionID: 'oc-session-fixture', id: 'reason-1', type: 'reasoning', text: 'step one two' },
+    } })
+    push({ type: 'session.idle', properties: { sessionID: 'oc-session-fixture' } })
+    const reasoning = await host.waitForEventType('reasoning.completed', 'oc-reasoning')
+    expect(reasoning.data).toEqual({ reasoningId: 'reasoning:reason-1', text: 'step one two' })
+    await host.waitForEventType('turn.completed', 'oc-reasoning')
+    const deltas = host.eventsFor('oc-reasoning')
+      .filter((event) => event.type === 'reasoning.delta')
+      .map((event) => event.data?.text)
+    expect(deltas).toEqual(['step one', ' two'])
+  })
+
   it('creates a server session and maps text parts into a completed message', async () => {
     const host = await createHost()
     const created = await host.call('session.create', {

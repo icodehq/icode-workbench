@@ -112,6 +112,37 @@ const sdk = vi.hoisted(() => {
         state.messages.push(content)
         const text = typeof content === 'string' ? content : ''
         if (state.hold) continue
+        if (text.includes('think')) {
+          scripted.push({
+            type: 'stream_event',
+            uuid: 'event-think-start',
+            session_id: 'claude-fixture',
+            event: {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'thinking', thinking: '' },
+            },
+          })
+          scripted.push({
+            type: 'stream_event',
+            uuid: 'event-think-delta',
+            session_id: 'claude-fixture',
+            event: {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'thinking_delta', thinking: 'pondering' },
+            },
+          })
+          scripted.push({
+            type: 'stream_event',
+            uuid: 'event-think-stop',
+            session_id: 'claude-fixture',
+            event: { type: 'content_block_stop', index: 0 },
+          })
+          scripted.push(assistant('OK'))
+          scripted.push(result())
+          continue
+        }
         if (text.includes('permission')) {
           const decision = await args.options.canUseTool(
             'Bash',
@@ -210,6 +241,17 @@ describe('claude adapter contract', () => {
     expect(types.filter((type) => type === 'message.delta')).toHaveLength(2)
     expect(types).toContain('usage.updated')
     expect(types.indexOf('message.completed')).toBeLessThan(types.indexOf('turn.completed'))
+  })
+
+  it('journals a finished thinking block', async () => {
+    const host = await createHost()
+    await host.create('claude-think')
+    await host.prompt('claude-think', 'think about it')
+    const reasoning = await host.waitForEventType('reasoning.completed', 'claude-think')
+    expect(reasoning.data).toMatchObject({ text: 'pondering' })
+    await host.waitForEventType('turn.completed', 'claude-think')
+    const types = host.eventsFor('claude-think').map((event) => event.type)
+    expect(types.indexOf('reasoning.completed')).toBeLessThan(types.indexOf('turn.completed'))
   })
 
   it('maps the sdk permission callback to permission.request and tool events', async () => {

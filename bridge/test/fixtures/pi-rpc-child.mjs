@@ -109,6 +109,21 @@ lines.on('line', (line) => {
       })
       return
     }
+    if (promptText.includes('think')) {
+      send({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'pondering' },
+            { type: 'text', text: 'OK' },
+          ],
+        },
+      })
+      send({ type: 'agent_end', willRetry: false })
+      if (!legacy) send({ type: 'agent_settled', aborted: false })
+      return
+    }
     send({
       type: 'message_update',
       assistantMessageEvent: { type: 'text_delta', delta: 'K', contentIndex: 0 },

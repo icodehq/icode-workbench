@@ -27,7 +27,7 @@ import type { SessionActionKind, SessionTranslate } from '@shared/session/sessio
 import { useSessionSnapshot } from '@shared/session/use-session-snapshot'
 import { Button } from '@shared/ui'
 import { useChatSession } from '@shared/chat/use-chat-session'
-import { projectChat, type ChatRow, type ChatToolRow } from '@shared/chat/projection'
+import { projectChat, type ChatLiveLine, type ChatRow, type ChatToolRow } from '@shared/chat/projection'
 import {
   buildCommandPickerItems,
   preferredCommandPickerIndex,
@@ -35,6 +35,11 @@ import {
   type CommandPickerItem,
   type CommandTrigger,
 } from '@shared/session/chat/command-picker'
+import { ChatDisclosure } from './ChatDisclosure'
+import { ChatSpinner } from './ChatSpinner'
+import { useChatDisclosure } from './chat-disclosure-store'
+import { rehypeChatWordFade } from './rehype-chat-word-fade'
+import { useChatPacedText } from './use-chat-paced-text'
 import type { ChatCommand, ChatQueueItem, ChatRequest } from '@shared/client/types/chat'
 import './chat.css'
 
@@ -268,12 +273,16 @@ export function ChatSessionPane({
   const [renderLimit, setRenderLimit] = useState(RENDER_WINDOW)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(0)
+  const [leavingLine, setLeavingLine] = useState<ChatLiveLine | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const transcriptRef = useRef<HTMLDivElement | null>(null)
+  const pinnedRef = useRef(true)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pickerListRef = useRef<HTMLDivElement | null>(null)
   const pickerSignatureRef = useRef<string | null>(null)
   const commandRequestRef = useRef(false)
+  const lastLiveLineRef = useRef<ChatLiveLine | null>(null)
 
   const projection = useMemo(() => projectChat(state), [state])
   const activeTurn = store.activeTurn()
@@ -295,7 +304,25 @@ export function ChatSessionPane({
     setMentionIndexLoaded(false)
     setMentionIndexTruncated(false)
     setMentionIndexError(null)
+    setLeavingLine(null)
+    lastLiveLineRef.current = null
   }, [hostId, sessionId])
+
+  // Let a settled activity line fade instead of vanishing; a new turn clears it.
+  useEffect(() => {
+    const line = projection.liveLine
+    if (line !== null) {
+      lastLiveLineRef.current = line
+      setLeavingLine(null)
+      return
+    }
+    const previous = lastLiveLineRef.current
+    if (previous === null) return
+    lastLiveLineRef.current = null
+    setLeavingLine(previous)
+    const timer = setTimeout(() => setLeavingLine(null), 600)
+    return () => clearTimeout(timer)
+  }, [projection.liveLine])
 
   useEffect(() => {
     writeDraft(hostId, sessionId, draft)
@@ -330,6 +357,25 @@ export function ChatSessionPane({
     if (element === null) return
     element.scrollTop = element.scrollHeight
   }, [projection.rows.length, pinned, state.streaming])
+
+  useEffect(() => {
+    pinnedRef.current = pinned
+  }, [pinned])
+
+  // Paced text and the live line grow without a store update; keep a pinned
+  // transcript at the bottom while they reveal.
+  useEffect(() => {
+    if (!visible) return
+    const content = transcriptRef.current
+    if (content === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!pinnedRef.current) return
+      const element = scrollRef.current
+      if (element !== null) element.scrollTop = element.scrollHeight
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [visible, sessionId])
 
   useEffect(() => {
     if (!visible) return
@@ -841,7 +887,7 @@ export function ChatSessionPane({
       ) : null}
 
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
-        <div className="chat-transcript" aria-live="polite">
+        <div className="chat-transcript" aria-live="polite" ref={transcriptRef}>
           {hiddenRows > 0 || state.hasMore ? (
             <button
               type="button"
@@ -857,6 +903,13 @@ export function ChatSessionPane({
             </div>
           ) : null}
           {visibleRows.map((row) => <ChatRowView key={row.id} row={row} />)}
+          {projection.liveLine !== null ? (
+            <ChatLiveLineView line={projection.liveLine} translate={translate} />
+          ) : leavingLine !== null ? (
+            <div className="chat-live-leave">
+              <ChatLiveLineView line={leavingLine} translate={translate} />
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -1125,6 +1178,103 @@ function agentInitial(harness: string | undefined): string {
   return harness === 'claude' ? 'C' : harness === 'codex' ? 'C' : (harness.charAt(0).toUpperCase() || 'A')
 }
 
+function ChatReasoningBody({ text }: { text: string }) {
+  return (
+    <div className="chat-reasoning-body chat-markdown">
+      <ReactMarkdown remarkPlugins={markdownRemarkPlugins} rehypePlugins={markdownRehypePlugins}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  )
+}
+
+function ChatReasoningRow({ row }: { row: Extract<ChatRow, { kind: 'reasoning' }> }) {
+  const [open, setOpen] = useChatDisclosure(row.reasoningKey ?? row.id)
+  return (
+    <div className="chat-reasoning">
+      <ChatDisclosure
+        open={open}
+        onOpenChange={setOpen}
+        chevron="end"
+        summary={<span className="chat-reasoning-title">{row.title ?? 'Thought for a moment'}</span>}
+      >
+        <ChatReasoningBody text={row.text} />
+      </ChatDisclosure>
+    </div>
+  )
+}
+
+function ChatLiveLineView({ line, translate }: { line: ChatLiveLine; translate: SessionTranslate }) {
+  const [open, setOpen] = useChatDisclosure(line.reasoning?.key)
+  const label = line.label === 'thinking' ? translate('Thinking') : translate('Working…')
+  if (line.reasoning === null) {
+    return (
+      <div className="chat-live-line">
+        <ChatSpinner />
+        <span className="chat-live-line-label">{label}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="chat-live-line">
+      <ChatSpinner />
+      <ChatDisclosure
+        open={open}
+        onOpenChange={setOpen}
+        chevron="end"
+        summary={<span className="chat-live-line-label">{label}</span>}
+      >
+        <ChatReasoningBody text={line.reasoning.text} />
+      </ChatDisclosure>
+    </div>
+  )
+}
+
+function AssistantMarkdown({ text, fading }: { text: string; fading: boolean }) {
+  return (
+    <div
+      className="chat-markdown"
+      data-word-fade={fading ? '' : undefined}
+      data-block-fade={fading ? '' : undefined}
+    >
+      <ReactMarkdown
+        remarkPlugins={markdownRemarkPlugins}
+        rehypePlugins={fading
+          ? [...markdownRehypePlugins, rehypeChatWordFade]
+          : markdownRehypePlugins}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  )
+}
+
+function PacedAssistantMarkdown({
+  text,
+  paceKey,
+  streaming,
+}: {
+  text: string
+  paceKey: string
+  streaming: boolean
+}) {
+  const paced = useChatPacedText(paceKey, text, streaming)
+  return <AssistantMarkdown text={paced.text} fading={paced.fading} />
+}
+
+function ChatAssistantBody({ row }: { row: Extract<ChatRow, { kind: 'assistant' }> }) {
+  if (row.paceKey === undefined) {
+    return <AssistantMarkdown text={row.text} fading={false} />
+  }
+  return (
+    <PacedAssistantMarkdown
+      text={row.text}
+      paceKey={row.paceKey}
+      streaming={row.streaming === true}
+    />
+  )
+}
+
 function ChatRowView({ row }: { row: ChatRow }) {
   if (row.kind === 'user') {
     return (
@@ -1141,24 +1291,15 @@ function ChatRowView({ row }: { row: ChatRow }) {
   if (row.kind === 'assistant') {
     return (
       <div className="chat-row chat-assistant">
-        <div className="chat-markdown">
-          <ReactMarkdown remarkPlugins={markdownRemarkPlugins} rehypePlugins={markdownRehypePlugins}>
-            {row.text}
-          </ReactMarkdown>
-        </div>
+        <ChatAssistantBody row={row} />
       </div>
     )
   }
   if (row.kind === 'reasoning') {
-    return (
-      <details className="chat-reasoning">
-        <summary>{row.title ?? 'Thought for a moment'}</summary>
-        <div>{row.text}</div>
-      </details>
-    )
+    return <ChatReasoningRow row={row} />
   }
   if (row.kind === 'tools') {
-    return <ChatTools items={row.items} />
+    return <ChatTools items={row.items} disclosureKey={row.id} />
   }
   if (row.kind === 'file') {
     return <ChatFile row={row} />
@@ -1384,53 +1525,67 @@ function ToolOutput({ text }: { text: string }) {
 }
 
 function ChatTool({ item }: { item: ChatToolRow }) {
+  const [open, setOpen] = useChatDisclosure(`tool:${item.id}`)
   const category = toolCategory(item.name)
   const target = item.title.trim()
   const label = target !== ''
     ? toolVerb(category, item.status)
     : item.name !== 'Tool' ? item.name : 'Tool call'
   const hasDetail = item.diff !== '' || item.output !== ''
-  const row = (
+  const summary = (
     <>
       <ToolIcon category={category} />
       <span className="chat-tool-label">
         <span className="chat-tool-verb">{label}</span>
         {target !== '' ? <span className="chat-tool-target" title={target}>{target}</span> : null}
       </span>
-      {item.status === 'running' ? <span className="chat-tool-state running">running</span> : null}
       {item.status === 'failed' ? <span className="chat-tool-state failed">failed</span> : null}
-      {hasDetail ? <span className="chat-tool-chevron" aria-hidden="true">›</span> : null}
     </>
   )
   if (!hasDetail) {
-    return <div className="chat-tool chat-tool-static">{row}</div>
+    return <div className="chat-tool chat-tool-static">{summary}</div>
   }
   return (
-    <details className="chat-tool">
-      <summary>{row}</summary>
+    <ChatDisclosure
+      open={open}
+      onOpenChange={setOpen}
+      className="chat-tool"
+      summaryClassName="chat-tool-summary"
+      chevron="end"
+      summary={summary}
+    >
       {item.diff ? <DiffBlock value={item.diff} /> : null}
       {item.output ? <ToolOutput text={item.output} /> : null}
-    </details>
+    </ChatDisclosure>
   )
 }
 
 const TOOL_RUN_WINDOW = 30
 
-function ChatTools({ items }: { items: ChatToolRow[] }) {
+function ChatTools({ items, disclosureKey }: { items: ChatToolRow[]; disclosureKey: string }) {
   const [showAll, setShowAll] = useState(false)
+  const [open, setOpen] = useChatDisclosure(disclosureKey)
   const running = items.some((item) => item.status === 'running')
   const failedCount = items.filter((item) => item.status === 'failed').length
   const hiddenCount = showAll ? 0 : Math.max(0, items.length - TOOL_RUN_WINDOW)
   const visible = hiddenCount > 0 ? items.slice(hiddenCount) : items
   const summary = toolRunSummary(items, running)
   return (
-    <details className="chat-tools">
-      <summary>
-        <i className={running ? 'chat-dot-running' : failedCount > 0 ? 'chat-dot-failed' : 'chat-dot-done'} />
-        <span className="chat-tools-label">
-          {summary}{failedCount > 0 ? ` · ${String(failedCount)} failed` : ''}
-        </span>
-      </summary>
+    <ChatDisclosure
+      open={open}
+      onOpenChange={setOpen}
+      className={`chat-tools${running ? ' chat-tools-live' : ''}`}
+      summaryClassName="chat-tools-summary"
+      chevron="start"
+      summary={
+        <>
+          <i className={running ? 'chat-dot-running' : failedCount > 0 ? 'chat-dot-failed' : 'chat-dot-done'} />
+          <span className="chat-tools-label">
+            {summary}{failedCount > 0 ? ` · ${String(failedCount)} failed` : ''}
+          </span>
+        </>
+      }
+    >
       <div>
         {hiddenCount > 0 ? (
           <button type="button" className="chat-tools-more" onClick={() => setShowAll(true)}>
@@ -1439,7 +1594,7 @@ function ChatTools({ items }: { items: ChatToolRow[] }) {
         ) : null}
         {visible.map((item) => <ChatTool key={item.id} item={item} />)}
       </div>
-    </details>
+    </ChatDisclosure>
   )
 }
 

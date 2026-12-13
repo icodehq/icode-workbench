@@ -44,6 +44,8 @@ import {
   recordQuickOpenHistory,
   resetQuickOpenHistoryCache,
 } from '@shared/files/quick-open-history'
+import { resetChatDisclosures } from './chat-disclosure-store'
+import { resetChatPacedText } from './use-chat-paced-text'
 import { ChatSessionPane } from './ChatSessionPane'
 
 const session: Session = {
@@ -89,6 +91,8 @@ async function flush(): Promise<void> {
 beforeEach(() => {
   localStorage.clear()
   resetQuickOpenHistoryCache()
+  resetChatDisclosures()
+  resetChatPacedText()
   invalidateFileIndex('hst_1', 'wt_1')
   chatApi.getChatHistory.mockResolvedValue({
     turns: [{
@@ -763,7 +767,15 @@ describe('ChatSessionPane', () => {
       hasMore: false,
     })
     await mountPane()
+    await act(async () => {
+      click(container?.querySelector('.chat-reasoning .chat-disclosure-summary'))
+    })
+    await flush()
     expect(container?.querySelector('.chat-reasoning')?.textContent).toContain('Considered the options.')
+    await act(async () => {
+      click(container?.querySelector('.chat-tools .chat-disclosure-summary'))
+    })
+    await flush()
     expect(container?.querySelector('.chat-tools')?.textContent).toContain('README.md')
     expect(container?.querySelector('.chat-file')?.textContent).toContain('src/app.ts')
     expect(container?.querySelector('.chat-file')?.textContent).toContain('+new')
@@ -823,6 +835,10 @@ describe('ChatSessionPane', () => {
       hasMore: false,
     })
     await mountPane()
+    await act(async () => {
+      click(container?.querySelector('.chat-tools .chat-disclosure-summary'))
+    })
+    await flush()
     expect(container?.textContent).toContain('Show 5 earlier calls')
     expect(container?.textContent).not.toContain('command-01')
     const more = [...(container?.querySelectorAll('button') ?? [])]

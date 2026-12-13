@@ -22,6 +22,49 @@ test('renders the transcript and streams an answer for a real prompt', async ({ 
   expect(turn?.state).toBe('completed')
 })
 
+test('shows a live activity line while a turn is running', async ({ page, request }) => {
+  await resetFixture(request, { turns: [], items: [], requests: [], holdTurns: true })
+  await gotoChat(page)
+  const box = await composer(page)
+  await box.fill('hello live')
+  await box.press('Enter')
+  const line = page.locator('.chat-live-line')
+  await expect(line).toBeVisible()
+  await expect(line).toContainText('Working')
+  await expect(line.locator('.chat-spinner-ring')).toBeVisible()
+})
+
+test('opens reasoning and tool disclosures', async ({ page, request }) => {
+  const stamp = '2026-01-01T00:00:00.000Z'
+  await resetFixture(request, {
+    items: [
+      {
+        ordinal: 1, turnId: 'trn_default', kind: 'reasoning.completed',
+        payload: { reasoningId: 'r1', text: 'Considered **options**' },
+        createdAt: stamp, updatedAt: stamp,
+      },
+      {
+        ordinal: 2, turnId: 'trn_default', kind: 'tool.completed',
+        payload: { toolCallId: 't1', name: 'Read', path: 'README.md', output: 'ok' },
+        createdAt: stamp, updatedAt: stamp,
+      },
+    ],
+    requests: [],
+  })
+  await gotoChat(page)
+  const reasoning = page.locator('.chat-reasoning .chat-disclosure')
+  await expect(reasoning).not.toHaveClass(/is-open/)
+  await page.locator('.chat-reasoning .chat-disclosure-summary').click()
+  await expect(reasoning).toHaveClass(/is-open/)
+  await expect(page.locator('.chat-reasoning-body')).toContainText('Considered')
+  await expect(page.locator('.chat-reasoning-body strong')).toHaveText('options')
+
+  const tools = page.locator('.chat-tools.chat-disclosure')
+  await page.locator('.chat-tools > .chat-disclosure-summary').click()
+  await expect(tools).toHaveClass(/is-open/)
+  await expect(page.locator('.chat-tools')).toContainText('README.md')
+})
+
 test('opens the command picker from a typed slash and dispatches with Enter', async ({ page, request }) => {
   await gotoChat(page)
   const box = await composer(page)
