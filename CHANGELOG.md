@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.59.0] - 2026-12-13
+## [0.59.1] - 2026-12-13
 
 ### Added
 
@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a Read or Bash result exceeds the ingress budget. The activity ingress now
   accepts payloads up to 1 MiB and records metadata without the body for larger
   payloads instead of returning HTTP 413.
+- Desktop installers now ship `icode-bridge` and run it with Electron's bundled
+  Node, so Chat sessions work in packaged builds without a system Node install.
 
 ## [0.58.0] - 2026-12-12
 
