@@ -5,7 +5,7 @@ export interface DialogProps {
   open: boolean
   title: ReactNode
   description?: ReactNode
-  children: ReactNode
+  children?: ReactNode
   footer?: ReactNode
   onClose: () => void
   closeLabel?: string
@@ -149,7 +149,9 @@ export function Dialog({
             </svg>
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
+        {children === null || children === undefined ? null : (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
+        )}
         {footer !== undefined ? (
           <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">
             {footer}
