@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.7] - 2026-12-13
+
+### Added
+
+- The chat `/` menu now ranks and groups commands the way Orca does: exact,
+  prefix, substring, and fuzzy matching (including aliases and argument
+  hints), commands before skills, section headings, and skill paths with
+  Project/Personal/Built-in/Plugin scopes. An exact name is the default
+  Enter target even when it sits in the later section.
+- Codex skills also open from a typed `$`, matching the agent's own sigil.
+- Command metadata now crosses the host protocol: Claude's argument hints,
+  aliases, and builtin flag, plus Codex skill file paths and scopes.
+
+### Changed
+
+- Enter on a leading `/` command now runs it immediately. Tab and mouse
+  selection insert the token so arguments can follow; skills always insert.
+- The composer's `@` and `/` toolbar buttons now insert their trigger and
+  open the same inline picker as typing. The separate toolbar popovers are
+  gone.
+
+### Fixed
+
+- OpenCode slash commands now execute through the server's command endpoint
+  instead of reaching the model as plain prompt text. Turns complete from
+  the event stream, with the command response as a fallback.
+
 ## [0.59.6] - 2026-12-13
 
 ### Added
