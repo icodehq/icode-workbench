@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-14
+
+### Added
+
+- Settings → Storage lets you choose where a host keeps its data. Moving
+  it migrates the host database, sessions, chat attachments, provider
+  files, agent session directories, and all managed worktrees to the new
+  location; stored worktree and attachment paths are rewritten and each
+  worktree is re-linked with `git worktree repair`. The app profile,
+  API database, TLS keys, logs, and Chromium cache stay in the fixed
+  app-data folder. The old data is kept as a backup until you delete it
+  from the Storage card.
+- The Storage card shows host data and worktree usage, free space, the
+  previous backup, and migration progress. Local hosts use a native
+  folder picker; WSL hosts take a guest path (for example
+  `/mnt/d/iCodeData`). Moving data is crash-safe: a failed move rolls
+  back to the old location, and a recovery journal repairs interrupted
+  Git links on the next host start.
+- The desktop shell and WSL bridge now supervise their host processes and
+  restart them after a move or an unexpected exit.
+
+### Fixed
+
+- The chat transcript now tails to the bottom when its pane becomes
+  visible, when a terminal banner or dock shrinks the viewport, and when
+  the session state changes. The initial tail happens before paint, so
+  opening a session no longer shows an older scroll position first.
+
 ## [0.59.13] - 2026-12-13
 
 ### Fixed
