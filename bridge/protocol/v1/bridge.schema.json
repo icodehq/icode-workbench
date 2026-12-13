@@ -1,0 +1,723 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://icode.dev/bridge/v1/bridge.schema.json",
+  "title": "ICodeBridgeProtocolV1",
+  "description": "Host-internal JSON-RPC protocol between icodelet and icode-bridge.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/Response"
+    },
+    {
+      "$ref": "#/$defs/Notification"
+    },
+    {
+      "$ref": "#/$defs/InitializeParams"
+    },
+    {
+      "$ref": "#/$defs/InitializeResult"
+    },
+    {
+      "$ref": "#/$defs/Capabilities"
+    },
+    {
+      "$ref": "#/$defs/AdapterDescription"
+    },
+    {
+      "$ref": "#/$defs/LaunchSpec"
+    },
+    {
+      "$ref": "#/$defs/SessionCreateParams"
+    },
+    {
+      "$ref": "#/$defs/SessionResumeParams"
+    },
+    {
+      "$ref": "#/$defs/PromptInput"
+    },
+    {
+      "$ref": "#/$defs/SessionPromptParams"
+    },
+    {
+      "$ref": "#/$defs/TurnCancelParams"
+    },
+    {
+      "$ref": "#/$defs/SetPermissionModeParams"
+    },
+    {
+      "$ref": "#/$defs/PermissionModeResult"
+    },
+    {
+      "$ref": "#/$defs/SessionCloseParams"
+    },
+    {
+      "$ref": "#/$defs/ModelsListParams"
+    },
+    {
+      "$ref": "#/$defs/PermissionRequestParams"
+    },
+    {
+      "$ref": "#/$defs/QuestionRequestParams"
+    },
+    {
+      "$ref": "#/$defs/BridgeEvent"
+    },
+    {
+      "$ref": "#/$defs/ErrorCode"
+    },
+    {
+      "$ref": "#/$defs/CommandInfo"
+    },
+    {
+      "$ref": "#/$defs/CommandsListParams"
+    },
+    {
+      "$ref": "#/$defs/CommandsListResult"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {}
+      }
+    },
+    "Response": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "result": {},
+        "error": {
+          "$ref": "#/$defs/RpcError"
+        }
+      }
+    },
+    "Notification": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {}
+      }
+    },
+    "RpcError": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "data": {}
+      }
+    },
+    "InitializeParams": {
+      "type": "object",
+      "required": [
+        "protocol"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "logLevel": {
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "hostVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "Capabilities": {
+      "type": "object",
+      "required": [
+        "prompt",
+        "steer",
+        "cancel",
+        "permissions",
+        "questions",
+        "images",
+        "models",
+        "resume",
+        "usage",
+        "compaction",
+        "subagents",
+        "commands"
+      ],
+      "properties": {
+        "prompt": {
+          "type": "boolean"
+        },
+        "steer": {
+          "type": "boolean"
+        },
+        "cancel": {
+          "type": "boolean"
+        },
+        "permissions": {
+          "type": "boolean"
+        },
+        "questions": {
+          "type": "boolean"
+        },
+        "images": {
+          "type": "boolean"
+        },
+        "models": {
+          "type": "boolean"
+        },
+        "resume": {
+          "type": "boolean"
+        },
+        "usage": {
+          "type": "boolean"
+        },
+        "compaction": {
+          "type": "boolean"
+        },
+        "subagents": {
+          "type": "boolean"
+        },
+        "commands": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PermissionMode": {
+      "enum": [
+        "ask",
+        "accept-edits",
+        "auto",
+        "full-access"
+      ]
+    },
+    "PermissionModeControl": {
+      "enum": [
+        "adapter",
+        "host",
+        "none"
+      ]
+    },
+    "AdapterDescription": {
+      "type": "object",
+      "required": [
+        "harness",
+        "adapterVersion",
+        "capabilities",
+        "permissionModes",
+        "permissionModeControl"
+      ],
+      "properties": {
+        "harness": {
+          "enum": [
+            "claude",
+            "codex",
+            "opencode",
+            "pi"
+          ]
+        },
+        "adapterVersion": {
+          "type": "string"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/Capabilities"
+        },
+        "permissionModes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionMode"
+          }
+        },
+        "permissionModeControl": {
+          "$ref": "#/$defs/PermissionModeControl"
+        }
+      }
+    },
+    "InitializeResult": {
+      "type": "object",
+      "required": [
+        "bridgeVersion",
+        "protocol",
+        "adapters"
+      ],
+      "properties": {
+        "bridgeVersion": {
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1
+        },
+        "adapters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdapterDescription"
+          }
+        }
+      }
+    },
+    "LaunchSpec": {
+      "type": "object",
+      "required": [
+        "cwd"
+      ],
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "accountHome": {
+          "type": "string"
+        }
+      }
+    },
+    "SessionCreateParams": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "harness",
+        "launch"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "harness": {
+          "enum": [
+            "claude",
+            "codex",
+            "opencode",
+            "pi"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "launch": {
+          "$ref": "#/$defs/LaunchSpec"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permissionMode": {
+          "$ref": "#/$defs/PermissionMode"
+        },
+        "options": {
+          "type": "object"
+        }
+      }
+    },
+    "SessionResumeParams": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionCreateParams"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "providerHandle"
+      ],
+      "properties": {
+        "providerHandle": {
+          "type": "string"
+        }
+      }
+    },
+    "PromptInput": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "SessionPromptParams": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "input"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "input": {
+          "$ref": "#/$defs/PromptInput"
+        }
+      }
+    },
+    "TurnCancelParams": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "turnId"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      }
+    },
+    "SetPermissionModeParams": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "mode"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/PermissionMode"
+        }
+      }
+    },
+    "PermissionModeResult": {
+      "type": "object",
+      "required": [
+        "mode",
+        "applied"
+      ],
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/PermissionMode"
+        },
+        "applied": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SessionCloseParams": {
+      "type": "object",
+      "required": [
+        "sessionId"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "ModelsListParams": {
+      "type": "object",
+      "required": [
+        "harness"
+      ],
+      "properties": {
+        "harness": {
+          "enum": [
+            "claude",
+            "codex",
+            "opencode",
+            "pi"
+          ]
+        },
+        "launch": {
+          "$ref": "#/$defs/LaunchSpec"
+        }
+      }
+    },
+    "PermissionRequestParams": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "requestId",
+        "title"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "type": "string"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "normal",
+            "warning"
+          ]
+        },
+        "allowAlways": {
+          "type": "boolean"
+        },
+        "details": {
+          "type": "string"
+        }
+      }
+    },
+    "QuestionRequestParams": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "requestId",
+        "question",
+        "options"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "recommended": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "allowOther": {
+          "type": "boolean"
+        }
+      }
+    },
+    "BridgeEvent": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "seq",
+        "type"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "data": {},
+        "itemId": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "ErrorCode": {
+      "enum": [
+        "invalid_request",
+        "unsupported_protocol",
+        "unsupported_harness",
+        "unsupported_capability",
+        "session_not_found",
+        "session_exists",
+        "turn_not_found",
+        "provider_exit",
+        "provider_auth",
+        "provider_version",
+        "cancelled",
+        "bridge_shutting_down"
+      ]
+    },
+    "CommandInfo": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "command",
+            "skill"
+          ]
+        }
+      }
+    },
+    "CommandsListParams": {
+      "type": "object",
+      "required": [
+        "harness"
+      ],
+      "properties": {
+        "harness": {
+          "enum": [
+            "claude",
+            "codex",
+            "opencode",
+            "pi"
+          ]
+        },
+        "launch": {
+          "$ref": "#/$defs/LaunchSpec"
+        }
+      }
+    },
+    "CommandsListResult": {
+      "type": "object",
+      "required": [
+        "commands"
+      ],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandInfo"
+          }
+        }
+      }
+    }
+  }
+}

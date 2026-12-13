@@ -1,0 +1,465 @@
+import { readFileSync } from 'node:fs'
+import { extname } from 'node:path'
+import {
+  query,
+  type Options as ClaudeOptions,
+  type PermissionMode as ClaudePermissionMode,
+  type PermissionResult,
+  type PermissionUpdate,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk'
+import type {
+  AgentAdapter,
+  AgentSession,
+  SessionContext,
+} from '../types'
+import type {
+  Capabilities,
+  CommandInfo,
+  ModelOption,
+  PermissionMode,
+  PermissionModeResult,
+  PromptInput,
+  SessionCreateParams,
+  SessionResumeParams,
+} from '../../protocol/types'
+
+const capabilities: Capabilities = {
+  prompt: true,
+  steer: true,
+  cancel: true,
+  permissions: true,
+  questions: false,
+  images: true,
+  models: false,
+  resume: true,
+  usage: true,
+  compaction: false,
+  subagents: false,
+  commands: true,
+}
+
+const permissionModes: readonly PermissionMode[] = [
+  'ask',
+  'accept-edits',
+  'auto',
+  'full-access',
+]
+
+const claudePermissionModes: Record<PermissionMode, ClaudePermissionMode> = {
+  ask: 'default',
+  'accept-edits': 'acceptEdits',
+  auto: 'auto',
+  'full-access': 'bypassPermissions',
+}
+
+const fromClaudePermissionMode: Record<string, PermissionMode> = {
+  default: 'ask',
+  acceptEdits: 'accept-edits',
+  auto: 'auto',
+  bypassPermissions: 'full-access',
+}
+
+export class ClaudeAdapter implements AgentAdapter {
+  readonly harness = 'claude' as const
+  readonly version = 'claude-agent-sdk'
+  readonly permissionModes = permissionModes
+  readonly permissionModeControl = 'adapter' as const
+
+  capabilities(): Capabilities {
+    return capabilities
+  }
+
+  async create(ctx: SessionContext, params: SessionCreateParams): Promise<AgentSession> {
+    return ClaudeSession.open(ctx, params)
+  }
+
+  async resume(ctx: SessionContext, params: SessionResumeParams): Promise<AgentSession> {
+    return ClaudeSession.open(ctx, params, params.providerHandle)
+  }
+
+  async listModels(): Promise<ModelOption[]> {
+    return []
+  }
+}
+
+class ClaudeSession implements AgentSession {
+  private readonly ctx: SessionContext
+  private readonly queue = new PromptQueue()
+  private readonly abort = new AbortController()
+  private permissionMode: PermissionMode
+  private sessionId: string | null = null
+  private query: Query | null = null
+  private currentTurnId: string | null = null
+  private sawTextDelta = false
+  private closed = false
+
+  get providerHandle(): string | null {
+    return this.sessionId
+  }
+
+  private constructor(ctx: SessionContext) {
+    this.ctx = ctx
+    this.permissionMode = ctx.permissionMode ?? 'ask'
+  }
+
+  static async open(
+    ctx: SessionContext,
+    params: SessionCreateParams | SessionResumeParams,
+    resume?: string,
+  ): Promise<ClaudeSession> {
+    const session = new ClaudeSession(ctx)
+    const permissionMode = claudePermissionModes[session.permissionMode]
+    const model = params.model ?? argumentValue(params.launch.args, '--model')
+    const options: ClaudeOptions = {
+      cwd: params.launch.cwd,
+      env: mergeEnv(params.launch.env),
+      abortController: session.abort,
+      includePartialMessages: true,
+      permissionMode,
+      ...(permissionMode === 'bypassPermissions'
+        ? { allowDangerouslySkipPermissions: true }
+        : {}),
+      ...(model === undefined ? {} : { model }),
+      ...(resume === undefined ? {} : { resume }),
+      // A bundled bridge cannot resolve the SDK's platform package relative to
+      // its own module graph, so use the host-resolved CLI path when supplied.
+      ...(params.launch.program === undefined
+        ? {}
+        : { pathToClaudeCodeExecutable: params.launch.program }),
+      canUseTool: (toolName, input, options) => session.onPermission(toolName, input, options),
+    }
+    session.query = query({ prompt: session.queue, options })
+    void session.consume()
+    await session.waitForInit(5_000)
+    return session
+  }
+
+  async send(input: PromptInput, turnId: string): Promise<void> {
+    if (this.closed) throw new Error('Claude session is closed')
+    this.currentTurnId = turnId
+    this.sawTextDelta = false
+    const content = this.contentFor(input)
+    this.queue.push({
+      type: 'user',
+      message: { role: 'user', content },
+      parent_tool_use_id: null,
+    })
+  }
+
+  private contentFor(input: PromptInput): any {
+    const attachments = input.attachments ?? []
+    if (attachments.length === 0) return input.text
+    const blocks: Array<Record<string, unknown>> = attachments.map((path) => ({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: attachmentMime(path),
+        data: readFileSync(path).toString('base64'),
+      },
+    }))
+    if (input.text !== '') blocks.push({ type: 'text', text: input.text })
+    return blocks
+  }
+
+  async steer(turnId: string, input: PromptInput): Promise<void> {
+    if (this.closed) throw new Error('Claude session is closed')
+    if (this.currentTurnId !== turnId) throw new Error(`turn ${turnId} is not active`)
+    this.queue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    })
+  }
+
+  async listCommands(): Promise<CommandInfo[]> {
+    if (this.query === null || this.closed) return []
+    const commands = await this.query.supportedCommands()
+    return commands
+      .filter((command) => command.name !== '')
+      .map((command) => ({
+        name: command.name,
+        ...(command.description === '' ? {} : { description: command.description }),
+        kind: 'command' as const,
+      }))
+  }
+
+  async cancel(turnId: string): Promise<void> {
+    if (this.currentTurnId !== turnId) return
+    this.currentTurnId = null
+    this.ctx.emit({ type: 'turn.cancelled', turnId })
+    try {
+      await this.query?.interrupt()
+    } catch {
+      // The query may have already ended.
+    }
+  }
+
+  async setPermissionMode(mode: PermissionMode): Promise<PermissionModeResult> {
+    const requested = claudePermissionModes[mode]
+    const result = await this.query?.setPermissionMode(requested)
+    const effective = result?.mode === undefined
+      ? mode
+      : fromClaudePermissionMode[result.mode] ?? mode
+    this.permissionMode = effective
+    return { mode: effective, applied: effective === mode }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true
+    this.queue.close()
+    this.abort.abort()
+    try {
+      await this.query?.return(undefined)
+    } catch {
+      // Best effort.
+    }
+  }
+
+  private waitForInit(timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const startedAt = Date.now()
+      const check = (): void => {
+        if (this.sessionId !== null || Date.now() - startedAt >= timeoutMs) {
+          resolve()
+          return
+        }
+        const timer = setTimeout(check, 20)
+        timer.unref()
+      }
+      check()
+    })
+  }
+
+  private async consume(): Promise<void> {
+    if (this.query === null) return
+    try {
+      for await (const message of this.query) {
+        this.handleMessage(message)
+      }
+    } catch (cause) {
+      if (!this.closed) {
+        const turnId = this.currentTurnId ?? undefined
+        this.currentTurnId = null
+        this.ctx.emit({
+          type: 'turn.failed',
+          ...(turnId === undefined ? {} : { turnId }),
+          data: { reason: cause instanceof Error ? cause.message : String(cause) },
+        })
+      }
+    }
+  }
+
+  private handleMessage(message: SDKMessage): void {
+    if (message.type === 'system' && message.subtype === 'init') {
+      this.sessionId = message.session_id
+      this.ctx.emit({
+        type: 'session.status',
+        data: { state: 'active', providerHandle: message.session_id },
+      })
+      return
+    }
+    if (message.type === 'stream_event') {
+      const event = message.event
+      if (event.type === 'content_block_delta') {
+        if (event.delta.type === 'text_delta') {
+          this.sawTextDelta = true
+          this.ctx.emit({
+            type: 'message.delta',
+            ...(this.currentTurnId === null ? {} : { turnId: this.currentTurnId }),
+            data: { text: event.delta.text },
+          })
+        } else if (event.delta.type === 'thinking_delta') {
+          this.ctx.emit({
+            type: 'reasoning.delta',
+            ...(this.currentTurnId === null ? {} : { turnId: this.currentTurnId }),
+            data: { text: event.delta.thinking },
+          })
+        }
+      }
+      return
+    }
+    if (message.type === 'assistant') {
+      const turnId = this.currentTurnId ?? undefined
+      const content = message.message.content
+      if (typeof content === 'string') {
+        if (content !== '') {
+          this.ctx.emit({
+            type: 'message.completed',
+            ...(turnId === undefined ? {} : { turnId }),
+            data: { messageId: message.uuid, text: content },
+          })
+        }
+        return
+      }
+      const text = content
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+        .join('')
+      if (text !== '') {
+        this.ctx.emit({
+          type: 'message.completed',
+          ...(turnId === undefined ? {} : { turnId }),
+          data: { messageId: message.uuid, text },
+        })
+      }
+      for (const block of content) {
+        if (block.type === 'tool_use') {
+          this.ctx.emit({
+            type: 'tool.started',
+            ...(turnId === undefined ? {} : { turnId }),
+            data: { toolCallId: block.id, name: block.name, input: block.input },
+          })
+        } else if (block.type === 'text' && !this.sawTextDelta) {
+          this.ctx.emit({
+            type: 'message.delta',
+            ...(turnId === undefined ? {} : { turnId }),
+            data: { text: block.text },
+          })
+        } else if (block.type === 'thinking' && !this.sawTextDelta) {
+          this.ctx.emit({
+            type: 'reasoning.delta',
+            ...(turnId === undefined ? {} : { turnId }),
+            data: { text: block.thinking },
+          })
+        }
+      }
+      return
+    }
+    if (message.type === 'user') {
+      const turnId = this.currentTurnId ?? undefined
+      const content = message.message.content
+      if (typeof content === 'string') return
+      for (const block of content) {
+        if (block.type === 'tool_result') {
+          this.ctx.emit({
+            type: 'tool.completed',
+            ...(turnId === undefined ? {} : { turnId }),
+            data: {
+              toolCallId: block.tool_use_id,
+              isError: block.is_error === true,
+              result: typeof block.content === 'string' ? block.content : '',
+            },
+          })
+        }
+      }
+      return
+    }
+    if (message.type === 'result') {
+      const turnId = this.currentTurnId ?? undefined
+      this.currentTurnId = null
+      this.ctx.emit({
+        type: 'usage.updated',
+        ...(turnId === undefined ? {} : { turnId }),
+        data: { usage: message.usage },
+      })
+      if (message.subtype === 'success') {
+        this.ctx.emit({
+          type: 'turn.completed',
+          ...(turnId === undefined ? {} : { turnId }),
+          data: { stopReason: message.stop_reason ?? 'end_turn', costUsd: message.total_cost_usd },
+        })
+      } else {
+        this.ctx.emit({
+          type: 'turn.failed',
+          ...(turnId === undefined ? {} : { turnId }),
+          data: { reason: message.errors.join(' · ') || message.subtype },
+        })
+      }
+    }
+  }
+
+  private async onPermission(
+    toolName: string,
+    input: Record<string, unknown>,
+    options: {
+      signal: AbortSignal
+      suggestions?: unknown
+      title?: string
+      decisionReason?: string
+    },
+  ): Promise<PermissionResult> {
+    const turnId = this.currentTurnId ?? undefined
+    const command = typeof input['command'] === 'string' ? input['command'] : undefined
+    const decision = await this.ctx.requestPermission({
+      requestId: `claude_${toolName}_${Date.now()}`,
+      ...(turnId === undefined ? {} : { turnId }),
+      title: options.title ?? `Allow ${toolName}?`,
+      ...(options.decisionReason === undefined ? {} : { description: options.decisionReason }),
+      ...(command === undefined ? {} : { command }),
+      options: ['Allow once', 'Always allow', 'Deny'],
+    })
+    if (decision.decision === 'deny') {
+      return { behavior: 'deny', message: 'The user denied this tool call.' }
+    }
+    const updatedPermissions = decision.decision === 'always'
+      ? options.suggestions as PermissionUpdate[] | undefined
+      : undefined
+    return {
+      behavior: 'allow',
+      ...(updatedPermissions === undefined ? {} : { updatedPermissions }),
+    }
+  }
+}
+
+function mergeEnv(overrides: Record<string, string> | undefined): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value
+  }
+  return { ...env, ...(overrides ?? {}) }
+}
+
+function argumentValue(args: string[] | undefined, flag: string): string | undefined {
+  if (args === undefined) return undefined
+  const index = args.indexOf(flag)
+  if (index < 0) return undefined
+  return args[index + 1]
+}
+
+/** Async prompt stream consumed by the Claude Agent SDK. */
+class PromptQueue implements AsyncIterable<SDKUserMessage> {  private readonly values: SDKUserMessage[] = []
+  private readonly waiters: Array<(value: IteratorResult<SDKUserMessage>) => void> = []
+  private closed = false
+
+  push(value: SDKUserMessage): void {
+    if (this.closed) return
+    const waiter = this.waiters.shift()
+    if (waiter !== undefined) {
+      waiter({ value, done: false })
+      return
+    }
+    this.values.push(value)
+  }
+
+  close(): void {
+    this.closed = true
+    for (const waiter of this.waiters.splice(0)) {
+      waiter({ value: undefined, done: true })
+    }
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    return {
+      next: () => {
+        const value = this.values.shift()
+        if (value !== undefined) return Promise.resolve({ value, done: false })
+        if (this.closed) return Promise.resolve({ value: undefined, done: true })
+        return new Promise((resolve) => this.waiters.push(resolve))
+      },
+    }
+  }
+}
+
+function attachmentMime(path: string): string {
+  switch (extname(path).toLowerCase()) {
+    case '.png': return 'image/png'
+    case '.jpg':
+    case '.jpeg': return 'image/jpeg'
+    case '.webp': return 'image/webp'
+    case '.gif': return 'image/gif'
+    default: return 'application/octet-stream'
+  }
+}
