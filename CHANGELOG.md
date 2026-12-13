@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.3] - 2026-12-14
+
+### Fixed
+
+- The storage migration tests now derive the repository's displayed
+  worktree root from Git and compare the remaining path components. This
+  avoids Windows CI's short/long temp-path spelling differences. This is
+  a test-only fix; 0.60.3 supersedes 0.60.2, whose release build was
+  blocked by that job, and contains the same storage and chat changes.
+
 ## [0.60.2] - 2026-12-14
 
 ### Fixed
