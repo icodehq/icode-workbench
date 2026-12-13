@@ -17,6 +17,7 @@ const productVersion = require('../package.json').version
 const versionLDFlags = ['-ldflags', `-X main.version=${productVersion}`]
 const server = path.join(root, 'server')
 const renderer = path.join(desktop, 'renderer')
+const bridge = path.join(root, 'bridge')
 
 function flag(name, fallback) {
   const index = process.argv.indexOf(name)
@@ -76,6 +77,9 @@ fs.rmSync(runtime, { recursive: true, force: true })
 fs.mkdirSync(runtime, { recursive: true })
 
 run(pnpm, ['--ignore-workspace', 'build'], renderer)
+run(pnpm, ['install', '--frozen-lockfile'], bridge)
+run(pnpm, ['--ignore-workspace', 'build'], bridge)
+fs.copyFileSync(path.join(bridge, 'dist', 'icode-bridge.mjs'), path.join(runtime, 'icode-bridge.mjs'))
 run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icode-api${extension}`), './cmd/icode-api'], server, {
   ...process.env,
   GOOS: goos,

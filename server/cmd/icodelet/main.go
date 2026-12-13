@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -100,6 +101,7 @@ func runAgent(args []string) {
 	bridgeScript := flags.String("bridge-script", os.Getenv("ICODE_BRIDGE_SCRIPT"), "icode-bridge entry script")
 	_ = flags.Parse(args)
 	chatBridgeCommand := bridgeCommand(*bridgeNode, *bridgeScript)
+	chatBridgeEnv := bridgeEnvironment()
 	if *dataDir == "" {
 		dir, err := host.DefaultDataDir()
 		if err != nil {
@@ -130,7 +132,7 @@ func runAgent(args []string) {
 		agent, err := host.New(host.Options{
 			DataDir: *dataDir, WorktreeRoot: *worktreeRoot,
 			Version: version, Logger: logger, Identity: identity,
-			BridgeCommand: chatBridgeCommand,
+			BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
 		})
 		if err != nil {
 			fatal(err)
@@ -156,7 +158,7 @@ func runAgent(args []string) {
 		DataDir: *dataDir, WorktreeRoot: *worktreeRoot,
 		Version: version, Logger: logger,
 		CAFile: *caFile, Insecure: *insecure,
-		BridgeCommand: chatBridgeCommand,
+		BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
 	})
 	if err != nil {
 		fatal(err)
@@ -212,6 +214,27 @@ func runWSLBridge(args []string) {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "icodelet:", err)
 	os.Exit(1)
+}
+
+// bridgeEnvironment reads extra KEY=VALUE pairs for the bridge child from
+// ICODE_BRIDGE_ENV. It keeps Electron's run-as-node switch off the host's own
+// environment, where terminal sessions would inherit it.
+func bridgeEnvironment() []string {
+	raw := strings.TrimSpace(os.Getenv("ICODE_BRIDGE_ENV"))
+	if raw == "" {
+		return nil
+	}
+	var values map[string]string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return nil
+	}
+	env := make([]string, 0, len(values))
+	for key, value := range values {
+		if key != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
 }
 
 func bridgeCommand(node, script string) []string {

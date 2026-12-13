@@ -40,6 +40,7 @@ const RUNTIME_DIR = app.isPackaged
   : path.join(__dirname, 'runtime', 'bin');
 const RUNTIME_API = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icode-api.exe' : 'icode-api');
 const RUNTIME_HOST = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icodelet.exe' : 'icodelet');
+const RUNTIME_BRIDGE = path.join(RUNTIME_DIR, 'icode-bridge.mjs');
 const RENDERER_DIR = path.join(__dirname, 'renderer', 'dist');
 const EMBEDDED_PORT_OVERRIDE = Number(process.env.ICODE_EMBEDDED_PORT || 0);
 const EMBEDDED =
@@ -409,13 +410,23 @@ async function startEmbeddedRuntime() {
     if (result.status !== 0) throw new Error('local host enrollment failed');
   }
 
+  // The packaged bridge runs on Electron's bundled Node so users do not need
+  // a system Node install. ELECTRON_RUN_AS_NODE only affects that child.
+  const bridgeEnv = fs.existsSync(RUNTIME_BRIDGE)
+    ? {
+        ...process.env,
+        ICODE_BRIDGE_NODE: process.execPath,
+        ICODE_BRIDGE_SCRIPT: RUNTIME_BRIDGE,
+        ICODE_BRIDGE_ENV: JSON.stringify({ ELECTRON_RUN_AS_NODE: '1' }),
+      }
+    : process.env;
   embeddedRuntime.host = spawnRuntime('runtime:host', RUNTIME_HOST, [
     'run',
     '--data-dir',
     hostData,
     '--api-ca',
     embeddedRuntime.caPath,
-  ]);
+  ], bridgeEnv);
   await waitForHost();
   log('embedded runtime ready', {
     api: `https://127.0.0.1:${port}`,
