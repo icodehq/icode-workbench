@@ -24,7 +24,8 @@
     "build:web": "pnpm -C web build",
     "typecheck:web": "pnpm -C web typecheck",
     "test:web": "pnpm -C web test",
-    "package:desktop": "node desktop/scripts/package.cjs"
+    "package:desktop": "node desktop/scripts/package.cjs",
+    "test:e2e:web": "pnpm -C web test:e2e"
   },
   "author": {
     "name": "iCode contributors",

@@ -1,0 +1,77 @@
+export interface ChatEvent {
+  sessionId: string
+  turnId?: string
+  ordinal: number
+  type: string
+  status?: string
+  data?: unknown
+}
+
+export interface ChatTurn {
+  turnId: string
+  state: string
+  prompt: string
+  attachments?: string[]
+  stopReason?: string
+  errorCode?: string
+  errorMessage?: string
+  usage?: unknown
+  startedAt: string
+  endedAt?: string | null
+}
+
+export interface ChatItem {
+  ordinal: number
+  turnId: string
+  kind: string
+  payload?: unknown
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ChatRequest {
+  requestId: string
+  turnId?: string
+  kind: string
+  state: string
+  payload?: unknown
+  response?: unknown
+  createdAt: string
+  resolvedAt?: string | null
+}
+
+export interface ChatStreaming {
+  turnId?: string
+  text: string
+}
+
+export interface ChatQueueItem {
+  queueId: string
+  position: number
+  text: string
+  attachments?: string[]
+  author?: string
+  createdAt: string
+}
+
+export interface ChatCommand {
+  name: string
+  description?: string
+  kind: 'command' | 'skill' | string
+}
+
+export interface ChatAttachment {
+  attachmentId: string
+  name: string
+  mime: string
+  size: number
+  createdAt: string
+}
+
+export interface ChatHistory {
+  turns: ChatTurn[]
+  items: ChatItem[]
+  requests: ChatRequest[]
+  streaming?: ChatStreaming | null
+  hasMore: boolean
+}

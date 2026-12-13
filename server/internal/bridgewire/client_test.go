@@ -1,0 +1,182 @@
+package bridgewire
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+)
+
+type pipeHarness struct {
+	client *Client
+	in     *bufio.Reader
+	out    *io.PipeWriter
+}
+
+func newPipeHarness(t *testing.T, handlers Handlers) *pipeHarness {
+	t.Helper()
+	clientIn, bridgeIn := io.Pipe()
+	bridgeOut, clientOut := io.Pipe()
+	client := newClient(bridgeIn, bridgeOut, func() {
+		_ = bridgeIn.Close()
+		_ = clientOut.Close()
+	}, handlers, slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { _ = client.Close() })
+	return &pipeHarness{client: client, in: bufio.NewReader(clientIn), out: clientOut}
+}
+
+func (h *pipeHarness) send(t *testing.T, value any) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.out.Write(append(data, '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (h *pipeHarness) receive(t *testing.T) map[string]any {
+	t.Helper()
+	line, err := h.in.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame map[string]any
+	if err := json.Unmarshal([]byte(line), &frame); err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+func TestCallCorrelatesResponse(t *testing.T) {
+	harness := newPipeHarness(t, Handlers{})
+	go func() {
+		frame := harness.receive(t)
+		if frame["method"] != "ping" {
+			t.Errorf("method = %v", frame["method"])
+		}
+		harness.send(t, map[string]any{
+			"jsonrpc": "2.0",
+			"id":      frame["id"],
+			"result":  map[string]any{"ok": true},
+		})
+	}()
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := harness.client.Call(context.Background(), "ping", map[string]any{}, &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.OK {
+		t.Fatal("result not decoded")
+	}
+}
+
+func TestBridgeRequestRoundTrip(t *testing.T) {
+	requests := make(chan string, 1)
+	harness := newPipeHarness(t, Handlers{
+		Request: func(_ context.Context, method string, params json.RawMessage) (any, error) {
+			requests <- method + ":" + string(params)
+			return map[string]any{"decision": "allow"}, nil
+		},
+	})
+	harness.send(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      "bridge:1",
+		"method":  "permission.request",
+		"params":  map[string]any{"requestId": "perm_1"},
+	})
+	frame := harness.receive(t)
+	if frame["id"] != "bridge:1" {
+		t.Fatalf("response id = %v", frame["id"])
+	}
+	result, _ := frame["result"].(map[string]any)
+	if result["decision"] != "allow" {
+		t.Fatalf("result = %#v", frame["result"])
+	}
+	select {
+	case request := <-requests:
+		if !strings.HasPrefix(request, "permission.request:") {
+			t.Fatalf("request = %q", request)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("request handler not called")
+	}
+}
+
+func TestEventNotification(t *testing.T) {
+	events := make(chan Event, 1)
+	harness := newPipeHarness(t, Handlers{Event: func(event Event) { events <- event }})
+	harness.send(t, map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "event",
+		"params": map[string]any{
+			"sessionId": "ses_1",
+			"seq":       3,
+			"type":      "message.completed",
+			"data":      map[string]any{"text": "OK"},
+		},
+	})
+	select {
+	case event := <-events:
+		if event.SessionID != "ses_1" || event.Seq != 3 || event.Type != "message.completed" {
+			t.Fatalf("event = %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("event not delivered")
+	}
+}
+
+func TestEOFAndCloseFailPending(t *testing.T) {
+	harness := newPipeHarness(t, Handlers{})
+	pending := make(chan error, 1)
+	go func() {
+		pending <- harness.client.Call(context.Background(), "ping", nil, nil)
+	}()
+	go func() {
+		_, _ = harness.in.ReadString('\n')
+		_ = harness.out.Close()
+	}()
+	select {
+	case err := <-pending:
+		if err == nil {
+			t.Fatal("call succeeded after EOF")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("pending call did not fail")
+	}
+}
+
+func TestOversizedFrameFailsPendingCall(t *testing.T) {
+	harness := newPipeHarness(t, Handlers{})
+	pending := make(chan error, 1)
+	go func() {
+		pending <- harness.client.Call(context.Background(), "ping", nil, nil)
+	}()
+	if frame := harness.receive(t); frame["method"] != "ping" {
+		t.Fatalf("frame = %+v", frame)
+	}
+	go func() {
+		_, _ = harness.out.Write(bytes.Repeat([]byte{'x'}, MaxFrameBytes+1))
+		_ = harness.out.Close()
+	}()
+	select {
+	case err := <-pending:
+		if err == nil || !strings.Contains(err.Error(), "output ended") {
+			t.Fatalf("pending call = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("oversized frame did not fail the pending call")
+	}
+	select {
+	case <-harness.client.Done():
+	case <-time.After(time.Second):
+		t.Fatal("client did not close after an oversized frame")
+	}
+}

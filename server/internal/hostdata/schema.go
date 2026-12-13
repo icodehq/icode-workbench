@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 4
+const schemaVersion = 6
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -134,4 +134,97 @@ CREATE INDEX sessions_worktree_idx ON sessions(worktree_id, created_at, id);
 CREATE INDEX sessions_state_idx ON sessions(state);
 CREATE UNIQUE INDEX sessions_incarnation_idx
   ON sessions(incarnation_id) WHERE incarnation_id IS NOT NULL;
+`
+
+const schemaV5 = `
+ALTER TABLE sessions
+  ADD COLUMN kind TEXT NOT NULL DEFAULT 'terminal'
+  CHECK (kind IN ('terminal','chat'));
+
+CREATE TABLE chat_sessions (
+  session_id      TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  provider_handle TEXT,
+  permission_mode TEXT NOT NULL DEFAULT 'full-access'
+    CHECK (permission_mode IN ('ask','accept-edits','auto','full-access'))
+) STRICT;
+
+CREATE TABLE chat_turns (
+  turn_id        TEXT PRIMARY KEY NOT NULL,
+  session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  incarnation_id TEXT NOT NULL,
+  state          TEXT NOT NULL,
+  prompt         TEXT NOT NULL,
+  stop_reason    TEXT,
+  error_code     TEXT,
+  error_message  TEXT,
+  usage_json     TEXT,
+  started_at     INTEGER NOT NULL,
+  ended_at       INTEGER
+) STRICT;
+
+CREATE INDEX chat_turns_session_idx ON chat_turns(session_id, started_at, turn_id);
+
+CREATE TABLE chat_items (
+  ordinal        INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  incarnation_id TEXT NOT NULL,
+  turn_id        TEXT NOT NULL,
+  bridge_seq     INTEGER NOT NULL,
+  item_key       TEXT NOT NULL,
+  kind           TEXT NOT NULL,
+  payload        TEXT NOT NULL,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  UNIQUE(incarnation_id, item_key)
+) STRICT;
+
+CREATE INDEX chat_items_session_ordinal_idx ON chat_items(session_id, ordinal);
+
+CREATE TABLE chat_requests (
+  request_id    TEXT NOT NULL,
+  session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  incarnation_id TEXT NOT NULL,
+  turn_id       TEXT,
+  kind          TEXT NOT NULL,
+  payload       TEXT NOT NULL,
+  state         TEXT NOT NULL,
+  response      TEXT,
+  created_at    INTEGER NOT NULL,
+  resolved_at   INTEGER,
+  PRIMARY KEY (session_id, incarnation_id, request_id)
+) STRICT;
+
+CREATE INDEX chat_requests_session_idx ON chat_requests(session_id, state);
+`
+
+const schemaV6 = `
+ALTER TABLE chat_turns ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]';
+
+CREATE TABLE chat_queue (
+  queue_id   TEXT PRIMARY KEY NOT NULL,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  position   INTEGER NOT NULL,
+  text       TEXT NOT NULL,
+  attachments_json TEXT NOT NULL DEFAULT '[]',
+  state      TEXT NOT NULL CHECK (state IN ('queued','submitted','cancelled')),
+  author     TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX chat_queue_session_state_idx ON chat_queue(session_id, state, position);
+CREATE UNIQUE INDEX chat_queue_position_idx ON chat_queue(session_id, position);
+
+CREATE TABLE chat_attachments (
+  attachment_id TEXT PRIMARY KEY NOT NULL,
+  session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  mime          TEXT NOT NULL,
+  size          INTEGER NOT NULL,
+  path          TEXT NOT NULL,
+  state         TEXT NOT NULL CHECK (state IN ('staged','queued','sent','deleted')),
+  created_at    INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX chat_attachments_session_idx ON chat_attachments(session_id, state, created_at);
 `

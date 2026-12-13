@@ -90,6 +90,26 @@ const (
 	SessionStateUnavailable SessionState = "unavailable"
 )
 
+// SessionKind distinguishes a terminal PTY session from a structured chat.
+type SessionKind string
+
+const (
+	SessionKindTerminal SessionKind = "terminal"
+	SessionKindChat     SessionKind = "chat"
+)
+
+// ChatPermissionMode is the per-chat approval policy. It mirrors Orca's
+// ask / accept-edits / auto / full-access choices and is separate from the
+// terminal approval_mode column.
+type ChatPermissionMode string
+
+const (
+	ChatPermissionAsk         ChatPermissionMode = "ask"
+	ChatPermissionAcceptEdits ChatPermissionMode = "accept-edits"
+	ChatPermissionAuto        ChatPermissionMode = "auto"
+	ChatPermissionFullAccess  ChatPermissionMode = "full-access"
+)
+
 // SessionError is the durable error attached to a session.
 type SessionError struct {
 	Code    string
@@ -126,6 +146,7 @@ type Session struct {
 	ID            string
 	WorktreeID    string
 	Title         string
+	Kind          SessionKind
 	Harness       string
 	ProviderID    string
 	ApprovalMode  string
@@ -151,4 +172,80 @@ func (s WorktreeState) removable() bool {
 	default:
 		return false
 	}
+}
+
+// ChatSession is the chat-specific half of a session row.
+type ChatSession struct {
+	SessionID      string
+	ProviderHandle string
+	PermissionMode ChatPermissionMode
+}
+
+// ChatTurn is one prompt and its durable outcome.
+type ChatTurn struct {
+	TurnID          string
+	SessionID       string
+	IncarnationID   string
+	State           string
+	Prompt          string
+	AttachmentsJSON string
+	StopReason      string
+	ErrorCode       string
+	ErrorMessage    string
+	UsageJSON       string
+	StartedAt       time.Time
+	EndedAt         *time.Time
+}
+
+// ChatItem is one durable transcript item.
+type ChatItem struct {
+	Ordinal       int64
+	SessionID     string
+	IncarnationID string
+	TurnID        string
+	BridgeSeq     int64
+	ItemKey       string
+	Kind          string
+	Payload       string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+// ChatAttachment is one uploaded file staged for a chat prompt.
+type ChatAttachment struct {
+	AttachmentID string
+	SessionID    string
+	Name         string
+	Mime         string
+	Size         int64
+	Path         string
+	State        string
+	CreatedAt    time.Time
+}
+
+// ChatQueueItem is one host-owned prompt waiting for the active turn to end.
+type ChatQueueItem struct {
+	QueueID     string
+	SessionID   string
+	Position    int64
+	Text        string
+	Attachments []string
+	State       string
+	Author      string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// ChatRequest is one persisted permission or question request.
+type ChatRequest struct {
+	RequestID     string
+	SessionID     string
+	IncarnationID string
+	TurnID        string
+	Kind          string
+	Payload       string
+	State         string
+	Response      string
+	CreatedAt     time.Time
+	ResolvedAt    *time.Time
 }

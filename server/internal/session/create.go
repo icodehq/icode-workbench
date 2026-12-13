@@ -37,11 +37,30 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		return LaunchResult{}, fmt.Errorf("%w: WorktreeID and Harness are required", ErrInvalidRequest)
 	}
 	approvalMode := approval.Normalize(req.ApprovalMode)
-	if !approval.Valid(approvalMode) {
-		return LaunchResult{}, fmt.Errorf("%w: unknown approval mode %q", ErrInvalidRequest, req.ApprovalMode)
+	kind := normalizeChatKind(req.Kind)
+	permissionMode := normalizeChatPermission(req.PermissionMode)
+	if kind == KindChat {
+		if s.chat == nil {
+			return LaunchResult{}, ErrChatUnavailable
+		}
+		if err := s.chat.Start(ctx); err != nil {
+			return LaunchResult{}, fmt.Errorf("%w: %v", ErrChatUnavailable, err)
+		}
+		info, ok := s.chatAdapter(req.Harness)
+		if !ok {
+			return LaunchResult{}, fmt.Errorf("%w: %s", ErrChatUnavailable, req.Harness)
+		}
+		if !chatPermissionSupported(info, permissionMode) {
+			return LaunchResult{}, fmt.Errorf("%w: %s", ErrUnsupportedPermissionMode, permissionMode)
+		}
 	}
-	if approvalMode == approval.ModeUnattended && !approval.Supports(req.Harness) {
-		return LaunchResult{}, fmt.Errorf("%w: %s does not support starting without prompts", ErrInvalidRequest, req.Harness)
+	if kind == KindTerminal {
+		if !approval.Valid(approvalMode) {
+			return LaunchResult{}, fmt.Errorf("%w: unknown approval mode %q", ErrInvalidRequest, req.ApprovalMode)
+		}
+		if approvalMode == approval.ModeUnattended && !approval.Supports(req.Harness) {
+			return LaunchResult{}, fmt.Errorf("%w: %s does not support starting without prompts", ErrInvalidRequest, req.Harness)
+		}
 	}
 	target, err := s.opts.Worktrees.ResolveForSession(ctx, req.WorktreeID)
 	if err != nil {
@@ -77,7 +96,16 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	}
 	var resumeToken string
 	var createArgs []string
-	if def.AssignsResumeToken {
+	if token := strings.TrimSpace(req.ResumeToken); token != "" {
+		if len(token) > 512 || strings.ContainsAny(token, "\x00\r\n") {
+			return LaunchResult{}, fmt.Errorf("%w: invalid resume token", ErrInvalidRequest)
+		}
+		resumeToken = token
+		createArgs, err = resumeArgs(def, token)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+	} else if def.AssignsResumeToken {
 		resumeToken = s.opts.NewID("cnv_")
 		if err := validateGeneratedID("cnv_", resumeToken); err != nil {
 			return LaunchResult{}, err
@@ -97,15 +125,22 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	title = truncateTitle(title)
 	now := s.now()
 	rec := hostdata.Session{
-		ID: sessionID, WorktreeID: target.ID, Title: title, Harness: req.Harness,
+		ID: sessionID, WorktreeID: target.ID, Title: title, Kind: kind, Harness: req.Harness,
 		ProviderID: req.ProviderID, ApprovalMode: approvalMode,
 		State:         hostdata.SessionStateStarting,
 		IncarnationID: incarnationID, ResumeToken: resumeToken,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.WithTx(ctx, func(tx *hostdata.Tx) error {
-		_, err := tx.CreateSessionIfWorktreeReady(ctx, rec)
-		return err
+		if _, err := tx.CreateSessionIfWorktreeReady(ctx, rec); err != nil {
+			return err
+		}
+		if kind == KindChat {
+			return tx.Chat().InsertChatSession(ctx, hostdata.ChatSession{
+				SessionID: sessionID, PermissionMode: permissionMode,
+			})
+		}
+		return nil
 	}); err != nil {
 		switch {
 		case errors.Is(err, hostdata.ErrWorktreeNotReady):
@@ -117,6 +152,13 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		}
 	}
 	cols, rows := defaultDimensions(req.Cols, req.Rows)
+	if kind == KindChat {
+		model := ""
+		if req.ProviderID != "" {
+			model = providerCfg.Model
+		}
+		return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, model, permissionMode, "", cols, rows)
+	}
 	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, createArgs, cols, rows)
 }
 

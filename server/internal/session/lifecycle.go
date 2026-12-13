@@ -115,6 +115,20 @@ func (s *Service) Stop(ctx context.Context, id string) (Snapshot, error) {
 	if rec.State == StateStarting {
 		return s.snapshot(rec), ErrSessionStarting
 	}
+	if rec.Kind == KindChat {
+		rt := s.runtimeFor(id)
+		if rt == nil || rt.chat == nil || rt.incarnationID != rec.IncarnationID {
+			return s.snapshot(rec), ErrChatUnavailable
+		}
+		s.markStopRequested(id, rec.IncarnationID)
+		_ = rt.chat.Close(ctx)
+		s.finishChatSession(id, rec.IncarnationID, hostdata.SessionStateExited, nil, true)
+		updated, getErr := s.get(ctx, id)
+		if getErr != nil {
+			return Snapshot{}, getErr
+		}
+		return s.snapshot(updated), nil
+	}
 	rt := s.runtimeFor(id)
 	if rt == nil || rt.incarnationID != rec.IncarnationID || rt.pty == nil {
 		return s.snapshot(rec), ErrTerminalUnavailable
@@ -187,6 +201,9 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	}
 	if rec.State.Active() {
 		return LaunchResult{}, ErrLiveSession
+	}
+	if rec.Kind == KindChat {
+		return s.relaunchChat(ctx, rec, resume)
 	}
 	if rt := s.runtimeFor(id); rt != nil && rt.pty != nil && rt.pty.State() == ptyx.StateRunning {
 		return LaunchResult{}, ErrStopIncomplete
@@ -315,6 +332,9 @@ func (s *Service) Remove(ctx context.Context, id string) (RemoveResult, error) {
 		return RemoveResult{}, ErrStopIncomplete
 	}
 	if rt := s.runtimeFor(id); rt != nil {
+		if rt.chat != nil {
+			_ = rt.chat.Close(ctx)
+		}
 		s.closePrepared(rt)
 		if rt.pty != nil {
 			_ = s.pty.Remove(rt.incarnationID)
@@ -333,6 +353,7 @@ func (s *Service) Remove(ctx context.Context, id string) (RemoveResult, error) {
 		return RemoveResult{}, err
 	}
 	s.removeAgentSessionDir(rec.ID)
+	s.removeChatAttachments(rec.ID)
 	s.publishRemoved(rec.ID)
 	return RemoveResult{SessionID: rec.ID}, nil
 }

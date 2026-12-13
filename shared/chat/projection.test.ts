@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+
+import { projectChat } from './projection'
+import { EMPTY_CHAT_STATE } from './types'
+import type { ChatRequest, ChatTurn } from '@shared/client/types/chat'
+
+const turn: ChatTurn = {
+  turnId: 'trn_1',
+  state: 'completed',
+  prompt: 'Fix the shipping rule',
+  startedAt: '2026-01-01T00:00:00.000Z',
+  endedAt: '2026-01-01T00:00:04.000Z',
+}
+
+const permission: ChatRequest = {
+  requestId: 'req_1',
+  turnId: 'trn_1',
+  kind: 'permission',
+  state: 'answered',
+  payload: { title: 'Run command?', command: 'pnpm test' },
+  response: { decision: 'allow' },
+  createdAt: '2026-01-01T00:00:01.000Z',
+}
+
+const pending: ChatRequest = {
+  requestId: 'req_2',
+  turnId: 'trn_1',
+  kind: 'question',
+  state: 'pending',
+  payload: { question: 'Which option?', options: [{ label: 'A' }] },
+  createdAt: '2026-01-01T00:00:02.000Z',
+}
+
+describe('projectChat', () => {
+  it('projects turns, tools, files, reasoning and receipts in order', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        { id: 'reasoning:r1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Need a rule' }, updatedAt: 0 },
+        { id: 'tool:t1', ordinal: 2, turnId: 'trn_1', kind: 'tool.started', payload: { toolCallId: 't1', name: 'Bash', command: 'pnpm test' }, status: 'completed', updatedAt: 0 },
+        { id: 'file:t1', ordinal: 3, turnId: 'trn_1', kind: 'file.changed', payload: { path: 'src/a.ts', diff: '+a', additions: 1, deletions: 0 }, updatedAt: 0 },
+        { id: 'message:m1', ordinal: 4, turnId: 'trn_1', kind: 'message.completed', payload: { text: 'Done' }, updatedAt: 0 },
+      ],
+      requests: [permission, pending],
+    })
+    expect(projection.rows.map((row) => row.kind)).toEqual([
+      'user', 'reasoning', 'tools', 'file', 'assistant', 'receipt',
+    ])
+    expect(projection.pendingRequests.map((request) => request.requestId)).toEqual(['req_2'])
+    expect(projection.rows[2]).toMatchObject({
+      kind: 'tools',
+      items: [{ name: 'Bash', title: 'pnpm test', status: 'completed' }],
+    })
+    expect(projection.rows.find((row) => row.kind === 'file')).toMatchObject({ path: 'src/a.ts', additions: 1 })
+    expect(projection.rows[5]).toMatchObject({ kind: 'receipt', title: 'Run command?', answer: 'allow' })
+  })
+
+  it('renders live deltas, failed turns and optimistic sends', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, state: 'failed', errorMessage: 'boom' }],
+      streaming: { trn_1: 'partial' },
+      reasoning: { trn_1: 'thinking' },
+      pending: [{ id: 'p1', text: 'Queued locally' }],
+    })
+    expect(projection.rows.some((row) => row.kind === 'assistant' && row.text === 'partial')).toBe(true)
+    expect(projection.rows.some((row) => row.kind === 'reasoning' && row.text === 'thinking')).toBe(true)
+    expect(projection.rows.some((row) => row.kind === 'notice' && row.message === 'boom')).toBe(true)
+    expect(projection.rows.some((row) => row.kind === 'user' && row.pending === true)).toBe(true)
+  })
+})

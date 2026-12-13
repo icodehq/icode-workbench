@@ -1,5 +1,6 @@
 import { apiPath, socketOrigin } from '@shared/client/api/base'
 import { createEventsTicket, type TerminalTicket } from '@shared/client/api/ws-tickets'
+import type { ChatEvent } from '@shared/client/types/chat'
 import type { Repo } from '@shared/client/types/repo'
 import type { Session } from '@shared/client/types/session'
 import type { Worktree } from '@shared/client/types/worktree'
@@ -12,6 +13,7 @@ export type HostEventKind =
   | 'session.changed'
   | 'session.activity'
   | 'session.removed'
+  | 'chat.event'
   | 'lagged'
 
 export interface HostEvent {
@@ -19,6 +21,7 @@ export interface HostEvent {
   repo: Repo | null
   worktree: Worktree | null
   session: Session | null
+  chat: ChatEvent[]
   removedId: string | null
   dropped: number
 }
@@ -100,6 +103,27 @@ function parseSession(value: unknown): Session | null {
     : null
 }
 
+function parseChatEvents(value: unknown): ChatEvent[] {
+  if (!Array.isArray(value)) return []
+  const out: ChatEvent[] = []
+  for (const entry of value) {
+    const candidate = asObject(entry)
+    if (candidate === null) continue
+    const sessionId = asString(candidate.sessionId)
+    const type = asString(candidate.type)
+    if (sessionId === null || type === null) continue
+    out.push({
+      sessionId,
+      type,
+      turnId: asString(candidate.turnId) ?? undefined,
+      ordinal: asNumber(candidate.ordinal),
+      status: asString(candidate.status) ?? undefined,
+      data: candidate.data,
+    })
+  }
+  return out
+}
+
 export function parseHostEvent(value: unknown): HostEvent | null {
   const payload = asObject(value)
   if (payload === null) return null
@@ -110,6 +134,7 @@ export function parseHostEvent(value: unknown): HostEvent | null {
     repo: parseRepo(payload.repo),
     worktree: parseWorktree(payload.worktree),
     session: parseSession(payload.session),
+    chat: parseChatEvents(payload.chat),
     removedId: asString(payload.removedId),
     dropped: asNumber(payload.dropped),
   }

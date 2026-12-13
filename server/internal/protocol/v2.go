@@ -34,23 +34,29 @@ type WorktreeSnapshot struct {
 // SessionSnapshot is one session. The worktree is referenced by ID; the host
 // overview nests sessions under their worktree.
 type SessionSnapshot struct {
-	ID              string          `json:"id"`
-	WorktreeID      string          `json:"worktreeId"`
-	Title           string          `json:"title"`
-	Harness         string          `json:"harness"`
-	ProviderID      string          `json:"providerId"`
-	ApprovalMode    string          `json:"approvalMode,omitempty"`
-	State           string          `json:"state"`
-	IncarnationID   string          `json:"incarnationId,omitempty"`
-	ExitCode        *int            `json:"exitCode"`
-	ExitRequested   bool            `json:"exitRequested"`
-	Error           *SessionError   `json:"error"`
-	ResumeAvailable bool            `json:"resumeAvailable"`
-	ExitedAt        *time.Time      `json:"exitedAt"`
-	AttentionAcked  bool            `json:"attentionAcked"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
-	Activity        ActivitySummary `json:"activity"`
+	ID             string `json:"id"`
+	WorktreeID     string `json:"worktreeId"`
+	Title          string `json:"title"`
+	Kind           string `json:"kind"`
+	Harness        string `json:"harness"`
+	ProviderID     string `json:"providerId"`
+	ApprovalMode   string `json:"approvalMode,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	// EffectivePermissionMode reports the mode the adapter actually applied
+	// when it differs from the persisted request (for example Claude refusing
+	// a live switch). It is only set on PATCH responses.
+	EffectivePermissionMode string          `json:"effectivePermissionMode,omitempty"`
+	State                   string          `json:"state"`
+	IncarnationID           string          `json:"incarnationId,omitempty"`
+	ExitCode                *int            `json:"exitCode"`
+	ExitRequested           bool            `json:"exitRequested"`
+	Error                   *SessionError   `json:"error"`
+	ResumeAvailable         bool            `json:"resumeAvailable"`
+	ExitedAt                *time.Time      `json:"exitedAt"`
+	AttentionAcked          bool            `json:"attentionAcked"`
+	CreatedAt               time.Time       `json:"createdAt"`
+	UpdatedAt               time.Time       `json:"updatedAt"`
+	Activity                ActivitySummary `json:"activity"`
 }
 
 // SessionLaunchResult is returned by create/resume/restart.
@@ -93,12 +99,19 @@ type BranchSnapshot struct {
 
 // HarnessCapabilities describes observable harness capabilities.
 type HarnessCapabilities struct {
-	Hook                   bool   `json:"hook"`
-	Program                bool   `json:"program"`
-	Title                  bool   `json:"title"`
-	Plugin                 bool   `json:"plugin"`
-	ResumeMode             string `json:"resumeMode"`
-	TerminalTaskCompletion bool   `json:"terminalTaskCompletion"`
+	Hook                   bool     `json:"hook"`
+	Program                bool     `json:"program"`
+	Title                  bool     `json:"title"`
+	Plugin                 bool     `json:"plugin"`
+	Chat                   bool     `json:"chat"`
+	ChatPermissionModes    []string `json:"chatPermissionModes,omitempty"`
+	ChatSteer              bool     `json:"chatSteer,omitempty"`
+	ChatQuestions          bool     `json:"chatQuestions,omitempty"`
+	ChatImages             bool     `json:"chatImages,omitempty"`
+	ChatModels             bool     `json:"chatModels,omitempty"`
+	ChatCommands           bool     `json:"chatCommands,omitempty"`
+	ResumeMode             string   `json:"resumeMode"`
+	TerminalTaskCompletion bool     `json:"terminalTaskCompletion"`
 }
 
 // HarnessSnapshot is a detected harness. It deliberately excludes executable
@@ -147,6 +160,7 @@ const (
 	HostEventSessionChanged  = "session.changed"
 	HostEventSessionActivity = "session.activity"
 	HostEventSessionRemoved  = "session.removed"
+	HostEventChat            = "chat.event"
 	HostEventLagged          = "lagged"
 )
 
@@ -156,6 +170,7 @@ type HostEvent struct {
 	Repo      *RepoSnapshot     `json:"repo,omitempty"`
 	Worktree  *WorktreeSnapshot `json:"worktree,omitempty"`
 	Session   *SessionSnapshot  `json:"session,omitempty"`
+	Chat      []ChatEvent       `json:"chat,omitempty"`
 	RemovedID string            `json:"removedId,omitempty"`
 	Dropped   int64             `json:"dropped,omitempty"`
 }
@@ -234,18 +249,21 @@ type SessionListParams struct {
 type SessionCreateParams struct {
 	WorktreeID string `json:"worktreeId"`
 	Title      string `json:"title,omitempty"`
+	Kind       string `json:"kind,omitempty"`
 	Harness    string `json:"harness"`
 	// ProviderID is optional; empty starts the harness on the machine's own
 	// CLI configuration.
-	ProviderID   string `json:"providerId,omitempty"`
-	ApprovalMode string `json:"approvalMode,omitempty"`
-	Cols         uint16 `json:"cols,omitempty"`
-	Rows         uint16 `json:"rows,omitempty"`
+	ProviderID     string `json:"providerId,omitempty"`
+	ApprovalMode   string `json:"approvalMode,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	Cols           uint16 `json:"cols,omitempty"`
+	Rows           uint16 `json:"rows,omitempty"`
 }
 
 type SessionUpdateParams struct {
-	SessionID string `json:"sessionId"`
-	Title     string `json:"title"`
+	SessionID      string  `json:"sessionId"`
+	Title          string  `json:"title,omitempty"`
+	PermissionMode *string `json:"permissionMode,omitempty"`
 }
 
 // Host subscription methods.

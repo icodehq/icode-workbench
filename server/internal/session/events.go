@@ -13,6 +13,7 @@ type EventKind uint8
 const (
 	EventStateChanged EventKind = iota
 	EventActivityChanged
+	EventChat
 	EventRemoved
 	EventLagged
 )
@@ -26,6 +27,8 @@ type Event struct {
 	ExitCode      *int
 	Error         *SessionError
 	Activity      *activity.Summary
+	Chat          *ChatEvent
+	Ordinal       int64
 	Dropped       int64
 	At            time.Time
 }

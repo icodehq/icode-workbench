@@ -11,9 +11,9 @@ import (
 func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 	return protocol.SessionSnapshot{
 		ID: value.ID, WorktreeID: value.WorktreeID, Title: value.Title,
-		Harness: value.Harness, ProviderID: value.ProviderID,
-		ApprovalMode: value.ApprovalMode,
-		State:        string(value.State), IncarnationID: value.IncarnationID,
+		Kind: string(value.Kind), Harness: value.Harness, ProviderID: value.ProviderID,
+		ApprovalMode: value.ApprovalMode, PermissionMode: string(value.PermissionMode),
+		State: string(value.State), IncarnationID: value.IncarnationID,
 		ExitCode: value.ExitCode, ExitRequested: value.ExitRequested,
 		Error: toWireError(value.Error), ResumeAvailable: value.ResumeAvailable,
 		ExitedAt: value.ExitedAt, AttentionAcked: value.AttentionAcked,
@@ -108,6 +108,13 @@ func toWireHarness(value HarnessInfo) protocol.HarnessSnapshot {
 		Capabilities: protocol.HarnessCapabilities{
 			Hook: def.Capabilities.Hook, Program: def.Capabilities.Program,
 			Title: def.Capabilities.Title, Plugin: def.Capabilities.Plugin,
+			Chat:                   value.Chat,
+			ChatPermissionModes:    append([]string(nil), value.ChatPermissionModes...),
+			ChatSteer:              value.ChatSteer,
+			ChatQuestions:          value.ChatQuestions,
+			ChatImages:             value.ChatImages,
+			ChatModels:             value.ChatModels,
+			ChatCommands:           value.ChatCommands,
 			ResumeMode:             def.Capabilities.ResumeMode,
 			TerminalTaskCompletion: def.Capabilities.TerminalTaskCompletion,
 		},

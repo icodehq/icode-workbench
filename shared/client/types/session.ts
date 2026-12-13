@@ -32,15 +32,23 @@ export interface ActivitySummary {
   subagents: ActivitySubagent[]
 }
 
+export type SessionKind = 'terminal' | 'chat'
+export type ChatPermissionMode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
+
 export interface Session {
   id: string
   worktreeId: string
   title: string
+  kind?: SessionKind
   harness: string
   /** Empty starts the harness on the machine's own CLI configuration. */
   providerId: string
   /** Absent or "default" means the harness's own prompts; "unattended" is explicit. */
   approvalMode?: 'default' | 'unattended'
+  /** Structured chat permission mode; absent for terminal sessions. */
+  permissionMode?: ChatPermissionMode
+  /** Mode the adapter actually applied when it differs from the request. */
+  effectivePermissionMode?: ChatPermissionMode
   state: SessionState
   incarnationId?: string
   exitCode: number | null

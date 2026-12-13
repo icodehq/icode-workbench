@@ -29,8 +29,15 @@ type TerminalAttachment interface {
 
 // HarnessInfo is one catalog entry with its current detection.
 type HarnessInfo struct {
-	Definition harness.Definition
-	Detection  harness.Detection
+	Definition          harness.Definition
+	Detection           harness.Detection
+	Chat                bool
+	ChatPermissionModes []string
+	ChatSteer           bool
+	ChatQuestions       bool
+	ChatImages          bool
+	ChatModels          bool
+	ChatCommands        bool
 }
 
 // Backend is the host runtime interface used by RPC handlers. The production
@@ -110,6 +117,26 @@ type Backend interface {
 	Get(ctx context.Context, id string) (session.Snapshot, error)
 	Create(ctx context.Context, req session.CreateRequest) (session.LaunchResult, error)
 	UpdateSession(ctx context.Context, id, title string) (session.Snapshot, error)
+	UpdateChatPermissionMode(ctx context.Context, id string, mode session.ChatPermissionMode) (session.ChatPermissionMode, error)
+	PromptChat(ctx context.Context, sessionID, text string) (string, error)
+	PromptChatWithAttachments(ctx context.Context, sessionID, text string, attachments []string) (string, error)
+	QueueChat(ctx context.Context, sessionID, text, author string) (string, error)
+	QueueChatWithAttachments(ctx context.Context, sessionID, text, author string, attachments []string) (string, error)
+	QueuedChat(ctx context.Context, sessionID string) ([]session.ChatQueueItem, error)
+	UpdateQueuedChat(ctx context.Context, sessionID, queueID, text string) error
+	DeleteQueuedChat(ctx context.Context, sessionID, queueID string) error
+	SteerChat(ctx context.Context, sessionID, text string) error
+	SteerQueuedChat(ctx context.Context, sessionID, queueID string) error
+	CancelChatTurn(ctx context.Context, sessionID, turnID string) error
+	RespondChatPermission(ctx context.Context, sessionID, requestID, decision string) error
+	RespondChatQuestion(ctx context.Context, sessionID, requestID string, answers []string) error
+	ChatHistory(ctx context.Context, sessionID string, before int64, limit int) (session.ChatHistoryPage, error)
+	ChatCommands(ctx context.Context, sessionID string) ([]session.ChatCommand, error)
+	HandoffChatToTerminal(ctx context.Context, sessionID string) (session.LaunchResult, error)
+	UploadChatAttachment(ctx context.Context, sessionID, name, mime string, data []byte) (session.ChatAttachment, error)
+	ChatAttachments(ctx context.Context, sessionID string) ([]session.ChatAttachment, error)
+	DeleteChatAttachment(ctx context.Context, sessionID, attachmentID string) error
+	ChatAdapters() []session.ChatAdapterInfo
 	ClearUnread(sessionID string) bool
 	Stop(ctx context.Context, id string) (session.Snapshot, error)
 	Acknowledge(ctx context.Context, id string) (session.Snapshot, error)
@@ -418,6 +445,10 @@ func (b serviceBackend) RemoveWorktree(ctx context.Context, id string, deleteBra
 
 func (b serviceBackend) Harnesses(ctx context.Context) ([]HarnessInfo, error) {
 	definitions := harness.Definitions()
+	chatAdapters := make(map[string]session.ChatAdapterInfo)
+	for _, info := range b.service.ChatAdapters() {
+		chatAdapters[info.Harness] = info
+	}
 	out := make([]HarnessInfo, 0, len(definitions))
 	for _, def := range definitions {
 		detection, err := b.detector.Detect(ctx, def)
@@ -428,7 +459,19 @@ func (b serviceBackend) Harnesses(ctx context.Context) ([]HarnessInfo, error) {
 			}
 		}
 		detection.ID = def.ID
-		out = append(out, HarnessInfo{Definition: def, Detection: detection})
+		info := HarnessInfo{Definition: def, Detection: detection}
+		if chat, ok := chatAdapters[def.ID]; ok {
+			info.Chat = true
+			info.ChatSteer = chat.Steer
+			info.ChatQuestions = chat.Questions
+			info.ChatImages = chat.Images
+			info.ChatModels = chat.Models
+			info.ChatCommands = chat.Commands
+			for _, mode := range chat.PermissionModes {
+				info.ChatPermissionModes = append(info.ChatPermissionModes, string(mode))
+			}
+		}
+		out = append(out, info)
 	}
 	return out, nil
 }
@@ -447,6 +490,86 @@ func (b serviceBackend) Create(ctx context.Context, req session.CreateRequest) (
 
 func (b serviceBackend) UpdateSession(ctx context.Context, id, title string) (session.Snapshot, error) {
 	return b.service.Update(ctx, id, title)
+}
+
+func (b serviceBackend) UpdateChatPermissionMode(ctx context.Context, id string, mode session.ChatPermissionMode) (session.ChatPermissionMode, error) {
+	return b.service.UpdateChatPermissionMode(ctx, id, mode)
+}
+
+func (b serviceBackend) PromptChat(ctx context.Context, sessionID, text string) (string, error) {
+	return b.service.PromptChat(ctx, sessionID, text)
+}
+
+func (b serviceBackend) PromptChatWithAttachments(ctx context.Context, sessionID, text string, attachments []string) (string, error) {
+	return b.service.PromptChatWithAttachments(ctx, sessionID, text, attachments)
+}
+
+func (b serviceBackend) QueueChat(ctx context.Context, sessionID, text, author string) (string, error) {
+	return b.service.QueueChat(ctx, sessionID, text, author)
+}
+
+func (b serviceBackend) QueueChatWithAttachments(ctx context.Context, sessionID, text, author string, attachments []string) (string, error) {
+	return b.service.QueueChatWithAttachments(ctx, sessionID, text, author, attachments)
+}
+
+func (b serviceBackend) QueuedChat(ctx context.Context, sessionID string) ([]session.ChatQueueItem, error) {
+	return b.service.QueuedChat(ctx, sessionID)
+}
+
+func (b serviceBackend) UpdateQueuedChat(ctx context.Context, sessionID, queueID, text string) error {
+	return b.service.UpdateQueuedChat(ctx, sessionID, queueID, text)
+}
+
+func (b serviceBackend) DeleteQueuedChat(ctx context.Context, sessionID, queueID string) error {
+	return b.service.DeleteQueuedChat(ctx, sessionID, queueID)
+}
+
+func (b serviceBackend) SteerChat(ctx context.Context, sessionID, text string) error {
+	return b.service.SteerChat(ctx, sessionID, text)
+}
+
+func (b serviceBackend) SteerQueuedChat(ctx context.Context, sessionID, queueID string) error {
+	return b.service.SteerQueuedChat(ctx, sessionID, queueID)
+}
+
+func (b serviceBackend) CancelChatTurn(ctx context.Context, sessionID, turnID string) error {
+	return b.service.CancelChatTurn(ctx, sessionID, turnID)
+}
+
+func (b serviceBackend) RespondChatPermission(ctx context.Context, sessionID, requestID, decision string) error {
+	return b.service.RespondChatPermission(ctx, sessionID, requestID, decision)
+}
+
+func (b serviceBackend) RespondChatQuestion(ctx context.Context, sessionID, requestID string, answers []string) error {
+	return b.service.RespondChatQuestion(ctx, sessionID, requestID, answers)
+}
+
+func (b serviceBackend) ChatHistory(ctx context.Context, sessionID string, before int64, limit int) (session.ChatHistoryPage, error) {
+	return b.service.ChatHistory(ctx, sessionID, before, limit)
+}
+
+func (b serviceBackend) ChatCommands(ctx context.Context, sessionID string) ([]session.ChatCommand, error) {
+	return b.service.ChatCommands(ctx, sessionID)
+}
+
+func (b serviceBackend) HandoffChatToTerminal(ctx context.Context, sessionID string) (session.LaunchResult, error) {
+	return b.service.HandoffChatToTerminal(ctx, sessionID)
+}
+
+func (b serviceBackend) UploadChatAttachment(ctx context.Context, sessionID, name, mime string, data []byte) (session.ChatAttachment, error) {
+	return b.service.UploadChatAttachment(ctx, sessionID, name, mime, data)
+}
+
+func (b serviceBackend) ChatAttachments(ctx context.Context, sessionID string) ([]session.ChatAttachment, error) {
+	return b.service.ChatAttachments(ctx, sessionID)
+}
+
+func (b serviceBackend) DeleteChatAttachment(ctx context.Context, sessionID, attachmentID string) error {
+	return b.service.DeleteChatAttachment(ctx, sessionID, attachmentID)
+}
+
+func (b serviceBackend) ChatAdapters() []session.ChatAdapterInfo {
+	return b.service.ChatAdapters()
 }
 
 func (b serviceBackend) ClearUnread(sessionID string) bool {

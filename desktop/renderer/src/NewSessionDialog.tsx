@@ -7,7 +7,7 @@ import { presetsFor } from '@shared/client/provider-presets'
 import type { Harness } from '@shared/client/types/harness'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
-import type { Session } from '@shared/client/types/session'
+import type { ChatPermissionMode, Session } from '@shared/client/types/session'
 import type { Worktree } from '@shared/client/types/worktree'
 import { Alert, Button, Dialog, Field, Input, Select } from '@shared/ui'
 
@@ -61,6 +61,8 @@ export function NewSessionDialog({
   const [providers, setProviders] = useState<Provider[]>([])
   const [harness, setHarness] = useState('')
   const [providerId, setProviderId] = useState('')
+  const [surface, setSurface] = useState<'terminal' | 'chat'>('terminal')
+  const [permissionMode, setPermissionMode] = useState<ChatPermissionMode>('full-access')
   const [title, setTitle] = useState('')
   const [draft, setDraft] = useState<ProviderDraft | null>(null)
   const [loading, setLoading] = useState(false)
@@ -72,6 +74,8 @@ export function NewSessionDialog({
     let cancelled = false
     setStep('session')
     setError(null)
+    setSurface('terminal')
+    setPermissionMode('full-access')
     setTitle('')
     setDraft(null)
     setLoading(true)
@@ -117,6 +121,9 @@ export function NewSessionDialog({
     setHarness(next)
     setProviderId(matchingProviders(providers, next)[0]?.id ?? '')
     setError(null)
+    if (harnesses.find((entry) => entry.id === next)?.capabilities.chat !== true) {
+      setSurface('terminal')
+    }
   }
 
   function close(): void {
@@ -187,6 +194,7 @@ export function NewSessionDialog({
       const result = await createSession(host.id, worktree.id, {
         harness,
         providerId,
+        ...(surface === 'chat' ? { kind: 'chat' as const, permissionMode } : {}),
         ...(title.trim().length > 0 ? { title: title.trim() } : {}),
       })
       onCreated(result.session)
@@ -332,6 +340,40 @@ export function NewSessionDialog({
               ))}
             </Select>
           </Field>
+          {activeHarness?.capabilities.chat === true ? (
+            <Field label="Surface">
+              <div className="flex gap-1.5">
+                <Button
+                  size="small"
+                  htmlType="button"
+                  type={surface === 'terminal' ? 'primary' : 'default'}
+                  onClick={() => setSurface('terminal')}
+                  disabled={saving}
+                >Terminal</Button>
+                <Button
+                  size="small"
+                  htmlType="button"
+                  type={surface === 'chat' ? 'primary' : 'default'}
+                  onClick={() => setSurface('chat')}
+                  disabled={saving}
+                >Chat</Button>
+              </div>
+            </Field>
+          ) : null}
+          {surface === 'chat' ? (
+            <Field label="Permissions" hint="Chats default to full access. You can change this later.">
+              <Select
+                size="small"
+                value={permissionMode}
+                onChange={(event) => setPermissionMode(event.target.value as ChatPermissionMode)}
+                disabled={saving}
+              >
+                {(['ask', 'accept-edits', 'auto', 'full-access'] as ChatPermissionMode[]).map((mode) => (
+                  <option key={mode} value={mode}>{mode === 'ask' ? 'Ask every time' : mode === 'accept-edits' ? 'Accept edits' : mode === 'auto' ? 'Auto' : 'Full access'}</option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
           {matching.length > 0 ? (
             <Field label="Model provider">
               <Select

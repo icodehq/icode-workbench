@@ -50,6 +50,9 @@ func (s *Service) Attach(ctx context.Context, id, clientID string) (*Terminal, e
 		}
 		return nil, err
 	}
+	if rec.Kind == KindChat {
+		return nil, ErrNotChatSession
+	}
 	switch {
 	case rec.State == StateStarting:
 		return nil, ErrSessionStarting

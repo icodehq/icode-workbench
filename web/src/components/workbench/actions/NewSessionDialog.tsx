@@ -8,6 +8,7 @@ import {
   rememberProviderPreference,
 } from '../../providers/provider-preference'
 import type { Harness } from '@shared/client/types/harness'
+import type { ChatPermissionMode } from '@shared/client/types/session'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import type { Repo } from '@shared/client/types/repo'
@@ -72,6 +73,8 @@ export function NewSessionDialog({
   const [providers, setProviders] = useState<Provider[]>([])
   const [harness, setHarness] = useState('')
   const [providerId, setProviderId] = useState('')
+  const [surface, setSurface] = useState<'terminal' | 'chat'>('terminal')
+  const [permissionMode, setPermissionMode] = useState<ChatPermissionMode>('full-access')
   const [title, setTitle] = useState('')
   const [approval, setApproval] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -85,6 +88,8 @@ export function NewSessionDialog({
     setError(null)
     setHarness('')
     setProviderId('')
+    setSurface('terminal')
+    setPermissionMode('full-access')
     setTitle('')
     setApproval(false)
     Promise.all([listHarnesses(host.id), listProviders()])
@@ -138,6 +143,9 @@ export function NewSessionDialog({
     setHarness(next)
     setApproval(false)
     setProviderId(defaultProviderId(providers, next))
+    if (harnesses.find((entry) => entry.id === next)?.capabilities.chat !== true) {
+      setSurface('terminal')
+    }
   }
 
   async function submit(event: React.FormEvent): Promise<void> {
@@ -149,8 +157,9 @@ export function NewSessionDialog({
       const result = await createSession(host.id, worktree.id, {
         harness,
         providerId,
+        ...(surface === 'chat' ? { kind: 'chat' as const, permissionMode } : {}),
         ...(title.trim().length > 0 ? { title: title.trim() } : {}),
-        ...(approval && canStartWithoutPrompts
+        ...(surface === 'terminal' && approval && canStartWithoutPrompts
           ? { approvalMode: 'unattended' as const }
           : {}),
       })
@@ -208,6 +217,42 @@ export function NewSessionDialog({
             ))}
           </Select>
         </Field>
+        {harnesses.find((entry) => entry.id === harness)?.capabilities.chat === true ? (
+          <Field label={t('Surface')}>
+            <div className="flex gap-1.5">
+              <Button
+                size="small"
+                htmlType="button"
+                type={surface === 'terminal' ? 'primary' : 'default'}
+                onClick={() => setSurface('terminal')}
+                disabled={saving}
+              >{t('Terminal')}</Button>
+              <Button
+                size="small"
+                htmlType="button"
+                type={surface === 'chat' ? 'primary' : 'default'}
+                onClick={() => setSurface('chat')}
+                disabled={saving}
+              >{t('Chat')}</Button>
+            </div>
+          </Field>
+        ) : null}
+        {surface === 'chat' ? (
+          <Field label={t('Permissions')} hint={t('Chats default to full access. You can change this later.')}>
+            <Select
+              size="small"
+              value={permissionMode}
+              onChange={(event) => setPermissionMode(event.target.value as ChatPermissionMode)}
+              disabled={saving}
+            >
+              {(['ask', 'accept-edits', 'auto', 'full-access'] as ChatPermissionMode[]).map((mode) => (
+                <option key={mode} value={mode}>
+                  {t(mode === 'ask' ? 'Ask every time' : mode === 'accept-edits' ? 'Accept edits' : mode === 'auto' ? 'Auto' : 'Full access')}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         {!loading && harness.length > 0 ? (
           <Field
             label={t('Provider')}
@@ -241,12 +286,12 @@ export function NewSessionDialog({
             disabled={saving}
           />
         </Field>
-        {alwaysBypassesPermissions ? (
+        {surface === 'terminal' && alwaysBypassesPermissions ? (
           <p className="text-[10.5px] leading-snug text-muted">
             {t('Claude Code always starts with bypass permissions.')}
           </p>
         ) : null}
-        {canStartWithoutPrompts ? (
+        {surface === 'terminal' && canStartWithoutPrompts ? (
           <div className="space-y-1">
             <Checkbox
               checked={approval}

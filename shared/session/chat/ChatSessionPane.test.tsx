@@ -1,0 +1,604 @@
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Session } from '@shared/client/types/session'
+
+const chatApi = vi.hoisted(() => ({
+  getChatHistory: vi.fn(),
+  promptSession: vi.fn(),
+  cancelChatTurn: vi.fn(),
+  respondChatPermission: vi.fn(),
+  respondChatQuestion: vi.fn(),
+  listChatQueue: vi.fn(),
+  queueChatPrompt: vi.fn(),
+  updateQueuedChatPrompt: vi.fn(),
+  deleteQueuedChatPrompt: vi.fn(),
+  steerQueuedChatPrompt: vi.fn(),
+  steerChat: vi.fn(),
+  listChatAttachments: vi.fn(),
+  listChatCommands: vi.fn(),
+  handoffChatToTerminal: vi.fn(),
+  uploadChatAttachment: vi.fn(),
+  deleteChatAttachment: vi.fn(),
+}))
+const sessionApi = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  updateSession: vi.fn(),
+  listSessions: vi.fn(),
+}))
+const harnessApi = vi.hoisted(() => ({ listHarnesses: vi.fn() }))
+const filesApi = vi.hoisted(() => ({ listFiles: vi.fn() }))
+
+vi.mock('@shared/client/api/chat', () => chatApi)
+vi.mock('@shared/client/api/sessions', () => sessionApi)
+vi.mock('@shared/client/api/harnesses', () => harnessApi)
+vi.mock('@shared/client/api/files', () => filesApi)
+
+import { disposeChatSessionStore } from '@shared/chat/registry'
+import { ChatSessionPane } from './ChatSessionPane'
+
+const session: Session = {
+  id: 'ses_chat',
+  worktreeId: 'wt_1',
+  title: 'Fix the rule',
+  kind: 'chat',
+  harness: 'codex',
+  providerId: '',
+  permissionMode: 'ask',
+  state: 'live',
+  exitCode: null,
+  exitRequested: false,
+  error: null,
+  resumeAvailable: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+const labels = {
+  loading: 'Loading',
+  loadFailedTitle: 'Load failed',
+  restartFresh: 'Restart',
+  closeTab: 'Close',
+  moreActions: 'More',
+  retry: 'Retry',
+  remove: 'Remove',
+  stop: 'Stop',
+  resume: 'Resume',
+  hostOffline: 'Host offline',
+}
+
+let root: Root | null = null
+let container: HTMLDivElement | null = null
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  chatApi.getChatHistory.mockResolvedValue({
+    turns: [{
+      turnId: 'trn_1', state: 'completed', prompt: 'Fix the rule',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:03.000Z',
+    }],
+    items: [
+      {
+        ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+        payload: { toolCallId: 't1', name: 'Bash', command: 'pnpm test', output: '29 passed' },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:01.000Z',
+      },
+      {
+        ordinal: 2, turnId: 'trn_1', kind: 'message.completed',
+        payload: { messageId: 'm1', text: 'All tests pass.' },
+        createdAt: '2026-01-01T00:00:02.000Z', updatedAt: '2026-01-01T00:00:02.000Z',
+      },
+    ],
+    requests: [{
+      requestId: 'req_1', turnId: 'trn_1', kind: 'permission', state: 'pending',
+      payload: { title: 'Run command?', command: 'pnpm test' },
+      createdAt: '2026-01-01T00:00:01.000Z',
+    }],
+    hasMore: false,
+  })
+  chatApi.promptSession.mockResolvedValue({ turnId: 'trn_2' })
+  chatApi.respondChatPermission.mockResolvedValue({ ok: true })
+  chatApi.listChatQueue.mockResolvedValue({ queue: [] })
+  chatApi.queueChatPrompt.mockResolvedValue({ queueId: 'que_1' })
+  chatApi.updateQueuedChatPrompt.mockResolvedValue({ ok: true })
+  chatApi.deleteQueuedChatPrompt.mockResolvedValue({ ok: true })
+  chatApi.steerQueuedChatPrompt.mockResolvedValue({ ok: true })
+  chatApi.steerChat.mockResolvedValue({ ok: true })
+  chatApi.listChatAttachments.mockResolvedValue({ attachments: [] })
+  chatApi.listChatCommands.mockResolvedValue({ commands: [] })
+  chatApi.deleteChatAttachment.mockResolvedValue({ ok: true })
+  chatApi.handoffChatToTerminal.mockResolvedValue({ session: { ...session, id: 'ses_terminal', kind: 'terminal' }, warnings: null })
+  sessionApi.getSession.mockResolvedValue({ session })
+  sessionApi.updateSession.mockResolvedValue({ session })
+  sessionApi.listSessions.mockResolvedValue({ sessions: [session], truncated: false })
+  filesApi.listFiles.mockResolvedValue({
+    entries: [
+      { name: 'src', path: 'src', kind: 'directory' },
+      { name: 'README.md', path: 'README.md', kind: 'file' },
+    ],
+  })
+  harnessApi.listHarnesses.mockResolvedValue({
+    harnesses: [{
+      id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+      capabilities: { hook: false, program: false, title: false, plugin: false, chat: true, chatPermissionModes: ['ask', 'auto', 'full-access'] },
+    }],
+  })
+})
+
+afterEach(async () => {
+  disposeChatSessionStore('hst_1', 'ses_chat')
+  await act(async () => { root?.unmount() })
+  root = null
+  container?.remove()
+  container = null
+  vi.clearAllMocks()
+})
+
+function setText(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const prototype = element instanceof HTMLTextAreaElement
+    ? HTMLTextAreaElement.prototype
+    : HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value)
+  element.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+function click(element: Element | null | undefined): void {
+  element?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+}
+
+function keydown(element: Element | null, init: KeyboardEventInit): void {
+  element?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
+}
+
+async function mountPane(overrides: Record<string, unknown> = {}): Promise<{
+  container: HTMLDivElement
+  root: Root
+}> {
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const paneRoot = createRoot(element)
+  await act(async () => {
+    paneRoot.render(createElement(ChatSessionPane, {
+      hostId: 'hst_1',
+      sessionId: 'ses_chat',
+      title: 'Fix the rule',
+      visible: true,
+      isAdmin: false,
+      labels,
+      translate: (key: string) => key,
+      onAction: () => undefined,
+      ...overrides,
+    }))
+  })
+  await flush()
+  await flush()
+  root = paneRoot
+  container = element
+  return { container: element, root: paneRoot }
+}
+
+function harnessCapabilities(capabilities: Record<string, unknown>): void {
+  harnessApi.listHarnesses.mockResolvedValue({
+    harnesses: [{
+      id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+      capabilities: {
+        hook: false, program: false, title: false, plugin: false, chat: true,
+        chatPermissionModes: ['ask', 'auto', 'full-access'],
+        ...capabilities,
+      },
+    }],
+  })
+}
+
+describe('ChatSessionPane', () => {
+  it('renders the transcript, permission dock and sends a prompt', async () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(createElement(ChatSessionPane, {
+        hostId: 'hst_1',
+        sessionId: 'ses_chat',
+        title: 'Fix the rule',
+        visible: true,
+        isAdmin: false,
+        labels,
+        translate: (key: string) => key,
+        onAction: () => undefined,
+      }))
+    })
+    await flush()
+    await flush()
+
+    expect(container.textContent).toContain('Fix the rule')
+    expect(container.textContent).toContain('All tests pass.')
+    expect(container.textContent).toContain('Run command?')
+    expect(container.textContent).toContain('Bash')
+
+    const allow = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Allow once'))
+    expect(allow).toBeDefined()
+    await act(async () => { allow?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flush()
+    expect(chatApi.respondChatPermission).toHaveBeenCalledWith('hst_1', 'ses_chat', 'req_1', 'allow')
+  })
+
+  it('inserts a slash command from the command picker', async () => {
+    harnessApi.listHarnesses.mockResolvedValue({
+      harnesses: [{
+        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+        capabilities: {
+          hook: false, program: false, title: false, plugin: false, chat: true,
+          chatCommands: true, chatPermissionModes: ['ask', 'auto', 'full-access'],
+        },
+      }],
+    })
+    chatApi.listChatCommands.mockResolvedValue({
+      commands: [{ name: 'review', description: 'Review the diff', kind: 'command' }],
+    })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(createElement(ChatSessionPane, {
+        hostId: 'hst_1',
+        sessionId: 'ses_chat',
+        title: 'Fix the rule',
+        visible: true,
+        isAdmin: false,
+        labels,
+        translate: (key: string) => key,
+        onAction: () => undefined,
+      }))
+    })
+    await flush()
+    await flush()
+
+    const slash = [...container.querySelectorAll('button')].find((button) => button.textContent === '/')
+    expect(slash).toBeDefined()
+    expect((slash as HTMLButtonElement | undefined)?.disabled).toBe(false)
+    await act(async () => { slash?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flush()
+    expect(chatApi.listChatCommands).toHaveBeenCalledWith('hst_1', 'ses_chat')
+    expect(container.textContent).toContain('Review the diff')
+    const command = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('review'),
+    )
+    await act(async () => { command?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flush()
+    const textarea = container.querySelector('textarea')
+    expect(textarea?.value).toBe('/review ')
+  })
+
+  it('browses and opens earlier conversations', async () => {
+    const openSession = vi.fn()
+    const earlier: Session = {
+      ...session,
+      id: 'ses_earlier',
+      title: 'Earlier terminal work',
+      kind: 'terminal',
+      state: 'exited',
+    }
+    sessionApi.listSessions.mockResolvedValue({ sessions: [session, earlier], truncated: false })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(createElement(ChatSessionPane, {
+        hostId: 'hst_1',
+        sessionId: 'ses_chat',
+        title: 'Fix the rule',
+        visible: true,
+        isAdmin: false,
+        labels,
+        translate: (key: string) => key,
+        onOpenSession: openSession,
+        onAction: () => undefined,
+      }))
+    })
+    await flush()
+
+    const historyButton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'History')
+    expect(historyButton).toBeDefined()
+    await act(async () => { historyButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flush()
+    await flush()
+    expect(sessionApi.listSessions).toHaveBeenCalledWith('hst_1', 'wt_1')
+    expect(container.textContent).toContain('Earlier terminal work')
+
+    const earlierButton = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('Earlier terminal work'),
+    )
+    await act(async () => { earlierButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(openSession).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_earlier' }))
+  })
+
+  it('answers a multi-option question with a free-text answer', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [],
+      items: [],
+      requests: [{
+        requestId: 'q_1', kind: 'question', state: 'pending',
+        payload: {
+          question: 'Which approach?',
+          options: [{ label: 'Option A' }, { label: 'Option B' }],
+          multiple: true,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
+      hasMore: false,
+    })
+    await mountPane()
+    expect(container?.textContent).toContain('Which approach?')
+    const optionB = [...(container?.querySelectorAll('input[type="checkbox"]') ?? [])]
+      .find((input) => (input.parentElement?.textContent ?? '').includes('Option B'))
+    await act(async () => { click(optionB) })
+    const other = container?.querySelector('.chat-other input') as HTMLInputElement
+    await act(async () => { setText(other, 'Option C') })
+    const submit = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Submit')
+    await act(async () => { click(submit) })
+    await flush()
+    expect(chatApi.respondChatQuestion).toHaveBeenCalledWith('hst_1', 'ses_chat', 'q_1', ['Option B', 'Option C'])
+  })
+
+  it('sends on Enter, queues while busy, steers with the accelerator and stops with Escape', async () => {
+    harnessCapabilities({ chatSteer: true })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_active', state: 'streaming', prompt: 'Working',
+        startedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      items: [],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    expect(textarea).toBeDefined()
+
+    await act(async () => { setText(textarea, 'queued next') })
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    expect(chatApi.queueChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'queued next', [])
+
+    await act(async () => { setText(textarea, 'steer this') })
+    await act(async () => { keydown(textarea, { key: 'Enter', ctrlKey: true }) })
+    await flush()
+    expect(chatApi.steerChat).toHaveBeenCalledWith('hst_1', 'ses_chat', 'steer this')
+
+    await act(async () => { keydown(textarea, { key: 'Escape' }) })
+    await flush()
+    expect(chatApi.cancelChatTurn).toHaveBeenCalledWith('hst_1', 'ses_chat', 'trn_active')
+  })
+
+  it('sends a new prompt on Enter when idle', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_1', state: 'completed', prompt: 'Done',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [], requests: [], hasMore: false,
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, 'next prompt') })
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    await flush()
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', 'next prompt', [])
+  })
+
+  it('edits, steers and deletes a queued message', async () => {
+    harnessCapabilities({ chatSteer: true })
+    chatApi.listChatQueue.mockResolvedValue({
+      queue: [{ queueId: 'que_1', position: 1, text: 'later', createdAt: '2026-01-01T00:00:00.000Z' }],
+    })
+    await mountPane()
+    expect(container?.textContent).toContain('later')
+
+    const edit = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Edit')
+    await act(async () => { click(edit) })
+    const input = container?.querySelector('input[aria-label="Queued message"]') as HTMLInputElement
+    await act(async () => { setText(input, 'edited later') })
+    const save = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Save')
+    await act(async () => { click(save) })
+    await flush()
+    expect(chatApi.updateQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1', 'edited later')
+
+    const steer = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Steer')
+    await act(async () => { click(steer) })
+    await flush()
+    expect(chatApi.steerQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1')
+
+    const remove = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Delete')
+    await act(async () => { click(remove) })
+    await flush()
+    expect(chatApi.deleteQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1')
+  })
+
+  it('uploads, removes and sends an image attachment', async () => {
+    harnessCapabilities({ chatImages: true })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.uploadChatAttachment.mockResolvedValue({
+      attachment: {
+        attachmentId: 'att_1', name: 'shot.png', mime: 'image/png', size: 3,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    })
+    await mountPane()
+    const fileInput = container?.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(['png'], 'shot.png', { type: 'image/png' })
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    await flush()
+    expect(chatApi.uploadChatAttachment).toHaveBeenCalledWith('hst_1', 'ses_chat', file)
+    expect(container?.textContent).toContain('shot.png')
+
+    const remove = container?.querySelector('button[aria-label="Remove image"]')
+    await act(async () => { click(remove) })
+    await flush()
+    expect(chatApi.deleteChatAttachment).toHaveBeenCalledWith('hst_1', 'ses_chat', 'att_1')
+
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    await flush()
+    const send = container?.querySelector('button[aria-label="Send"]')
+    expect(send?.disabled).toBe(false)
+    await act(async () => { click(send) })
+    await flush()
+    await flush()
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'])
+  })
+
+  it('opens the provider conversation in a terminal', async () => {
+    const openSession = vi.fn()
+    await mountPane({ onOpenSession: openSession })
+    const terminal = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Terminal')
+    await act(async () => { click(terminal) })
+    await flush()
+    expect(chatApi.handoffChatToTerminal).toHaveBeenCalledWith('hst_1', 'ses_chat')
+    expect(openSession).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'ses_terminal', kind: 'terminal',
+    }))
+  })
+
+  it('renders reasoning, tools, diffs, plans, notices and receipts', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_1', state: 'completed', prompt: 'Work',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [
+        { ordinal: 1, turnId: 'trn_1', kind: 'tool.started', payload: {
+          toolCallId: 't1', name: 'Read', path: 'README.md', status: 'completed',
+        }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+        { ordinal: 2, turnId: 'trn_1', kind: 'reasoning.completed', payload: {
+          reasoningId: 'r1', text: 'Considered the options.',
+        }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+        { ordinal: 3, turnId: 'trn_1', kind: 'file.changed', payload: {
+          toolCallId: 'f1', path: 'src/app.ts', diff: '-old\n+new', additions: 1, deletions: 1,
+        }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+        { ordinal: 4, turnId: 'trn_1', kind: 'plan.updated', payload: {
+          planId: 'p1', text: 'Ship it', steps: ['Write code', 'Run tests'],
+        }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+        { ordinal: 5, turnId: 'trn_1', kind: 'auth.required', payload: {
+          title: 'Sign in required', message: 'Authenticate the agent.',
+        }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+      ],
+      requests: [{
+        requestId: 'req_done', turnId: 'trn_1', kind: 'permission', state: 'answered',
+        payload: { title: 'Run command?' }, response: { decision: 'allow' },
+        createdAt: '2026-01-01T00:00:00.000Z', resolvedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      hasMore: false,
+    })
+    await mountPane()
+    expect(container?.querySelector('.chat-reasoning')?.textContent).toContain('Considered the options.')
+    expect(container?.querySelector('.chat-tools')?.textContent).toContain('README.md')
+    expect(container?.querySelector('.chat-file')?.textContent).toContain('src/app.ts')
+    expect(container?.querySelector('.chat-file')?.textContent).toContain('+new')
+    expect(container?.textContent).toContain('Write code')
+    expect(container?.textContent).toContain('Sign in required')
+    expect(container?.querySelector('.chat-receipt')?.textContent).toContain('allow')
+  })
+
+  it('windows very long transcripts and reveals earlier rows on demand', async () => {
+    const items = Array.from({ length: 150 }, (_, index) => ({
+      ordinal: index + 2,
+      turnId: 'trn_long',
+      kind: 'message.completed',
+      payload: { messageId: `m${index}`, text: `Message ${index}` },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }))
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_long', state: 'completed', prompt: 'Long conversation',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items,
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    expect(container?.querySelectorAll('.chat-row')).toHaveLength(120)
+    const earlier = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Show earlier messages')
+    expect(earlier).toBeDefined()
+    await act(async () => { click(earlier) })
+    await flush()
+    expect(container?.querySelectorAll('.chat-row')).toHaveLength(151)
+  })
+
+  it('inserts a file mention from the @ picker', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const mention = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === '@')
+    await act(async () => { click(mention) })
+    await flush()
+    await flush()
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '')
+    const file = [...(container?.querySelectorAll('.chat-mention-list button') ?? [])]
+      .find((button) => button.textContent?.includes('README.md'))
+    await act(async () => { click(file) })
+    await flush()
+    expect((container?.querySelector('textarea') as HTMLTextAreaElement).value).toBe('@README.md ')
+  })
+
+  it('restores an unsent draft after the pane remounts', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, 'unfinished thought') })
+    await act(async () => { root?.unmount() })
+    root = null
+    await mountPane()
+    expect((container?.querySelector('textarea') as HTMLTextAreaElement).value).toBe('unfinished thought')
+  })
+
+  it('restores the draft and shows the error when a send fails', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.promptSession.mockRejectedValue(new Error('network down'))
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, 'will fail') })
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    await flush()
+    expect((container?.querySelector('textarea') as HTMLTextAreaElement).value).toBe('will fail')
+    expect(container?.textContent).toContain('network down')
+  })
+
+  it('shows a handoff error without losing the chat', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.handoffChatToTerminal.mockRejectedValue(new Error('No agent conversation yet'))
+    await mountPane()
+    const terminal = [...(container?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Terminal')
+    await act(async () => { click(terminal) })
+    await flush()
+    expect(container?.textContent).toContain('No agent conversation yet')
+    expect(container?.querySelector('textarea')).toBeDefined()
+  })
+})

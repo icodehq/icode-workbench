@@ -21,6 +21,7 @@ import (
 type sessionRuntime struct {
 	mu             sync.Mutex
 	pty            *ptyx.Session
+	chat           ChatSession
 	prepared       *activity.Prepared
 	incarnationID  string
 	harness        string
@@ -39,6 +40,7 @@ type Service struct {
 	pty           *ptyx.Manager
 	activity      *activity.Service
 	events        *eventHub
+	chat          ChatRuntime
 
 	startMu  sync.Mutex
 	mu       sync.Mutex
@@ -122,6 +124,7 @@ func New(opts Options) (*Service, error) {
 		providerFiles:  providerFiles,
 		pty:            ptyx.NewManager(ptyx.ManagerOptions{MaxSessions: opts.MaxPTYSessions}),
 		events:         newEventHub(),
+		chat:           opts.Chat,
 		store:          opts.Store,
 		runtimes:       make(map[string]*sessionRuntime),
 		locks:          make(map[string]*sync.Mutex),
@@ -186,10 +189,23 @@ func (s *Service) Start(ctx context.Context) error {
 	if _, err := s.store.Sessions().AcknowledgeTerminal(ctx, s.now()); err != nil {
 		return err
 	}
+	if _, err := s.store.Chat().ExpirePendingRequests(ctx, s.now()); err != nil {
+		return err
+	}
+	if _, err := s.store.Chat().FailOpenTurns(ctx, "host restarted before the turn ended", s.now()); err != nil {
+		return err
+	}
 	if err := s.activity.Start(ctx); err != nil {
 		s.addWarning("activity ingress unavailable: " + err.Error())
 	}
 	go s.drainTransitions()
+	if s.chat != nil {
+		go func() {
+			if err := s.chat.Start(ctx); err != nil {
+				s.addWarning("chat bridge unavailable: " + err.Error())
+			}
+		}()
+	}
 
 	s.mu.Lock()
 	s.started = true
@@ -220,6 +236,18 @@ func (s *Service) Close() error {
 	if s.pty != nil {
 		_ = s.pty.Close()
 	}
+	if s.chat != nil {
+		_ = s.chat.Close(context.Background())
+	}
+	s.mu.Lock()
+	runtimes := make([]*sessionRuntime, 0, len(s.runtimes))
+	for _, rt := range s.runtimes {
+		runtimes = append(runtimes, rt)
+	}
+	s.mu.Unlock()
+	for _, rt := range runtimes {
+		s.closePrepared(rt)
+	}
 	if s.activity != nil {
 		_ = s.activity.Close()
 	}
@@ -236,6 +264,19 @@ func (s *Service) Warnings() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.warnings...)
+}
+
+// ChatAdapters returns the bridge's available chat adapters, if any.
+func (s *Service) ChatAdapters() []ChatAdapterInfo {
+	if s.chat == nil {
+		return nil
+	}
+	if len(s.chat.Adapters()) == 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = s.chat.Start(ctx)
+		cancel()
+	}
+	return append([]ChatAdapterInfo(nil), s.chat.Adapters()...)
 }
 
 // Subscribe returns a bounded event subscription. Slow subscribers receive an
@@ -322,13 +363,23 @@ func (s *Service) publishRemoved(sessionID string) {
 
 func (s *Service) snapshot(rec hostdata.Session) Snapshot {
 	activitySummary := s.activity.Get(rec.ID)
+	kind := normalizeChatKind(rec.Kind)
+	var permissionMode ChatPermissionMode
+	if kind == KindChat {
+		permissionMode = ChatPermissionFullAccess
+		if chat, err := s.store.Chat().GetChatSession(context.Background(), rec.ID); err == nil {
+			permissionMode = chat.PermissionMode
+		}
+	}
 	return Snapshot{
 		ID:              rec.ID,
 		WorktreeID:      rec.WorktreeID,
 		Title:           rec.Title,
+		Kind:            kind,
 		Harness:         rec.Harness,
 		ProviderID:      rec.ProviderID,
 		ApprovalMode:    rec.ApprovalMode,
+		PermissionMode:  permissionMode,
 		State:           rec.State,
 		IncarnationID:   rec.IncarnationID,
 		ExitCode:        cloneInt(rec.ExitCode),
@@ -365,6 +416,13 @@ func cloneTime(value *time.Time) *time.Time {
 }
 
 func (s *Service) resumeAvailable(rec hostdata.Session) bool {
+	if normalizeChatKind(rec.Kind) == KindChat {
+		if rec.State.Active() || s.chat == nil {
+			return false
+		}
+		chat, err := s.store.Chat().GetChatSession(context.Background(), rec.ID)
+		return err == nil && chat.ProviderHandle != ""
+	}
 	if rec.State.Active() || rec.ResumeToken == "" {
 		return false
 	}

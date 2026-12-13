@@ -1,0 +1,186 @@
+import { request } from './client'
+import type { ChatAttachment, ChatCommand, ChatHistory, ChatQueueItem } from '../types/chat'
+import type { SessionLaunchResult } from './sessions'
+
+export function promptSession(
+  hostId: string,
+  sessionId: string,
+  text: string,
+  attachments: string[] = [],
+): Promise<{ turnId: string }> {
+  return request<{ turnId: string }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/prompt`,
+    { method: 'POST', body: { text, attachments } },
+  )
+}
+
+export function cancelChatTurn(
+  hostId: string,
+  sessionId: string,
+  turnId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/cancel`,
+    { method: 'POST' },
+  )
+}
+
+export function respondChatPermission(
+  hostId: string,
+  sessionId: string,
+  requestId: string,
+  decision: 'allow' | 'always' | 'deny',
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/permissions`,
+    { method: 'POST', body: { requestId, decision } },
+  )
+}
+
+export function respondChatQuestion(
+  hostId: string,
+  sessionId: string,
+  requestId: string,
+  answers: string[],
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/questions`,
+    { method: 'POST', body: { requestId, answers } },
+  )
+}
+
+export function getChatHistory(
+  hostId: string,
+  sessionId: string,
+  options: { before?: number; limit?: number } = {},
+): Promise<ChatHistory> {
+  const query = new URLSearchParams()
+  if (options.before !== undefined) query.set('before', String(options.before))
+  if (options.limit !== undefined) query.set('limit', String(options.limit))
+  const suffix = query.toString() === '' ? '' : `?${query.toString()}`
+  return request<ChatHistory>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/chat/history${suffix}`,
+  )
+}
+
+export function listChatQueue(
+  hostId: string,
+  sessionId: string,
+): Promise<{ queue: ChatQueueItem[] }> {
+  return request<{ queue: ChatQueueItem[] }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue`,
+  )
+}
+
+export function queueChatPrompt(
+  hostId: string,
+  sessionId: string,
+  text: string,
+  attachments: string[] = [],
+): Promise<{ queueId: string }> {
+  return request<{ queueId: string }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue`,
+    { method: 'POST', body: { text, attachments } },
+  )
+}
+
+export function updateQueuedChatPrompt(
+  hostId: string,
+  sessionId: string,
+  queueId: string,
+  text: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(queueId)}`,
+    { method: 'PATCH', body: { text } },
+  )
+}
+
+export function deleteQueuedChatPrompt(
+  hostId: string,
+  sessionId: string,
+  queueId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(queueId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function steerQueuedChatPrompt(
+  hostId: string,
+  sessionId: string,
+  queueId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(queueId)}/steer`,
+    { method: 'POST' },
+  )
+}
+
+export function steerChat(
+  hostId: string,
+  sessionId: string,
+  text: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/steer`,
+    { method: 'POST', body: { text } },
+  )
+}
+
+export function listChatAttachments(
+  hostId: string,
+  sessionId: string,
+): Promise<{ attachments: ChatAttachment[] }> {
+  return request<{ attachments: ChatAttachment[] }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/attachments`,
+  )
+}
+
+export function uploadChatAttachment(
+  hostId: string,
+  sessionId: string,
+  file: File,
+): Promise<{ attachment: ChatAttachment }> {
+  const query = new URLSearchParams({ name: file.name || 'attachment' })
+  return request<{ attachment: ChatAttachment }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/attachments?${query.toString()}`,
+    {
+      method: 'POST',
+      rawBody: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    },
+  )
+}
+
+export function deleteChatAttachment(
+  hostId: string,
+  sessionId: string,
+  attachmentId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function listChatCommands(
+  hostId: string,
+  sessionId: string,
+): Promise<{ commands: ChatCommand[] }> {
+  return request<{ commands: ChatCommand[] }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/commands`,
+  )
+}
+
+/** Reopen this chat's provider conversation in a terminal session. */
+export function handoffChatToTerminal(
+  hostId: string,
+  sessionId: string,
+): Promise<SessionLaunchResult> {
+  return request<SessionLaunchResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/handoff/terminal`,
+    { method: 'POST' },
+  )
+}

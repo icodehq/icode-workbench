@@ -129,6 +129,22 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/stop", s.user(s.handleSessionStop))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.user(s.handleSessionResume))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.user(s.handleSessionRestart))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/prompt", s.user(s.handleSessionPrompt))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/queue", s.user(s.handleSessionQueueList))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/queue", s.user(s.handleSessionQueue))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}", s.user(s.handleSessionQueuedUpdate))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}", s.user(s.handleSessionQueuedDelete))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}/steer", s.user(s.handleSessionSteerQueued))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/steer", s.user(s.handleSessionSteer))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/turns/{turnId}/cancel", s.user(s.handleSessionCancelTurn))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/permissions", s.user(s.handleSessionRespondPermission))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/questions", s.user(s.handleSessionRespondQuestion))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/chat/history", s.user(s.handleSessionChatHistory))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/handoff/terminal", s.user(s.handleSessionHandoffTerminal))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/commands", s.user(s.handleSessionCommands))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentsList))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentUpload))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}/attachments/{attachmentId}", s.user(s.handleSessionAttachmentDelete))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionRemove))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/harnesses", s.user(s.handleHarnesses))
 
@@ -1728,22 +1744,37 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.WorktreeID = r.PathValue("worktreeId")
-	params.ApprovalMode = approval.Normalize(params.ApprovalMode)
-	if !approval.Valid(params.ApprovalMode) {
-		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "unknown approval mode")
+	if params.Kind == "" {
+		params.Kind = "terminal"
+	}
+	if params.Kind != "terminal" && params.Kind != "chat" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "unknown session kind")
 		return
 	}
-	if params.ApprovalMode == approval.ModeUnattended {
-		identity, ok := identityFrom(r.Context())
-		if !ok || identity.User.Role != "admin" {
-			writeAPIError(w, r, http.StatusForbidden, protocol.ErrForbidden,
-				"admin role required to start a session without prompts")
+	if params.Kind == "chat" {
+		if params.PermissionMode == "" {
+			params.PermissionMode = "full-access"
+		}
+		params.ApprovalMode = ""
+	} else {
+		params.PermissionMode = ""
+		params.ApprovalMode = approval.Normalize(params.ApprovalMode)
+		if !approval.Valid(params.ApprovalMode) {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "unknown approval mode")
 			return
 		}
-		if !approval.Supports(params.Harness) {
-			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
-				"this harness does not support starting without prompts")
-			return
+		if params.ApprovalMode == approval.ModeUnattended {
+			identity, ok := identityFrom(r.Context())
+			if !ok || identity.User.Role != "admin" {
+				writeAPIError(w, r, http.StatusForbidden, protocol.ErrForbidden,
+					"admin role required to start a session without prompts")
+				return
+			}
+			if !approval.Supports(params.Harness) {
+				writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+					"this harness does not support starting without prompts")
+				return
+			}
 		}
 	}
 	conn, ok := s.hostConn(w, r)
@@ -1792,19 +1823,330 @@ func (s *Server) handleSessionUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title string `json:"title"`
+		Title          string  `json:"title"`
+		PermissionMode *string `json:"permissionMode"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	params := protocol.SessionUpdateParams{SessionID: r.PathValue("sessionId"), Title: body.Title}
+	params := protocol.SessionUpdateParams{
+		SessionID: r.PathValue("sessionId"), Title: body.Title, PermissionMode: body.PermissionMode,
+	}
 	var snapshot protocol.SessionSnapshot
 	if err := s.callHost(r.Context(), conn, protocol.MethodSessionUpdate, params, &snapshot, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": snapshot})
+}
+
+func (s *Server) handleSessionPrompt(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Text        string   `json:"text"`
+		Attachments []string `json:"attachments"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionPromptParams{
+		SessionID: r.PathValue("sessionId"),
+		Input:     protocol.ChatPromptInput{Text: body.Text, Attachments: body.Attachments},
+	}
+	var result protocol.SessionPromptResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionPrompt, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionQueueList(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionQueueListParams{SessionID: r.PathValue("sessionId")}
+	var result protocol.SessionQueueListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionQueueList, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionQueue(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Text        string   `json:"text"`
+		Attachments []string `json:"attachments"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	author := ""
+	if identity, ok := identityFrom(r.Context()); ok {
+		author = identity.User.Username
+	}
+	params := protocol.SessionQueueParams{
+		SessionID: r.PathValue("sessionId"), Text: body.Text, Attachments: body.Attachments, Author: author,
+	}
+	var result protocol.SessionQueueResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionQueue, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionQueuedUpdate(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionQueuedUpdateParams{
+		SessionID: r.PathValue("sessionId"), QueueID: r.PathValue("queueId"), Text: body.Text,
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionQueuedUpdate, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionQueuedDelete(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionQueuedDeleteParams{
+		SessionID: r.PathValue("sessionId"), QueueID: r.PathValue("queueId"),
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionQueuedDelete, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionSteer(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionSteerParams{SessionID: r.PathValue("sessionId"), Text: body.Text}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionSteer, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionSteerQueued(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionSteerQueuedParams{
+		SessionID: r.PathValue("sessionId"), QueueID: r.PathValue("queueId"),
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionSteerQueued, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionHandoffTerminal(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionHandoffTerminalParams{SessionID: r.PathValue("sessionId")}
+	var result protocol.SessionLaunchResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionHandoffTerminal, params, &result, 60*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionCommands(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionCommandsParams{SessionID: r.PathValue("sessionId")}
+	var result protocol.SessionCommandsResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionCommands, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionAttachmentsList(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionAttachmentsListParams{SessionID: r.PathValue("sessionId")}
+	var result protocol.SessionAttachmentsListResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionAttachments, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionAttachmentUpload(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, protocol.MaxChatAttachmentBytes))
+	if err != nil {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrInvalidRequest, "attachment is too large")
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		name = "attachment"
+	}
+	params := protocol.SessionAttachmentUploadParams{
+		SessionID: r.PathValue("sessionId"), Name: name,
+		Mime: r.Header.Get("Content-Type"), Data: protocol.EncodeBase64(body),
+	}
+	var result protocol.SessionAttachmentUploadResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionUploadAttachment, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionAttachmentDelete(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionAttachmentDeleteParams{
+		SessionID: r.PathValue("sessionId"), AttachmentID: r.PathValue("attachmentId"),
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionDeleteAttachment, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionCancelTurn(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionCancelTurnParams{
+		SessionID: r.PathValue("sessionId"),
+		TurnID:    r.PathValue("turnId"),
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionCancelTurn, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionRespondPermission(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		RequestID string `json:"requestId"`
+		Decision  string `json:"decision"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionRespondPermissionParams{
+		SessionID: r.PathValue("sessionId"),
+		RequestID: body.RequestID,
+		Decision:  body.Decision,
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionRespondPermission, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionRespondQuestion(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		RequestID string   `json:"requestId"`
+		Answers   []string `json:"answers"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionRespondQuestionParams{
+		SessionID: r.PathValue("sessionId"),
+		RequestID: body.RequestID,
+		Answers:   body.Answers,
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionRespondQuestion, params, nil, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionChatHistory(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	params := protocol.SessionChatHistoryParams{
+		SessionID:     r.PathValue("sessionId"),
+		BeforeOrdinal: before,
+		Limit:         limit,
+	}
+	var result protocol.SessionChatHistoryResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionChatHistory, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleSessionRead(w http.ResponseWriter, r *http.Request) {
@@ -2111,12 +2453,16 @@ func statusForCode(code string) int {
 	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
 		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
 		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound,
-		protocol.ErrTrashEntryMissing, protocol.ErrRevisionNotFound:
+		protocol.ErrTrashEntryMissing, protocol.ErrRevisionNotFound,
+		protocol.ErrChatRequestNotFound, protocol.ErrChatQueueNotFound,
+		protocol.ErrChatAttachmentNotFound:
 		return http.StatusNotFound
 	case protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,
-		protocol.ErrNonFastForward, protocol.ErrNoGitOperation:
+		protocol.ErrNonFastForward, protocol.ErrNoGitOperation,
+		protocol.ErrChatRequestResolved, protocol.ErrChatTurnNotActive,
+		protocol.ErrChatHandoffUnavailable:
 		return http.StatusConflict
 	case protocol.ErrFileTooLarge:
 		return http.StatusRequestEntityTooLarge
@@ -2136,7 +2482,10 @@ func statusForCode(code string) int {
 		protocol.ErrRepoNotPrimary, protocol.ErrRepoNotGit, protocol.ErrBranchNotFound,
 		protocol.ErrNotDirectory, protocol.ErrNotAFile, protocol.ErrInvalidPassword,
 		protocol.ErrGitIdentityMissing, protocol.ErrGitAuthRequired,
-		protocol.ErrCloneInvalidName, protocol.ErrInvalidQuery:
+		protocol.ErrCloneInvalidName, protocol.ErrInvalidQuery,
+		protocol.ErrNotChatSession, protocol.ErrUnsupportedPermissionMode,
+		protocol.ErrChatAttachmentInvalid, protocol.ErrChatAttachmentUnsupported,
+		protocol.ErrChatCommandsUnsupported:
 		return http.StatusBadRequest
 	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed, protocol.ErrTrustFailed,
 		protocol.ErrGitInitFailed, protocol.ErrGitCommitFailed,
@@ -2147,7 +2496,8 @@ func statusForCode(code string) int {
 		protocol.ErrTrashUnavailable:
 		return http.StatusUnprocessableEntity
 	case protocol.ErrRepoUnavailable, protocol.ErrGitNetworkFailed, protocol.ErrGitProxyFailed,
-		protocol.ErrSSHUnavailable, protocol.ErrHostUnsupported:
+		protocol.ErrSSHUnavailable, protocol.ErrHostUnsupported,
+		protocol.ErrChatUnavailable, protocol.ErrBridgeExited:
 		return http.StatusServiceUnavailable
 	case protocol.ErrInternal:
 		return http.StatusInternalServerError

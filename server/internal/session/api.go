@@ -42,18 +42,20 @@ type TrustPreparer interface {
 
 // Snapshot is the API/UI view of a session.
 type Snapshot struct {
-	ID              string        `json:"id"`
-	WorktreeID      string        `json:"worktreeId"`
-	Title           string        `json:"title"`
-	Harness         string        `json:"harness"`
-	ProviderID      string        `json:"providerId"`
-	ApprovalMode    string        `json:"approvalMode,omitempty"`
-	State           State         `json:"state"`
-	IncarnationID   string        `json:"incarnationId,omitempty"`
-	ExitCode        *int          `json:"exitCode"`
-	ExitRequested   bool          `json:"exitRequested"`
-	Error           *SessionError `json:"error"`
-	ResumeAvailable bool          `json:"resumeAvailable"`
+	ID              string             `json:"id"`
+	WorktreeID      string             `json:"worktreeId"`
+	Title           string             `json:"title"`
+	Kind            Kind               `json:"kind"`
+	Harness         string             `json:"harness"`
+	ProviderID      string             `json:"providerId"`
+	ApprovalMode    string             `json:"approvalMode,omitempty"`
+	PermissionMode  ChatPermissionMode `json:"permissionMode,omitempty"`
+	State           State              `json:"state"`
+	IncarnationID   string             `json:"incarnationId,omitempty"`
+	ExitCode        *int               `json:"exitCode"`
+	ExitRequested   bool               `json:"exitRequested"`
+	Error           *SessionError      `json:"error"`
+	ResumeAvailable bool               `json:"resumeAvailable"`
 	// ExitedAt is the last terminal transition, for attention ages.
 	ExitedAt *time.Time `json:"exitedAt"`
 	// AttentionAcked suppresses terminal attention (failed / unexpected exit)
@@ -68,12 +70,17 @@ type Snapshot struct {
 type CreateRequest struct {
 	WorktreeID string
 	Title      string
+	Kind       Kind
 	Harness    string
 	// ProviderID is optional; empty uses the machine's own CLI configuration.
-	ProviderID   string
-	ApprovalMode string
-	Cols         uint16
-	Rows         uint16
+	ProviderID     string
+	ApprovalMode   string
+	PermissionMode ChatPermissionMode
+	Cols           uint16
+	Rows           uint16
+	// ResumeToken resumes an existing provider conversation instead of creating
+	// a new one. It is host-internal and never accepted from API clients.
+	ResumeToken string
 }
 
 // LaunchResult is returned by Create, Resume, and Restart.
@@ -136,6 +143,8 @@ type Options struct {
 	ProviderResolver ProviderResolver
 	HarnessDetector  HarnessDetector
 	ProviderFiles    ProviderFiles
+	// Chat is the bridge runtime. Nil disables chat sessions.
+	Chat ChatRuntime
 	// WorkspaceTrust seeds Claude/Codex folder trust. Nil disables seeding.
 	WorkspaceTrust TrustPreparer
 

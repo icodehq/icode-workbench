@@ -108,6 +108,9 @@ func (s *Store) Worktrees() WorktreeStore { return WorktreeStore{q: s.db} }
 // Sessions returns the session store backed by the database.
 func (s *Store) Sessions() SessionStore { return SessionStore{q: s.db} }
 
+// Chat returns the chat store backed by the database.
+func (s *Store) Chat() ChatStore { return ChatStore{q: s.db} }
+
 // Preparations returns the repository preparation store backed by the database.
 func (s *Store) Preparations() PreparationStore { return PreparationStore{q: s.db} }
 
@@ -156,6 +159,22 @@ func (s *Store) migrate() error {
 			return mapSQLError(err)
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 4"); err != nil {
+			return err
+		}
+	}
+	if version < 5 {
+		if _, err := tx.Exec(schemaV5); err != nil {
+			return mapSQLError(err)
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 5"); err != nil {
+			return err
+		}
+	}
+	if version < 6 {
+		if _, err := tx.Exec(schemaV6); err != nil {
+			return mapSQLError(err)
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 6"); err != nil {
 			return err
 		}
 	}

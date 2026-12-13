@@ -164,8 +164,13 @@ describe('parseHostEvent', () => {
       repo: null,
       worktree: null,
       session: null,
+      chat: [],
       removedId: null,
       dropped: 0,
     })
+    expect(parseHostEvent({
+      kind: 'chat.event',
+      chat: [{ sessionId: 'ses_1', type: 'message.delta', ordinal: 0, data: { text: 'hi' } }],
+    })?.chat).toEqual([{ sessionId: 'ses_1', type: 'message.delta', ordinal: 0, data: { text: 'hi' } }])
   })
 })

@@ -96,7 +96,10 @@ func runAgent(args []string) {
 	serveAddr := flags.String("serve", "", "serve a local bridge listener on this address")
 	hostID := flags.String("host-id", "", "host ID for bridge serving")
 	hostName := flags.String("host-name", "", "host display name for bridge serving")
+	bridgeNode := flags.String("bridge-node", os.Getenv("ICODE_BRIDGE_NODE"), "Node executable for icode-bridge")
+	bridgeScript := flags.String("bridge-script", os.Getenv("ICODE_BRIDGE_SCRIPT"), "icode-bridge entry script")
 	_ = flags.Parse(args)
+	chatBridgeCommand := bridgeCommand(*bridgeNode, *bridgeScript)
 	if *dataDir == "" {
 		dir, err := host.DefaultDataDir()
 		if err != nil {
@@ -127,6 +130,7 @@ func runAgent(args []string) {
 		agent, err := host.New(host.Options{
 			DataDir: *dataDir, WorktreeRoot: *worktreeRoot,
 			Version: version, Logger: logger, Identity: identity,
+			BridgeCommand: chatBridgeCommand,
 		})
 		if err != nil {
 			fatal(err)
@@ -152,6 +156,7 @@ func runAgent(args []string) {
 		DataDir: *dataDir, WorktreeRoot: *worktreeRoot,
 		Version: version, Logger: logger,
 		CAFile: *caFile, Insecure: *insecure,
+		BridgeCommand: chatBridgeCommand,
 	})
 	if err != nil {
 		fatal(err)
@@ -207,4 +212,14 @@ func runWSLBridge(args []string) {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "icodelet:", err)
 	os.Exit(1)
+}
+
+func bridgeCommand(node, script string) []string {
+	if script == "" {
+		return nil
+	}
+	if node == "" {
+		node = "node"
+	}
+	return []string{node, script}
 }

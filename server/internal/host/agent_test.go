@@ -331,7 +331,53 @@ func (b *fakeBackend) UpdateSession(_ context.Context, _ string, title string) (
 	snapshot.Title = title
 	return snapshot, nil
 }
-func (b *fakeBackend) ClearUnread(string) bool { return true }
+func (b *fakeBackend) UpdateChatPermissionMode(_ context.Context, _ string, mode session.ChatPermissionMode) (session.ChatPermissionMode, error) {
+	return mode, nil
+}
+func (b *fakeBackend) PromptChat(context.Context, string, string) (string, error) {
+	return "trn_fixture", nil
+}
+func (b *fakeBackend) PromptChatWithAttachments(context.Context, string, string, []string) (string, error) {
+	return "trn_fixture", nil
+}
+func (b *fakeBackend) QueueChat(context.Context, string, string, string) (string, error) {
+	return "que_fixture", nil
+}
+func (b *fakeBackend) QueueChatWithAttachments(context.Context, string, string, string, []string) (string, error) {
+	return "que_fixture", nil
+}
+func (b *fakeBackend) ChatAttachments(context.Context, string) ([]session.ChatAttachment, error) {
+	return []session.ChatAttachment{{AttachmentID: "att_fixture", Name: "shot.png", Mime: "image/png", Size: 3}}, nil
+}
+func (b *fakeBackend) UploadChatAttachment(context.Context, string, string, string, []byte) (session.ChatAttachment, error) {
+	return session.ChatAttachment{AttachmentID: "att_fixture", Name: "shot.png", Mime: "image/png", Size: 3}, nil
+}
+func (b *fakeBackend) DeleteChatAttachment(context.Context, string, string) error { return nil }
+func (b *fakeBackend) QueuedChat(context.Context, string) ([]session.ChatQueueItem, error) {
+	return []session.ChatQueueItem{{QueueID: "que_fixture", Position: 1, Text: "queued"}}, nil
+}
+func (b *fakeBackend) UpdateQueuedChat(context.Context, string, string, string) error { return nil }
+func (b *fakeBackend) DeleteQueuedChat(context.Context, string, string) error         { return nil }
+func (b *fakeBackend) SteerChat(context.Context, string, string) error                { return nil }
+func (b *fakeBackend) SteerQueuedChat(context.Context, string, string) error          { return nil }
+func (b *fakeBackend) CancelChatTurn(context.Context, string, string) error           { return nil }
+func (b *fakeBackend) RespondChatPermission(context.Context, string, string, string) error {
+	return nil
+}
+func (b *fakeBackend) RespondChatQuestion(context.Context, string, string, []string) error {
+	return nil
+}
+func (b *fakeBackend) ChatHistory(context.Context, string, int64, int) (session.ChatHistoryPage, error) {
+	return session.ChatHistoryPage{}, nil
+}
+func (b *fakeBackend) ChatCommands(context.Context, string) ([]session.ChatCommand, error) {
+	return []session.ChatCommand{{Name: "fixture-command", Description: "Fixture command", Kind: "command"}}, nil
+}
+func (b *fakeBackend) HandoffChatToTerminal(_ context.Context, _ string) (session.LaunchResult, error) {
+	return session.LaunchResult{Session: b.snapshot}, nil
+}
+func (b *fakeBackend) ChatAdapters() []session.ChatAdapterInfo { return nil }
+func (b *fakeBackend) ClearUnread(string) bool                 { return true }
 func (b *fakeBackend) Stop(context.Context, string) (session.Snapshot, error) {
 	snapshot := b.snapshot
 	snapshot.State = session.StateExited

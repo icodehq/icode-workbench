@@ -1,0 +1,375 @@
+import { createServer } from 'node:http'
+
+const PORT = Number(process.env.E2E_FIXTURE_PORT ?? '8891')
+const HOST = '127.0.0.1'
+const now = () => new Date().toISOString()
+let seq = 0
+let ordinal = 100
+let turnCounter = 0
+
+function baseSession(id = 'ses_e2e') {
+  return {
+    id, worktreeId: 'wt_e2e', title: 'E2E chat', kind: 'chat', harness: 'codex',
+    providerId: '', permissionMode: 'full-access', state: 'live',
+    exitCode: null, exitRequested: false, error: null, resumeAvailable: true,
+    createdAt: now(), updatedAt: now(),
+  }
+}
+
+let state = freshState()
+
+function freshState() {
+  seq = 0
+  ordinal = 100
+  turnCounter = 0
+  const session = baseSession()
+  return {
+    session,
+    sessions: [session],
+    turns: [{
+      turnId: 'trn_default', state: 'completed', prompt: 'Fix the rule',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:03.000Z',
+    }],
+    items: [{
+      ordinal: 1, turnId: 'trn_default', kind: 'message.completed',
+      payload: { messageId: 'm_default', text: 'All tests pass.' },
+      createdAt: now(), updatedAt: now(),
+    }],
+    requests: [],
+    queue: [],
+    attachments: [],
+    commands: [
+      { name: 'review', description: 'Review the current diff', kind: 'command' },
+      { name: 'fixture-skill', description: 'A fixture skill', kind: 'skill' },
+    ],
+    files: [
+      { name: 'src', path: 'src', kind: 'directory' },
+      { name: 'README.md', path: 'README.md', kind: 'file' },
+    ],
+    events: [],
+    holdTurns: false,
+    failHistory: 0,
+  }
+}
+
+function emit(sessionId, type, data = {}, turnId = '', durableOrdinal = false) {
+  seq += 1
+  const event = { sessionId, turnId, ordinal: durableOrdinal ? ++ordinal : 0, type, data }
+  state.events.push({ seq, event })
+  return event
+}
+
+function queuePayload() {
+  return state.queue.map((item) => ({
+    queueId: item.queueId, position: item.position, text: item.text,
+    attachments: item.attachments, author: item.author, createdAt: item.createdAt,
+  }))
+}
+
+function emitQueue(sessionId) {
+  emit(sessionId, 'queue.updated', { queue: queuePayload() })
+}
+
+function json(response, status, value) {
+  const body = JSON.stringify(value)
+  response.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) })
+  response.end(body)
+}
+
+function readBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () => resolve(Buffer.concat(chunks)))
+    request.on('error', reject)
+  })
+}
+
+function sessionFor(id) {
+  if (id === state.session.id) return state.session
+  return state.sessions.find((entry) => entry.id === id) ?? null
+}
+
+function simulateTurn(sessionId, text, attachments) {
+  turnCounter += 1
+  const turnId = `trn_live_${turnCounter}`
+  const attachmentNames = state.attachments
+    .filter((attachment) => (attachments ?? []).includes(attachment.attachmentId))
+    .map((attachment) => attachment.name)
+  state.turns.push({
+    turnId, state: 'streaming', prompt: text, attachments: attachmentNames,
+    startedAt: now(),
+  })
+  state.attachments = state.attachments.filter(
+    (attachment) => !(attachments ?? []).includes(attachment.attachmentId),
+  )
+  emit(sessionId, 'turn.started', {}, turnId)
+  if (state.holdTurns) {
+    setTimeout(() => {
+      emit(sessionId, 'message.delta', { text: 'Working…' }, turnId)
+      emit(sessionId, 'message.completed', {
+        messageId: `msg_hold_${turnCounter}`, text: `Echo: ${text}`,
+      }, turnId, true)
+    }, 20)
+    return turnId
+  }
+  setTimeout(() => {
+    emit(sessionId, 'message.delta', { text: 'Echo: ' }, turnId)
+  }, 20)
+  setTimeout(() => {
+    emit(sessionId, 'message.delta', { text }, turnId)
+  }, 50)
+  setTimeout(() => {
+    const messageId = `msg_${turnCounter}`
+    emit(sessionId, 'message.completed', { messageId, text: `Echo: ${text}` }, turnId, true)
+    const turn = state.turns.find((entry) => entry.turnId === turnId)
+    if (turn !== undefined) {
+      turn.state = 'completed'
+      turn.endedAt = now()
+    }
+    emit(sessionId, 'turn.completed', { stopReason: 'end_turn' }, turnId)
+  }, 90)
+  return turnId
+}
+
+const server = createServer(async (request, response) => {
+  const url = new URL(request.url ?? '/', `http://${request.headers.host ?? HOST}`)
+  const path = url.pathname
+  const method = request.method ?? 'GET'
+
+  if (path === '/v1/e2e/reset' && method === 'POST') {
+    const body = await readBody(request)
+    const override = body.length === 0 ? {} : JSON.parse(body.toString('utf8'))
+    state = freshState()
+    for (const [key, value] of Object.entries(override)) {
+      if (key in state) state[key] = value
+    }
+    if (override.session !== undefined) {
+      state.session = { ...baseSession(), ...override.session }
+      state.sessions = override.sessions ?? [state.session]
+    }
+    json(response, 200, { ok: true })
+    return
+  }
+
+  if (path === '/v1/e2e/state' && method === 'GET') {
+    json(response, 200, {
+      session: state.session, sessions: state.sessions, turns: state.turns,
+      items: state.items, requests: state.requests, queue: state.queue,
+      attachments: state.attachments, seq,
+    })
+    return
+  }
+
+  if (path === '/v1/e2e/events' && method === 'GET') {
+    const since = Number(url.searchParams.get('since') ?? '0')
+    const sessionId = url.searchParams.get('sessionId') ?? ''
+    const events = state.events
+      .filter((entry) => entry.seq > since && entry.event.sessionId === sessionId)
+      .map((entry) => entry.event)
+    json(response, 200, { seq, events })
+    return
+  }
+
+  if (path === '/v1/e2e/emit' && method === 'POST') {
+    const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+    const sessionId = body.sessionId ?? state.session.id
+    emit(sessionId, body.type, body.data ?? {}, body.turnId ?? '', body.ordinal === true)
+    json(response, 200, { ok: true })
+    return
+  }
+
+  const rest = path.replace(/^\/v1\/hosts\/[^/]+/, '')
+  const hostMatch = path.match(/^\/v1\/hosts\/([^/]+)/)
+  const hostId = hostMatch?.[1] ?? 'hst_e2e'
+
+  if (rest === '/harnesses' && method === 'GET') {
+    json(response, 200, {
+      harnesses: [{
+        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+        capabilities: {
+          hook: false, program: false, title: false, plugin: false, chat: true,
+          chatPermissionModes: ['ask', 'auto', 'full-access'], chatSteer: true,
+          chatQuestions: true, chatImages: true, chatCommands: true,
+        },
+      }],
+      truncated: false,
+    })
+    return
+  }
+
+  if (rest === '/sessions' && method === 'GET') {
+    json(response, 200, { sessions: state.sessions, truncated: false })
+    return
+  }
+
+  const sessionMatch = rest.match(/^\/sessions\/([^/]+)(\/.*)?$/)
+  if (sessionMatch !== null) {
+    const sessionId = decodeURIComponent(sessionMatch[1])
+    const tail = sessionMatch[2] ?? ''
+    const session = sessionFor(sessionId)
+
+    if (tail === '' && method === 'GET') {
+      if (session === null) return json(response, 404, { error: { code: 'session_not_found', message: 'missing' } })
+      json(response, 200, { session })
+      return
+    }
+    if (tail === '' && method === 'PATCH') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      if (session !== null) {
+        if (typeof body.title === 'string') session.title = body.title
+        if (typeof body.permissionMode === 'string') session.permissionMode = body.permissionMode
+        session.updatedAt = now()
+      }
+      json(response, 200, { session })
+      return
+    }
+    if (tail === '/chat/history' && method === 'GET') {
+      if (state.failHistory > 0) {
+        state.failHistory -= 1
+        json(response, 500, { error: { code: 'internal', message: 'fixture history failure' } })
+        return
+      }
+      json(response, 200, {
+        turns: state.turns, items: state.items, requests: state.requests,
+        streaming: null, hasMore: Boolean(state.hasMore),
+      })
+      return
+    }
+    if (tail === '/queue' && method === 'GET') {
+      json(response, 200, { queue: queuePayload() })
+      return
+    }
+    if (tail === '/queue' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      const queueId = `que_${state.queue.length + 1}_${Date.now()}`
+      state.queue.push({
+        queueId, position: state.queue.length + 1, text: body.text ?? '',
+        attachments: body.attachments ?? [], author: 'e2e', createdAt: now(),
+      })
+      emitQueue(sessionId)
+      json(response, 200, { queueId })
+      return
+    }
+    const queueMatch = tail.match(/^\/queue\/([^/]+)(\/steer)?$/)
+    if (queueMatch !== null) {
+      const queueId = decodeURIComponent(queueMatch[1])
+      const item = state.queue.find((entry) => entry.queueId === queueId)
+      if (queueMatch[2] === '/steer' && method === 'POST') {
+        state.queue = state.queue.filter((entry) => entry.queueId !== queueId)
+        if (item !== undefined) emit(sessionId, 'message.delta', { text: `Steered: ${item.text}` }, 'trn_default')
+        emitQueue(sessionId)
+        json(response, 200, { ok: true })
+        return
+      }
+      if (method === 'PATCH') {
+        const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+        if (item !== undefined) item.text = body.text ?? item.text
+        emitQueue(sessionId)
+        json(response, 200, { ok: true })
+        return
+      }
+      if (method === 'DELETE') {
+        state.queue = state.queue.filter((entry) => entry.queueId !== queueId)
+        emitQueue(sessionId)
+        json(response, 200, { ok: true })
+        return
+      }
+    }
+    if (tail === '/prompt' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      const turnId = simulateTurn(sessionId, body.text ?? '', body.attachments ?? [])
+      json(response, 200, { turnId })
+      return
+    }
+    if (tail === '/steer' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      emit(sessionId, 'message.delta', { text: `Steered: ${body.text ?? ''}` }, state.turns.at(-1)?.turnId ?? 'trn_default')
+      json(response, 200, { ok: true })
+      return
+    }
+    const cancelMatch = tail.match(/^\/turns\/([^/]+)\/cancel$/)
+    if (cancelMatch !== null && method === 'POST') {
+      const turnId = decodeURIComponent(cancelMatch[1])
+      const turn = state.turns.find((entry) => entry.turnId === turnId)
+      if (turn !== undefined) turn.state = 'cancelled'
+      emit(sessionId, 'turn.cancelled', {}, turnId)
+      json(response, 200, { ok: true })
+      return
+    }
+    if (tail === '/permissions' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      const pending = state.requests.find((entry) => entry.requestId === body.requestId)
+      if (pending !== undefined) {
+        pending.state = 'answered'
+        pending.response = { decision: body.decision }
+        pending.resolvedAt = now()
+      }
+      emit(sessionId, 'permission.resolved', { requestId: body.requestId, decision: body.decision })
+      json(response, 200, { ok: true })
+      return
+    }
+    if (tail === '/questions' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      const pending = state.requests.find((entry) => entry.requestId === body.requestId)
+      if (pending !== undefined) {
+        pending.state = 'answered'
+        pending.response = { answers: body.answers }
+        pending.resolvedAt = now()
+      }
+      emit(sessionId, 'question.resolved', { requestId: body.requestId, answers: body.answers })
+      json(response, 200, { ok: true })
+      return
+    }
+    if (tail === '/attachments' && method === 'GET') {
+      json(response, 200, { attachments: state.attachments })
+      return
+    }
+    if (tail === '/attachments' && method === 'POST') {
+      const data = await readBody(request)
+      const attachment = {
+        attachmentId: `att_${state.attachments.length + 1}_${Date.now()}`,
+        name: url.searchParams.get('name') ?? 'attachment',
+        mime: request.headers['content-type'] ?? 'application/octet-stream',
+        size: data.length, createdAt: now(),
+      }
+      state.attachments.push(attachment)
+      json(response, 200, { attachment })
+      return
+    }
+    const attachmentMatch = tail.match(/^\/attachments\/([^/]+)$/)
+    if (attachmentMatch !== null && method === 'DELETE') {
+      state.attachments = state.attachments.filter(
+        (entry) => entry.attachmentId !== decodeURIComponent(attachmentMatch[1]),
+      )
+      json(response, 200, { ok: true })
+      return
+    }
+    if (tail === '/commands' && method === 'GET') {
+      json(response, 200, { commands: state.commands })
+      return
+    }
+    if (tail === '/handoff/terminal' && method === 'POST') {
+      const terminal = {
+        ...baseSession('ses_terminal_e2e'), title: session?.title ?? 'E2E chat', kind: 'terminal',
+      }
+      state.sessions.push(terminal)
+      json(response, 200, { session: terminal, warnings: null })
+      return
+    }
+  }
+
+  const filesMatch = rest.match(/^\/worktrees\/([^/]+)\/files$/)
+  if (filesMatch !== null && method === 'GET') {
+    json(response, 200, {
+      path: url.searchParams.get('path') ?? '', entries: state.files, truncated: false,
+    })
+    return
+  }
+
+  json(response, 404, { error: { code: 'not_found', message: `${method} ${path}` } })
+})
+
+server.listen(PORT, HOST, () => {
+  console.log(`chat e2e fixture listening on http://${HOST}:${PORT}`)
+})

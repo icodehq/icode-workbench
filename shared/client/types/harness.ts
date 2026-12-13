@@ -3,6 +3,13 @@ export interface HarnessCapabilities {
   program: boolean
   title: boolean
   plugin: boolean
+  chat?: boolean
+  chatPermissionModes?: string[]
+  chatSteer?: boolean
+  chatQuestions?: boolean
+  chatImages?: boolean
+  chatModels?: boolean
+  chatCommands?: boolean
 }
 
 export interface Harness {

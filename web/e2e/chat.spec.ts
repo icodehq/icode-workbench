@@ -1,0 +1,301 @@
+import { expect, test } from '@playwright/test'
+
+import {
+  baseSession, composer, emit, gotoChat, resetFixture, send,
+} from './helpers'
+
+test.beforeEach(async ({ request }) => {
+  await resetFixture(request)
+})
+
+test('renders the transcript and streams an answer for a real prompt', async ({ page, request }) => {
+  await gotoChat(page)
+  await expect(page.getByText('All tests pass.')).toBeVisible()
+  await expect(page.getByText('Fix the rule')).toBeVisible()
+
+  await send(page, 'hello E2E')
+  await expect(page.getByText('Echo: hello E2E')).toBeVisible()
+  await expect(page.locator('.chat-status')).toContainText('Ready')
+
+  const state = await (await request.get('/v1/e2e/state')).json()
+  const turn = state.turns.find((entry: { prompt: string }) => entry.prompt === 'hello E2E')
+  expect(turn?.state).toBe('completed')
+})
+
+test('answers and resolves a permission request from the dock', async ({ page, request }) => {
+  await resetFixture(request, {
+    requests: [{
+      requestId: 'perm_e2e', turnId: 'trn_default', kind: 'permission', state: 'pending',
+      payload: { title: 'Run the E2E command?', command: 'npm test' },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+  })
+  await gotoChat(page)
+  await expect(page.getByText('Run the E2E command?')).toBeVisible()
+  await page.getByRole('button', { name: 'Allow once' }).click()
+  await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0)
+  await expect(page.locator('.chat-receipt')).toContainText('Run the E2E command?')
+  const state = await (await request.get('/v1/e2e/state')).json()
+  expect(state.requests[0]).toMatchObject({ state: 'answered', response: { decision: 'allow' } })
+})
+
+test('answers a question with options and free text', async ({ page, request }) => {
+  await resetFixture(request, {
+    turns: [], items: [],
+    requests: [{
+      requestId: 'q_e2e', kind: 'question', state: 'pending',
+      payload: {
+        question: 'Which approach should we take?',
+        multiple: false,
+        options: [
+          { label: 'Refactor', description: 'Change the existing code' },
+          { label: 'Rewrite', description: 'Start over' },
+        ],
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+  })
+  await gotoChat(page)
+  await expect(page.getByText('Which approach should we take?')).toBeVisible()
+  await page.getByLabel('Rewrite').check()
+  await page.getByPlaceholder('Other answer…').fill('with tests')
+  await page.getByRole('button', { name: 'Submit' }).click()
+  const state = await (await request.get('/v1/e2e/state')).json()
+  expect(state.requests[0].response).toEqual({ answers: ['Rewrite', 'with tests'] })
+  await expect(page.locator('.chat-receipt')).toContainText('Rewrite, with tests')
+})
+
+test('shows every pending request and denies a permission', async ({ page, request }) => {
+  await resetFixture(request, {
+    turns: [], items: [],
+    requests: [
+      {
+        requestId: 'perm_many_1', kind: 'permission', state: 'pending',
+        payload: { title: 'First permission?', command: 'echo one' },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        requestId: 'perm_many_2', kind: 'permission', state: 'pending',
+        payload: { title: 'Second permission?', command: 'echo two' },
+        createdAt: '2026-01-01T00:00:01.000Z',
+      },
+    ],
+  })
+  await gotoChat(page)
+  await expect(page.getByText('First permission?')).toBeVisible()
+  await expect(page.getByText('1 more request(s)')).toBeVisible()
+  await page.getByRole('button', { name: 'Deny' }).click()
+  await expect(page.locator('.chat-card')).toHaveCount(1)
+  await expect(page.locator('.chat-card')).toContainText('Second permission?')
+  await expect(page.locator('.chat-receipt')).toContainText('First permission?')
+  const state = await (await request.get('/v1/e2e/state')).json()
+  expect(state.requests.find((entry: { requestId: string }) => entry.requestId === 'perm_many_1')?.response)
+    .toEqual({ decision: 'deny' })
+})
+
+test('reloads the transcript after an error', async ({ page, request }) => {
+  await resetFixture(request, { failHistory: 1 })
+  await page.goto('/e2e/chat-fixture.html?hostId=hst_e2e&sessionId=ses_e2e&theme=light')
+  await expect(page.getByText('The transcript could not be loaded.')).toBeVisible()
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText('All tests pass.')).toBeVisible()
+})
+
+test('shows the stopped state with resume actions', async ({ page, request }) => {
+  await resetFixture(request, {
+    session: { ...baseSession, state: 'exited', resumeAvailable: true },
+    turns: [], items: [], requests: [],
+  })
+  await gotoChat(page)
+  await expect(page.getByText('This chat is not running.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restart' })).toBeVisible()
+})
+
+test('queues, edits, steers and deletes work while a turn is live', async ({ page, request }) => {
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_live', state: 'streaming', prompt: 'Working',
+      startedAt: '2026-01-01T00:00:00.000Z',
+    }],
+    items: [],
+  })
+  await gotoChat(page)
+
+  await send(page, 'queued message')
+  await expect(page.locator('.chat-queue-text')).toContainText('queued message')
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const queued = page.getByRole('textbox', { name: 'Queued message' })
+  await queued.fill('edited message')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('.chat-queue-text')).toContainText('edited message')
+
+  const box = await composer(page)
+  await box.fill('steer me')
+  await box.press('Control+Enter')
+  await expect(page.getByText('Steered: steer me')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.locator('.chat-queue-item')).toHaveCount(0)
+
+  await box.press('Escape')
+  await expect(page.getByText('Turn stopped')).toBeVisible()
+  const state = await (await request.get('/v1/e2e/state')).json()
+  expect(state.turns.find((entry: { turnId: string }) => entry.turnId === 'trn_live')?.state)
+    .toBe('cancelled')
+})
+
+test('uploads, pastes and sends images through the real file input', async ({ page, request }) => {
+  await resetFixture(request, { turns: [], items: [], requests: [] })
+  await gotoChat(page)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+
+  const input = page.locator('input[type="file"]')
+  await input.setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png })
+  await expect(page.locator('.chat-attachment-name')).toContainText('shot.png')
+
+  await page.evaluate(async ({ data }) => {
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([bytes], 'dropped.png', { type: 'image/png' }))
+    const target = document.querySelector('.chat-composer')
+    target?.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    target?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  }, { data: png.toString('base64') })
+  await expect(page.getByText('dropped.png')).toBeVisible()
+
+  await page.evaluate(async ({ data }) => {
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }))
+    const target = document.querySelector('textarea')
+    target?.dispatchEvent(new ClipboardEvent('paste', {
+      bubbles: true, cancelable: true, clipboardData: transfer,
+    }))
+  }, { data: png.toString('base64') })
+  await expect(page.locator('.chat-attachment-name')).toHaveCount(3)
+  await expect(page.locator('.chat-attachment-name').nth(1)).toHaveText('dropped.png')
+  await expect(page.locator('.chat-attachment-name').nth(2)).toHaveText('pasted.png')
+
+  const box = await composer(page)
+  await box.fill('look at this')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Echo: look at this')).toBeVisible()
+  await expect(page.locator('.chat-attachment')).toHaveCount(0)
+  const state = await (await request.get('/v1/e2e/state')).json()
+  expect(state.attachments).toHaveLength(0)
+})
+
+test('restores an image when its queued prompt is deleted', async ({ page, request }) => {
+  await resetFixture(request, { holdTurns: true, turns: [], items: [], requests: [] })
+  await gotoChat(page)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const input = page.locator('input[type="file"]')
+
+  await input.setInputFiles({ name: 'anchor.png', mimeType: 'image/png', buffer: png })
+  await (await composer(page)).fill('anchor turn')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('Echo: anchor turn')).toBeVisible()
+
+  await input.setInputFiles({ name: 'queued.png', mimeType: 'image/png', buffer: png })
+  await (await composer(page)).fill('queued with image')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.locator('.chat-queue-text')).toContainText('queued with image')
+  await expect(page.locator('.chat-attachment')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.locator('.chat-queue-item')).toHaveCount(0)
+  await expect(page.locator('.chat-attachment-name')).toContainText('queued.png')
+})
+
+test('inserts mentions and commands from the real pickers', async ({ page, request }) => {
+  await resetFixture(request, { turns: [], items: [], requests: [] })
+  await gotoChat(page)
+
+  await page.getByRole('button', { name: 'Mention a file' }).click()
+  await expect(page.locator('.chat-mention-list').getByText('README.md').first()).toBeVisible()
+  await page.getByRole('button', { name: /README\.md/ }).click()
+  const box = await composer(page)
+  await expect(box).toHaveValue('@README.md ')
+
+  await page.getByRole('button', { name: 'Commands and skills' }).click()
+  await expect(page.getByText('Review the current diff')).toBeVisible()
+  await page.getByRole('button', { name: /review/ }).click()
+  await expect(page).toHaveURL(/chat-fixture/)
+  await expect(box).toHaveValue('@README.md /review ')
+})
+
+test('opens conversation history and hands the chat to a terminal session', async ({ page, request }) => {
+  const earlier = {
+    ...baseSession, id: 'ses_earlier', title: 'Earlier terminal work', kind: 'terminal', state: 'exited',
+  }
+  await resetFixture(request, { sessions: [baseSession, earlier] })
+  await gotoChat(page)
+
+  await page.getByRole('button', { name: 'History' }).click()
+  await expect(page.getByText('Earlier terminal work')).toBeVisible()
+  await page.getByRole('button', { name: /Earlier terminal work/ }).click()
+
+  await page.getByRole('button', { name: 'Terminal' }).click()
+  await expect.poll(async () => {
+    const state = await (await request.get('/v1/e2e/state')).json()
+    return state.sessions.some((entry: { id: string }) => entry.id === 'ses_terminal_e2e')
+  }).toBe(true)
+})
+
+test('keeps a long transcript anchored while reading history and jumps to latest', async ({ page, request }) => {
+  const items = Array.from({ length: 150 }, (_, index) => ({
+    ordinal: index + 2,
+    turnId: 'trn_long',
+    kind: 'message.completed',
+    payload: { messageId: `m${index}`, text: `Message ${index}\n${'detail '.repeat(index % 9)}` },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_long', state: 'completed', prompt: 'Long conversation',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items,
+  })
+  await gotoChat(page)
+  await expect(page.locator('.chat-row')).toHaveCount(120)
+
+  const scroll = page.locator('.chat-scroll')
+  await expect.poll(() => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))).toBe(true)
+
+  await scroll.evaluate((element) => { element.scrollTop = 400 })
+  await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
+  const before = await scroll.evaluate((element) => element.scrollTop)
+
+  await emit(request, 'message.completed', {
+    messageId: 'm_new', text: 'A brand new message',
+  }, { turnId: 'trn_long', ordinal: true })
+  await expect(page.getByText('A brand new message')).toBeVisible()
+  const after = await scroll.evaluate((element) => element.scrollTop)
+  expect(Math.abs(after - before)).toBeLessThan(40)
+  await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Jump to latest' }).click()
+  await expect.poll(() => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))).toBe(true)
+
+  const anchor = page.locator('.chat-row').first()
+  const anchorText = await anchor.textContent()
+  await scroll.evaluate((element) => { element.scrollTop = 0 })
+  await page.getByRole('button', { name: 'Show earlier messages' }).click()
+  await expect(page.locator('.chat-row')).toHaveCount(152)
+  const afterReveal = await scroll.evaluate((element) => element.scrollTop)
+  expect(afterReveal).toBeGreaterThan(500)
+  await expect(page.locator('.chat-row', { hasText: anchorText ?? '' })).toBeVisible()
+})

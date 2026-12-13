@@ -101,6 +101,21 @@ func (a *Agent) forwardSessionEvent(ctx context.Context, conn *protocol.Conn, st
 		}
 		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
 			protocol.HostEvent{Kind: kind, Session: &wire})
+	case session.EventChat:
+		if event.Chat == nil {
+			return nil
+		}
+		return conn.SendStream(ctx, streamID, protocol.StreamHostEvent,
+			protocol.HostEvent{
+				Kind: protocol.HostEventChat,
+				Chat: []protocol.ChatEvent{{
+					SessionID: event.SessionID,
+					TurnID:    event.Chat.TurnID,
+					Ordinal:   event.Ordinal,
+					Type:      event.Chat.Type,
+					Data:      event.Chat.Data,
+				}},
+			})
 	default:
 		return nil
 	}

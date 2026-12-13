@@ -305,9 +305,10 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		}
 		result, err := a.backend.Create(ctx, session.CreateRequest{
 			WorktreeID: request.WorktreeID, Title: request.Title,
+			Kind:    session.Kind(request.Kind),
 			Harness: request.Harness, ProviderID: request.ProviderID,
-			ApprovalMode: request.ApprovalMode,
-			Cols:         request.Cols, Rows: request.Rows,
+			ApprovalMode: request.ApprovalMode, PermissionMode: session.ChatPermissionMode(request.PermissionMode),
+			Cols: request.Cols, Rows: request.Rows,
 		})
 		if err != nil {
 			return nil, hostRPCError(err)
@@ -318,11 +319,209 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
 			return nil, protocol.InvalidParamsError("invalid session update request")
 		}
-		snapshot, err := a.backend.UpdateSession(ctx, request.SessionID, request.Title)
+		if request.Title == "" && request.PermissionMode == nil {
+			return nil, protocol.InvalidParamsError("session update requires a title or permission mode")
+		}
+		var snapshot session.Snapshot
+		var effective session.ChatPermissionMode
+		var err error
+		if request.Title != "" {
+			snapshot, err = a.backend.UpdateSession(ctx, request.SessionID, request.Title)
+			if err != nil {
+				return nil, hostRPCError(err)
+			}
+		}
+		if request.PermissionMode != nil {
+			effective, err = a.backend.UpdateChatPermissionMode(ctx, request.SessionID, session.ChatPermissionMode(*request.PermissionMode))
+			if err != nil {
+				return nil, hostRPCError(err)
+			}
+			snapshot, err = a.backend.Get(ctx, request.SessionID)
+			if err != nil {
+				return nil, hostRPCError(err)
+			}
+		}
+		wire := toWireSession(snapshot)
+		if request.PermissionMode != nil {
+			wire.EffectivePermissionMode = string(effective)
+		}
+		return wire, nil
+	case protocol.MethodSessionPrompt:
+		var request protocol.SessionPromptParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid prompt request")
+		}
+		turnID, err := a.backend.PromptChatWithAttachments(ctx, request.SessionID, request.Input.Text, request.Input.Attachments)
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
-		return toWireSession(snapshot), nil
+		return protocol.SessionPromptResult{TurnID: turnID}, nil
+	case protocol.MethodSessionHandoffTerminal:
+		var request protocol.SessionHandoffTerminalParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid handoff request")
+		}
+		result, err := a.backend.HandoffChatToTerminal(ctx, request.SessionID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionLaunchResult{
+			Session:  toWireSession(result.Session),
+			Warnings: result.Warnings,
+		}, nil
+	case protocol.MethodSessionCommands:
+		var request protocol.SessionCommandsParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid commands list request")
+		}
+		commands, err := a.backend.ChatCommands(ctx, request.SessionID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		result := protocol.SessionCommandsResult{Commands: make([]protocol.ChatCommandSnapshot, 0, len(commands))}
+		for _, command := range commands {
+			result.Commands = append(result.Commands, protocol.ChatCommandSnapshot{
+				Name: command.Name, Description: command.Description, Kind: command.Kind,
+			})
+		}
+		return result, nil
+	case protocol.MethodSessionAttachments:
+		var request protocol.SessionAttachmentsListParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid attachments list request")
+		}
+		attachments, err := a.backend.ChatAttachments(ctx, request.SessionID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		result := protocol.SessionAttachmentsListResult{Attachments: make([]protocol.ChatAttachmentSnapshot, 0, len(attachments))}
+		for _, attachment := range attachments {
+			result.Attachments = append(result.Attachments, chatAttachmentSnapshot(attachment))
+		}
+		return result, nil
+	case protocol.MethodSessionUploadAttachment:
+		var request protocol.SessionAttachmentUploadParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid attachment upload request")
+		}
+		data, err := protocol.DecodeBase64(request.Data, protocol.MaxChatAttachmentBytes)
+		if err != nil {
+			return nil, protocol.InvalidParamsError("invalid attachment data")
+		}
+		attachment, err := a.backend.UploadChatAttachment(ctx, request.SessionID, request.Name, request.Mime, data)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionAttachmentUploadResult{Attachment: chatAttachmentSnapshot(attachment)}, nil
+	case protocol.MethodSessionDeleteAttachment:
+		var request protocol.SessionAttachmentDeleteParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.AttachmentID == "" {
+			return nil, protocol.InvalidParamsError("invalid attachment delete request")
+		}
+		if err := a.backend.DeleteChatAttachment(ctx, request.SessionID, request.AttachmentID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionQueue:
+		var request protocol.SessionQueueParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid queue request")
+		}
+		queueID, err := a.backend.QueueChatWithAttachments(ctx, request.SessionID, request.Text, request.Author, request.Attachments)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionQueueResult{QueueID: queueID}, nil
+	case protocol.MethodSessionQueueList:
+		var request protocol.SessionQueueListParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid queue list request")
+		}
+		queue, err := a.backend.QueuedChat(ctx, request.SessionID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		result := protocol.SessionQueueListResult{Queue: make([]protocol.ChatQueueItemSnapshot, 0, len(queue))}
+		for _, item := range queue {
+			result.Queue = append(result.Queue, protocol.ChatQueueItemSnapshot{
+				QueueID: item.QueueID, Position: item.Position, Text: item.Text,
+				Attachments: item.Attachments, Author: item.Author, CreatedAt: item.CreatedAt,
+			})
+		}
+		return result, nil
+	case protocol.MethodSessionQueuedUpdate:
+		var request protocol.SessionQueuedUpdateParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.QueueID == "" {
+			return nil, protocol.InvalidParamsError("invalid queued update request")
+		}
+		if err := a.backend.UpdateQueuedChat(ctx, request.SessionID, request.QueueID, request.Text); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionQueuedDelete:
+		var request protocol.SessionQueuedDeleteParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.QueueID == "" {
+			return nil, protocol.InvalidParamsError("invalid queued delete request")
+		}
+		if err := a.backend.DeleteQueuedChat(ctx, request.SessionID, request.QueueID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionSteer:
+		var request protocol.SessionSteerParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid steer request")
+		}
+		if err := a.backend.SteerChat(ctx, request.SessionID, request.Text); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionSteerQueued:
+		var request protocol.SessionSteerQueuedParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.QueueID == "" {
+			return nil, protocol.InvalidParamsError("invalid queued steer request")
+		}
+		if err := a.backend.SteerQueuedChat(ctx, request.SessionID, request.QueueID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionCancelTurn:
+		var request protocol.SessionCancelTurnParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.TurnID == "" {
+			return nil, protocol.InvalidParamsError("invalid turn cancel request")
+		}
+		if err := a.backend.CancelChatTurn(ctx, request.SessionID, request.TurnID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionRespondPermission:
+		var request protocol.SessionRespondPermissionParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.RequestID == "" {
+			return nil, protocol.InvalidParamsError("invalid permission response")
+		}
+		if err := a.backend.RespondChatPermission(ctx, request.SessionID, request.RequestID, request.Decision); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionRespondQuestion:
+		var request protocol.SessionRespondQuestionParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.RequestID == "" {
+			return nil, protocol.InvalidParamsError("invalid question response")
+		}
+		if err := a.backend.RespondChatQuestion(ctx, request.SessionID, request.RequestID, request.Answers); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionChatHistory:
+		var request protocol.SessionChatHistoryParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid chat history request")
+		}
+		page, err := a.backend.ChatHistory(ctx, request.SessionID, request.BeforeOrdinal, request.Limit)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireChatHistory(page), nil
 	case protocol.MethodSessionRead:
 		var request protocol.SessionIDParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
@@ -1392,6 +1591,13 @@ func toWireGitIntegration(result gitx.IntegrationResult) protocol.GitIntegration
 	}
 }
 
+func chatAttachmentSnapshot(attachment session.ChatAttachment) protocol.ChatAttachmentSnapshot {
+	return protocol.ChatAttachmentSnapshot{
+		AttachmentID: attachment.AttachmentID, Name: attachment.Name, Mime: attachment.Mime,
+		Size: attachment.Size, CreatedAt: attachment.CreatedAt,
+	}
+}
+
 func hostRPCError(err error) error {
 	switch {
 	case err == nil:
@@ -1406,6 +1612,32 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrSessionNotLive, "session is not live")
 	case errors.Is(err, session.ErrTerminalUnavailable):
 		return protocol.Errorf(protocol.ErrTerminalUnavailable, "terminal is unavailable")
+	case errors.Is(err, session.ErrChatUnavailable):
+		return protocol.Errorf(protocol.ErrChatUnavailable, "chat is unavailable")
+	case errors.Is(err, session.ErrNotChatSession):
+		return protocol.Errorf(protocol.ErrNotChatSession, "session is not a chat")
+	case errors.Is(err, session.ErrChatRequestNotFound):
+		return protocol.Errorf(protocol.ErrChatRequestNotFound, "chat request not found")
+	case errors.Is(err, session.ErrChatRequestResolved):
+		return protocol.Errorf(protocol.ErrChatRequestResolved, "chat request is already resolved")
+	case errors.Is(err, session.ErrChatTurnNotActive):
+		return protocol.Errorf(protocol.ErrChatTurnNotActive, "chat turn is not active")
+	case errors.Is(err, session.ErrChatQueueNotFound):
+		return protocol.Errorf(protocol.ErrChatQueueNotFound, "chat queue item not found")
+	case errors.Is(err, session.ErrChatHandoffUnavailable):
+		return protocol.Errorf(protocol.ErrChatHandoffUnavailable, err.Error())
+	case errors.Is(err, session.ErrChatCommandsUnsupported):
+		return protocol.Errorf(protocol.ErrChatCommandsUnsupported, err.Error())
+	case errors.Is(err, session.ErrChatAttachmentNotFound):
+		return protocol.Errorf(protocol.ErrChatAttachmentNotFound, "chat attachment not found")
+	case errors.Is(err, session.ErrChatAttachmentUnsupported):
+		return protocol.Errorf(protocol.ErrChatAttachmentUnsupported, err.Error())
+	case errors.Is(err, session.ErrChatAttachmentInvalid):
+		return protocol.Errorf(protocol.ErrChatAttachmentInvalid, err.Error())
+	case errors.Is(err, session.ErrBridgeExited):
+		return protocol.Errorf(protocol.ErrBridgeExited, "bridge exited")
+	case errors.Is(err, session.ErrUnsupportedPermissionMode):
+		return protocol.Errorf(protocol.ErrUnsupportedPermissionMode, err.Error())
 	case errors.Is(err, session.ErrStaleIncarnation):
 		return protocol.Errorf(protocol.ErrStaleIncarnation, "stale incarnation")
 	case errors.Is(err, session.ErrStopIncomplete):

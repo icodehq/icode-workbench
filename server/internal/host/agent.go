@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/agentbridge"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
 	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -42,6 +43,10 @@ type Options struct {
 	// WorkspaceTrust overrides the default folder-trust seeder. Tests pass a
 	// temp-home seeder (or another no-op) so they never touch the real home.
 	WorkspaceTrust session.TrustPreparer
+	// BridgeCommand launches icode-bridge (for example node <dist>). Empty
+	// disables chat while leaving terminal sessions available.
+	BridgeCommand []string
+	BridgeEnv     []string
 }
 
 // Agent runs the host runtime and its outbound control connection.
@@ -168,6 +173,14 @@ func New(opts Options) (*Agent, error) {
 	if trustPreparer == nil {
 		trustPreparer = trust.New(trust.Options{HomeDir: homeDir, Env: detector.Environ()})
 	}
+	var chat session.ChatRuntime
+	if len(opts.BridgeCommand) > 0 {
+		chat = agentbridge.New(agentbridge.Options{
+			Command: opts.BridgeCommand,
+			Env:     opts.BridgeEnv,
+			Logger:  opts.Logger,
+		})
+	}
 	service, err := session.New(session.Options{
 		DataDir:          opts.DataDir,
 		Store:            store,
@@ -178,6 +191,7 @@ func New(opts Options) (*Agent, error) {
 		ProviderFiles:    hostMaterializer{m: materializer},
 		HarnessDetector:  detector,
 		WorkspaceTrust:   trustPreparer,
+		Chat:             chat,
 		Warnf: func(format string, args ...any) {
 			opts.Logger.Warn("session warning", "message", fmt.Sprintf(format, args...))
 		},

@@ -11,6 +11,9 @@ var (
 	sessionIDPattern      = regexp.MustCompile(`^ses_[0-9a-f]{32}$`)
 	incarnationPattern    = regexp.MustCompile(`^inc_[0-9a-f]{32}$`)
 	conversationIDPattern = regexp.MustCompile(`^cnv_[0-9a-f]{32}$`)
+	turnIDPattern         = regexp.MustCompile(`^trn_[0-9a-f]{32}$`)
+	queueIDPattern        = regexp.MustCompile(`^que_[0-9a-f]{32}$`)
+	attachmentIDPattern   = regexp.MustCompile(`^att_[0-9a-f]{32}$`)
 )
 
 func defaultNewID(prefix string) string {
@@ -30,6 +33,12 @@ func validateGeneratedID(prefix, value string) error {
 		pattern = incarnationPattern
 	case "cnv_":
 		pattern = conversationIDPattern
+	case "trn_":
+		pattern = turnIDPattern
+	case "que_":
+		pattern = queueIDPattern
+	case "att_":
+		pattern = attachmentIDPattern
 	default:
 		return fmt.Errorf("%w: unknown id prefix", ErrInvalidRequest)
 	}

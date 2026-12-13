@@ -17,6 +17,7 @@ import {
 } from './workspace-tabs'
 import { RenameDialog } from './actions/RenameDialog'
 import { SessionTabPane } from '@shared/session/SessionTabPane'
+import { ChatSessionPane } from '@shared/session/chat/ChatSessionPane'
 import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/SessionStatusView'
 import type { SessionActionKind } from '@shared/session/session-status'
 import { FileEditorPane } from './files/FileEditorPane'
@@ -49,6 +50,7 @@ export interface WorkspaceSurfaceProps {
     title: string,
   ) => void
   onSessionSnapshot?: (identity: SessionTabIdentity, session: Session) => void
+  onOpenSession?: (identity: SessionTabIdentity, session: Session) => void
   pendingSessionId?: string | null
   pendingAction?: SessionActionKind | 'close' | null
   statusIllustration?: ReactNode
@@ -103,6 +105,7 @@ export function WorkspaceSurface({
   isAdmin = false,
   onSessionAction,
   onSessionSnapshot,
+  onOpenSession,
   pendingSessionId = null,
   pendingAction = null,
   statusIllustration,
@@ -285,36 +288,74 @@ export function WorkspaceSurface({
                   : 'hidden'}
               >
                 {tab.kind === 'session' ? (
-                  <SessionTabPane
-                    key={`${tab.key}:${tab.attachRevision}`}
-                    tab={tab}
-                    visible={paneVisible}
-                    isAdmin={isAdmin}
-                    pendingAction={pendingSessionId === tab.sessionId ? pendingAction : null}
-                    labels={sessionLabels}
-                    translate={t}
-                    illustration={statusIllustration}
-                    onSessionState={(next) => onTabState(entry.key, tab.key, next)}
-                    onSessionSnapshot={(session) => onSessionSnapshot?.(
-                      {
+                  tab.sessionKind === 'chat' ? (
+                    <ChatSessionPane
+                      hostId={tab.hostId}
+                      sessionId={tab.sessionId}
+                      title={tab.title}
+                      visible={paneVisible}
+                      isAdmin={isAdmin}
+                      pendingAction={pendingSessionId === tab.sessionId ? pendingAction : null}
+                      labels={sessionLabels}
+                      translate={t}
+                      onSessionSnapshot={(session) => onSessionSnapshot?.(
+                        {
+                          hostId: tab.hostId,
+                          repoId: tab.repoId,
+                          worktreeId: tab.worktreeId,
+                          sessionId: tab.sessionId,
+                        },
+                        session,
+                      )}
+                      onOpenSession={(session) => onOpenSession?.({
                         hostId: tab.hostId,
                         repoId: tab.repoId,
                         worktreeId: tab.worktreeId,
-                        sessionId: tab.sessionId,
-                      },
-                      session,
-                    )}
-                    onAction={(action) => onSessionAction?.(
-                      action,
-                      {
-                        hostId: tab.hostId,
-                        repoId: tab.repoId,
-                        worktreeId: tab.worktreeId,
-                        sessionId: tab.sessionId,
-                      },
-                      tab.title,
-                    )}
-                  />
+                        sessionId: session.id,
+                      }, session)}
+                      onAction={(action) => onSessionAction?.(
+                        action,
+                        {
+                          hostId: tab.hostId,
+                          repoId: tab.repoId,
+                          worktreeId: tab.worktreeId,
+                          sessionId: tab.sessionId,
+                        },
+                        tab.title,
+                      )}
+                    />
+                  ) : (
+                    <SessionTabPane
+                      key={`${tab.key}:${tab.attachRevision}`}
+                      tab={tab}
+                      visible={paneVisible}
+                      isAdmin={isAdmin}
+                      pendingAction={pendingSessionId === tab.sessionId ? pendingAction : null}
+                      labels={sessionLabels}
+                      translate={t}
+                      illustration={statusIllustration}
+                      onSessionState={(next) => onTabState(entry.key, tab.key, next)}
+                      onSessionSnapshot={(session) => onSessionSnapshot?.(
+                        {
+                          hostId: tab.hostId,
+                          repoId: tab.repoId,
+                          worktreeId: tab.worktreeId,
+                          sessionId: tab.sessionId,
+                        },
+                        session,
+                      )}
+                      onAction={(action) => onSessionAction?.(
+                        action,
+                        {
+                          hostId: tab.hostId,
+                          repoId: tab.repoId,
+                          worktreeId: tab.worktreeId,
+                          sessionId: tab.sessionId,
+                        },
+                        tab.title,
+                      )}
+                    />
+                  )
                 ) : tab.kind === 'diff' ? (
                   <DiffPane
                     hostId={tab.hostId}

@@ -40,10 +40,12 @@ export function createSession(
   worktreeId: string,
   input: {
     title?: string
+    kind?: 'terminal' | 'chat'
     harness: string
     /** Omit or pass an empty string to use the machine's CLI configuration. */
     providerId?: string
     approvalMode?: 'default' | 'unattended'
+    permissionMode?: 'ask' | 'accept-edits' | 'auto' | 'full-access'
     cols?: number
     rows?: number
   },
@@ -65,15 +67,26 @@ export function acknowledgeSession(
   )
 }
 
+export function updateSession(
+  hostId: string,
+  sessionId: string,
+  input: {
+    title?: string
+    permissionMode?: 'ask' | 'accept-edits' | 'auto' | 'full-access'
+  },
+): Promise<{ session: Session }> {
+  return request<{ session: Session }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}`,
+    { method: 'PATCH', body: input },
+  )
+}
+
 export function renameSession(
   hostId: string,
   sessionId: string,
   title: string,
 ): Promise<{ session: Session }> {
-  return request<{ session: Session }>(
-    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}`,
-    { method: 'PATCH', body: { title } },
-  )
+  return updateSession(hostId, sessionId, { title })
 }
 
 /** One session snapshot, used by ended/unavailable preview tabs. */

@@ -28,6 +28,7 @@ export class ApiError extends Error {
 export interface RequestOptions {
   method?: string
   body?: unknown
+  rawBody?: Blob
   headers?: Record<string, string>
   signal?: AbortSignal
   skipAuthEvent?: boolean
@@ -40,6 +41,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (options.body !== undefined) {
     headers.set('Content-Type', 'application/json')
   }
+  if (options.rawBody !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', options.rawBody.type || 'application/octet-stream')
+  }
   if (!options.skipCSRF && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
     const csrf = csrfToken()
     if (csrf) {
@@ -51,7 +55,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     headers,
     credentials: 'same-origin',
     signal: options.signal,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body: options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
   })
   const text = await response.text()
   let payload: unknown = null

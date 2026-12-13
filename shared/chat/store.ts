@@ -1,0 +1,517 @@
+import {
+  cancelChatTurn,
+  deleteChatAttachment,
+  deleteQueuedChatPrompt,
+  getChatHistory,
+  listChatAttachments,
+  listChatQueue,
+  promptSession,
+  queueChatPrompt,
+  respondChatPermission,
+  respondChatQuestion,
+  steerChat,
+  steerQueuedChatPrompt,
+  updateQueuedChatPrompt,
+  uploadChatAttachment,
+} from '@shared/client/api/chat'
+import type { ChatAttachment, ChatEvent, ChatQueueItem, ChatRequest, ChatTurn } from '@shared/client/types/chat'
+import { subscribeChatEvents } from './events'
+import {
+  EMPTY_CHAT_STATE,
+  chatItemViewFrom,
+  itemIdFor,
+  parsePayload,
+  type ChatItemView,
+  type ChatTranscriptState,
+} from './types'
+
+let sequence = 0
+
+function now(): string {
+  return new Date().toISOString()
+}
+
+function activeTurnOf(turns: ChatTurn[]): ChatTurn | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index]
+    if (turn !== undefined && (turn.state === 'pending' || turn.state === 'streaming' || turn.state === 'waiting_input')) {
+      return turn
+    }
+  }
+  return null
+}
+
+export class ChatSessionStore {
+  readonly hostId: string
+  readonly sessionId: string
+  private state: ChatTranscriptState = EMPTY_CHAT_STATE
+  private readonly listeners = new Set<() => void>()
+  private started = false
+  private loading: Promise<void> | null = null
+  private lastOrdinal = 0
+
+  constructor(hostId: string, sessionId: string) {
+    this.hostId = hostId
+    this.sessionId = sessionId
+  }
+
+  getSnapshot = (): ChatTranscriptState => this.state
+  getSnapshotServer = (): ChatTranscriptState => EMPTY_CHAT_STATE
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    this.start()
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  activeTurn(): ChatTurn | null {
+    return activeTurnOf(this.state.turns)
+  }
+
+  start(): void {
+    if (this.started) return
+    this.started = true
+    subscribeChatEvents(this.hostId, this.sessionId, (events) => {
+      this.applyEvents(events)
+    })
+    void this.reload()
+  }
+
+  async reload(): Promise<void> {
+    if (this.loading !== null) return this.loading
+    this.state = { ...this.state, phase: this.state.turns.length === 0 ? 'loading' : this.state.phase, error: null }
+    this.emit()
+    this.loading = this.load()
+    try {
+      await this.loading
+    } finally {
+      this.loading = null
+    }
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const [history, queueResult, attachmentResult] = await Promise.all([
+        getChatHistory(this.hostId, this.sessionId, { limit: 300 }),
+        listChatQueue(this.hostId, this.sessionId).catch(() => ({ queue: [] as ChatQueueItem[] })),
+        listChatAttachments(this.hostId, this.sessionId).catch(() => ({ attachments: [] as ChatAttachment[] })),
+      ])
+      const items = history.items.map(chatItemViewFrom).sort((a, b) => a.ordinal - b.ordinal)
+      this.lastOrdinal = items.reduce((max, item) => Math.max(max, item.ordinal), 0)
+      const streaming: Record<string, string> = {}
+      if (history.streaming?.text) {
+        streaming[history.streaming.turnId ?? ''] = history.streaming.text
+      }
+      this.state = {
+        phase: 'ready',
+        error: null,
+        turns: history.turns.slice().sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+        items,
+        requests: history.requests.slice(),
+        streaming,
+        reasoning: {},
+        pending: this.state.pending,
+        queue: queueResult.queue,
+        attachments: attachmentResult.attachments,
+        hasMore: history.hasMore,
+      }
+      this.emit()
+    } catch (cause) {
+      this.state = {
+        ...this.state,
+        phase: 'error',
+        error: cause instanceof Error ? cause.message : 'The transcript could not be loaded.',
+      }
+      this.emit()
+    }
+  }
+
+  applyEvents(events: ChatEvent[]): void {
+    if (events.length === 0) return
+    let state = this.state
+    for (const event of events) state = this.applyEvent(state, event)
+    this.state = state
+    this.emit()
+  }
+
+  private applyEvent(state: ChatTranscriptState, event: ChatEvent): ChatTranscriptState {
+    const data = parsePayload(event.data) ?? {}
+    const turnId = event.turnId ?? data.turnId ?? ''
+    if (event.ordinal > 0) {
+      if (event.ordinal <= this.lastOrdinal && !state.items.some((item) => item.ordinal === event.ordinal)) {
+        // The snapshot already covers this mutation.
+        if (!isTransientMutation(event.type)) return state
+      }
+      this.lastOrdinal = Math.max(this.lastOrdinal, event.ordinal)
+    }
+
+    switch (event.type) {
+      case 'message.delta':
+        return {
+          ...state,
+          streaming: { ...state.streaming, [turnId]: (state.streaming[turnId] ?? '') + String(data.text ?? '') },
+        }
+      case 'reasoning.delta':
+        return {
+          ...state,
+          reasoning: { ...state.reasoning, [turnId]: (state.reasoning[turnId] ?? '') + String(data.text ?? '') },
+        }
+      case 'message.completed':
+        return upsertItem({
+          ...state,
+          streaming: { ...state.streaming, [turnId]: '' },
+        }, event, turnId)
+      case 'reasoning.completed':
+        return upsertItem({
+          ...state,
+          reasoning: { ...state.reasoning, [turnId]: '' },
+        }, event, turnId)
+      case 'tool.started':
+      case 'tool.updated':
+      case 'tool.completed':
+      case 'file.changed':
+      case 'plan.updated':
+      case 'log':
+      case 'auth.required':
+        return upsertItem(state, event, turnId)
+      case 'command.output': {
+        const id = itemIdFor('tool.started', data, turnId, event.ordinal)
+        const existing = state.items.find((item) => item.id === id)
+        if (existing === undefined) return state
+        const output = (existing.payload?.output ?? '') + String(data.text ?? data.data ?? '')
+        return replaceItem(state, { ...existing, payload: { ...existing.payload, output } })
+      }
+      case 'turn.started':
+        return {
+          ...state,
+          turns: mergeTurn(state.turns, turnId, { state: 'streaming', startedAt: now() }),
+        }
+      case 'turn.completed':
+        return finishTurn(state, turnId, 'completed', data)
+      case 'turn.failed':
+        return finishTurn(state, turnId, 'failed', data)
+      case 'turn.cancelled':
+        return finishTurn(state, turnId, 'cancelled', data)
+      case 'queue.updated': {
+        const queue = Array.isArray(data.queue) ? data.queue as ChatQueueItem[] : []
+        return { ...state, queue }
+      }
+      case 'permission.requested':
+      case 'question.requested':
+        return upsertRequest(state, event, data, turnId)
+      case 'permission.resolved':
+      case 'question.resolved':
+        return resolveRequest(state, data)
+      case 'usage.updated': {
+        const usage = data.usage
+        return {
+          ...state,
+          turns: mergeTurn(state.turns, turnId, { usage }),
+        }
+      }
+      case 'session.status':
+        return state
+      default:
+        if (event.ordinal > 0) return upsertItem(state, event, turnId)
+        return state
+    }
+  }
+
+  async sendPrompt(text: string, attachmentIds: string[] = []): Promise<string> {
+    const trimmed = text.trim()
+    if (trimmed === '' && attachmentIds.length === 0) throw new Error('Message is empty')
+    const pendingId = 'pending-' + String(++sequence)
+    const attachmentNames = this.state.attachments
+      .filter((attachment) => attachmentIds.includes(attachment.attachmentId))
+      .map((attachment) => attachment.name)
+    this.state = {
+      ...this.state,
+      pending: [...this.state.pending, { id: pendingId, text: trimmed, attachments: attachmentNames }],
+    }
+    this.emit()
+    try {
+      const { turnId } = await promptSession(this.hostId, this.sessionId, trimmed, attachmentIds)
+      this.state = {
+        ...this.state,
+        pending: this.state.pending.filter((entry) => entry.id !== pendingId),
+        attachments: this.state.attachments.filter((attachment) => !attachmentIds.includes(attachment.attachmentId)),
+        turns: mergeLocalTurn(this.state.turns, {
+          turnId,
+          state: 'pending',
+          prompt: trimmed,
+          startedAt: now(),
+        }),
+      }
+      this.emit()
+      return turnId
+    } catch (cause) {
+      this.state = {
+        ...this.state,
+        pending: this.state.pending.filter((entry) => entry.id !== pendingId),
+      }
+      this.emit()
+      throw cause
+    }
+  }
+
+  async enqueuePrompt(text: string, attachmentIds: string[] = []): Promise<string> {
+    const trimmed = text.trim()
+    if (trimmed === '' && attachmentIds.length === 0) throw new Error('Message is empty')
+    const result = await queueChatPrompt(this.hostId, this.sessionId, trimmed, attachmentIds)
+    this.state = {
+      ...this.state,
+      attachments: this.state.attachments.filter((attachment) => !attachmentIds.includes(attachment.attachmentId)),
+    }
+    this.emit()
+    await this.reloadQueue()
+    return result.queueId
+  }
+
+  async uploadAttachment(file: File): Promise<ChatAttachment> {
+    const result = await uploadChatAttachment(this.hostId, this.sessionId, file)
+    this.state = { ...this.state, attachments: [...this.state.attachments, result.attachment] }
+    this.emit()
+    return result.attachment
+  }
+
+  async deleteAttachment(attachmentId: string): Promise<void> {
+    await deleteChatAttachment(this.hostId, this.sessionId, attachmentId)
+    this.state = {
+      ...this.state,
+      attachments: this.state.attachments.filter((attachment) => attachment.attachmentId !== attachmentId),
+    }
+    this.emit()
+  }
+
+  async reloadAttachments(): Promise<void> {
+    try {
+      const result = await listChatAttachments(this.hostId, this.sessionId)
+      this.state = { ...this.state, attachments: result.attachments }
+      this.emit()
+    } catch {
+      // Staged attachments are best effort; the transcript remains usable.
+    }
+  }
+
+  async updateQueued(queueId: string, text: string): Promise<void> {
+    await updateQueuedChatPrompt(this.hostId, this.sessionId, queueId, text)
+    await this.reloadQueue()
+  }
+
+  async deleteQueued(queueId: string): Promise<void> {
+    await deleteQueuedChatPrompt(this.hostId, this.sessionId, queueId)
+    await Promise.all([this.reloadQueue(), this.reloadAttachments()])
+  }
+
+  async steerQueued(queueId: string): Promise<void> {
+    await steerQueuedChatPrompt(this.hostId, this.sessionId, queueId)
+    await this.reloadQueue()
+  }
+
+  async steerActive(text: string): Promise<void> {
+    const trimmed = text.trim()
+    if (trimmed === '') return
+    await steerChat(this.hostId, this.sessionId, trimmed)
+  }
+
+  async loadOlder(): Promise<void> {
+    if (!this.state.hasMore) return
+    const oldest = this.state.items.reduce((min, item) => Math.min(min, item.ordinal), Number.MAX_SAFE_INTEGER)
+    if (!Number.isFinite(oldest)) return
+    const history = await getChatHistory(this.hostId, this.sessionId, { before: oldest, limit: 200 })
+    const known = new Set(this.state.items.map((item) => item.id))
+    const older = history.items
+      .map(chatItemViewFrom)
+      .filter((item) => !known.has(item.id))
+    this.state = {
+      ...this.state,
+      items: [...older, ...this.state.items].sort((a, b) => a.ordinal - b.ordinal),
+      turns: history.turns.slice().sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+      requests: history.requests.slice(),
+      hasMore: history.hasMore,
+    }
+    this.emit()
+  }
+
+  async reloadQueue(): Promise<void> {
+    try {
+      const result = await listChatQueue(this.hostId, this.sessionId)
+      this.state = { ...this.state, queue: result.queue }
+      this.emit()
+    } catch {
+      // Queue visibility is best effort; the transcript remains usable.
+    }
+  }
+
+  async cancelActive(): Promise<void> {
+    const turn = this.activeTurn()
+    if (turn === null) return
+    await cancelChatTurn(this.hostId, this.sessionId, turn.turnId)
+  }
+
+  async respondPermission(requestId: string, decision: 'allow' | 'always' | 'deny'): Promise<void> {
+    await respondChatPermission(this.hostId, this.sessionId, requestId, decision)
+    this.state = {
+      ...this.state,
+      requests: this.state.requests.map((request) => request.requestId === requestId
+        ? {
+            ...request,
+            state: 'answered',
+            response: { requestId, decision },
+            resolvedAt: now(),
+          }
+        : request),
+    }
+    this.emit()
+  }
+
+  async respondQuestion(requestId: string, answers: string[]): Promise<void> {
+    await respondChatQuestion(this.hostId, this.sessionId, requestId, answers)
+    this.state = {
+      ...this.state,
+      requests: this.state.requests.map((request) => request.requestId === requestId
+        ? {
+            ...request,
+            state: 'answered',
+            response: { requestId, answers },
+            resolvedAt: now(),
+          }
+        : request),
+    }
+    this.emit()
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) listener()
+  }
+}
+
+function isTransientMutation(type: string): boolean {
+  return type === 'tool.updated' || type === 'command.output' || type === 'message.delta' || type === 'reasoning.delta'
+}
+
+function upsertItem(state: ChatTranscriptState, event: ChatEvent, turnId: string): ChatTranscriptState {
+  const data = parsePayload(event.data) ?? {}
+  const id = itemIdFor(event.type === 'auth.required' ? 'log' : event.type, data, turnId, event.ordinal)
+  const existing = state.items.find((item) => item.id === id)
+  const payload = existing === undefined
+    ? { ...data }
+    : { ...existing.payload, ...data }
+  const item: ChatItemView = {
+    id,
+    ordinal: existing?.ordinal ?? event.ordinal,
+    turnId: existing?.turnId ?? turnId,
+    kind: event.type === 'tool.updated' && existing !== undefined ? existing.kind : event.type,
+    payload: event.type === 'auth.required'
+      ? {
+          level: 'warning',
+          code: 'auth_required',
+          title: 'Sign in to continue',
+          message: String(data.message ?? 'The agent needs you to sign in.'),
+        }
+      : payload,
+    status: event.status ?? (event.type === 'tool.completed' ? 'completed' : event.type === 'tool.started' ? 'running' : existing?.status),
+    updatedAt: Date.now(),
+  }
+  if (existing === undefined) {
+    return { ...state, items: [...state.items, item].sort((a, b) => a.ordinal - b.ordinal) }
+  }
+  return replaceItem(state, item)
+}
+
+function replaceItem(state: ChatTranscriptState, item: ChatItemView): ChatTranscriptState {
+  return { ...state, items: state.items.map((entry) => entry.id === item.id ? item : entry) }
+}
+
+function mergeTurn(
+  turns: ChatTurn[],
+  turnId: string,
+  patch: Partial<ChatTurn>,
+): ChatTurn[] {
+  if (turnId === '') return turns
+  const existing = turns.find((turn) => turn.turnId === turnId)
+  if (existing === undefined) {
+    return [...turns, {
+      turnId,
+      state: 'pending',
+      prompt: '',
+      startedAt: now(),
+      ...patch,
+    } as ChatTurn]
+  }
+  return turns.map((turn) => turn.turnId === turnId ? { ...turn, ...patch } : turn)
+}
+
+function mergeLocalTurn(turns: ChatTurn[], turn: ChatTurn): ChatTurn[] {
+  const existing = turns.find((entry) => entry.turnId === turn.turnId)
+  if (existing === undefined) return [...turns, turn]
+  return turns.map((entry) => entry.turnId === turn.turnId ? { ...entry, ...turn } : entry)
+}
+
+function finishTurn(
+  state: ChatTranscriptState,
+  turnId: string,
+  turnState: string,
+  data: any,
+): ChatTranscriptState {
+  const patch: Partial<ChatTurn> = {
+    state: turnState,
+    endedAt: now(),
+  }
+  if (turnState === 'completed') patch.stopReason = data.stopReason
+  if (turnState === 'failed') {
+    patch.errorCode = 'turn_failed'
+    patch.errorMessage = data.reason ?? 'The turn failed.'
+  }
+  return {
+    ...state,
+    turns: mergeTurn(state.turns, turnId, patch),
+    streaming: { ...state.streaming, [turnId]: '' },
+    reasoning: { ...state.reasoning, [turnId]: '' },
+  }
+}
+
+function upsertRequest(
+  state: ChatTranscriptState,
+  event: ChatEvent,
+  data: any,
+  turnId: string,
+): ChatTranscriptState {
+  const requestId = String(data.requestId ?? '')
+  if (requestId === '') return state
+  const kind = event.type === 'question.requested' ? 'question' : 'permission'
+  const existing = state.requests.find((request) => request.requestId === requestId)
+  const request: ChatRequest = {
+    requestId,
+    turnId: turnId || undefined,
+    kind,
+    state: 'pending',
+    payload: existing?.payload ?? data,
+    createdAt: existing?.createdAt ?? now(),
+    resolvedAt: existing?.resolvedAt ?? null,
+  }
+  return {
+    ...state,
+    requests: existing === undefined
+      ? [...state.requests, request]
+      : state.requests.map((entry) => entry.requestId === requestId ? { ...entry, ...request } : entry),
+  }
+}
+
+function resolveRequest(state: ChatTranscriptState, data: any): ChatTranscriptState {
+  const requestId = String(data.requestId ?? '')
+  if (requestId === '') return state
+  return {
+    ...state,
+    requests: state.requests.map((request) => request.requestId === requestId
+      ? {
+          ...request,
+          state: 'answered',
+          response: data,
+          resolvedAt: now(),
+        }
+      : request),
+  }
+}

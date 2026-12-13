@@ -1,4 +1,4 @@
-import type { Session, SessionState } from '@shared/client/types/session'
+import type { Session, SessionKind, SessionState } from '@shared/client/types/session'
 import {
   hostKey,
   repoKey,
@@ -21,6 +21,8 @@ export interface SessionWorkspaceTab {
   worktreeId: string
   sessionId: string
   title: string
+  /** Chat sessions render a transcript pane; terminal sessions attach a PTY. */
+  sessionKind?: SessionKind
   /** Last known lifecycle state. The terminal controller may update this. */
   state: SessionState
   /** Bumped when the terminal must attach to a new incarnation. */
@@ -188,8 +190,9 @@ export function openSessionTabFromIdentity(
   const existingTab = existing?.tabs.find((tab) => tab.key === tabKey)
   const title = sessionPrimaryLabel(session)
 
-  const tab: WorkspaceTab = existingTab
-    ? { ...existingTab, title }
+  const existingSession = existingTab?.kind === 'session' ? existingTab : undefined
+  const tab: WorkspaceTab = existingSession
+    ? { ...existingSession, title, sessionKind: session.kind ?? existingSession.sessionKind ?? 'terminal' }
     : {
         kind: 'session',
         key: tabKey,
@@ -198,6 +201,7 @@ export function openSessionTabFromIdentity(
         worktreeId: identity.worktreeId,
         sessionId: identity.sessionId,
         title,
+        sessionKind: session.kind ?? 'terminal',
         state: session.state,
         attachRevision: 0,
       }
@@ -797,6 +801,7 @@ export function applySessionSnapshot(
   const nextTab: SessionWorkspaceTab = {
     ...existing,
     title,
+    sessionKind: session.kind ?? existing.sessionKind ?? 'terminal',
     state: session.state,
     attachRevision: bump ? existing.attachRevision + 1 : existing.attachRevision,
   }

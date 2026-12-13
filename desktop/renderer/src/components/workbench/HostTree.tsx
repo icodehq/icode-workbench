@@ -72,6 +72,8 @@ import {
   upsertWorktreeSnapshot,
 } from './tree-mutations'
 import { HostEventsController, type HostEvent } from './host-events-controller'
+import { dispatchChatEvents } from '@shared/chat/events'
+import { refreshHostChatSessions } from '@shared/chat/registry'
 import {
   buildAttentionItems,
   type AttentionActions,
@@ -398,6 +400,9 @@ export function HostTree({
 
   const applyHostEvent = useCallback((hostId: string, event: HostEvent): void => {
     switch (event.kind) {
+      case 'chat.event':
+        dispatchChatEvents(hostId, event.chat)
+        return
       case 'repo.changed': {
         const repo = event.repo
         if (repo === null) return
@@ -578,6 +583,7 @@ export function HostTree({
         onEvent: (event) => applyHostEvent(host.id, event),
         onSync: () => {
           void resyncHost(host.id)
+          refreshHostChatSessions(host.id)
         },
       })
       controllers.set(host.id, controller)

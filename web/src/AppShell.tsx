@@ -668,6 +668,9 @@ export function AppShell() {
             onSessionSnapshot={(identity, session) => {
               workspace.applySessionSnapshot(identity, session)
             }}
+            onOpenSession={(identity, session) => {
+              workspace.applySessionSnapshot(identity, session, { ensureOpen: true })
+            }}
             pendingSessionId={sessionActionPending?.sessionId ?? null}
             pendingAction={sessionActionPending?.action ?? null}
             statusIllustration={<SessionIcon className="h-5 w-5" />}

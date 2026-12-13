@@ -22,6 +22,9 @@ func (t *Tx) Worktrees() WorktreeStore { return WorktreeStore{q: t.tx} }
 // Sessions returns the session store backed by the transaction.
 func (t *Tx) Sessions() SessionStore { return SessionStore{q: t.tx} }
 
+// Chat returns the chat store backed by the transaction.
+func (t *Tx) Chat() ChatStore { return ChatStore{q: t.tx} }
+
 // Preparations returns the repository preparation store backed by the transaction.
 func (t *Tx) Preparations() PreparationStore { return PreparationStore{q: t.tx} }
 

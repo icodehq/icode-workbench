@@ -227,3 +227,30 @@ describe('session lifecycle api', () => {
     })
   })
 })
+
+describe('session permission mode update', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+    document.cookie = 'icode_csrf=csrf-token'
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.cookie = 'icode_csrf=; Max-Age=0'
+  })
+
+  it('patches permissionMode without a title', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { session: { ...session, kind: 'chat' } }))
+    const { updateSession } = await import('./sessions')
+
+    await updateSession('host_1', 'ses_1', { permissionMode: 'auto' })
+
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/host_1/sessions/ses_1')
+    expect(init.method).toBe('PATCH')
+    expect(init.body).toBe(JSON.stringify({ permissionMode: 'auto' }))
+  })
+})

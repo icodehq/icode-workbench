@@ -38,3 +38,8 @@ design/
 /desktop/runtime/
 desktop/renderer/dist/
 /desktop/release/
+
+# Playwright E2E output
+test-results/
+playwright-report/
+blob-report/
