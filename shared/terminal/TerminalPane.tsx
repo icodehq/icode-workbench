@@ -708,16 +708,16 @@ export function TerminalPane({
         </div>
       ) : null}
       {/*
-        The padded wrapper keeps the visual inset outside the element the fit
-        addon measures. With Tailwind's border-box sizing, getComputedStyle on a
-        padded element reports the border-box height, and the fit addon only
-        subtracts the terminal element's own padding — leaving the pane one row
-        too tall and clipping the last row (the agent's input box).
+        Keep the inset on this wrapper, outside the element the fit addon
+        measures: Tailwind's border-box sizing makes getComputedStyle report
+        the padded border-box height, and the fit addon only subtracts the
+        terminal element's own padding. The 4px gutter matches Orca; the
+        xterm host itself carries no second border or radius.
       */}
-      <div className="flex min-h-0 flex-1 p-2">
+      <div className="flex min-h-0 flex-1 p-1">
         <div
           ref={containerRef}
-          className={`h-full min-h-0 w-full rounded-md border border-line ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}
+          className={`h-full min-h-0 w-full ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}
           onContextMenu={(event) => {
             event.preventDefault()
             setMenuAnchor({ x: event.clientX, y: event.clientY })
