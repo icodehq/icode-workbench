@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.8] - 2026-12-13
+
+### Added
+
+- Tool runs, tool calls, and reasoning now share an animated disclosure:
+  accessible open/close with a 200 ms / 180 ms height and opacity
+  transition, a rotating chevron, and lazy content mounting. An opened
+  thought stays open when its live row settles into the finished row.
+- A live activity line now runs at the turn frontier with a spinner and
+  "Thinking" or "Working…", and streams the current reasoning as Markdown
+  under an expandable disclosure.
+- Finished reasoning is journaled on Claude, OpenCode, and Pi (Codex
+  already did), so thoughts survive the turn instead of disappearing with
+  the live stream.
+- Streamed assistant prose reveals over 350 ms, snapping to word
+  boundaries, and newly arrived words and blocks fade in over 300 ms.
+  Reduced motion disables pacing and fades.
+- Settled activity lines fade and collapse over 580 ms instead of
+  vanishing, and pinned transcripts follow paced growth at the bottom.
+- Live tool-run summaries pulse while running.
+
+### Changed
+
+- The per-tool "running" badge is gone; the verb already conjugates
+  ("Running", "Reading") and the live run summary carries the motion.
+- Live reasoning moved out of the transcript rows into the activity line,
+  removing the jump from below the streaming answer to above it.
+
 ## [0.59.7] - 2026-12-13
 
 ### Added
