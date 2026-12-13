@@ -1848,12 +1848,28 @@ func hostRPCError(err error) error {
 	}
 	var launch *session.LaunchError
 	if errors.As(err, &launch) {
-		return protocol.Errorf(protocol.ErrLaunchFailed,
-			fmt.Sprintf("session launch failed at %s", launch.Stage))
+		return protocol.Errorf(protocol.ErrLaunchFailed, launchErrorMessage(launch))
 	}
 	var gitErr *gitx.CommandError
 	if errors.As(err, &gitErr) {
 		return protocol.Errorf(protocol.ErrGitFailed, gitErr.Error())
 	}
 	return protocol.Errorf(protocol.ErrInternal, "host operation failed")
+}
+
+// launchErrorMessage keeps the failure stage but adds the underlying cause so
+// the New Session dialog can show why a spawn failed. The full message is
+// already stored on the failed session record; this only shortens it for the
+// transient RPC error.
+func launchErrorMessage(launch *session.LaunchError) string {
+	message := fmt.Sprintf("session launch failed at %s", launch.Stage)
+	if launch.Err == nil {
+		return message
+	}
+	detail := launch.Err.Error()
+	const maxDetail = 400
+	if runes := []rune(detail); len(runes) > maxDetail {
+		detail = string(runes[:maxDetail]) + "…"
+	}
+	return message + ": " + detail
 }

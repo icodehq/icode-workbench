@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -217,6 +218,21 @@ func TestChatRPCErrorCodes(t *testing.T) {
 		if !ok || rpc.Data == nil || rpc.Data.Code != tc.code {
 			t.Fatalf("%v mapped to %+v, want %s", tc.err, rpc, tc.code)
 		}
+	}
+}
+
+func TestLaunchRPCErrorIncludesCause(t *testing.T) {
+	rpc, ok := hostRPCError(&session.LaunchError{
+		SessionID: "ses_launch",
+		Stage:     "spawn",
+		Err:       errors.New("spawn EINVAL"),
+	}).(*protocol.RPCError)
+	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrLaunchFailed {
+		t.Fatalf("launch error mapped to %+v", rpc)
+	}
+	if !strings.Contains(rpc.Message, "session launch failed at spawn") ||
+		!strings.Contains(rpc.Message, "spawn EINVAL") {
+		t.Fatalf("message = %q", rpc.Message)
 	}
 }
 

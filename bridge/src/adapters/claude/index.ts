@@ -9,7 +9,10 @@ import {
   type Query,
   type SDKMessage,
   type SDKUserMessage,
+  type SpawnedProcess,
+  type SpawnOptions as ClaudeSpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk'
+import { spawnCommand } from '../../process/command'
 import type {
   AgentAdapter,
   AgentSession,
@@ -133,6 +136,21 @@ class ClaudeSession implements AgentSession {
       ...(params.launch.program === undefined
         ? {}
         : { pathToClaudeCodeExecutable: params.launch.program }),
+      // npm installs Claude Code as a .cmd shim on Windows, which Node cannot
+      // spawn directly. The shared command helper resolves the shim (or runs it
+      // through cmd.exe) instead of failing with EINVAL.
+      ...(process.platform === 'win32'
+        ? {
+            spawnClaudeCodeProcess: (spec: ClaudeSpawnOptions): SpawnedProcess =>
+              spawnCommand(spec.command, spec.args, {
+                cwd: spec.cwd,
+                env: spec.env,
+                signal: spec.signal,
+                stdio: ['pipe', 'pipe', 'pipe'],
+                windowsHide: true,
+              }) as unknown as SpawnedProcess,
+          }
+        : {}),
       canUseTool: (toolName, input, options) => session.onPermission(toolName, input, options),
     }
     session.query = query({ prompt: session.queue, options })

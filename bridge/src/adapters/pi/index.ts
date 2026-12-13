@@ -1,5 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { type ChildProcess } from 'node:child_process'
 import { onLines } from '../../process/lines'
+import { spawnCommand } from '../../process/command'
 import type { AgentAdapter, AgentSession, SessionContext } from '../types'
 import type {
   Capabilities,
@@ -127,7 +128,7 @@ class PiSession implements AgentSession {
     if (resume !== undefined && !baseArgs.includes('--session')) {
       baseArgs.push('--session', resume)
     }
-    const child = spawn(program, baseArgs, {
+    const child = spawnCommand(program, baseArgs, {
       cwd: params.launch.cwd,
       env: { ...process.env, ...(params.launch.env ?? {}) },
       stdio: ['pipe', 'pipe', 'pipe'],
