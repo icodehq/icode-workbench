@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.5] - 2026-12-13
+
+### Added
+
+- The chat composer's `+` now accepts any file. Images stay inline
+  attachments; other files are staged into the worktree's ignored
+  `.icode/drops/` folder and inserted as `@` references. Paste and drag
+  follow the same image/reference split. A new host endpoint stages these
+  files under `POST /v1/hosts/{host}/sessions/{session}/staged-files`.
+- Chat tool runs now render as a collapsed, human-readable summary (for
+  example `Read 2 files · Ran 1 command`) with category icons, per-call
+  verbs and targets, colored diff lines, capped output, and a 30-call
+  window. Raw tool call IDs are no longer shown.
+
+### Fixed
+
+- `@` file mentions now search the whole worktree recursively instead of
+  only the current directory, reusing the quick-open index. Nested paths
+  and folders are ranked, and paths containing spaces are quoted.
+- The inline `@` and `/` pickers stack the description under the item
+  instead of pushing it to the row edge, matching Orca's layout.
+
 ## [0.59.4] - 2026-12-13
 
 ### Fixed
