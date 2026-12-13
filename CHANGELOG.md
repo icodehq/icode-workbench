@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.9] - 2026-12-13
+
+### Added
+
+- Settings → Motion now offers **Full animations** (the default) and
+  **Reduce motion**. The choice is persisted and applied at startup, so a
+  Windows "animations off" performance setting can no longer make chat
+  pacing, fades, disclosures, spinners, and pulses look frozen. Selecting
+  Reduce motion turns them off inside iCode.
+- The terminal cursor now blinks when its pane is focused and draws an
+  outline when unfocused. The input lease now gates stdin only, so passive
+  and stopped terminals still show a live cursor.
+
+### Changed
+
+- iCode owns its motion preference instead of following the OS
+  `prefers-reduced-motion` query. Shared `animate-pulse` / `animate-spin`
+  utilities are restored under full motion and disabled under Reduce
+  motion.
+
 ## [0.59.8] - 2026-12-13
 
 ### Added
