@@ -390,6 +390,66 @@ func TestStartInstallsAppOwnedAssets(t *testing.T) {
 	}
 }
 
+func TestClaudeStopHeldByBackgroundTasks(t *testing.T) {
+	service := newService(t, Options{})
+	prepared, err := service.Prepare(Spec{
+		SessionID: "ses_background", IncarnationID: "inc_1", Harness: "claude",
+		Capabilities: Capabilities{Hook: true, Program: true, Title: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	token := envValue(prepared.Env, "ICODE_ACTIVITY_TOKEN")
+	url := envValue(prepared.Env, "ICODE_ACTIVITY_URL")
+	if token == "" || url == "" {
+		t.Fatalf("env = %q %q", token, url)
+	}
+	postHook(t, url, token, "UserPromptSubmit", map[string]any{
+		"hook_event_name": "UserPromptSubmit", "session_id": "claude-bg",
+	})
+	postHook(t, url, token, "Stop", map[string]any{
+		"hook_event_name": "Stop", "session_id": "claude-bg",
+		"background_tasks": []any{
+			map[string]any{"id": "b1", "type": "shell", "status": "running"},
+			map[string]any{"id": "a1", "type": "subagent", "status": "running"},
+		},
+	})
+	got := service.Get("ses_background")
+	if got.State != StateWorking || got.WorkingMode != "" || got.Unread ||
+		got.Outcome == nil || *got.Outcome != OutcomeCompleted {
+		t.Fatalf("agent-held stop = %+v", got)
+	}
+	postHook(t, url, token, "Stop", map[string]any{
+		"hook_event_name": "Stop", "session_id": "claude-bg",
+		"background_tasks": []any{
+			map[string]any{"id": "m1", "type": "monitor", "status": "running"},
+		},
+	})
+	got = service.Get("ses_background")
+	if got.State != StateWorking || got.WorkingMode != WorkingModeMonitoring || got.Unread {
+		t.Fatalf("monitor-held stop = %+v", got)
+	}
+	if outcome := service.ingestTerminal(TerminalEvent{
+		SessionID: "ses_background", Harness: "claude", IncarnationID: "inc_1",
+		Source: SourceProgram, State: TerminalDone,
+	}); outcome != "background-work" {
+		t.Fatalf("terminal done while held = %q", outcome)
+	}
+	if got := service.Get("ses_background"); got.State != StateWorking || got.WorkingMode != WorkingModeMonitoring {
+		t.Fatalf("after terminal done = %+v", got)
+	}
+	postHook(t, url, token, "Stop", map[string]any{
+		"hook_event_name": "Stop", "session_id": "claude-bg",
+		"background_tasks": []any{},
+	})
+	got = service.Get("ses_background")
+	if got.State != StateIdle || got.WorkingMode != "" || !got.Unread ||
+		got.Outcome == nil || *got.Outcome != OutcomeCompleted {
+		t.Fatalf("settled stop = %+v", got)
+	}
+}
+
 func TestStaleStopPrompt(t *testing.T) {
 	service := newService(t, Options{})
 	prepared, err := service.Prepare(Spec{

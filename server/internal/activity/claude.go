@@ -3,6 +3,7 @@ package activity
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 )
 
 // Claude's activity hooks. PermissionRequest is observation-only: the endpoint
@@ -61,6 +62,58 @@ func claudeSettingsJSON(endpointURL string) ([]byte, error) {
 		Hooks:                             hooks,
 		SkipDangerousModePermissionPrompt: true,
 	}, "", "  ")
+}
+
+var claudeTerminalBackgroundStatuses = map[string]struct{}{
+	"idle": {}, "done": {}, "success": {}, "succeeded": {}, "complete": {},
+	"completed": {}, "finished": {}, "failed": {}, "error": {},
+	"terminated": {}, "exited": {}, "aborted": {}, "expired": {},
+	"skipped": {}, "crashed": {}, "killed": {}, "cancelled": {},
+	"canceled": {}, "timed_out": {},
+}
+
+var claudeAgentBackgroundTypes = map[string]struct{}{
+	"local_agent": {}, "local_subagent": {}, "subagent": {}, "teammate": {},
+}
+
+// parseClaudeBackgroundTasks reads the Stop/StopFailure background_tasks
+// inventory. Unknown or malformed entries fail active as non-agent work so a
+// newer Claude cannot silently look finished while a task still runs.
+func parseClaudeBackgroundTasks(raw json.RawMessage) *BackgroundInventory {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil
+	}
+	inventory := &BackgroundInventory{}
+	for _, item := range items {
+		var task struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		}
+		if err := json.Unmarshal(item, &task); err != nil {
+			inventory.RunningNonAgents++
+			continue
+		}
+		status := strings.ToLower(strings.TrimSpace(task.Status))
+		_, terminal := claudeTerminalBackgroundStatuses[status]
+		if status == "" {
+			terminal = false
+		}
+		taskType := strings.ToLower(strings.TrimSpace(task.Type))
+		_, agent := claudeAgentBackgroundTypes[taskType]
+		if terminal {
+			continue
+		}
+		if agent {
+			inventory.RunningAgents++
+		} else {
+			inventory.RunningNonAgents++
+		}
+	}
+	return inventory
 }
 
 func installClaudeSettings(root, endpointURL string) (string, error) {

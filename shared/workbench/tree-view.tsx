@@ -180,6 +180,7 @@ function sessionActivityLabel(row: SessionRow): string | null {
   if (row.session.state !== 'live' || activity === undefined) return null
   switch (activity.state) {
     case 'working':
+      if (activity.workingMode === 'monitoring') return tr('Monitoring background tasks')
       return activity.toolName === null
         ? tr('Working')
         : `${tr('Working')} · ${activity.toolName}`

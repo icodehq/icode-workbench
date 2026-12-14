@@ -55,9 +55,11 @@ export function sessionSummary(session: Session, now = Date.now()): SessionSumma
   }
   if (session.state === 'live') {
     const detail = activity?.state === 'working'
-      ? activity.toolName !== null
-        ? translate('Running {tool}', { tool: activity.toolName })
-        : translate('Working')
+      ? activity.workingMode === 'monitoring'
+        ? translate('Monitoring background tasks')
+        : activity.toolName !== null
+          ? translate('Running {tool}', { tool: activity.toolName })
+          : translate('Working')
       : sessionStateLabel(session.state)
     return { title, detail, tone: 'accent', attention: false, running, age }
   }

@@ -141,7 +141,8 @@ func toWireRemoveWorktree(value workspace.RemoveWorktreeResult) protocol.RemoveW
 
 func toWireActivity(value activity.Summary) protocol.ActivitySummary {
 	out := protocol.ActivitySummary{
-		State: string(value.State), Unread: value.Unread, Since: value.Since,
+		State: string(value.State), WorkingMode: string(value.WorkingMode),
+		Unread: value.Unread, Since: value.Since,
 		Source: string(value.Source), ToolName: cloneString(value.ToolName),
 		Prompt: cloneString(value.Prompt), Message: cloneString(value.Message),
 	}

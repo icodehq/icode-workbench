@@ -52,6 +52,22 @@ describe('sessionSummary', () => {
     expect(summary.age).toBe('now')
   })
 
+  it('matches Claude background shells and monitors instead of Finished', () => {
+    const summary = sessionSummary(
+      session({
+        activity: activity({
+          state: 'working',
+          workingMode: 'monitoring',
+          outcome: 'completed',
+        }),
+      }),
+      NOW,
+    )
+    expect(summary.detail).toBe('Monitoring background tasks')
+    expect(summary.tone).toBe('accent')
+    expect(summary.attention).toBe(false)
+  })
+
   it('marks a waiting session as attention', () => {
     const summary = sessionSummary(
       session({ activity: activity({ state: 'waiting', attentionKind: 'permission' }) }),

@@ -17,6 +17,15 @@ const (
 	StateWaiting State = "waiting"
 )
 
+// WorkingMode qualifies a working state by what keeps it live.
+type WorkingMode string
+
+const (
+	// WorkingModeMonitoring means the turn ended but background shells or
+	// monitors still run.
+	WorkingModeMonitoring WorkingMode = "monitoring"
+)
+
 // Outcome is the verdict of a finished turn.
 type Outcome string
 
@@ -116,6 +125,7 @@ type Subagent struct {
 // wire contract.
 type Summary struct {
 	State         State          `json:"state"`
+	WorkingMode   WorkingMode    `json:"workingMode,omitempty"`
 	ToolName      *string        `json:"toolName"`
 	Unread        bool           `json:"unread"`
 	Outcome       *Outcome       `json:"outcome"`
@@ -161,6 +171,7 @@ type Snapshot struct {
 // resume/ordering and never appear in Summary.
 type Activity struct {
 	State           State
+	WorkingMode     WorkingMode
 	ToolName        *string
 	Since           int64
 	Unread          bool
@@ -172,6 +183,25 @@ type Activity struct {
 	Message         *string
 	AttentionKind   *AttentionKind
 	Subagents       []Subagent
+	// Live Claude background work reported by the latest Stop inventory.
+	BackgroundAgents    int
+	BackgroundNonAgents int
+}
+
+func (a Activity) hasBackgroundWork() bool {
+	return a.BackgroundAgents > 0 || a.BackgroundNonAgents > 0
+}
+
+// backgroundWorkingMode follows Claude's split: running background agents are
+// ordinary working state; only shells and monitors are monitoring.
+func (a Activity) backgroundWorkingMode() WorkingMode {
+	if a.BackgroundAgents > 0 {
+		return ""
+	}
+	if a.BackgroundNonAgents > 0 {
+		return WorkingModeMonitoring
+	}
+	return ""
 }
 
 // HookEventName is one Claude activity hook.
@@ -188,6 +218,13 @@ const (
 	HookStopFailure        HookEventName = "StopFailure"
 )
 
+// BackgroundInventory is the running Claude background task roster carried by
+// a hook payload's background_tasks array. Nil means the hook omitted it.
+type BackgroundInventory struct {
+	RunningAgents    int
+	RunningNonAgents int
+}
+
 // HookEvent is a normalized Claude hook observation.
 type HookEvent struct {
 	Event           HookEventName
@@ -196,6 +233,7 @@ type HookEvent struct {
 	ClaudeSessionID *string
 	PromptID        *string
 	ToolName        *string
+	Background      *BackgroundInventory
 	SentAt          int64
 }
 
@@ -304,6 +342,7 @@ func unknownActivity(now int64) Activity {
 func (a Activity) summary() Summary {
 	return Summary{
 		State:         a.State,
+		WorkingMode:   a.WorkingMode,
 		ToolName:      cloneStringPtr(a.ToolName),
 		Unread:        a.Unread,
 		Outcome:       cloneOutcomePtr(a.Outcome),
