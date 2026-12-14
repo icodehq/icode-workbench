@@ -40,6 +40,7 @@ export function ChatPermissionPicker({
   onSelect,
 }: ChatPermissionPickerProps) {
   const label = permissionModeLabel(mode, translate)
+  const description = translate(PERMISSION_MODE_DESCRIPTIONS[mode] ?? '')
   const Icon = PERMISSION_MODE_ICONS[mode] ?? PERMISSION_MODE_ICONS.ask
   if (Icon === undefined) return null
   return (
@@ -49,14 +50,17 @@ export function ChatPermissionPicker({
           <DropdownMenuTrigger asChild disabled={disabled || saving}>
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="sm"
               loading={saving}
               aria-label={`${translate('Permission mode')}: ${label}`}
               icon={<Icon className={cn('size-4', mode === 'full-access' && 'text-warning')} />}
-            />
+              className="h-7 px-1.5"
+            >
+              {label}
+            </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
+        <TooltipContent>{description === '' ? label : description}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent side="top" align="start" className="w-72">
         <DropdownMenuLabel>{translate('Permission mode')}</DropdownMenuLabel>
