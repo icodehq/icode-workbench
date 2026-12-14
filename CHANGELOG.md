@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-15
+
 ### Changed
 
 - Long chat transcripts now group consecutive thinking and tool calls into
