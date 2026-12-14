@@ -219,7 +219,11 @@ describe('ChatSessionPane', () => {
       'button[aria-label^="Permission mode:"]',
     )
     expect(trigger).not.toBeNull()
+    expect(trigger?.textContent).toContain('Ask every time')
     expect(trigger?.closest('.chat-composer-card')).not.toBeNull()
+    sessionApi.updateSession.mockResolvedValue({
+      session: { ...session, permissionMode: 'auto' },
+    })
     await act(async () => {
       trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
@@ -232,6 +236,7 @@ describe('ChatSessionPane', () => {
     })
     await flush()
     expect(sessionApi.updateSession).toHaveBeenCalledWith('hst_1', 'ses_chat', { permissionMode: 'auto' })
+    expect(trigger?.textContent).toContain('Auto')
   })
 
   it('reloads a stale running turn when the session comes back live', async () => {
