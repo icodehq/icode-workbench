@@ -500,7 +500,7 @@ test('keeps a pinned transcript at the bottom when the terminal banner appears',
   await expect.poll(atBottom).toBe(true)
 })
 
-test('keeps a long transcript anchored while reading history and jumps to latest', async ({ page, request }) => {
+test('keeps a long transcript anchored while reading history, auto-loads earlier rows, and jumps to latest', async ({ page, request }) => {
   const items = Array.from({ length: 150 }, (_, index) => ({
     ordinal: index + 2,
     turnId: 'trn_long',
@@ -525,8 +525,11 @@ test('keeps a long transcript anchored while reading history and jumps to latest
   ))).toBe(true)
 
   await scroll.evaluate((element) => { element.scrollTop = 400 })
+  // The sentinel above the window pulls the older rows in without a button.
+  await expect(page.locator('.chat-row')).toHaveCount(151)
   await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
   const before = await scroll.evaluate((element) => element.scrollTop)
+  expect(before).toBeGreaterThan(400)
 
   await emit(request, 'message.completed', {
     messageId: 'm_new', text: 'A brand new message',
@@ -535,18 +538,14 @@ test('keeps a long transcript anchored while reading history and jumps to latest
   const after = await scroll.evaluate((element) => element.scrollTop)
   expect(Math.abs(after - before)).toBeLessThan(40)
   await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show earlier messages' })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Jump to latest' }).click()
   await expect.poll(() => scroll.evaluate((element) => (
     element.scrollTop + element.clientHeight >= element.scrollHeight - 24
   ))).toBe(true)
 
-  const anchor = page.locator('.chat-row').first()
-  const anchorText = await anchor.textContent()
   await scroll.evaluate((element) => { element.scrollTop = 0 })
-  await page.getByRole('button', { name: 'Show earlier messages' }).click()
+  await expect(page.locator('.chat-row').first()).toContainText('Long conversation')
   await expect(page.locator('.chat-row')).toHaveCount(152)
-  const afterReveal = await scroll.evaluate((element) => element.scrollTop)
-  expect(afterReveal).toBeGreaterThan(500)
-  await expect(page.locator('.chat-row', { hasText: anchorText ?? '' })).toBeVisible()
 })

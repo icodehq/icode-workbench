@@ -1,17 +1,30 @@
-import type { RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 
 import type { ChatLiveLine, ChatRow } from '@shared/chat/projection'
 import type { Session } from '@shared/client/types/session'
 import type { SessionTranslate } from '@shared/session/session-status'
+import { Button, IconButton } from '@shared/ui'
+import { ArrowDown } from '@shared/ui/icons'
 
 import { ChatEmpty } from './ChatEmpty'
 import { ChatLiveLineView } from './ChatLiveLine'
 import { ChatRowView } from './ChatRowView'
 
+/** Pages that land quickly (local reads) should not flash a label. */
+const LOADING_LABEL_DELAY_MS = 200
+
+function DelayedLoadingLabel({ translate }: { translate: SessionTranslate }) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), LOADING_LABEL_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return visible ? <>{translate('Loading earlier messages…')}</> : null
+}
+
 export interface ChatTranscriptProps {
   rows: ChatRow[]
-  hiddenRows: number
-  hasMore: boolean
+  hasOlder: boolean
   showEmpty: boolean
   session: Session | null
   liveLine: ChatLiveLine | null
@@ -19,16 +32,20 @@ export interface ChatTranscriptProps {
   pinned: boolean
   scrollRef: RefObject<HTMLDivElement | null>
   transcriptRef: RefObject<HTMLDivElement | null>
+  sentinelRef: (node: HTMLDivElement | null) => void
+  loadingEarlier: boolean
+  loadFailed: boolean
+  autoStopped: boolean
+  autoLoadAvailable: boolean
   onScroll: () => void
-  onRevealEarlier: () => void
+  onLoadEarlier: () => void
   onJumpToLatest: () => void
   translate: SessionTranslate
 }
 
 export function ChatTranscript({
   rows,
-  hiddenRows,
-  hasMore,
+  hasOlder,
   showEmpty,
   session,
   liveLine,
@@ -36,21 +53,41 @@ export function ChatTranscript({
   pinned,
   scrollRef,
   transcriptRef,
+  sentinelRef,
+  loadingEarlier,
+  loadFailed,
+  autoStopped,
+  autoLoadAvailable,
   onScroll,
-  onRevealEarlier,
+  onLoadEarlier,
   onJumpToLatest,
   translate,
 }: ChatTranscriptProps) {
+  const jumpLabel = translate('Jump to latest')
+
   return (
-    <>
+    <div className="chat-viewport">
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-transcript" aria-live="polite" ref={transcriptRef}>
-          {hiddenRows > 0 || hasMore ? (
-            <button
-              type="button"
-              className="chat-load-older"
-              onClick={onRevealEarlier}
-            >{hiddenRows > 0 ? translate('Show earlier messages') : translate('Load earlier messages')}</button>
+          {hasOlder ? (
+            <div ref={sentinelRef} className="chat-history-top" data-chat-older-history="">
+              {loadFailed && !loadingEarlier ? (
+                <span className="chat-history-error" role="alert">
+                  <span>{translate("Couldn't load earlier messages.")}</span>
+                  <Button size="xs" variant="ghost" onClick={onLoadEarlier}>
+                    {translate('Retry')}
+                  </Button>
+                </span>
+              ) : !autoLoadAvailable || autoStopped ? (
+                <Button size="xs" variant="ghost" disabled={loadingEarlier} onClick={onLoadEarlier}>
+                  {loadingEarlier ? translate('Loading…') : translate('Load earlier messages')}
+                </Button>
+              ) : (
+                <span role="status" aria-live="polite" className="chat-history-status">
+                  {loadingEarlier ? <DelayedLoadingLabel translate={translate} /> : null}
+                </span>
+              )}
+            </div>
           ) : null}
           {showEmpty ? <ChatEmpty session={session} translate={translate} /> : null}
           {rows.map((row) => <ChatRowView key={row.id} row={row} />)}
@@ -64,11 +101,19 @@ export function ChatTranscript({
         </div>
       </div>
 
-      {!pinned ? (
-        <button className="chat-jump" type="button" onClick={onJumpToLatest}>
-          {translate('Jump to latest')}
-        </button>
-      ) : null}
-    </>
+      {/* Kept mounted so the fade-out plays; hidden state is inert and out of the tree. */}
+      <IconButton
+        className="chat-jump bg-panel/80 shadow-sidebar backdrop-blur-md transition-[opacity,translate,background-color] hover:bg-panel data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0"
+        size="round"
+        label={jumpLabel}
+        icon={<ArrowDown className="size-4" />}
+        data-shown={!pinned}
+        aria-hidden={pinned || undefined}
+        inert={pinned || undefined}
+        tabIndex={pinned ? -1 : undefined}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onJumpToLatest}
+      />
+    </div>
   )
 }

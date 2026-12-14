@@ -325,10 +325,11 @@ export class ChatSessionStore {
     await steerChat(this.hostId, this.sessionId, trimmed)
   }
 
-  async loadOlder(): Promise<void> {
-    if (!this.state.hasMore) return
+  /** Load the next older page; resolves to the number of new items it added. */
+  async loadOlder(): Promise<number> {
+    if (!this.state.hasMore) return 0
     const oldest = this.state.items.reduce((min, item) => Math.min(min, item.ordinal), Number.MAX_SAFE_INTEGER)
-    if (!Number.isFinite(oldest)) return
+    if (!Number.isFinite(oldest)) return 0
     const history = await getChatHistory(this.hostId, this.sessionId, { before: oldest, limit: 200 })
     const known = new Set(this.state.items.map((item) => item.id))
     const older = history.items
@@ -342,6 +343,7 @@ export class ChatSessionStore {
       hasMore: history.hasMore,
     }
     this.emit()
+    return older.length
   }
 
   async reloadQueue(): Promise<void> {

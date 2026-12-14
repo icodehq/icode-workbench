@@ -41,6 +41,13 @@
 .chat-banner-error { background: var(--ic-red-soft); color: var(--ic-red); }
 .chat-banner > span { min-width: 0; flex: 1; }
 
+.chat-viewport {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
 .chat-scroll {
   flex: 1;
   min-height: 0;
@@ -49,12 +56,31 @@
   scrollbar-gutter: stable;
 }
 .chat-transcript {
+  position: relative;
   width: min(800px, calc(100% - 40px));
   margin: 0 auto;
   padding: 24px 0 16px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+/* Out of flow over the transcript's top padding, so loading/retry UI never
+   shifts the rows below it. */
+.chat-history-top {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  color: var(--ic-faint);
+}
+.chat-history-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ic-red);
 }
 
 .chat-row { border-radius: 7px; padding: 6px 10px; margin: 0 -10px; font-size: 13px; line-height: 1.55; }
@@ -269,20 +295,11 @@ html[data-motion="reduced"] .chat-dot-running { animation: none; }
 .chat-jump {
   position: absolute;
   left: 50%;
-  bottom: 150px;
+  bottom: 12px;
   transform: translateX(-50%);
   z-index: 5;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--ic-border-strong);
-  border-radius: 999px;
-  background: var(--ic-bg);
-  color: var(--ic-muted);
-  font: inherit;
-  font-size: 10.5px;
-  box-shadow: var(--ic-elev-2);
 }
-.chat-jump:hover { color: var(--ic-text); }
+html[data-motion="reduced"] .chat-jump { transition: none; }
 
 .chat-dock { flex: 0 0 auto; padding: 0 20px; }
 .chat-dock:empty { display: none; }
@@ -493,19 +510,6 @@ html[data-motion="reduced"] .chat-dot-running { animation: none; }
   content-visibility: auto;
   contain-intrinsic-size: auto 48px;
 }
-.chat-load-older {
-  align-self: center;
-  margin: 0 0 10px;
-  padding: 4px 10px;
-  border: 1px solid var(--ic-border);
-  border-radius: 999px;
-  background: var(--ic-bg);
-  color: var(--ic-muted);
-  font: inherit;
-  font-size: 10.5px;
-}
-.chat-load-older:hover { color: var(--ic-text); border-color: var(--ic-border-strong); }
-
 .chat-mention {
   position: absolute;
   left: 50%;

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The chat's "Jump to latest" control is now a compact circular down-arrow
+  button pinned to the bottom center of the transcript just above the
+  composer, fading in and out with a tooltip, instead of a floating text pill
+  in the middle of the conversation.
+- Very long chat transcripts no longer stop at a "Show earlier messages"
+  button. An out-of-flow sentinel above the transcript prefetches hidden rows
+  and older pages automatically as the reader approaches the top, preserving
+  the reading position. Slow reads show a delayed loading label, failures
+  offer Retry, and environments without IntersectionObserver fall back to a
+  manual "Load earlier messages" control.
+
 ## [0.63.1] - 2026-12-14
 
 ### Fixed

@@ -10,6 +10,8 @@ import type { ChatLiveLine, ChatRow } from '@shared/chat/projection'
 
 const RENDER_WINDOW = 120
 const RENDER_STEP = 120
+/** Start revealing/loading older history this far above the scroll viewport. */
+const OLDER_HISTORY_PREFETCH_PX = 600
 
 export interface UseChatTranscriptScrollOptions {
   hostId: string
@@ -20,7 +22,7 @@ export interface UseChatTranscriptScrollOptions {
   streaming: Record<string, string>
   sessionState: string | undefined
   hasMore: boolean
-  loadOlder: () => Promise<void>
+  loadOlder: () => Promise<number>
 }
 
 export function useChatTranscriptScroll({
@@ -37,16 +39,30 @@ export function useChatTranscriptScroll({
   const [pinned, setPinned] = useState(true)
   const [renderLimit, setRenderLimit] = useState(RENDER_WINDOW)
   const [leavingLine, setLeavingLine] = useState<ChatLiveLine | null>(null)
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
+  const [loadingEarlier, setLoadingEarlier] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [autoStopped, setAutoStopped] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const transcriptRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
   const lastLiveLineRef = useRef<ChatLiveLine | null>(null)
   const lastClientHeightRef = useRef(0)
   const forcePinRef = useRef(false)
+  const historyKeyRef = useRef(`${hostId}:${sessionId}`)
+  historyKeyRef.current = `${hostId}:${sessionId}`
+  /** Scroll height before older rows prepend, restored in a layout effect. */
+  const anchorRef = useRef<{ element: HTMLDivElement; before: number } | null>(null)
+  const loadingEarlierRef = useRef(false)
 
   useEffect(() => {
     setRenderLimit(RENDER_WINDOW)
     setLeavingLine(null)
+    setLoadingEarlier(false)
+    setLoadFailed(false)
+    setAutoStopped(false)
+    loadingEarlierRef.current = false
+    anchorRef.current = null
     lastLiveLineRef.current = null
   }, [hostId, sessionId])
 
@@ -71,6 +87,15 @@ export function useChatTranscriptScroll({
     if (element === null) return
     element.scrollTop = element.scrollHeight
   }, [rows.length, pinned, streaming, visible, sessionState])
+
+  // Prepending older rows must keep the reader's row in place. Doing it in a
+  // layout effect adjusts before paint (and before IntersectionObserver reads geometry).
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current
+    if (anchor === null) return
+    anchorRef.current = null
+    anchor.element.scrollTop += anchor.element.scrollHeight - anchor.before
+  }, [renderLimit, rows.length])
 
   useEffect(() => {
     pinnedRef.current = pinned
@@ -126,26 +151,66 @@ export function useChatTranscriptScroll({
 
   const hiddenRows = Math.max(0, rows.length - renderLimit)
   const visibleRows = hiddenRows > 0 ? rows.slice(-renderLimit) : rows
+  const hasOlder = hiddenRows > 0 || hasMore
 
   const revealEarlier = useCallback(() => {
+    if (loadingEarlierRef.current) return
     const element = scrollRef.current
-    const before = element?.scrollHeight ?? 0
-    const preserve = () => {
-      requestAnimationFrame(() => {
-        if (element !== null) element.scrollTop += element.scrollHeight - before
-      })
-    }
+    if (element === null) return
     if (hiddenRows > 0) {
+      anchorRef.current = { element, before: element.scrollHeight }
       setRenderLimit((limit) => limit + RENDER_STEP)
-      preserve()
       return
     }
     if (!hasMore) return
-    void loadOlder().then(() => {
-      setRenderLimit((limit) => limit + 200)
-      preserve()
-    }).catch(() => undefined)
+    const key = historyKeyRef.current
+    loadingEarlierRef.current = true
+    setLoadingEarlier(true)
+    void loadOlder().then((added) => {
+      if (historyKeyRef.current !== key) return
+      if (added > 0) {
+        const current = scrollRef.current
+        if (current !== null) anchorRef.current = { element: current, before: current.scrollHeight }
+        setRenderLimit((limit) => limit + added)
+      } else {
+        // Stop auto-loading when a page makes no progress; the row offers a manual retry.
+        setAutoStopped(true)
+      }
+    }).catch(() => {
+      if (historyKeyRef.current !== key) return
+      setLoadFailed(true)
+    }).finally(() => {
+      if (historyKeyRef.current !== key) return
+      loadingEarlierRef.current = false
+      setLoadingEarlier(false)
+    })
   }, [hasMore, hiddenRows, loadOlder])
+
+  const loadEarlierManually = useCallback(() => {
+    setLoadFailed(false)
+    setAutoStopped(false)
+    revealEarlier()
+  }, [revealEarlier])
+
+  const revealEarlierRef = useRef(revealEarlier)
+  revealEarlierRef.current = revealEarlier
+  const autoLoadAvailable = typeof IntersectionObserver !== 'undefined'
+  const canAutoLoad = visible && hasOlder && !loadingEarlier && !loadFailed
+    && !autoStopped && autoLoadAvailable
+
+  // A sentinel above the top row pulls history in before the reader reaches it,
+  // like Orca's older-history sentinel. Re-observe after every reveal so a page
+  // that still leaves the sentinel in range keeps filling.
+  useEffect(() => {
+    if (!canAutoLoad || sentinel === null) return
+    const root = scrollRef.current
+    if (root === null) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting) revealEarlierRef.current()
+    }, { root, rootMargin: `${OLDER_HISTORY_PREFETCH_PX}px 0px 0px 0px` })
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [canAutoLoad, sentinel, visible, hostId, sessionId, hiddenRows, rows.length, hasMore, renderLimit])
 
   const jumpToLatest = useCallback(() => {
     setPinned(true)
@@ -161,7 +226,13 @@ export function useChatTranscriptScroll({
     scrollRef,
     transcriptRef,
     onScroll,
-    revealEarlier,
+    hasOlder,
+    sentinelRef: setSentinel,
+    loadingEarlier,
+    loadFailed,
+    autoStopped,
+    autoLoadAvailable,
+    onLoadEarlier: loadEarlierManually,
     jumpToLatest,
   }
 }
