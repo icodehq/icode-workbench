@@ -8,6 +8,7 @@ export interface SessionError {
 export type ActivityState = 'unknown' | 'idle' | 'working' | 'waiting'
 export type ActivityOutcome = 'completed' | 'failed'
 export type ActivityAttentionKind = 'permission' | 'question'
+export type ActivityWorkingMode = 'monitoring'
 
 export interface ActivitySubagent {
   id: string
@@ -20,6 +21,8 @@ export interface ActivitySubagent {
 /** What the agent is doing, as reported by hooks, titles, or plugins. */
 export interface ActivitySummary {
   state: ActivityState
+  /** Set when a working state is held open by background shells or monitors. */
+  workingMode?: ActivityWorkingMode
   toolName: string | null
   unread: boolean
   outcome: ActivityOutcome | null

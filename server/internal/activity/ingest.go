@@ -70,7 +70,9 @@ func (s *Service) ingestHook(event HookEvent) string {
 	attention := ""
 	switch event.Event {
 	case HookStop, HookStopFailure:
-		attention = "done"
+		if next.State == StateIdle {
+			attention = "done"
+		}
 	case HookPermissionRequest:
 		attention = "waiting"
 	case HookPreToolUse:
@@ -153,6 +155,12 @@ func (s *Service) ingestTerminal(event TerminalEvent) string {
 	if event.State == TerminalWorking && previous.State == StateWaiting {
 		s.mu.Unlock()
 		return "not-actionable"
+	}
+	// Claude's terminal title/OSC reports the main turn end too; background
+	// tasks keep the session working until a fresh Stop inventory clears them.
+	if previous.hasBackgroundWork() && terminalEventSettlesBackgroundWork(event) {
+		s.mu.Unlock()
+		return "background-work"
 	}
 	// Codex reports an ordinary run ending as working -> idle. Claude and Pi
 	// use done for a completed turn and keep idle for cancel/startup.
@@ -263,6 +271,18 @@ func (s *Service) ingestPlugin(event PluginEvent) string {
 	s.mu.Unlock()
 	s.emit(transition)
 	return "accepted"
+}
+
+func terminalEventSettlesBackgroundWork(event TerminalEvent) bool {
+	if event.Source == SourceTitle {
+		return event.State == TerminalIdle
+	}
+	switch event.State {
+	case TerminalDone, TerminalIdle, TerminalError:
+		return true
+	default:
+		return false
+	}
 }
 
 func terminalAttention(previous, next Activity) string {

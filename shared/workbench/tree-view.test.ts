@@ -113,6 +113,31 @@ describe('workbench tree view', () => {
     expect(node.children).toHaveLength(1)
   })
 
+  it('shows background monitoring instead of Finished while Claude tasks run', () => {
+    const monitoringSession: Session = {
+      ...liveSession,
+      activity: {
+        state: 'working',
+        workingMode: 'monitoring',
+        toolName: null,
+        unread: false,
+        outcome: 'completed',
+        since: 1,
+        source: 'hook',
+        prompt: null,
+        message: null,
+        attentionKind: null,
+        subagents: [],
+      },
+    }
+    const { node } = worktreeTree([monitoringSession])
+    const sessionNode = node.children?.[0]
+    expect(sessionNode).toBeDefined()
+    const html = renderTitle(sessionNode ?? node)
+    expect(html).toContain('Monitoring background tasks')
+    expect(html).not.toContain('Finished')
+  })
+
   it('renders an empty worktree as a leaf with one No sessions line', () => {
     const { node } = worktreeTree([])
     const html = renderTitle(node)

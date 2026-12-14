@@ -98,10 +98,11 @@ func (s *Service) handleClaudeHook(w http.ResponseWriter, r *http.Request) {
 		body = nil
 	}
 	var payload struct {
-		HookEventName string  `json:"hook_event_name"`
-		SessionID     string  `json:"session_id"`
-		PromptID      *string `json:"prompt_id"`
-		ToolName      *string `json:"tool_name"`
+		HookEventName   string          `json:"hook_event_name"`
+		SessionID       string          `json:"session_id"`
+		PromptID        *string         `json:"prompt_id"`
+		ToolName        *string         `json:"tool_name"`
+		BackgroundTasks json.RawMessage `json:"background_tasks"`
 	}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &payload); err != nil {
@@ -121,6 +122,7 @@ func (s *Service) handleClaudeHook(w http.ResponseWriter, r *http.Request) {
 		ClaudeSessionID: claudeSession,
 		PromptID:        limitedStringPtr(payload.PromptID, 128),
 		ToolName:        limitedStringPtr(payload.ToolName, 64),
+		Background:      parseClaudeBackgroundTasks(payload.BackgroundTasks),
 		SentAt:          s.nowMillis(),
 	})
 	w.WriteHeader(http.StatusNoContent)

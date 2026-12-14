@@ -28,6 +28,11 @@ func applyHook(previous Activity, event HookEvent, now int64) Activity {
 	next := previous
 	next.Since = now
 	next.Source = SourceHook
+	next.WorkingMode = ""
+	if event.Background != nil {
+		next.BackgroundAgents = event.Background.RunningAgents
+		next.BackgroundNonAgents = event.Background.RunningNonAgents
+	}
 	if event.ClaudeSessionID != nil {
 		next.ClaudeSessionID = cloneStringPtr(event.ClaudeSessionID)
 	}
@@ -41,6 +46,8 @@ func applyHook(previous Activity, event HookEvent, now int64) Activity {
 		next.ToolName = nil
 		next.Outcome = nil
 		next.AttentionKind = nil
+		next.BackgroundAgents = 0
+		next.BackgroundNonAgents = 0
 	case HookUserPromptSubmit:
 		next.State = StateWorking
 		next.ToolName = nil
@@ -80,25 +87,34 @@ func applyHook(previous Activity, event HookEvent, now int64) Activity {
 		kind := AttentionPermission
 		next.AttentionKind = &kind
 	case HookStop:
-		next.State = StateIdle
-		next.ToolName = nil
-		next.Outcome = outcomePtr(OutcomeCompleted)
-		next.Unread = true
-		next.AttentionKind = nil
+		applyStopFollowingBackground(&next, OutcomeCompleted)
 	case HookStopFailure:
-		next.State = StateIdle
-		next.ToolName = nil
-		next.Outcome = outcomePtr(OutcomeFailed)
-		next.Unread = true
-		next.AttentionKind = nil
+		applyStopFollowingBackground(&next, OutcomeFailed)
 	}
 	return next
+}
+
+// applyStopFollowingBackground keeps a stopped main turn open while Claude's
+// background_tasks inventory still lists live shells, monitors, or agents.
+func applyStopFollowingBackground(next *Activity, outcome Outcome) {
+	next.State = StateIdle
+	next.ToolName = nil
+	next.Outcome = outcomePtr(outcome)
+	next.AttentionKind = nil
+	if next.hasBackgroundWork() {
+		next.State = StateWorking
+		next.WorkingMode = next.backgroundWorkingMode()
+		next.Unread = false
+		return
+	}
+	next.Unread = true
 }
 
 func applyTerminal(previous Activity, event TerminalEvent, now int64) Activity {
 	next := previous
 	next.Since = now
 	next.Source = event.Source
+	next.WorkingMode = ""
 	next.AttentionKind = nil
 
 	if event.Source == SourceTitle {
@@ -174,6 +190,11 @@ func applyTerminal(previous Activity, event TerminalEvent, now int64) Activity {
 }
 
 func applyPlugin(previous Activity, event PluginEvent, now int64) Activity {
+	next := previous
+	next.Since = now
+	next.Source = SourcePlugin
+	next.WorkingMode = ""
+	next.AttentionKind = nil
 	subagents := normalizePluginSubagents(event.Subagents)
 	childWaiting := false
 	childWorking := false
@@ -212,7 +233,6 @@ func applyPlugin(previous Activity, event PluginEvent, now int64) Activity {
 		}
 	}
 
-	next := previous
 	next.State = state
 	next.ToolName = nil
 	if event.ToolName != nil {
@@ -284,6 +304,9 @@ func capLabel(value string) string {
 
 func sameActivity(left, right Activity) bool {
 	if left.State != right.State ||
+		left.WorkingMode != right.WorkingMode ||
+		left.BackgroundAgents != right.BackgroundAgents ||
+		left.BackgroundNonAgents != right.BackgroundNonAgents ||
 		left.Unread != right.Unread ||
 		left.Source != right.Source ||
 		!sameStringPtr(left.ToolName, right.ToolName) ||

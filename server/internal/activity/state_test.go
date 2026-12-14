@@ -53,6 +53,36 @@ func TestHookMapping(t *testing.T) {
 	}
 }
 
+func TestHookStopHeldByBackgroundTasks(t *testing.T) {
+	monitoring := applyHook(unknownActivity(1), HookEvent{
+		Event:      HookStop,
+		Background: &BackgroundInventory{RunningNonAgents: 2},
+	}, 2)
+	if monitoring.State != StateWorking || monitoring.WorkingMode != WorkingModeMonitoring ||
+		monitoring.Unread || monitoring.Outcome == nil || *monitoring.Outcome != OutcomeCompleted {
+		t.Fatalf("shell-held stop = %+v", monitoring)
+	}
+	working := applyHook(unknownActivity(1), HookEvent{
+		Event:      HookStop,
+		Background: &BackgroundInventory{RunningAgents: 2, RunningNonAgents: 1},
+	}, 2)
+	if working.State != StateWorking || working.WorkingMode != "" || working.Unread {
+		t.Fatalf("agent-held stop = %+v", working)
+	}
+	settled := applyHook(monitoring, HookEvent{
+		Event:      HookStop,
+		Background: &BackgroundInventory{},
+	}, 3)
+	if settled.State != StateIdle || settled.WorkingMode != "" || !settled.Unread ||
+		settled.Outcome == nil || *settled.Outcome != OutcomeCompleted || settled.hasBackgroundWork() {
+		t.Fatalf("settled stop = %+v", settled)
+	}
+	restarted := applyHook(monitoring, HookEvent{Event: HookSessionStart}, 4)
+	if restarted.State != StateIdle || restarted.hasBackgroundWork() || restarted.WorkingMode != "" {
+		t.Fatalf("session start after background work = %+v", restarted)
+	}
+}
+
 func TestUserInputTools(t *testing.T) {
 	for _, name := range []string{"AskUserQuestion", "ExitPlanMode", "ask_user_question", "request_permission"} {
 		got := applyHook(unknownActivity(1), HookEvent{Event: HookPreToolUse, ToolName: &name}, 2)

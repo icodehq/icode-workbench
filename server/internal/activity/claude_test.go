@@ -41,6 +41,27 @@ func TestClaudeSettingsJSON(t *testing.T) {
 	}
 }
 
+func TestParseClaudeBackgroundTasks(t *testing.T) {
+	if parseClaudeBackgroundTasks(nil) != nil || parseClaudeBackgroundTasks(json.RawMessage("null")) != nil {
+		t.Fatal("absent inventory should be nil")
+	}
+	empty := parseClaudeBackgroundTasks(json.RawMessage(`[]`))
+	if empty == nil || empty.RunningAgents != 0 || empty.RunningNonAgents != 0 {
+		t.Fatalf("empty inventory = %+v", empty)
+	}
+	inventory := parseClaudeBackgroundTasks(json.RawMessage(`[
+		{"id":"b1","type":"shell","status":"running","command":"sleep 60"},
+		{"id":"m1","type":"monitor","status":"running"},
+		{"id":"a1","type":"subagent","status":"running"},
+		{"id":"a2","type":"subagent","status":"completed"},
+		{"id":"x1","type":"future_task","status":"mystery"},
+		"malformed"
+	]`))
+	if inventory == nil || inventory.RunningAgents != 1 || inventory.RunningNonAgents != 4 {
+		t.Fatalf("inventory = %+v", inventory)
+	}
+}
+
 func TestInstallClaudeSettings(t *testing.T) {
 	root := t.TempDir()
 	path, err := installClaudeSettings(root, "http://127.0.0.1:1")

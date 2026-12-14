@@ -211,7 +211,9 @@ function SessionBody({
     activity === undefined
       ? t('No activity reported')
       : activity.state === 'working'
-        ? tool !== null ? t('Running {tool}', { tool }) : t('Working')
+        ? activity.workingMode === 'monitoring'
+          ? t('Monitoring background tasks')
+          : tool !== null ? t('Running {tool}', { tool }) : t('Working')
         : activity.state === 'waiting'
           ? reason?.label ?? t('Waiting for you')
           : activity.state === 'idle'

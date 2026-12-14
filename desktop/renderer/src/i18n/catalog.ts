@@ -849,6 +849,7 @@ export const zhCN: Record<string, string> = {
   'Load earlier messages': '加载更早的消息',
   'Loading earlier messages…': '正在加载更早的消息…',
   "Couldn't load earlier messages.": '无法加载更早的消息。',
+  'Monitoring background tasks': '正在监控后台任务',
   'Another client has control.': '另一个客户端正在输入。',
   'Terminal keys': '终端功能键',
   'Send': '发送',

@@ -89,6 +89,7 @@ type ActivitySubagent struct {
 // ActivitySummary mirrors activity.Summary on the wire.
 type ActivitySummary struct {
 	State         string             `json:"state"`
+	WorkingMode   string             `json:"workingMode,omitempty"`
 	ToolName      *string            `json:"toolName"`
 	Unread        bool               `json:"unread"`
 	Outcome       *string            `json:"outcome"`

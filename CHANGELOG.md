@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code terminal sessions no longer show Finished while Claude's
+  background shells, monitors, or agents are still running. Stop hooks now
+  read Claude's background task inventory: running background agents keep the
+  session Working, shell/monitor-only work shows Monitoring background tasks,
+  and terminal title/OSC completion no longer settles the session until a
+  fresh Stop reports no live background tasks.
+
 ## [0.64.0] - 2026-12-14
 
 ### Changed
