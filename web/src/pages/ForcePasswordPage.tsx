@@ -68,10 +68,10 @@ export function ForcePasswordPage() {
         </Form.Item>
         {error ? <Alert type="error" showIcon message={error} /> : null}
         <div className="flex gap-3">
-          <Button htmlType="button" onClick={() => void logout()}>
+          <Button type="button" onClick={() => void logout()}>
             {t('Sign out')}
           </Button>
-          <Button type="primary" htmlType="submit" className="flex-1" loading={busy}>
+          <Button variant="primary" type="submit" className="flex-1" loading={busy}>
             {busy ? t('Saving…') : t('Set password')}
           </Button>
         </div>

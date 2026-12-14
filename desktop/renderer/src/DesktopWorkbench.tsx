@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Dialog } from './components/ui'
-import { HostTree, type HostTreeApi } from './components/workbench/HostTree'
-import { InspectorPane, type InspectorMode } from './components/workbench/InspectorPane'
+import { HostTree, type HostTreeApi } from '@shared/workbench/HostTree'
+import { InspectorPane, type InspectorMode } from '@shared/workbench/InspectorPane'
 import {
   hostKey,
   repoKey,
@@ -11,7 +11,7 @@ import {
   type SessionActionKind,
   type SessionSelection,
   type WorkbenchSelection,
-} from './components/workbench/tree-model'
+} from '@shared/workbench/tree-model'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import type { Repo } from '@shared/client/types/repo'
@@ -22,26 +22,26 @@ import { removeSession } from '@shared/client/api/sessions'
 import { ApiError } from '@shared/client/api/client'
 import { describeSessionActionError, runSessionLifecycle } from '@shared/session/session-lifecycle'
 import type { SessionStatusAction } from '@shared/session/SessionStatusView'
-import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
-import { activeTab, type OpenDiffInput, type SessionTabIdentity, type WorktreeTabIdentity } from './components/workbench/workspace-tabs'
-import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
+import { WorkspaceSurface } from '@shared/workbench/WorkspaceSurface'
+import { activeTab, type OpenDiffInput, type SessionTabIdentity, type WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
+import { useWorkspaceTabs } from '@shared/workbench/use-workspace-tabs'
 import {
   bufferKey,
   fileBuffers,
   isBufferDirty,
-} from './components/workbench/files/file-buffers'
-import { FilesWatchController } from './components/workbench/files/files-watch-controller'
-import { parentPathOf } from './components/workbench/files/file-paths'
+} from '@shared/workbench/files/file-buffers'
+import { FilesWatchController } from '@shared/workbench/files/files-watch-controller'
+import { parentPathOf } from '@shared/workbench/files/file-paths'
 import { useT } from './i18n'
-import { QuickOpenDialog } from './components/workbench/files/QuickOpenDialog'
-import { HotExitKeeper } from './components/workbench/files/HotExitKeeper'
-import type { HistoryFocus } from './components/workbench/files/HistoryPanel'
-import type { RestorableFileTabs } from './components/workbench/workspace-tabs'
+import { QuickOpenDialog } from '@shared/workbench/files/QuickOpenDialog'
+import { HotExitKeeper } from '@shared/workbench/files/HotExitKeeper'
+import type { HistoryFocus } from '@shared/workbench/files/HistoryPanel'
+import type { RestorableFileTabs } from '@shared/workbench/workspace-tabs'
 import { TitleBar } from './TitleBar'
 import { GearIcon } from './components/GearIcon'
-import { BellIcon, PanelLeftIcon, PanelRightIcon, SessionIcon } from './components/workbench/icons'
-import { AttentionDrawer } from './components/workbench/AttentionDrawer'
-import type { AttentionActions, AttentionItem } from './components/workbench/attention'
+import { BellIcon, PanelLeftIcon, PanelRightIcon, SessionIcon } from '@shared/workbench/icons'
+import { AttentionDrawer } from '@shared/workbench/AttentionDrawer'
+import type { AttentionActions, AttentionItem } from '@shared/workbench/attention'
 import { ProvidersDialog } from './ProvidersDialog'
 import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
@@ -940,12 +940,12 @@ export function DesktopWorkbench() {
                       </span>
                     ) : null}
                     {updates.state.status === 'available' ? (
-                      <Button size="small" type="primary" onClick={updates.download}>
+                      <Button size="sm" variant="primary" onClick={updates.download}>
                         {t('Download')}
                       </Button>
                     ) : null}
                     {updates.state.status === 'downloaded' ? (
-                      <Button size="small" type="primary" onClick={updates.install}>
+                      <Button size="sm" variant="primary" onClick={updates.install}>
                         {t('Restart & install')}
                       </Button>
                     ) : null}
@@ -1088,9 +1088,9 @@ export function DesktopWorkbench() {
         onClose={cancelCloseTab}
         footer={(
           <>
-            <Button type="text" onClick={cancelCloseTab} disabled={closeSaving}>{t('Cancel')}</Button>
-            <Button danger onClick={discardAndCloseTab} disabled={closeSaving}>{t('Discard')}</Button>
-            <Button type="primary" loading={closeSaving} onClick={() => void saveAndCloseTab()}>
+            <Button variant="ghost" onClick={cancelCloseTab} disabled={closeSaving}>{t('Cancel')}</Button>
+            <Button tone="danger" onClick={discardAndCloseTab} disabled={closeSaving}>{t('Discard')}</Button>
+            <Button variant="primary" loading={closeSaving} onClick={() => void saveAndCloseTab()}>
               {t('Save')}
             </Button>
           </>
@@ -1116,7 +1116,7 @@ export function DesktopWorkbench() {
         footer={(
           <>
             <Button
-              type="text"
+              variant="ghost"
               disabled={sessionRemoving}
               onClick={() => {
                 setSessionRemoval(null)
@@ -1125,7 +1125,7 @@ export function DesktopWorkbench() {
             >
               {t('Cancel')}
             </Button>
-            <Button danger loading={sessionRemoving} onClick={() => void confirmSessionRemoval()}>
+            <Button tone="danger" loading={sessionRemoving} onClick={() => void confirmSessionRemoval()}>
               {t('Remove')}
             </Button>
           </>

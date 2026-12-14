@@ -275,8 +275,8 @@ function Conversation({ session }: { session: Session }) {
               git commit -am &quot;Fix session attach race on restore&quot;
             </div>
             <div className="mt-3 flex gap-2">
-              <Button type="primary" size="small">Approve</Button>
-              <Button type="text" size="small">Deny</Button>
+              <Button variant="primary" size="sm">Approve</Button>
+              <Button variant="ghost" size="sm">Deny</Button>
             </div>
           </div>
 
@@ -373,7 +373,7 @@ function ReviewPane() {
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
           <span className="text-[13px] font-medium">Review</span>
           <span className="text-[11px] text-faint">2 files</span>
-          <Button type="primary" size="small" className="ml-auto">Commit</Button>
+          <Button variant="primary" size="sm" className="ml-auto">Commit</Button>
         </header>
 
         <div className="flex shrink-0 gap-1 border-b border-line px-2 py-1.5">
@@ -438,7 +438,7 @@ function ReviewPane() {
             placeholder="Commit message"
             defaultValue="Fix session attach race on restore"
           />
-          <Button type="primary" size="small">Commit 2 files</Button>
+          <Button variant="primary" size="sm">Commit 2 files</Button>
         </footer>
       </div>
     </aside>

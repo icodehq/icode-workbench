@@ -11,9 +11,10 @@ import {
   withScopedOrder,
 } from './sidebar-order'
 
-function memoryStorage(initial?: string): Storage {
+function memoryStorage(initial?: string, extra?: Record<string, string>): Storage {
   const values = new Map<string, string>()
   if (initial !== undefined) values.set(SIDEBAR_ORDER_KEY, initial)
+  for (const [key, value] of Object.entries(extra ?? {})) values.set(key, value)
   return {
     get length() { return values.size },
     clear: () => values.clear(),

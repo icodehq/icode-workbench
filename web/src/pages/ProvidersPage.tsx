@@ -11,7 +11,7 @@ import { PROVIDER_HARNESSES, presetsFor } from '../components/providers/presets'
 import {
   readProviderPreference,
   rememberProviderPreference,
-} from '../components/providers/provider-preference'
+} from '@shared/workbench/provider-preference'
 import { Alert, Button, Dialog, Field, Input, Select } from '../components/ui'
 import type { Provider } from '@shared/client/types/provider'
 
@@ -255,7 +255,7 @@ export function ProvidersPage() {
                   <h2 className="text-[13px] font-semibold text-ink">{harness.label}</h2>
                   <p className="text-[10.5px] text-muted">{harness.protocol}</p>
                 </div>
-                <Button size="small" type="text" onClick={() => openCreate(harness.id)}>
+                <Button size="sm" variant="ghost" onClick={() => openCreate(harness.id)}>
                   {t('Add provider')}
                 </Button>
               </div>
@@ -310,20 +310,20 @@ export function ProvidersPage() {
                         <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-line pt-2">
                           {!isDefault ? (
                             <Button
-                              size="small"
-                              type="text"
+                              size="sm"
+                              variant="ghost"
                               onClick={() => chooseDefault(harness.id, provider.id)}
                             >
                               {t('Use for new sessions')}
                             </Button>
                           ) : null}
-                          <Button size="small" type="text" onClick={() => openEdit(provider)}>
+                          <Button size="sm" variant="ghost" onClick={() => openEdit(provider)}>
                             {t('Edit')}
                           </Button>
                           <Button
-                            size="small"
-                            type="text"
-                            danger
+                            size="sm"
+                            variant="ghost"
+                            tone="danger"
                             onClick={() => {
                               setError(null)
                               setMessage(null)
@@ -355,9 +355,9 @@ export function ProvidersPage() {
           onClose={closeDraft}
           footer={(
             <>
-              <Button type="text" onClick={closeDraft} disabled={saving}>{t('Cancel')}</Button>
+              <Button variant="ghost" onClick={closeDraft} disabled={saving}>{t('Cancel')}</Button>
               <Button
-                htmlType="submit"
+                type="submit"
                 form={formId}
                 loading={saving}
                 disabled={!draftValid || saving}
@@ -502,7 +502,7 @@ export function ProvidersPage() {
           footer={(
             <>
               <Button
-                type="text"
+                variant="ghost"
                 onClick={() => {
                   setRemoving(null)
                   setError(null)
@@ -511,7 +511,7 @@ export function ProvidersPage() {
               >
                 {t('Cancel')}
               </Button>
-              <Button danger loading={removingBusy} onClick={() => void remove()}>
+              <Button tone="danger" loading={removingBusy} onClick={() => void remove()}>
                 {t('Remove provider')}
               </Button>
             </>

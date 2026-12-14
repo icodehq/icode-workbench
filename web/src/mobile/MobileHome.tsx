@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../state/AuthProvider'
 import { Alert, Button, Dialog } from '../components/ui'
 import { LanguageToggle } from '../components/LanguageToggle'
-import { PlusIcon, RefreshIcon, SessionIcon } from '../components/workbench/icons'
-import { relativeAge } from '../components/workbench/attention'
-import { sessionPrimaryLabel } from '../components/workbench/tree-model'
+import { PlusIcon, RefreshIcon, SessionIcon } from '@shared/workbench/icons'
+import { relativeAge } from '@shared/workbench/attention'
+import { sessionPrimaryLabel } from '@shared/workbench/tree-model'
 import { useT } from '../i18n'
 import { withShell } from '../shell'
 import type { Host } from '@shared/client/types/host'
@@ -194,7 +194,7 @@ export function MobileHome({ fleet, onOpen }: MobileHomeProps) {
                 showIcon
                 message={fleet.error}
                 action={(
-                  <Button size="small" type="text" onClick={() => void fleet.refresh()}>
+                  <Button size="sm" variant="ghost" onClick={() => void fleet.refresh()}>
                     {t('Retry')}
                   </Button>
                 )}
@@ -359,10 +359,10 @@ export function MobileHome({ fleet, onOpen }: MobileHomeProps) {
         title={t('Account')}
         footer={(
           <>
-            <Button type="text" onClick={() => setAccountOpen(false)}>{t('Cancel')}</Button>
+            <Button variant="ghost" onClick={() => setAccountOpen(false)}>{t('Cancel')}</Button>
             <Button
-              type="text"
-              danger
+              variant="ghost"
+              tone="danger"
               onClick={() => {
                 setAccountOpen(false)
                 void logout()

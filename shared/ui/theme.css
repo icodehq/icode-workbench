@@ -24,6 +24,17 @@
   --shadow-workbench: var(--ic-elev-2);
   --font-sans: var(--ic-font-ui);
   --font-mono: var(--ic-font-mono);
-  --radius-md: var(--ic-radius-sm);
+  --text-label: 11px;
+  --text-label--line-height: 14px;
+  --text-body: 13px;
+  --text-body--line-height: 20px;
+  --text-title: 15px;
+  --text-title--line-height: 22px;
+  --radius-xs: var(--ic-radius-xs);
+  --radius-sm: var(--ic-radius-sm);
+  --radius-md: var(--ic-radius);
   --radius-lg: var(--ic-radius);
+  --radius-xl: var(--ic-radius-xl);
+  --ease-standard: var(--ic-ease);
+  --ease-out: var(--ic-ease-out);
 }

@@ -1,23 +1,28 @@
 # iCode UI primitives
 
-Shared UI layer used by `web/` and `desktop/renderer/`. The API and
-implementation patterns follow Ant Design, but the components are implemented
-here without an `antd` dependency.
+Shared UI layer used by `web/` and `desktop/renderer/`. Components stay
+generic: no auth, workbench, API, or route knowledge. They consume the shared
+iCode tokens in `tokens.css` and the Tailwind mapping in `theme.css`. Import
+them from `@shared/ui`.
 
-Components stay generic: no auth, workbench, API, or route knowledge. They
-consume the shared iCode tokens in `tokens.css`. Import them from `@shared/ui`
-(the web app keeps a compatibility shim at `web/src/components/ui`).
+The visual language is the frozen Vercel baseline (Geist, hairlines, 6–8px
+controls). Action primitives use `variant` + `tone` + `size`; form primitives
+keep the Ant Design-style naming that existing dialogs use.
 
 Current components:
 
-- `Button` — visual `type`, `htmlType`, size, loading, icon, block, danger
-- `Input` — `Input` and `Input.Password`, size, status, prefix/suffix, allowClear
+- `Button` — `variant`, `tone`, size (including icon/round), native `type`,
+  loading, icon, block, `asChild`
+- `IconButton` — required label, tooltip, icon-only Button
+- `Input` / `Textarea` — standalone fields; Textarea supports auto-size
 - `Form` / `Form.Item` — values, required rules, validation, `useForm`
 - `Alert` — type, message/description, icon, action, close
-- `Badge` — Ant Design status mode: success/processing/warning/error/default
+- `Badge` — status mode: success/processing/warning/error/default
 - `Tree` — controlled treeData, expandedKeys, selectedKeys, loadData, keyboard
   navigation, per-row action menus
 - `Tabs` — controlled/uncontrolled line tabs with keyboard navigation
+- `Tooltip`, `Popover`, `DropdownMenu` — Radix-backed anchored overlays with
+  keyboard, collision and focus-return behavior
 - `Menu` — portaled single-level context menu; pointer anchor, viewport
   clamping/flip, arrow/Home/End navigation, Escape/outside close, focus restore
 - `Dialog` — portaled modal with backdrop, focus trap, Escape/backdrop close,
@@ -27,10 +32,14 @@ Current components:
 - `Field` — label/hint/error/required wrapper shared by the sidebar forms
 - `Progress` — determinate/indeterminate progress bar for background actions
 - `ImagePreview` — checkerboard image surface with fit, 1:1, and zoom controls
+- `cn` — `clsx` + `tailwind-merge` class composition
 
 Rules:
 
-- Follow Ant Design naming and semantics first; do not invent a parallel API.
+- One styling path: Tailwind utilities + tokens. CSS files are for content
+  surfaces (markdown, PDF, Office, terminal) and cross-component animation.
+- Radix is an implementation detail; app code imports our wrappers, never
+  `radix-ui` directly.
 - Native semantics: buttons, labels, inputs, native validation boundaries.
 - Errors connect through `aria-describedby` / `aria-invalid`.
 - Every component owns a test file and an API note.

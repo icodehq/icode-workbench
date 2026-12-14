@@ -106,7 +106,7 @@ export function AccountPage() {
         {error ? <Alert type="error" showIcon message={error} /> : null}
         {message ? <Alert type="success" showIcon message={message} /> : null}
         <div className="flex justify-end">
-          <Button type="primary" htmlType="submit" loading={busy}>
+          <Button variant="primary" type="submit" loading={busy}>
             {busy ? t('Saving…') : t('Update password')}
           </Button>
         </div>

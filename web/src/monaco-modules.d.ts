@@ -3,3 +3,5 @@ declare module 'monaco-editor/editor/editor.api' {
 }
 
 declare module 'monaco-editor/basic-languages/monaco.contribution'
+
+declare module '@monaco-codicon'

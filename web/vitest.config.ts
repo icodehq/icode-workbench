@@ -20,7 +20,27 @@ const sharedPackages = [
   'fflate',
   'xlsx',
   '@aiden0z/pptx-renderer',
+  'radix-ui',
+  'lucide-react',
+  'class-variance-authority',
+  'clsx',
+  'tailwind-merge',
 ]
+const monacoAliases = [
+  {
+    find: '@monaco-codicon',
+    replacement: fileURLToPath(new URL('node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css', import.meta.url)),
+  },
+  {
+    find: /^monaco-editor$/,
+    replacement: fileURLToPath(new URL('node_modules/monaco-editor/esm/vs/index.js', import.meta.url)),
+  },
+  {
+    find: /^monaco-editor\/(.*)$/,
+    replacement: `${fileURLToPath(new URL('node_modules/monaco-editor/esm/vs/', import.meta.url))}$1`,
+  },
+]
+
 const sharedAliases = Object.fromEntries(
   sharedPackages.map((name) => [
     name,
@@ -31,10 +51,11 @@ const sharedAliases = Object.fromEntries(
 export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom'],
-    alias: {
-      '@shared': fileURLToPath(new URL('../shared', import.meta.url)),
-      ...sharedAliases,
-    },
+    alias: [
+      ...monacoAliases,
+      { find: '@shared', replacement: fileURLToPath(new URL('../shared', import.meta.url)) },
+      ...Object.entries(sharedAliases).map(([find, replacement]) => ({ find, replacement })),
+    ],
   },
   // Shared tests live outside the web package root; the dev server and Vitest
   // must be able to read it (Vite otherwise restricts /@fs to the package).
@@ -45,6 +66,7 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.ts', '../shared/**/*.test.{ts,tsx}'],
   },
 })

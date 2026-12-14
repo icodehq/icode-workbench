@@ -35,18 +35,21 @@ test('supports keyboard-only operation and visible focus', async ({ page, reques
   const box = await composer(page)
   await box.focus()
   await expect(box).toBeFocused()
-  const focusedOutline = await box.evaluate((element) => {
-    const style = getComputedStyle(element)
-    return { borderColor: style.borderColor, outlineStyle: style.outlineStyle }
+  const focusedCard = await box.evaluate((element) => {
+    const card = element.closest('.chat-composer-card')
+    return card === null ? null : getComputedStyle(card).boxShadow
   })
-  expect(focusedOutline.outlineStyle !== 'none' || focusedOutline.borderColor.includes('0, 0, 0')).toBe(true)
+  expect(focusedCard).not.toBeNull()
+  expect(focusedCard).not.toBe('none')
 
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: 'Mention a file' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Attach a file' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: /^Permission mode:/ })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Mention a file' })).toBeVisible()
+  await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog', { name: 'Mention a file' })).toHaveCount(0)
+  await expect(page.getByRole('menu')).toHaveCount(0)
 
   await expect(page.locator('.chat-transcript')).toHaveAttribute('aria-live', 'polite')
   await expect(page.getByRole('region', { name: 'E2E chat' })).toBeVisible()

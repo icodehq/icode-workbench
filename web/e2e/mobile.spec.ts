@@ -15,13 +15,13 @@ test('fits a phone viewport and keeps touch targets usable', async ({ page }) =>
 
   const box = await composer(page)
   await expect(box).toHaveCSS('font-size', '16px')
-  for (const name of ['Mention a file', 'Attach a file', 'Commands and skills', 'Send']) {
+  for (const name of ['Attach a file', 'Send']) {
     const button = page.getByRole('button', { name })
     const bounds = await button.boundingBox()
     expect(bounds?.height ?? 0).toBeGreaterThanOrEqual(32)
   }
 
-  await page.getByRole('button', { name: 'Mention a file' }).tap()
+  await box.fill('@')
   await expect(page.getByRole('dialog', { name: 'Mention a file' })).toBeVisible()
   await page.locator('.chat-mention-list button').filter({ hasText: 'README.md' }).tap()
   await expect(box).toHaveValue('@README.md ')

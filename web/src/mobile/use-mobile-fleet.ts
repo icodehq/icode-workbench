@@ -4,8 +4,8 @@ import { listHostSessions, markSessionRead } from '@shared/client/api/sessions'
 import {
   HostEventsController,
   type HostEvent,
-} from '../components/workbench/host-events-controller'
-import { buildAttentionItems, type AttentionItem } from '../components/workbench/attention'
+} from '@shared/workbench/host-events-controller'
+import { buildAttentionItems, type AttentionItem } from '@shared/workbench/attention'
 import type { Host } from '@shared/client/types/host'
 import type { Session, SessionState } from '@shared/client/types/session'
 

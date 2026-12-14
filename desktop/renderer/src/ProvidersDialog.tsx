@@ -268,18 +268,18 @@ export function ProvidersDialog({ open, hostId, initialHarness, startAdding = fa
       footer={
         mode === 'form' ? (
           <>
-            <Button type="text" onClick={() => {
+            <Button variant="ghost" onClick={() => {
               setMode('list')
               setError(null)
             }} disabled={saving}>Back</Button>
-            <Button htmlType="submit" form={formId} loading={saving} disabled={!draftValid}>
+            <Button type="submit" form={formId} loading={saving} disabled={!draftValid}>
               Save provider
             </Button>
           </>
         ) : (
           <>
-            <Button type="text" onClick={close}>Close</Button>
-            <Button type="primary" onClick={beginAdd}>Add provider</Button>
+            <Button variant="ghost" onClick={close}>Close</Button>
+            <Button variant="primary" onClick={beginAdd}>Add provider</Button>
           </>
         )
       }
@@ -428,8 +428,8 @@ export function ProvidersDialog({ open, hostId, initialHarness, startAdding = fa
                     <span className="min-w-0 flex-1 text-[10.5px] text-danger">
                       Remove {provider.name}? Sessions that use it will fail on restart.
                     </span>
-                    <Button size="small" type="text" onClick={() => setRemovingId(null)} disabled={removing}>Cancel</Button>
-                    <Button size="small" type="primary" danger loading={removing} onClick={() => void remove(provider)}>
+                    <Button size="sm" variant="ghost" onClick={() => setRemovingId(null)} disabled={removing}>Cancel</Button>
+                    <Button size="sm" variant="primary" tone="danger" loading={removing} onClick={() => void remove(provider)}>
                       Remove
                     </Button>
                   </div>

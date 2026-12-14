@@ -1,24 +1,25 @@
 # Button
 
-Ant Design-compatible naming: `type` is the visual style, `htmlType` is the
-native form behavior.
+The workbench's action primitive. Visual style is `variant` + `tone`; `type`
+is the native form behavior, matching React's button attributes.
 
 ## API
 
 | Prop | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `type` | `primary \| default \| dashed \| text \| link` | `default` | Visual type |
-| `htmlType` | `button \| submit \| reset` | `button` | Native form type |
-| `size` | `large \| middle \| small` | `middle` | 44 / 38 / 32px; touch sizes on mobile |
+| `variant` | `primary \| secondary \| ghost \| link` | `secondary` | Visual structure |
+| `tone` | `neutral \| danger` | `neutral` | Orthogonal danger color |
+| `size` | `xs \| sm \| md \| icon \| icon-sm \| icon-xs \| round \| round-sm` | `md` | Icon and round sizes are icon-only |
+| `type` | `button \| submit \| reset` | `button` | Native form type |
 | `block` | `boolean` | `false` | Fills the parent width |
 | `loading` | `boolean` | `false` | Disables the button and shows a spinner |
-| `danger` | `boolean` | `false` | Danger color treatment |
-| `ghost` | `boolean` | `false` | Transparent primary treatment |
 | `icon` | `ReactNode` | — | Decorative icon |
 | `iconPlacement` | `start \| end` | `start` | Icon position |
+| `asChild` | `boolean` | `false` | Merges classes/props into the single child (Radix Slot) |
 
-Native button attributes pass through. The native `type` attribute is not used;
-use `htmlType`.
+`variant="primary" tone="danger"` is the filled destructive action;
+`variant="secondary" tone="danger"` is the outlined one; `variant="ghost"
+tone="danger"` is the quiet text one.
 
 ## States and accessibility
 
@@ -27,6 +28,5 @@ Loading sets `disabled` and `aria-busy`; the spinner is hidden from assistive
 technology. Press feedback runs on pointer-down; reduced motion removes the
 scale transition.
 
-## Non-goals
-
-No `href` link button, split button, or dropdown. Use a link or menu separately.
+Non-goals: `href` link buttons, split buttons, dropdowns. Use a link or menu
+separately.
