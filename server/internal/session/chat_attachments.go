@@ -92,6 +92,34 @@ func (s *Service) ChatAttachments(ctx context.Context, sessionID string) ([]host
 	return store.Chat().StagedAttachments(ctx, sessionID)
 }
 
+// ReadChatAttachment returns one attachment's bytes for a composer thumbnail.
+// It deliberately skips the live-session check: a thumbnail must keep working
+// while the session is starting, stopped, or restarting.
+func (s *Service) ReadChatAttachment(ctx context.Context, sessionID, attachmentID string) (hostdata.ChatAttachment, []byte, error) {
+	store, err := s.mustStore()
+	if err != nil {
+		return hostdata.ChatAttachment{}, nil, err
+	}
+	attachment, err := store.Chat().GetAttachment(ctx, sessionID, attachmentID)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return hostdata.ChatAttachment{}, nil, ErrChatAttachmentNotFound
+		}
+		return hostdata.ChatAttachment{}, nil, err
+	}
+	if !allowedChatAttachmentMimes[attachment.Mime] || attachment.Size > maxChatAttachmentBytes {
+		return hostdata.ChatAttachment{}, nil, fmt.Errorf("%w: attachment cannot be previewed", ErrChatAttachmentUnsupported)
+	}
+	data, err := os.ReadFile(attachment.Path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return hostdata.ChatAttachment{}, nil, ErrChatAttachmentNotFound
+		}
+		return hostdata.ChatAttachment{}, nil, err
+	}
+	return attachment, data, nil
+}
+
 // DeleteChatAttachment removes a staged attachment.
 func (s *Service) DeleteChatAttachment(ctx context.Context, sessionID, attachmentID string) error {
 	if _, err := s.liveChat(ctx, sessionID); err != nil {

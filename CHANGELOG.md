@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Composer image attachments now render as thumbnails instead of name chips.
+  A picked or pasted image shows immediately from a local preview, restored
+  attachments load through a host-served preview route, and clicking a
+  thumbnail opens the image full-size. The filename stays in the tooltip and
+  the remove control moves to the tile corner.
+
+### Fixed
+
+- A queue surviving a restart is held only when prompts were already waiting
+  at launch, so a prompt queued right after the session comes back is no longer
+  paused by a late-running restart hold.
+
 ## [0.62.0] - 2026-12-14
 
 ### Changed

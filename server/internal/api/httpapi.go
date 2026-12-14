@@ -147,6 +147,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/commands", s.user(s.handleSessionCommands))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentsList))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentUpload))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/attachments/{attachmentId}/preview", s.user(s.handleSessionAttachmentPreview))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/staged-files", s.user(s.handleSessionStageFile))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}/attachments/{attachmentId}", s.user(s.handleSessionAttachmentDelete))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}", s.user(s.handleSessionRemove))
@@ -2098,6 +2099,31 @@ func (s *Server) handleSessionAttachmentUpload(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionAttachmentPreview(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionAttachmentPreviewParams{
+		SessionID: r.PathValue("sessionId"), AttachmentID: r.PathValue("attachmentId"),
+	}
+	var result protocol.SessionAttachmentPreviewResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionAttachmentPreview, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	data, err := protocol.DecodeBase64(result.DataB64, protocol.MaxChatAttachmentBytes)
+	if err != nil {
+		writeAPIError(w, r, http.StatusBadGateway, protocol.ErrInternal, "host returned an invalid attachment preview")
+		return
+	}
+	w.Header().Set("Content-Type", result.Mime)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleSessionStageFile(w http.ResponseWriter, r *http.Request) {

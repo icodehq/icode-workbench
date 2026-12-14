@@ -43,7 +43,7 @@ test('pastes and sends an image with touch interactions', async ({ page, request
       bubbles: true, cancelable: true, clipboardData: transfer,
     }))
   }, { data: png.toString('base64') })
-  await expect(page.getByText('phone-paste.png')).toBeVisible()
+  await expect(page.locator('.chat-attachment-image img[alt="phone-paste.png"]')).toBeVisible()
 
   const box = await composer(page)
   await box.fill('phone image')

@@ -23,6 +23,14 @@ const chatApi = vi.hoisted(() => ({
   uploadChatAttachment: vi.fn(),
   stageChatFile: vi.fn(),
   deleteChatAttachment: vi.fn(),
+  chatAttachmentPreviewPath: vi.fn(
+    (hostId: string, sessionId: string, attachmentId: string) =>
+      `/v1/hosts/${hostId}/sessions/${sessionId}/attachments/${attachmentId}/preview`,
+  ),
+}))
+const objectUrls = vi.hoisted(() => ({
+  create: vi.fn(() => 'blob:attachment-preview'),
+  revoke: vi.fn(),
 }))
 const sessionApi = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -91,6 +99,12 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   localStorage.clear()
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true, writable: true, value: objectUrls.create,
+  })
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true, writable: true, value: objectUrls.revoke,
+  })
   resetQuickOpenHistoryCache()
   resetChatDisclosures()
   resetChatPacedText()
@@ -799,12 +813,15 @@ describe('ChatSessionPane', () => {
     await flush()
     await flush()
     expect(chatApi.uploadChatAttachment).toHaveBeenCalledWith('hst_1', 'ses_chat', file)
-    expect(container?.textContent).toContain('shot.png')
+    const thumbnail = container?.querySelector('img[alt="shot.png"]')
+    expect(thumbnail?.getAttribute('src')).toBe('blob:attachment-preview')
+    expect(thumbnail?.closest('button')?.getAttribute('title')).toBe('shot.png')
 
     const remove = container?.querySelector('button[aria-label="Remove image"]')
     await act(async () => { click(remove) })
     await flush()
     expect(chatApi.deleteChatAttachment).toHaveBeenCalledWith('hst_1', 'ses_chat', 'att_1')
+    expect(objectUrls.revoke).toHaveBeenCalledWith('blob:attachment-preview')
 
     Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
     await act(async () => {
@@ -818,6 +835,22 @@ describe('ChatSessionPane', () => {
     await flush()
     await flush()
     expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'], { delivery: 'queue-if-active' })
+  })
+
+  it('renders a restored image attachment from the host preview route', async () => {
+    harnessCapabilities({ chatImages: true })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.listChatAttachments.mockResolvedValue({
+      attachments: [{
+        attachmentId: 'att_restored', name: 'restored.png', mime: 'image/png', size: 3,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
+    })
+    await mountPane()
+    const thumbnail = container?.querySelector('img[alt="restored.png"]')
+    expect(thumbnail?.getAttribute('src'))
+      .toBe('/v1/hosts/hst_1/sessions/ses_chat/attachments/att_restored/preview')
+    expect(container?.querySelector('button[aria-label="Remove image"]')).not.toBeNull()
   })
 
   it('stages non-image files and inserts a worktree mention', async () => {

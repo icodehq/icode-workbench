@@ -232,8 +232,12 @@ func (s *Service) launchChat(
 	}
 	s.publishState(updated)
 	// Prompts left waiting by a stopped turn or an older host stay paused after
-	// a restart; the user resumes the queue explicitly.
-	go s.holdQueueAfterRestart(updated.ID, updated.IncarnationID)
+	// a restart; the user resumes the queue explicitly. Only spawn the hold when
+	// a queue survived the launch: a prompt queued after the session came back
+	// must not be caught by a late-running hold.
+	if queued, err := s.store.Chat().HasQueuedPrompts(ctx, updated.ID); err == nil && queued {
+		go s.holdQueueAfterRestart(updated.ID, updated.IncarnationID)
+	}
 	return LaunchResult{Session: s.snapshot(updated)}, nil
 }
 

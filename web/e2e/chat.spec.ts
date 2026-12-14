@@ -331,7 +331,7 @@ test('uploads, pastes and sends images through the real file input', async ({ pa
 
   const input = page.locator('input[type="file"]')
   await input.setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png })
-  await expect(page.locator('.chat-attachment-name')).toContainText('shot.png')
+  await expect(page.locator('.chat-attachment-image img[alt="shot.png"]')).toBeVisible()
 
   await page.evaluate(async ({ data }) => {
     const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
@@ -341,7 +341,7 @@ test('uploads, pastes and sends images through the real file input', async ({ pa
     target?.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }))
     target?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   }, { data: png.toString('base64') })
-  await expect(page.getByText('dropped.png')).toBeVisible()
+  await expect(page.locator('.chat-attachment-image img[alt="dropped.png"]')).toBeVisible()
 
   await page.evaluate(async ({ data }) => {
     const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
@@ -352,9 +352,11 @@ test('uploads, pastes and sends images through the real file input', async ({ pa
       bubbles: true, cancelable: true, clipboardData: transfer,
     }))
   }, { data: png.toString('base64') })
-  await expect(page.locator('.chat-attachment-name')).toHaveCount(3)
-  await expect(page.locator('.chat-attachment-name').nth(1)).toHaveText('dropped.png')
-  await expect(page.locator('.chat-attachment-name').nth(2)).toHaveText('pasted.png')
+  const thumbnails = page.locator('.chat-attachment-image img')
+  await expect(thumbnails).toHaveCount(3)
+  await expect(thumbnails.nth(0)).toHaveAttribute('alt', 'shot.png')
+  await expect(thumbnails.nth(1)).toHaveAttribute('alt', 'dropped.png')
+  await expect(thumbnails.nth(2)).toHaveAttribute('alt', 'pasted.png')
 
   const box = await composer(page)
   await box.fill('look at this')
@@ -387,7 +389,7 @@ test('restores an image when its queued prompt is deleted', async ({ page, reque
 
   await page.getByRole('button', { name: 'Delete' }).click()
   await expect(page.locator('.chat-queue-item')).toHaveCount(0)
-  await expect(page.locator('.chat-attachment-name')).toContainText('queued.png')
+  await expect(page.locator('.chat-attachment-image img[alt="queued.png"]')).toBeVisible()
 })
 
 test('inserts mentions and commands from the real pickers', async ({ page, request }) => {
