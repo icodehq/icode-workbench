@@ -694,6 +694,31 @@ describe('ChatSessionPane', () => {
     expect(chatApi.cancelChatTurn).toHaveBeenCalledWith('hst_1', 'ses_chat', 'trn_active')
   })
 
+  it('echoes the sent message and shows working before the first assistant event', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    let resolvePrompt: (value: { turnId: string }) => void = () => undefined
+    chatApi.promptSession.mockReturnValue(new Promise((resolve) => {
+      resolvePrompt = resolve
+    }))
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, 'first message') })
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    const optimistic = container?.querySelector('.chat-user')
+    expect(optimistic?.textContent).toContain('first message')
+    expect(optimistic?.classList.contains('chat-pending')).toBe(true)
+    expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Working…')
+
+    await act(async () => { resolvePrompt({ turnId: 'trn_new' }) })
+    await flush()
+    await flush()
+    const settledUser = container?.querySelector('.chat-user')
+    expect(settledUser?.textContent).toContain('first message')
+    expect(settledUser?.classList.contains('chat-pending')).toBe(false)
+    expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Working…')
+  })
+
   it('sends a new prompt on Enter when idle', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{
@@ -835,6 +860,7 @@ describe('ChatSessionPane', () => {
     await flush()
     await flush()
     expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'], { delivery: 'queue-if-active' })
+    expect(container?.querySelector('.chat-user .chat-row-attachment')?.textContent).toContain('shot.png')
   })
 
   it('renders a restored image attachment from the host preview route', async () => {

@@ -171,6 +171,9 @@ describe('ChatSessionStore', () => {
     await store.sendPrompt('look', ['att_1'])
     expect(api.promptSession).toHaveBeenCalledWith('hst_1', 'ses_1', 'look', ['att_1'], { delivery: 'queue-if-active' })
     expect(store.getSnapshot().attachments).toHaveLength(0)
+    expect(store.getSnapshot().turns.at(-1)).toMatchObject({
+      prompt: 'look', attachments: ['shot.png'], state: 'pending',
+    })
 
     api.uploadChatAttachment.mockResolvedValue({
       attachment: { attachmentId: 'att_2', name: 'second.png', mime: 'image/png', size: 3, createdAt: '2026-01-01T00:00:00.000Z' },

@@ -159,6 +159,7 @@ export class TerminalController {
   private snapshotDone = false
   private terminalAttach = false
   private failed = false
+  private leaseTimeout: ReturnType<typeof setTimeout> | null = null
   private pending: Uint8Array[] = []
 
   constructor(options: TerminalControllerOptions) {
@@ -199,10 +200,20 @@ export class TerminalController {
     }
     this.status = { ...this.status, input: 'requesting' }
     this.emit()
+    // A lost reply must not leave the terminal silently deaf forever: fall
+    // back to 'none' so the pane can retry or the user can click again.
+    this.clearLeaseTimeout()
+    this.leaseTimeout = setTimeout(() => {
+      this.leaseTimeout = null
+      if (this.disposed || this.status.input !== 'requesting') return
+      this.status = { ...this.status, input: 'none' }
+      this.emit()
+    }, 5000)
   }
 
   /** Give the lease back so another client can type. */
   releaseControl(): void {
+    this.clearLeaseTimeout()
     if (this.disposed || this.status.input === 'none') return
     if (this.status.input === 'held' || this.status.input === 'requesting') {
       this.sendFrame({ type: 'lease', action: 'release' })
@@ -239,6 +250,7 @@ export class TerminalController {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.clearLeaseTimeout()
     this.abort.abort()
     this.pending = []
     const socket = this.socket
@@ -387,12 +399,21 @@ export class TerminalController {
   }
 
   private handleLease(frame: Record<string, unknown>): void {
+    this.clearLeaseTimeout()
     const acquired = frame.acquired === true
     this.status = { ...this.status, input: acquired ? 'held' : 'none' }
     this.emit()
   }
 
+  private clearLeaseTimeout(): void {
+    if (this.leaseTimeout !== null) {
+      clearTimeout(this.leaseTimeout)
+      this.leaseTimeout = null
+    }
+  }
+
   private handleErrorFrame(frame: Record<string, unknown>): void {
+    this.clearLeaseTimeout()
     const code = asString(frame.code)
     if (code === 'input_lease_held') {
       // Another client owns the input lease. Keep the terminal attached and
@@ -462,6 +483,7 @@ export class TerminalController {
   }
 
   private closeSocket(): void {
+    this.clearLeaseTimeout()
     const socket = this.socket
     this.socket = null
     if (!socket) return
@@ -475,6 +497,7 @@ export class TerminalController {
   private fail(message: string, code: string | null = null): void {
     if (this.disposed || this.failed) return
     this.failed = true
+    this.clearLeaseTimeout()
     this.pending = []
     this.status = {
       ...this.status,

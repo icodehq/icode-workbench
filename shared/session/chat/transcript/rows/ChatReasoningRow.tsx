@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 
 import type { ChatRow } from '@shared/chat/projection'
@@ -6,7 +7,7 @@ import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/m
 import { ChatDisclosure } from '../../ChatDisclosure'
 import { useChatDisclosure } from '../../chat-disclosure-store'
 
-export function ChatReasoningBody({ text }: { text: string }) {
+export const ChatReasoningBody = memo(function ChatReasoningBody({ text }: { text: string }) {
   return (
     <div className="chat-reasoning-body chat-markdown">
       <ReactMarkdown remarkPlugins={markdownRemarkPlugins} rehypePlugins={markdownRehypePlugins}>
@@ -14,9 +15,13 @@ export function ChatReasoningBody({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   )
-}
+})
 
-export function ChatReasoningRow({ row }: { row: Extract<ChatRow, { kind: 'reasoning' }> }) {
+export const ChatReasoningRow = memo(function ChatReasoningRow({
+  row,
+}: {
+  row: Extract<ChatRow, { kind: 'reasoning' }>
+}) {
   const [open, setOpen] = useChatDisclosure(row.reasoningKey ?? row.id)
   return (
     <div className="chat-reasoning">
@@ -30,4 +35,4 @@ export function ChatReasoningRow({ row }: { row: Extract<ChatRow, { kind: 'reaso
       </ChatDisclosure>
     </div>
   )
-}
+})

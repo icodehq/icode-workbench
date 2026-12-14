@@ -32,6 +32,35 @@ const pending: ChatRequest = {
 }
 
 describe('projectChat', () => {
+  it('shows working while a sent prompt is still being accepted', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      pending: [{ id: 'p1', text: 'first message', attachments: [] }],
+    })
+    expect(projection.rows).toEqual([
+      expect.objectContaining({ kind: 'user', text: 'first message', pending: true }),
+    ])
+    expect(projection.liveLine).toMatchObject({ label: 'working', reasoning: null })
+  })
+
+  it('shows a working indicator for a pending turn before the first item arrives', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{
+        turnId: 'trn_pending', state: 'pending', prompt: 'first message',
+        startedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    })
+    expect(projection.rows).toEqual([
+      expect.objectContaining({ kind: 'user', id: 'user:trn_pending', text: 'first message' }),
+    ])
+    expect(projection.liveLine).toMatchObject({
+      turnId: 'trn_pending', label: 'working', reasoning: null,
+    })
+  })
+
   it('projects turns, tools, files, reasoning and receipts in order', () => {
     const projection = projectChat({
       ...EMPTY_CHAT_STATE,
@@ -112,7 +141,7 @@ describe('projectChat', () => {
     })
     expect(projection.rows.some((row) => row.kind === 'assistant' && row.text === 'partial')).toBe(true)
     expect(projection.rows.some((row) => row.kind === 'reasoning')).toBe(false)
-    expect(projection.liveLine).toBeNull()
+    expect(projection.liveLine).toEqual({ turnId: 'pending', label: 'working', reasoning: null })
     expect(projection.rows.some((row) => row.kind === 'notice' && row.message === 'boom')).toBe(true)
     expect(projection.rows.some((row) => row.kind === 'user' && row.pending === true)).toBe(true)
   })

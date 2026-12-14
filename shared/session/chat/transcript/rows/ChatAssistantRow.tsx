@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 
 import type { ChatRow } from '@shared/chat/projection'
@@ -6,7 +7,15 @@ import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/m
 import { rehypeChatWordFade } from '../../rehype-chat-word-fade'
 import { useChatPacedText } from '../../use-chat-paced-text'
 
-function AssistantMarkdown({ text, fading }: { text: string; fading: boolean }) {
+// Markdown parsing is the expensive part of a transcript render; keep it tied
+// to the text rather than to whichever parent re-rendered the pane.
+const AssistantMarkdown = memo(function AssistantMarkdown({
+  text,
+  fading,
+}: {
+  text: string
+  fading: boolean
+}) {
   return (
     <div
       className="chat-markdown"
@@ -23,7 +32,7 @@ function AssistantMarkdown({ text, fading }: { text: string; fading: boolean }) 
       </ReactMarkdown>
     </div>
   )
-}
+})
 
 function PacedAssistantMarkdown({
   text,
@@ -51,10 +60,14 @@ function ChatAssistantBody({ row }: { row: Extract<ChatRow, { kind: 'assistant' 
   )
 }
 
-export function ChatAssistantRow({ row }: { row: Extract<ChatRow, { kind: 'assistant' }> }) {
+export const ChatAssistantRow = memo(function ChatAssistantRow({
+  row,
+}: {
+  row: Extract<ChatRow, { kind: 'assistant' }>
+}) {
   return (
     <div className="chat-row chat-assistant">
       <ChatAssistantBody row={row} />
     </div>
   )
-}
+})
