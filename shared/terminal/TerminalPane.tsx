@@ -334,7 +334,17 @@ export function TerminalPane({
     }
     fitRef.current?.()
     controllerRef.current?.requestControl(false)
+    // The tab click leaves focus on the tab strip; put it back on the
+    // terminal so typing works as soon as the input lease is granted.
+    if (autoFocusRef.current) terminalRef.current?.focus()
   }, [visible])
+
+  /** A click is also a retry: leases can fail silently while a session resumes. */
+  function focusTerminal(): void {
+    if (!visibleRef.current) return
+    terminalRef.current?.focus()
+    controllerRef.current?.requestControl(false)
+  }
 
   useEffect(() => {
     const container = containerRef.current
@@ -352,6 +362,9 @@ export function TerminalPane({
     let controlHeld = false
     let attachSeen = false
     let controller: TerminalController | null = null
+    let lastInput: TerminalStatus['input'] = 'none'
+    let leaseRetries = 0
+    let leaseRetryTimer: number | null = null
 
     const themeOptions = terminalThemeOptions(appPrefersLight())
     const term = new Terminal({
@@ -519,6 +532,24 @@ export function TerminalPane({
         const lost = !held && controlHeld
         controlHeld = held
         term.options.disableStdin = !held
+        const previousInput = lastInput
+        lastInput = next.input
+        if (held) leaseRetries = 0
+        // A failed acquire lands back on 'none' with no banner. Retry it while
+        // the pane is visible instead of leaving the terminal silently deaf.
+        if (
+          next.input === 'none'
+          && previousInput === 'requesting'
+          && visibleRef.current
+          && leaseRetries < 2
+        ) {
+          leaseRetries += 1
+          if (leaseRetryTimer !== null) window.clearTimeout(leaseRetryTimer)
+          leaseRetryTimer = window.setTimeout(() => {
+            leaseRetryTimer = null
+            if (!disposed && visibleRef.current) controller?.requestControl(false)
+          }, 400)
+        }
         if (gained && visibleRef.current) {
           if (autoFocusRef.current) term.focus()
           scheduleFit()
@@ -587,6 +618,7 @@ export function TerminalPane({
       disposed = true
       if (frame !== null) cancelAnimationFrame(frame)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      if (leaseRetryTimer !== null) window.clearTimeout(leaseRetryTimer)
       if (!isMac) host.removeEventListener('paste', onPaste, true)
       controllerRef.current = null
       onInputReadyRef.current?.(null)
@@ -717,6 +749,7 @@ export function TerminalPane({
       <div className="flex min-h-0 flex-1 p-1">
         <div
           ref={containerRef}
+          onPointerDown={focusTerminal}
           className={`h-full min-h-0 w-full ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}
           onContextMenu={(event) => {
             event.preventDefault()
