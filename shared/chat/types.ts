@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatItem, ChatQueueItem, ChatRequest, ChatTurn } from '@shared/client/types/chat'
+import type { ChatAttachment, ChatItem, ChatQueueItem, ChatQueuePause, ChatRequest, ChatTurn } from '@shared/client/types/chat'
 
 export interface ChatItemView {
   id: string
@@ -26,6 +26,7 @@ export interface ChatTranscriptState {
   reasoning: Record<string, string>
   pending: PendingPrompt[]
   queue: ChatQueueItem[]
+  queuePause: ChatQueuePause | null
   attachments: ChatAttachment[]
   hasMore: boolean
 }
@@ -40,6 +41,7 @@ export const EMPTY_CHAT_STATE: ChatTranscriptState = {
   reasoning: {},
   pending: [],
   queue: [],
+  queuePause: null,
   attachments: [],
   hasMore: false,
 }

@@ -15,6 +15,8 @@ const chatApi = vi.hoisted(() => ({
   updateQueuedChatPrompt: vi.fn(),
   deleteQueuedChatPrompt: vi.fn(),
   steerQueuedChatPrompt: vi.fn(),
+  sendQueuedChatPrompt: vi.fn(),
+  resumeChatQueue: vi.fn(),
   steerChat: vi.fn(),
   listChatAttachments: vi.fn(),
   listChatCommands: vi.fn(),
@@ -124,6 +126,8 @@ beforeEach(() => {
   chatApi.updateQueuedChatPrompt.mockResolvedValue({ ok: true })
   chatApi.deleteQueuedChatPrompt.mockResolvedValue({ ok: true })
   chatApi.steerQueuedChatPrompt.mockResolvedValue({ ok: true })
+  chatApi.sendQueuedChatPrompt.mockResolvedValue({ turnId: 'trn_queued' })
+  chatApi.resumeChatQueue.mockResolvedValue({ started: true })
   chatApi.steerChat.mockResolvedValue({ ok: true })
   chatApi.listChatAttachments.mockResolvedValue({ attachments: [] })
   chatApi.listChatCommands.mockResolvedValue({ commands: [] })
@@ -437,7 +441,7 @@ describe('ChatSessionPane', () => {
     expect(container?.textContent).toContain('Review the diff')
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
-    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '/review', [])
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '/review', [], { delivery: 'queue-if-active' })
     expect(textarea.value).toBe('')
   })
 
@@ -642,7 +646,7 @@ describe('ChatSessionPane', () => {
     expect(chatApi.respondChatQuestion).toHaveBeenCalledWith('hst_1', 'ses_chat', 'q_1', ['Option B', 'Option C'])
   })
 
-  it('sends on Enter, queues while busy, steers with the accelerator and stops with Escape', async () => {
+  it('sends with the queue-if-active hint while busy, steers with the accelerator and stops with Escape', async () => {
     harnessCapabilities({ chatSteer: true })
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{
@@ -653,6 +657,7 @@ describe('ChatSessionPane', () => {
       requests: [],
       hasMore: false,
     })
+    chatApi.promptSession.mockResolvedValue({ queued: true, queueId: 'que_1' })
     await mountPane()
     const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
     expect(textarea).toBeDefined()
@@ -660,7 +665,10 @@ describe('ChatSessionPane', () => {
     await act(async () => { setText(textarea, 'queued next') })
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
-    expect(chatApi.queueChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'queued next', [])
+    // The host decides whether the message queues; the client never calls the
+    // queue endpoint on its own.
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', 'queued next', [], { delivery: 'queue-if-active' })
+    expect(chatApi.queueChatPrompt).not.toHaveBeenCalled()
 
     await act(async () => { setText(textarea, 'steer this') })
     await act(async () => { keydown(textarea, { key: 'Enter', ctrlKey: true }) })
@@ -686,7 +694,7 @@ describe('ChatSessionPane', () => {
     await act(async () => { keydown(textarea, { key: 'Enter' }) })
     await flush()
     await flush()
-    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', 'next prompt', [])
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', 'next prompt', [], { delivery: 'queue-if-active' })
   })
 
   it('edits, steers and deletes a queued message', async () => {
@@ -697,28 +705,79 @@ describe('ChatSessionPane', () => {
     await mountPane()
     expect(container?.textContent).toContain('later')
 
-    const edit = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Edit')
+    const buttons = () => [...(container?.querySelectorAll('button') ?? [])]
+    // Idle: steering needs a running turn, so the action is not offered.
+    expect(buttons().some((button) => button.textContent === 'Steer')).toBe(false)
+
+    const edit = buttons().find((button) => button.textContent === 'Edit')
     await act(async () => { click(edit) })
     const input = container?.querySelector('input[aria-label="Queued message"]') as HTMLInputElement
     await act(async () => { setText(input, 'edited later') })
-    const save = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Save')
+    const save = buttons().find((button) => button.textContent === 'Save')
     await act(async () => { click(save) })
     await flush()
     expect(chatApi.updateQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1', 'edited later')
 
-    const steer = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Steer')
+    await act(async () => {
+      dispatchChatEvents('hst_1', [{
+        sessionId: 'ses_chat', type: 'turn.started', turnId: 'trn_active', ordinal: 0,
+      }])
+    })
+    await flush()
+    const steer = buttons().find((button) => button.textContent === 'Steer')
+    expect(steer).toBeDefined()
     await act(async () => { click(steer) })
     await flush()
     expect(chatApi.steerQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1')
 
-    const remove = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Delete')
+    const remove = buttons().find((button) => button.textContent === 'Delete')
     await act(async () => { click(remove) })
     await flush()
     expect(chatApi.deleteQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1')
+  })
+
+  it('shows the queue pause and resumes or sends a card now', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.listChatQueue.mockResolvedValue({
+      queue: [{ queueId: 'que_1', position: 1, text: 'pending work', createdAt: '2026-01-01T00:00:00.000Z' }],
+      pause: { reason: 'stopped', at: '2026-01-01T00:00:00.000Z' },
+    })
+    await mountPane()
+    expect(container?.textContent).toContain('Paused after stop')
+
+    const buttons = [...(container?.querySelectorAll('button') ?? [])]
+    const resume = buttons.find((button) => button.textContent === 'Resume')
+    expect(resume).toBeDefined()
+    await act(async () => { click(resume) })
+    await flush()
+    expect(chatApi.resumeChatQueue).toHaveBeenCalledWith('hst_1', 'ses_chat')
+
+    const send = buttons.find((button) => button.textContent === 'Send')
+    expect(send).toBeDefined()
+    await act(async () => { click(send) })
+    await flush()
+    expect(chatApi.sendQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_1')
+  })
+
+  it('sends the head queued card with the accelerator on an empty composer', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_1', state: 'completed', prompt: 'Done',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [],
+      requests: [],
+      hasMore: false,
+    })
+    chatApi.listChatQueue.mockResolvedValue({
+      queue: [{ queueId: 'que_head', position: 1, text: 'head card', createdAt: '2026-01-01T00:00:00.000Z' }],
+      pause: null,
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { keydown(textarea, { key: 'Enter', ctrlKey: true }) })
+    await flush()
+    expect(chatApi.sendQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_chat', 'que_head')
   })
 
   it('uploads, removes and sends an image attachment', async () => {
@@ -758,7 +817,7 @@ describe('ChatSessionPane', () => {
     await act(async () => { click(send) })
     await flush()
     await flush()
-    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'])
+    expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'], { delivery: 'queue-if-active' })
   })
 
   it('stages non-image files and inserts a worktree mention', async () => {

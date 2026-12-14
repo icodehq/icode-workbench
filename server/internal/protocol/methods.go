@@ -29,6 +29,8 @@ const (
 	MethodSessionQueueList         = "session.queueList"
 	MethodSessionQueuedUpdate      = "session.updateQueued"
 	MethodSessionQueuedDelete      = "session.deleteQueued"
+	MethodSessionQueuedSend        = "session.sendQueued"
+	MethodSessionQueueResume       = "session.resumeQueue"
 	MethodSessionSteer             = "session.steer"
 	MethodSessionSteerQueued       = "session.steerQueued"
 	MethodSessionCancelTurn        = "session.cancelTurn"

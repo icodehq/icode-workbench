@@ -136,6 +136,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}", s.user(s.handleSessionQueuedUpdate))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}", s.user(s.handleSessionQueuedDelete))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}/steer", s.user(s.handleSessionSteerQueued))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}/send", s.user(s.handleSessionQueuedSend))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/queue/resume", s.user(s.handleSessionQueueResume))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/steer", s.user(s.handleSessionSteer))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/turns/{turnId}/cancel", s.user(s.handleSessionCancelTurn))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/permissions", s.user(s.handleSessionRespondPermission))
@@ -1868,6 +1870,7 @@ func (s *Server) handleSessionPrompt(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text        string   `json:"text"`
 		Attachments []string `json:"attachments"`
+		Delivery    string   `json:"delivery"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
@@ -1875,7 +1878,7 @@ func (s *Server) handleSessionPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	params := protocol.SessionPromptParams{
 		SessionID: r.PathValue("sessionId"),
-		Input:     protocol.ChatPromptInput{Text: body.Text, Attachments: body.Attachments},
+		Input:     protocol.ChatPromptInput{Text: body.Text, Attachments: body.Attachments, Delivery: body.Delivery},
 	}
 	var result protocol.SessionPromptResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodSessionPrompt, params, &result, 30*time.Second); err != nil {
@@ -1997,6 +2000,36 @@ func (s *Server) handleSessionSteerQueued(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSessionQueuedSend(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionQueuedSendParams{
+		SessionID: r.PathValue("sessionId"), QueueID: r.PathValue("queueId"),
+	}
+	var result protocol.SessionPromptResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionQueuedSend, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionQueueResume(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.SessionQueuedResumeParams{SessionID: r.PathValue("sessionId")}
+	var result protocol.SessionQueuedResumeResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionQueueResume, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleSessionHandoffTerminal(w http.ResponseWriter, r *http.Request) {
@@ -2549,7 +2582,7 @@ func statusForCode(code string) int {
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,
 		protocol.ErrNonFastForward, protocol.ErrNoGitOperation,
-		protocol.ErrChatRequestResolved, protocol.ErrChatTurnNotActive,
+		protocol.ErrChatRequestResolved, protocol.ErrChatTurnNotActive, protocol.ErrChatTurnActive,
 		protocol.ErrChatHandoffUnavailable:
 		return http.StatusConflict
 	case protocol.ErrFileTooLarge:

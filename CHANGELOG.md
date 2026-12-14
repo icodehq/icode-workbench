@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Chat sends now carry a host-decided `queue-if-active` hint: the host queues
+  the message only while a turn is running and starts it immediately otherwise.
+  The client no longer chooses between send and queue from its own busy state,
+  so a stale "running" state cannot strand a message in the queue.
+- Stopping a chat turn pauses its waiting queue instead of sending the next
+  prompt. The queue header shows why it is holding (stopped, failed, or
+  restarted) and offers Resume. Waiting cards offer Send now while the session
+  is idle, Steer while a turn is running, and Edit/Delete; Cmd/Ctrl+Enter on an
+  empty composer sends the head card now.
+- A queue left by a stop, failure, or host restart stays paused until it is
+  resumed or a card is sent. Restarting or reconnecting a session no longer
+  flushes queued prompts by itself.
+
+### Fixed
+
+- A prompt queued just as a turn ended can no longer be stranded: the host
+  makes the send-or-queue decision at submit time, and a queued prompt whose
+  turn fails to start returns to the queue paused instead of disappearing.
+- Stopping a session now ends its open turn, so a stopped or restarted session
+  no longer keeps showing a running turn in the transcript.
+
 ## [0.61.1] - 2026-12-14
 
 ### Fixed

@@ -553,6 +553,68 @@ WHERE session_id = ? AND queue_id = ? AND state = 'queued'`,
 	return nil
 }
 
+// RestoreSubmittedPrompt returns a dispatched prompt to the waiting queue when
+// its turn failed to start.
+func (s ChatStore) RestoreSubmittedPrompt(ctx context.Context, sessionID, queueID string, now time.Time) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE chat_queue SET state = 'queued', updated_at = ?
+WHERE session_id = ? AND queue_id = ? AND state = 'submitted'`,
+		epochMillis(now), sessionID, queueID))
+	if err != nil {
+		return mapSQLError(err)
+	}
+	if !ok {
+		return notFound("chat queue item", queueID)
+	}
+	return nil
+}
+
+// HasQueuedPrompts reports whether the session has waiting prompts.
+func (s ChatStore) HasQueuedPrompts(ctx context.Context, sessionID string) (bool, error) {
+	var exists int
+	if err := s.q.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM chat_queue WHERE session_id = ? AND state = 'queued')`,
+		sessionID).Scan(&exists); err != nil {
+		return false, mapSQLError(err)
+	}
+	return exists == 1, nil
+}
+
+// QueuePause reports why the waiting queue is holding, if it is.
+func (s ChatStore) QueuePause(ctx context.Context, sessionID string) (string, time.Time, bool, error) {
+	var reason string
+	var pausedAt int64
+	err := s.q.QueryRowContext(ctx, `
+SELECT pause_reason, paused_at FROM chat_queue_state WHERE session_id = ?`,
+		sessionID).Scan(&reason, &pausedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", time.Time{}, false, nil
+	}
+	if err != nil {
+		return "", time.Time{}, false, mapSQLError(err)
+	}
+	return reason, timeFromMillis(pausedAt), true, nil
+}
+
+// SetQueuePause records why the queue is holding its waiting prompts.
+func (s ChatStore) SetQueuePause(ctx context.Context, sessionID, reason string, now time.Time) error {
+	_, err := s.q.ExecContext(ctx, `
+INSERT INTO chat_queue_state (session_id, pause_reason, paused_at, updated_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(session_id) DO UPDATE SET
+  pause_reason = excluded.pause_reason,
+  paused_at = excluded.paused_at,
+  updated_at = excluded.updated_at`,
+		sessionID, reason, epochMillis(now), epochMillis(now))
+	return mapSQLError(err)
+}
+
+// ClearQueuePause lifts the pause so waiting prompts can dispatch again.
+func (s ChatStore) ClearQueuePause(ctx context.Context, sessionID string) error {
+	_, err := s.q.ExecContext(ctx, `DELETE FROM chat_queue_state WHERE session_id = ?`, sessionID)
+	return mapSQLError(err)
+}
+
 func scanChatQueueItem(row interface{ Scan(...any) error }) (ChatQueueItem, error) {
 	var (
 		item        ChatQueueItem
@@ -586,6 +648,36 @@ ORDER BY started_at DESC, turn_id DESC LIMIT 1`, sessionID)
 		return ChatTurn{}, false, mapSQLError(err)
 	}
 	return turn, true, nil
+}
+
+// OpenSessionTurns lists the non-terminal turns of one session incarnation.
+func (s ChatStore) OpenSessionTurns(ctx context.Context, sessionID, incarnationID string) ([]string, error) {
+	rows, err := s.q.QueryContext(ctx, `
+SELECT turn_id FROM chat_turns
+WHERE session_id = ? AND incarnation_id = ? AND state IN ('pending','streaming','waiting_input')
+ORDER BY started_at, turn_id`, sessionID, incarnationID)
+	if err != nil {
+		return nil, mapSQLError(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapSQLError(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, mapSQLError(rows.Err())
+}
+
+// FailOpenSessionTurns fails turns a session ended before they completed.
+func (s ChatStore) FailOpenSessionTurns(ctx context.Context, sessionID, incarnationID, reason string, now time.Time) error {
+	_, err := s.q.ExecContext(ctx, `
+UPDATE chat_turns SET state = 'failed', error_code = 'session_ended', error_message = ?, ended_at = ?
+WHERE session_id = ? AND incarnation_id = ? AND state IN ('pending','streaming','waiting_input')`,
+		reason, epochMillis(now), sessionID, incarnationID)
+	return mapSQLError(err)
 }
 
 // InsertAttachment records one staged chat attachment.

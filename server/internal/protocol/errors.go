@@ -22,6 +22,7 @@ const (
 	ErrChatRequestNotFound       = "chat_request_not_found"
 	ErrChatRequestResolved       = "chat_request_resolved"
 	ErrChatTurnNotActive         = "chat_turn_not_active"
+	ErrChatTurnActive            = "chat_turn_active"
 	ErrChatAttachmentNotFound    = "chat_attachment_not_found"
 	ErrChatAttachmentInvalid     = "chat_attachment_invalid"
 	ErrChatAttachmentUnsupported = "chat_attachment_unsupported"

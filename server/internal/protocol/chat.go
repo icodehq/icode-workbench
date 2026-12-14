@@ -23,6 +23,9 @@ const MaxChatStagedFileBytes = 8 << 20
 type ChatPromptInput struct {
 	Text        string   `json:"text"`
 	Attachments []string `json:"attachments,omitempty"`
+	// Delivery tells the host to queue the prompt when a turn is already
+	// running instead of failing or starting a second turn.
+	Delivery string `json:"delivery,omitempty"`
 }
 
 type SessionPromptParams struct {
@@ -31,7 +34,9 @@ type SessionPromptParams struct {
 }
 
 type SessionPromptResult struct {
-	TurnID string `json:"turnId"`
+	TurnID  string `json:"turnId,omitempty"`
+	QueueID string `json:"queueId,omitempty"`
+	Queued  bool   `json:"queued,omitempty"`
 }
 
 type SessionCancelTurnParams struct {
@@ -135,6 +140,11 @@ type ChatQueueItemSnapshot struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+type ChatQueuePauseSnapshot struct {
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
 type SessionQueueParams struct {
 	SessionID   string   `json:"sessionId"`
 	Text        string   `json:"text"`
@@ -196,6 +206,20 @@ type SessionQueueListParams struct {
 
 type SessionQueueListResult struct {
 	Queue []ChatQueueItemSnapshot `json:"queue"`
+	Pause *ChatQueuePauseSnapshot `json:"pause,omitempty"`
+}
+
+type SessionQueuedSendParams struct {
+	SessionID string `json:"sessionId"`
+	QueueID   string `json:"queueId"`
+}
+
+type SessionQueuedResumeParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+type SessionQueuedResumeResult struct {
+	Started bool `json:"started"`
 }
 
 type SessionQueuedUpdateParams struct {

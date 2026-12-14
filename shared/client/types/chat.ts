@@ -54,6 +54,24 @@ export interface ChatQueueItem {
   createdAt: string
 }
 
+/** Why the host holds a chat's waiting queue. */
+export interface ChatQueuePause {
+  reason: 'stopped' | 'failed' | 'restarted' | string
+  at: string
+}
+
+export interface ChatQueueState {
+  queue: ChatQueueItem[]
+  pause?: ChatQueuePause | null
+}
+
+/** The host's decision for one chat send. */
+export interface PromptResult {
+  turnId?: string
+  queueId?: string
+  queued?: boolean
+}
+
 export interface ChatCommand {
   name: string
   description?: string

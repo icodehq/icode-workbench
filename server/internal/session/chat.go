@@ -173,6 +173,7 @@ var (
 	ErrChatRequestNotFound       = errors.New("session: chat request not found")
 	ErrChatRequestResolved       = errors.New("session: chat request is already resolved")
 	ErrChatTurnNotActive         = errors.New("session: chat turn is not active")
+	ErrChatTurnActive            = errors.New("session: chat turn is already active")
 	ErrBridgeExited              = errors.New("session: bridge exited")
 	ErrUnsupportedPermissionMode = errors.New("session: permission mode is not supported")
 	ErrChatAttachmentUnsupported = errors.New("session: chat attachments are not supported")

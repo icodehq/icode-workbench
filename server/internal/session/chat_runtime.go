@@ -231,6 +231,9 @@ func (s *Service) launchChat(
 		return LaunchResult{}, err
 	}
 	s.publishState(updated)
+	// Prompts left waiting by a stopped turn or an older host stay paused after
+	// a restart; the user resumes the queue explicitly.
+	go s.holdQueueAfterRestart(updated.ID, updated.IncarnationID)
 	return LaunchResult{Session: s.snapshot(updated)}, nil
 }
 
@@ -373,7 +376,16 @@ func (s *Service) finishChatTurn(sessionID, incarnationID string, event ChatEven
 	s.applyChatActivity(sessionID, incarnationID, s.runtimeHarness(sessionID), activityState,
 		nil, nil, nil, state == "completed", outcome)
 	s.publishChatEvent(sessionID, incarnationID, event, 0)
-	go s.dispatchQueuedChat(sessionID, incarnationID)
+	switch state {
+	case "completed":
+		// A normal finish continues the queue.
+		go s.dispatchQueuedChat(sessionID, incarnationID)
+	case "cancelled":
+		// A personal Stop pauses the queue instead of flushing it.
+		s.holdQueueAfterTurn(sessionID, incarnationID, "stopped")
+	default:
+		s.holdQueueAfterTurn(sessionID, incarnationID, "failed")
+	}
 }
 
 func (s *Service) handleChatPermissionRequested(sessionID, incarnationID string, chat ChatSession, event ChatEvent, data map[string]any) {
@@ -451,6 +463,19 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 	}
 	// The bridge can no longer answer requests from this incarnation.
 	_, _ = store.Chat().ExpireSessionRequests(context.Background(), sessionID, incarnationID, s.now())
+	// Any turn the session was running ended with it. Failing it here keeps a
+	// stopped/restarted session from looking busy in the transcript.
+	if openTurns, err := store.Chat().OpenSessionTurns(context.Background(), sessionID, incarnationID); err == nil && len(openTurns) > 0 {
+		if err := store.Chat().FailOpenSessionTurns(context.Background(), sessionID, incarnationID,
+			"the session ended before the turn finished", s.now()); err == nil {
+			data, _ := json.Marshal(map[string]any{"reason": "the session ended before the turn finished"})
+			for _, turnID := range openTurns {
+				s.publishChatEvent(sessionID, incarnationID, ChatEvent{
+					Type: "turn.failed", TurnID: turnID, Data: data,
+				}, 0)
+			}
+		}
+	}
 	if rt := s.runtimeFor(sessionID); rt != nil && rt.incarnationID == incarnationID {
 		s.closePrepared(rt)
 	}
@@ -581,31 +606,11 @@ func (s *Service) PromptChat(ctx context.Context, sessionID, text string) (strin
 
 // PromptChatWithAttachments sends one chat prompt and returns the host-owned turn ID.
 func (s *Service) PromptChatWithAttachments(ctx context.Context, sessionID, text string, attachments []string) (string, error) {
-	if ctx == nil {
-		return "", fmt.Errorf("%w: nil context", ErrInvalidRequest)
-	}
-	rec, err := s.get(ctx, sessionID)
-	if err != nil {
-		if errors.Is(err, hostdata.ErrNotFound) {
-			return "", ErrSessionNotFound
-		}
-		return "", err
-	}
-	if rec.Kind != KindChat {
-		return "", ErrNotChatSession
-	}
-	if rec.State != StateLive {
-		return "", ErrSessionNotLive
-	}
-	text, err = chatPromptText(text, len(attachments) > 0)
+	outcome, err := s.SendChatPrompt(ctx, sessionID, text, attachments, false)
 	if err != nil {
 		return "", err
 	}
-	rt := s.runtimeFor(sessionID)
-	if rt == nil || rt.incarnationID != rec.IncarnationID || rt.chat == nil {
-		return "", ErrChatUnavailable
-	}
-	return s.startChatTurn(ctx, rec, rt, text, attachments)
+	return outcome.TurnID, nil
 }
 
 // startChatTurn creates a durable turn and hands it to the bridge. It is shared

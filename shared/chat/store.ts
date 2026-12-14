@@ -6,15 +6,16 @@ import {
   listChatAttachments,
   listChatQueue,
   promptSession,
-  queueChatPrompt,
+  resumeChatQueue,
   respondChatPermission,
   respondChatQuestion,
+  sendQueuedChatPrompt,
   steerChat,
   steerQueuedChatPrompt,
   updateQueuedChatPrompt,
   uploadChatAttachment,
 } from '@shared/client/api/chat'
-import type { ChatAttachment, ChatEvent, ChatQueueItem, ChatRequest, ChatTurn } from '@shared/client/types/chat'
+import type { ChatAttachment, ChatEvent, ChatQueueItem, ChatQueuePause, ChatRequest, ChatTurn } from '@shared/client/types/chat'
 import { subscribeChatEvents } from './events'
 import {
   EMPTY_CHAT_STATE,
@@ -95,7 +96,10 @@ export class ChatSessionStore {
     try {
       const [history, queueResult, attachmentResult] = await Promise.all([
         getChatHistory(this.hostId, this.sessionId, { limit: 300 }),
-        listChatQueue(this.hostId, this.sessionId).catch(() => ({ queue: [] as ChatQueueItem[] })),
+        listChatQueue(this.hostId, this.sessionId).catch(() => ({
+          queue: [] as ChatQueueItem[],
+          pause: null,
+        })),
         listChatAttachments(this.hostId, this.sessionId).catch(() => ({ attachments: [] as ChatAttachment[] })),
       ])
       const items = history.items.map(chatItemViewFrom).sort((a, b) => a.ordinal - b.ordinal)
@@ -114,6 +118,7 @@ export class ChatSessionStore {
         reasoning: {},
         pending: this.state.pending,
         queue: queueResult.queue,
+        queuePause: queueResult.pause ?? null,
         attachments: attachmentResult.attachments,
         hasMore: history.hasMore,
       }
@@ -196,7 +201,8 @@ export class ChatSessionStore {
         return finishTurn(state, turnId, 'cancelled', data)
       case 'queue.updated': {
         const queue = Array.isArray(data.queue) ? data.queue as ChatQueueItem[] : []
-        return { ...state, queue }
+        const pause = (data.pause ?? null) as ChatQueuePause | null
+        return { ...state, queue, queuePause: pause }
       }
       case 'permission.requested':
       case 'question.requested':
@@ -232,17 +238,32 @@ export class ChatSessionStore {
     }
     this.emit()
     try {
-      const { turnId } = await promptSession(this.hostId, this.sessionId, trimmed, attachmentIds)
+      // The host decides whether this is a send or a queue: a running turn
+      // holds it, an idle session starts it. The client never guesses.
+      const result = await promptSession(this.hostId, this.sessionId, trimmed, attachmentIds, {
+        delivery: 'queue-if-active',
+      })
       this.state = {
         ...this.state,
         pending: this.state.pending.filter((entry) => entry.id !== pendingId),
         attachments: this.state.attachments.filter((attachment) => !attachmentIds.includes(attachment.attachmentId)),
-        turns: mergeLocalTurn(this.state.turns, {
-          turnId,
-          state: 'pending',
-          prompt: trimmed,
-          startedAt: now(),
-        }),
+      }
+      if (result.queued === true) {
+        this.emit()
+        await this.reloadQueue()
+        return result.queueId ?? ''
+      }
+      const turnId = result.turnId ?? ''
+      if (turnId !== '') {
+        this.state = {
+          ...this.state,
+          turns: mergeLocalTurn(this.state.turns, {
+            turnId,
+            state: 'pending',
+            prompt: trimmed,
+            startedAt: now(),
+          }),
+        }
       }
       this.emit()
       return turnId
@@ -254,19 +275,6 @@ export class ChatSessionStore {
       this.emit()
       throw cause
     }
-  }
-
-  async enqueuePrompt(text: string, attachmentIds: string[] = []): Promise<string> {
-    const trimmed = text.trim()
-    if (trimmed === '' && attachmentIds.length === 0) throw new Error('Message is empty')
-    const result = await queueChatPrompt(this.hostId, this.sessionId, trimmed, attachmentIds)
-    this.state = {
-      ...this.state,
-      attachments: this.state.attachments.filter((attachment) => !attachmentIds.includes(attachment.attachmentId)),
-    }
-    this.emit()
-    await this.reloadQueue()
-    return result.queueId
   }
 
   async uploadAttachment(file: File): Promise<ChatAttachment> {
@@ -338,11 +346,24 @@ export class ChatSessionStore {
   async reloadQueue(): Promise<void> {
     try {
       const result = await listChatQueue(this.hostId, this.sessionId)
-      this.state = { ...this.state, queue: result.queue }
+      this.state = { ...this.state, queue: result.queue, queuePause: result.pause ?? null }
       this.emit()
     } catch {
       // Queue visibility is best effort; the transcript remains usable.
     }
+  }
+
+  /** Start one waiting prompt now, as its own turn. */
+  async sendQueued(queueId: string): Promise<void> {
+    await sendQueuedChatPrompt(this.hostId, this.sessionId, queueId)
+    await this.reloadQueue()
+  }
+
+  /** Lift a paused queue and let the host dispatch its head when idle. */
+  async resumeQueue(): Promise<boolean> {
+    const result = await resumeChatQueue(this.hostId, this.sessionId)
+    await this.reloadQueue()
+    return result.started
   }
 
   async cancelActive(): Promise<void> {

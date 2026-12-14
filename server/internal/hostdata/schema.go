@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -227,4 +227,23 @@ CREATE TABLE chat_attachments (
 ) STRICT;
 
 CREATE INDEX chat_attachments_session_idx ON chat_attachments(session_id, state, created_at);
+`
+
+// schemaV7 makes the queue a paused/resumable holding area. A stop or failed
+// turn pauses the queue; an accepted turn, Resume, or sending a card lifts it.
+// Rows waiting from an older host start paused as "restarted" so an upgrade
+// cannot flush them unexpectedly.
+const schemaV7 = `
+CREATE TABLE chat_queue_state (
+  session_id   TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  pause_reason TEXT NOT NULL CHECK (pause_reason IN ('stopped','failed','restarted')),
+  paused_at    INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+
+INSERT OR IGNORE INTO chat_queue_state (session_id, pause_reason, paused_at, updated_at)
+SELECT DISTINCT session_id, 'restarted',
+       CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
+       CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+FROM chat_queue WHERE state = 'queued';
 `
