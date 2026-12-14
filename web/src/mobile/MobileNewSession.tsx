@@ -8,7 +8,7 @@ import { listWorktrees } from '@shared/client/api/worktrees'
 import {
   readProviderPreference,
   rememberProviderPreference,
-} from '../components/providers/provider-preference'
+} from '@shared/workbench/provider-preference'
 import {
   Alert,
   Button,
@@ -268,12 +268,12 @@ export function MobileNewSession({
       closeLabel={t('Close')}
       onClose={close}
       footer={mode === 'worktree' ? (
-        <Button type="text" onClick={() => setMode('form')}>{t('Back')}</Button>
+        <Button variant="ghost" onClick={() => setMode('form')}>{t('Back')}</Button>
       ) : (
         <>
-          <Button type="text" onClick={close} disabled={saving}>{t('Cancel')}</Button>
+          <Button variant="ghost" onClick={close} disabled={saving}>{t('Cancel')}</Button>
           <Button
-            htmlType="submit"
+            type="submit"
             form={formId}
             loading={saving}
             disabled={!canSubmit}
@@ -297,7 +297,7 @@ export function MobileNewSession({
               showIcon
               message={optionsError}
               action={(
-                <Button size="small" type="text" onClick={() => setAttempt((value) => value + 1)}>
+                <Button size="sm" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
                   {t('Retry')}
                 </Button>
               )}
@@ -378,7 +378,7 @@ export function MobileNewSession({
               showIcon
               message={optionsError}
               action={(
-                <Button size="small" type="text" onClick={() => setAttempt((value) => value + 1)}>
+                <Button size="sm" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
                   {t('Retry')}
                 </Button>
               )}

@@ -1,6 +1,6 @@
 import type { Session } from '@shared/client/types/session'
-import { attentionReason, relativeAge } from '../components/workbench/attention'
-import { sessionPrimaryLabel, sessionStateLabel } from '../components/workbench/tree-model'
+import { attentionReason, relativeAge } from '@shared/workbench/attention'
+import { sessionPrimaryLabel, sessionStateLabel } from '@shared/workbench/tree-model'
 import { translate } from '../i18n'
 
 export type SessionTone = 'accent' | 'warning' | 'danger' | 'success' | 'muted'

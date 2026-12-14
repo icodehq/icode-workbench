@@ -37,6 +37,7 @@ vi.mock('@shared/client/api/harnesses', () => harnessApi)
 vi.mock('@shared/client/api/files', () => filesApi)
 
 import { disposeChatSessionStore } from '@shared/chat/registry'
+import { dispatchChatEvents } from '@shared/chat/events'
 import { invalidateFileIndex } from '@shared/files/quick-open'
 import {
   recordQuickOpenHistory,
@@ -214,18 +215,138 @@ describe('ChatSessionPane', () => {
     chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
     await mountPane()
     expect(container?.querySelector('.chat-header')).toBeNull()
-    const select = container?.querySelector<HTMLSelectElement>('select[aria-label="Permission mode"]')
-    expect(select).not.toBeNull()
-    expect(select?.closest('.chat-composer-row')).not.toBeNull()
+    const trigger = container?.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Permission mode:"]',
+    )
+    expect(trigger).not.toBeNull()
+    expect(trigger?.closest('.chat-composer-card')).not.toBeNull()
     await act(async () => {
-      if (select !== null) {
-        select.value = 'auto'
-        select.dispatchEvent(new Event('change', { bubbles: true }))
-      }
+      trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await flush()
+    const auto = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+      .find((item) => item.textContent?.includes('Auto'))
+    expect(auto).toBeDefined()
+    await act(async () => {
+      auto?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await flush()
     expect(sessionApi.updateSession).toHaveBeenCalledWith('hst_1', 'ses_chat', { permissionMode: 'auto' })
   })
+
+  it('reloads a stale running turn when the session comes back live', async () => {
+    const runningHistory = {
+      turns: [{
+        turnId: 'trn_stale', state: 'streaming', prompt: 'Working',
+        startedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      items: [],
+      requests: [],
+      hasMore: false,
+    }
+    const settledHistory = {
+      turns: [{
+        turnId: 'trn_stale', state: 'completed', prompt: 'Working',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [],
+      requests: [],
+      hasMore: false,
+    }
+    chatApi.getChatHistory.mockResolvedValue(runningHistory)
+    // Fake the snapshot poll from the start; keep real timers for `flush`.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const { container: pane } = await mountPane()
+      expect(pane.querySelector('button[aria-label="Stop"]')).not.toBeNull()
+
+      sessionApi.getSession.mockResolvedValue({ session: { ...session, state: 'exited' } })
+      await act(async () => { vi.advanceTimersByTime(5_000) })
+      await flush()
+
+      sessionApi.getSession.mockResolvedValue({ session })
+      chatApi.getChatHistory.mockResolvedValue(settledHistory)
+      await act(async () => { vi.advanceTimersByTime(5_000) })
+      await flush()
+
+      expect(chatApi.getChatHistory.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(pane.querySelector('button[aria-label="Stop"]')).toBeNull()
+      expect(pane.querySelector('button[aria-label="Send"]')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('streams a long turn without React update-depth errors', async () => {
+    const settledTurns = Array.from({ length: 15 }, (_, turnIndex) => ({
+      turnId: `trn_${String(turnIndex)}`,
+      state: 'completed',
+      prompt: `Question ${String(turnIndex)}`,
+      startedAt: `2026-01-01T00:${String(turnIndex % 60).padStart(2, '0')}:00.000Z`,
+      endedAt: `2026-01-01T00:${String(turnIndex % 60).padStart(2, '0')}:03.000Z`,
+    }))
+    const settledItems = settledTurns.flatMap((turn, turnIndex) => [
+      {
+        ordinal: turnIndex * 3 + 1, turnId: turn.turnId, kind: 'reasoning.completed',
+        payload: { text: `Reasoning ${String(turnIndex)} `.repeat(40) },
+        createdAt: turn.startedAt, updatedAt: turn.startedAt,
+      },
+      {
+        ordinal: turnIndex * 3 + 2, turnId: turn.turnId, kind: 'tool.started',
+        payload: { toolCallId: `t${String(turnIndex)}`, name: 'Bash', command: 'ls' },
+        createdAt: turn.startedAt, updatedAt: turn.startedAt,
+      },
+      {
+        ordinal: turnIndex * 3 + 3, turnId: turn.turnId, kind: 'message.completed',
+        payload: { messageId: `m${String(turnIndex)}`, text: `Answer ${String(turnIndex)}` },
+        createdAt: turn.startedAt, updatedAt: turn.startedAt,
+      },
+    ])
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [
+        ...settledTurns,
+        {
+          turnId: 'trn_stream', state: 'streaming', prompt: 'Go',
+          startedAt: '2026-01-01T01:00:00.000Z',
+        },
+      ],
+      items: settledItems,
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const errors: unknown[][] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args)
+    })
+    try {
+      for (let index = 0; index < 40; index += 1) {
+        await act(async () => {
+          dispatchChatEvents('hst_1', [
+            {
+              sessionId: 'ses_chat',
+              type: 'reasoning.delta',
+              turnId: 'trn_stream',
+              ordinal: 0,
+              data: { text: `thought ${String(index)} ` },
+            },
+            {
+              sessionId: 'ses_chat',
+              type: 'message.delta',
+              turnId: 'trn_stream',
+              ordinal: 0,
+              data: { text: `token ${String(index)} ` },
+            },
+          ])
+        })
+        await flush()
+      }
+    } finally {
+      spy.mockRestore()
+    }
+    const depth = errors.filter((args) => String(args[0]).includes('Maximum update depth'))
+    expect(depth).toEqual([])
+  }, 20_000)
 
   it('tails a hidden pane to the bottom when it becomes visible', async () => {
     let revealed = false
@@ -287,54 +408,6 @@ describe('ChatSessionPane', () => {
     await act(async () => { allow?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     await flush()
     expect(chatApi.respondChatPermission).toHaveBeenCalledWith('hst_1', 'ses_chat', 'req_1', 'allow')
-  })
-
-  it('inserts a slash command from the command picker', async () => {
-    harnessApi.listHarnesses.mockResolvedValue({
-      harnesses: [{
-        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
-        capabilities: {
-          hook: false, program: false, title: false, plugin: false, chat: true,
-          chatCommands: true, chatPermissionModes: ['ask', 'auto', 'full-access'],
-        },
-      }],
-    })
-    chatApi.listChatCommands.mockResolvedValue({
-      commands: [{ name: 'review', description: 'Review the diff', kind: 'command' }],
-    })
-    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => {
-      root?.render(createElement(ChatSessionPane, {
-        hostId: 'hst_1',
-        sessionId: 'ses_chat',
-        title: 'Fix the rule',
-        visible: true,
-        isAdmin: false,
-        labels,
-        translate: (key: string) => key,
-        onAction: () => undefined,
-      }))
-    })
-    await flush()
-    await flush()
-
-    const slash = [...container.querySelectorAll('button')].find((button) => button.textContent === '/')
-    expect(slash).toBeDefined()
-    expect((slash as HTMLButtonElement | undefined)?.disabled).toBe(false)
-    await act(async () => { slash?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    await flush()
-    expect(chatApi.listChatCommands).toHaveBeenCalledWith('hst_1', 'ses_chat')
-    expect(container.textContent).toContain('Review the diff')
-    const command = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent?.includes('review'),
-    )
-    await act(async () => { command?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    await flush()
-    const textarea = container.querySelector('textarea')
-    expect(textarea?.value).toBe('/review ')
   })
 
   it('opens the command picker from a typed slash and dispatches with Enter', async () => {
@@ -833,22 +906,6 @@ describe('ChatSessionPane', () => {
       .find((button) => button.textContent === 'Show 5 earlier calls')
     await act(async () => { click(more) })
     expect(container?.textContent).toContain('command-01')
-  })
-
-  it('inserts a file mention from the @ button', async () => {
-    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
-    await mountPane()
-    const mention = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === '@')
-    await act(async () => { click(mention) })
-    await flush()
-    await flush()
-    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1')
-    const file = [...(container?.querySelectorAll('.chat-mention-list button') ?? [])]
-      .find((button) => button.textContent?.includes('README.md'))
-    await act(async () => { click(file) })
-    await flush()
-    expect((container?.querySelector('textarea') as HTMLTextAreaElement).value).toBe('@README.md ')
   })
 
   it('restores an unsent draft after the pane remounts', async () => {

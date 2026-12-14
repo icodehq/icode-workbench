@@ -29,7 +29,27 @@ const sharedPackages = [
   'fflate',
   'xlsx',
   '@aiden0z/pptx-renderer',
+  'radix-ui',
+  'lucide-react',
+  'class-variance-authority',
+  'clsx',
+  'tailwind-merge',
 ]
+const monacoAliases = [
+  {
+    find: '@monaco-codicon',
+    replacement: fileURLToPath(new URL('node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css', import.meta.url)),
+  },
+  {
+    find: /^monaco-editor$/,
+    replacement: fileURLToPath(new URL('node_modules/monaco-editor/esm/vs/index.js', import.meta.url)),
+  },
+  {
+    find: /^monaco-editor\/(.*)$/,
+    replacement: `${fileURLToPath(new URL('node_modules/monaco-editor/esm/vs/', import.meta.url))}$1`,
+  },
+]
+
 const sharedAliases = Object.fromEntries(
   sharedPackages.map((name) => [
     name,
@@ -42,14 +62,15 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), createPdfjsAssetsPlugin(), createOfficeAssetsPlugin()],
   resolve: {
     dedupe: ['react', 'react-dom'],
-    alias: {
-      '@shared': fileURLToPath(new URL('../shared', import.meta.url)),
+    alias: [
+      ...monacoAliases,
+      { find: '@shared', replacement: fileURLToPath(new URL('../shared', import.meta.url)) },
       // shared/terminal imports these, and Vite resolves bare specifiers
       // relative to the importing file; shared/ has no node_modules.
-      '@xterm/xterm': fileURLToPath(new URL('node_modules/@xterm/xterm', import.meta.url)),
-      '@xterm/addon-fit': fileURLToPath(new URL('node_modules/@xterm/addon-fit', import.meta.url)),
-      ...sharedAliases,
-    },
+      { find: '@xterm/xterm', replacement: fileURLToPath(new URL('node_modules/@xterm/xterm', import.meta.url)) },
+      { find: '@xterm/addon-fit', replacement: fileURLToPath(new URL('node_modules/@xterm/addon-fit', import.meta.url)) },
+      ...Object.entries(sharedAliases).map(([find, replacement]) => ({ find, replacement })),
+    ],
   },
   build: {
     target: 'es2022',

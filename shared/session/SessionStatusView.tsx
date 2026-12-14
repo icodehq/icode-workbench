@@ -76,8 +76,8 @@ export function SessionActionButtons({
     <>
       {includeStop && availability.stop ? (
         <Button
-          size="small"
-          type="text"
+          size="sm"
+          variant="ghost"
           loading={pendingAction === 'stop'}
           disabled={blocked}
           onClick={() => onAction('stop')}
@@ -87,8 +87,8 @@ export function SessionActionButtons({
       ) : null}
       {availability.resume ? (
         <Button
-          size="small"
-          type="primary"
+          size="sm"
+          variant="primary"
           loading={pendingAction === 'resume'}
           disabled={blocked}
           onClick={() => onAction('resume')}
@@ -98,8 +98,8 @@ export function SessionActionButtons({
       ) : null}
       {availability.restart ? (
         <Button
-          size="small"
-          type={availability.resume ? 'text' : 'primary'}
+          size="sm"
+          variant={availability.resume ? 'ghost' : 'primary'}
           loading={pendingAction === 'restart'}
           disabled={blocked}
           onClick={() => onAction('restart')}
@@ -109,8 +109,8 @@ export function SessionActionButtons({
       ) : null}
       {includeClose ? (
         <Button
-          size="small"
-          type="text"
+          size="sm"
+          variant="ghost"
           loading={pendingAction === 'close'}
           disabled={blocked}
           onClick={() => onAction('close')}
@@ -121,8 +121,8 @@ export function SessionActionButtons({
       {availability.remove ? (
         <>
           <Button
-            size="small"
-            type="text"
+            size="sm"
+            variant="ghost"
             aria-label={labels.moreActions}
             disabled={blocked}
             onClick={(event) => {
@@ -208,7 +208,7 @@ export function SessionStatusView({
           ) : loading ? (
             <span className="text-[11px] text-muted">{labels.loading}</span>
           ) : loadError !== null ? (
-            <Button size="small" type="text" onClick={() => onAction('retry')}>
+            <Button size="sm" variant="ghost" onClick={() => onAction('retry')}>
               {labels.retry}
             </Button>
           ) : null}
@@ -271,12 +271,12 @@ export function SessionStatusView({
               includeClose
             />
           ) : loadError !== null ? (
-            <Button size="small" type="primary" onClick={() => onAction('retry')}>
+            <Button size="sm" variant="primary" onClick={() => onAction('retry')}>
               {labels.retry}
             </Button>
           ) : null}
           {session === null ? (
-            <Button size="small" type="text" onClick={() => onAction('close')}>
+            <Button size="sm" variant="ghost" onClick={() => onAction('close')}>
               {labels.closeTab}
             </Button>
           ) : null}

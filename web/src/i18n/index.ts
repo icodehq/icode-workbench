@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { configureI18n } from '@shared/i18n'
 import { zhCN } from './catalog'
 
 export type Locale = 'en' | 'zh-CN'
@@ -88,3 +89,6 @@ export function useT(): Translator {
 export function useLocale(): Locale {
   return useSyncExternalStore(subscribe, getLocale, getLocale)
 }
+
+// Shared UI components translate through this app's catalog and locale store.
+configureI18n({ translate, subscribe, getSnapshot: getLocale })

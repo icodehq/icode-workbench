@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from './state/AuthProvider'
 import { Button, Dialog, Tabs, Alert } from './components/ui'
 import { Brand } from './components/Brand'
-import { HostTree } from './components/workbench/HostTree'
-import { InspectorPane, type InspectorMode } from './components/workbench/InspectorPane'
+import { HostTree } from '@shared/workbench/HostTree'
+import { InspectorPane, type InspectorMode } from '@shared/workbench/InspectorPane'
 import {
   hostKey,
   repoKey,
@@ -13,7 +13,7 @@ import {
   type SessionActionKind,
   type SessionSelection,
   type WorkbenchSelection,
-} from './components/workbench/tree-model'
+} from '@shared/workbench/tree-model'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import type { Repo } from '@shared/client/types/repo'
@@ -23,23 +23,23 @@ import { removeSession } from '@shared/client/api/sessions'
 import { ApiError } from '@shared/client/api/client'
 import { describeSessionActionError, runSessionLifecycle } from '@shared/session/session-lifecycle'
 import type { SessionStatusAction } from '@shared/session/SessionStatusView'
-import { WorkspaceSurface } from './components/workbench/WorkspaceSurface'
-import { SessionIcon } from './components/workbench/icons'
-import { activeTab, type OpenDiffInput, type SessionTabIdentity, type WorktreeTabIdentity } from './components/workbench/workspace-tabs'
-import { useWorkspaceTabs } from './components/workbench/use-workspace-tabs'
+import { WorkspaceSurface } from '@shared/workbench/WorkspaceSurface'
+import { SessionIcon } from '@shared/workbench/icons'
+import { activeTab, type OpenDiffInput, type SessionTabIdentity, type WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
+import { useWorkspaceTabs } from '@shared/workbench/use-workspace-tabs'
 import {
   bufferKey,
   fileBuffers,
   isBufferDirty,
-} from './components/workbench/files/file-buffers'
-import { FilesWatchController } from './components/workbench/files/files-watch-controller'
-import { parentPathOf } from './components/workbench/files/file-paths'
+} from '@shared/workbench/files/file-buffers'
+import { FilesWatchController } from '@shared/workbench/files/files-watch-controller'
+import { parentPathOf } from '@shared/workbench/files/file-paths'
 import { LanguageToggle } from './components/LanguageToggle'
 import { useT } from './i18n'
-import { QuickOpenDialog } from './components/workbench/files/QuickOpenDialog'
-import { HotExitKeeper } from './components/workbench/files/HotExitKeeper'
-import type { HistoryFocus } from './components/workbench/files/HistoryPanel'
-import type { RestorableFileTabs } from './components/workbench/workspace-tabs'
+import { QuickOpenDialog } from '@shared/workbench/files/QuickOpenDialog'
+import { HotExitKeeper } from '@shared/workbench/files/HotExitKeeper'
+import type { HistoryFocus } from '@shared/workbench/files/HistoryPanel'
+import type { RestorableFileTabs } from '@shared/workbench/workspace-tabs'
 import { AccountPage } from './pages/AccountPage'
 import { ProvidersPage } from './pages/ProvidersPage'
 import { UsersPage } from './pages/UsersPage'
@@ -602,7 +602,7 @@ export function AppShell() {
             <p className="truncate text-xs text-muted">{user.username}</p>
           </div>
           <div>
-            <Button block type="text" onClick={inspectorOpen ? closeInspector : showInspector}>
+            <Button block variant="ghost" onClick={inspectorOpen ? closeInspector : showInspector}>
               <span className="w-full text-left">
                 {inspectorOpen ? t('Hide inspector') : t('Show inspector')}
               </span>
@@ -614,12 +614,12 @@ export function AppShell() {
           </div>
           <Button
             block
-            type="text"
+            variant="ghost"
             onClick={() => setView(settingsOpen ? 'workbench' : 'settings')}
           >
             <span className="w-full text-left">{settingsOpen ? t('Back to workbench') : t('Settings')}</span>
           </Button>
-          <Button block type="text" onClick={() => void logout()}>
+          <Button block variant="ghost" onClick={() => void logout()}>
             <span className="w-full text-left">{t('Sign out')}</span>
           </Button>
         </div>
@@ -746,9 +746,9 @@ export function AppShell() {
         onClose={cancelCloseTab}
         footer={(
           <>
-            <Button type="text" onClick={cancelCloseTab} disabled={closeSaving}>{t('Cancel')}</Button>
-            <Button danger onClick={discardAndCloseTab} disabled={closeSaving}>{t('Discard')}</Button>
-            <Button type="primary" loading={closeSaving} onClick={() => void saveAndCloseTab()}>
+            <Button variant="ghost" onClick={cancelCloseTab} disabled={closeSaving}>{t('Cancel')}</Button>
+            <Button tone="danger" onClick={discardAndCloseTab} disabled={closeSaving}>{t('Discard')}</Button>
+            <Button variant="primary" loading={closeSaving} onClick={() => void saveAndCloseTab()}>
               {t('Save')}
             </Button>
           </>
@@ -774,7 +774,7 @@ export function AppShell() {
         footer={(
           <>
             <Button
-              type="text"
+              variant="ghost"
               disabled={sessionRemoving}
               onClick={() => {
                 setSessionRemoval(null)
@@ -783,7 +783,7 @@ export function AppShell() {
             >
               {t('Cancel')}
             </Button>
-            <Button danger loading={sessionRemoving} onClick={() => void confirmSessionRemoval()}>
+            <Button tone="danger" loading={sessionRemoving} onClick={() => void confirmSessionRemoval()}>
               {t('Remove')}
             </Button>
           </>

@@ -46,7 +46,7 @@ export function LoginPage() {
           <Input.Password autoComplete="current-password" />
         </Form.Item>
         {error ? <Alert type="error" showIcon message={error} /> : null}
-        <Button type="primary" htmlType="submit" block loading={busy}>
+        <Button variant="primary" type="submit" block loading={busy}>
           {busy ? t('Signing in…') : t('Sign in')}
         </Button>
       </Form>

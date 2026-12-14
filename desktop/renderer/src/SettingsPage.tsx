@@ -22,7 +22,7 @@ import {
   DEFAULT_WORKBENCH_PREFERENCES,
   updateWorkbenchPreferences,
   useWorkbenchPreferences,
-} from './workbench-preferences'
+} from '@shared/workbench/preferences'
 
 interface SettingsPageProps {
   hostId: string | null
@@ -448,15 +448,15 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
               action={(
                 <div className="flex items-center gap-1">
                   <Button
-                    size="small"
-                    type="text"
+                    size="sm"
+                    variant="ghost"
                     loading={harnessesLoading}
                     disabled={activeHost === null}
                     onClick={() => setRefreshKey((value) => value + 1)}
                   >
                     {t('Refresh')}
                   </Button>
-                  <Button size="small" type="text" onClick={() => onOpenProviders()}>{t('Manage')}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => onOpenProviders()}>{t('Manage')}</Button>
                 </div>
               )}
             >
@@ -474,8 +474,8 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                         {t('No provider configured. Sessions use the machine’s own CLI configuration.')}
                       </span>
                       <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         onClick={() => onOpenProviders({ harness: harnesses[0]?.id, startAdding: true })}
                       >
                         {t('Set up')}
@@ -543,7 +543,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
               title={t('Files')}
               description={t('File tree and editor behavior.')}
               action={(
-                <Button size="small" type="text" onClick={resetRecommendedDefaults}>
+                <Button size="sm" variant="ghost" onClick={resetRecommendedDefaults}>
                   {t('Recommended defaults')}
                 </Button>
               )}
@@ -642,7 +642,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
               {storageError !== null ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="min-w-0 flex-1 text-[11px] text-danger">{storageError}</p>
-                  <Button size="small" type="text" onClick={() => setStorageRefresh((value) => value + 1)}>
+                  <Button size="sm" variant="ghost" onClick={() => setStorageRefresh((value) => value + 1)}>
                     {t('Retry')}
                   </Button>
                 </div>
@@ -660,7 +660,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                         aria-label={t('Data location')}
                         className="h-8 min-w-0 flex-1 rounded-[6px] border border-line bg-canvas px-2 font-mono text-[10.5px] text-ink outline-none focus:border-accent"
                       />
-                      <Button size="small" type="text" onClick={() => void pickStoragePath()}>{t('Browse…')}</Button>
+                      <Button size="sm" variant="ghost" onClick={() => void pickStoragePath()}>{t('Browse…')}</Button>
                     </div>
                   </div>
                   <Row label={t('Host data')}>{formatBytes(storage.usage.hostBytes)}</Row>
@@ -686,15 +686,15 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                         })}
                       </p>
                       <div className="mt-2 flex justify-end gap-2">
-                        <Button size="small" type="text" onClick={() => setStorageConfirm(false)}>{t('Cancel')}</Button>
-                        <Button size="small" type="primary" onClick={() => void startStorageMove()}>{t('Move data')}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setStorageConfirm(false)}>{t('Cancel')}</Button>
+                        <Button size="sm" variant="primary" onClick={() => void startStorageMove()}>{t('Move data')}</Button>
                       </div>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2.5">
                       <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         disabled={!storage.canMove || storagePath.trim() === '' || storagePath.trim() === storage.dataDir}
                         onClick={() => setStorageConfirm(true)}
                       >
@@ -717,13 +717,13 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                           <span className="min-w-0 flex-1 text-[10.5px] text-warning">
                             {t('Delete the previous data? It cannot be recovered.')}
                           </span>
-                          <Button size="small" type="text" onClick={() => setStorageCleanupConfirm(false)}>{t('Keep')}</Button>
-                          <Button size="small" type="primary" loading={storageCleanupBusy} onClick={() => void deleteOldStorage()}>
+                          <Button size="sm" variant="ghost" onClick={() => setStorageCleanupConfirm(false)}>{t('Keep')}</Button>
+                          <Button size="sm" variant="primary" loading={storageCleanupBusy} onClick={() => void deleteOldStorage()}>
                             {t('Delete')}
                           </Button>
                         </div>
                       ) : (
-                        <Button size="small" type="text" onClick={() => setStorageCleanupConfirm(true)}>{t('Delete old data')}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setStorageCleanupConfirm(true)}>{t('Delete old data')}</Button>
                       )}
                     </div>
                   ) : null}
@@ -746,17 +746,17 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                       {t('Check for updates automatically')}
                     </Checkbox>
                     {updates.state.status === 'available' ? (
-                      <Button size="small" type="primary" onClick={updates.download}>
+                      <Button size="sm" variant="primary" onClick={updates.download}>
                         {t('Download')}
                       </Button>
                     ) : updates.state.status === 'downloaded' ? (
-                      <Button size="small" type="primary" onClick={updates.install}>
+                      <Button size="sm" variant="primary" onClick={updates.install}>
                         {t('Restart & install')}
                       </Button>
                     ) : (
                       <Button
-                        size="small"
-                        type="text"
+                        size="sm"
+                        variant="ghost"
                         loading={updates.state.status === 'checking'}
                         disabled={updates.state.status === 'downloading'}
                         onClick={updates.check}

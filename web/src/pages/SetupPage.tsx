@@ -93,7 +93,7 @@ export function SetupPage() {
           <Input.Password autoComplete="new-password" />
         </Form.Item>
         {error ? <Alert type="error" showIcon message={error} /> : null}
-        <Button type="primary" htmlType="submit" block loading={busy}>
+        <Button variant="primary" type="submit" block loading={busy}>
           {busy ? t('Setting up…') : t('Create administrator')}
         </Button>
       </Form>

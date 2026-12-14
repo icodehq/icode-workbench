@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useState, type ChangeEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 
 export type InputSize = 'large' | 'middle' | 'small'
 export type InputStatus = 'error' | 'warning'
@@ -26,7 +26,7 @@ function baseInputClass(size: InputSize, status: InputStatus | undefined, classN
   return `min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted/60 disabled:cursor-not-allowed disabled:opacity-55 ${sizes[size]} ${status ? statuses[status] : ''} ${className}`
 }
 
-function InputRoot({
+const InputRoot = forwardRef<HTMLInputElement, InputProps>(function InputRoot({
   size = 'middle',
   status,
   prefix,
@@ -37,10 +37,11 @@ function InputRoot({
   onChange,
   disabled,
   ...props
-}: InputProps) {
+}, ref) {
   const hasAddon = prefix !== undefined || suffix !== undefined || allowClear
   const input = (
     <input
+      ref={ref}
       className={
         hasAddon
           ? baseInputClass(size, status, className)
@@ -79,7 +80,7 @@ function InputRoot({
       {suffix ? <span className="inline-flex shrink-0 text-muted">{suffix}</span> : null}
     </span>
   )
-}
+})
 
 export interface InputPasswordProps extends Omit<InputProps, 'type'> {
   visibilityToggle?: boolean

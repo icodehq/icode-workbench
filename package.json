@@ -24,6 +24,7 @@
     "build:web": "pnpm -C web build",
     "typecheck:web": "pnpm -C web typecheck",
     "test:web": "pnpm -C web test",
+    "check:ui": "node scripts/check-ui-boundaries.mjs",
     "package:desktop": "node desktop/scripts/package.cjs",
     "test:e2e:web": "pnpm -C web test:e2e"
   },

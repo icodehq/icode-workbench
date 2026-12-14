@@ -164,7 +164,7 @@ export function SessionTabPane({
         if (snapshot.session === null) {
           if (snapshot.phase === 'error') {
             return (
-              <Button size="small" type="text" onClick={snapshot.reload}>
+              <Button size="sm" variant="ghost" onClick={snapshot.reload}>
                 {labels.retry}
               </Button>
             )

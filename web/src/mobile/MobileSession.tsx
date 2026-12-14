@@ -11,15 +11,15 @@ import {
   ChevronLeftIcon,
   FilesIcon,
   MoreIcon,
-} from '../components/workbench/icons'
-import { attentionReason } from '../components/workbench/attention'
+} from '@shared/workbench/icons'
+import { attentionReason } from '@shared/workbench/attention'
 import {
   sessionActionAvailability,
   sessionPrimaryLabel,
-} from '../components/workbench/tree-model'
-import { TerminalPane } from '../components/workbench/terminal/TerminalPane'
-import type { TerminalInputHandle } from '../components/workbench/terminal/TerminalPane'
-import type { TerminalStatus } from '../components/workbench/terminal/terminal-controller'
+} from '@shared/workbench/tree-model'
+import { TerminalPane } from '@shared/workbench/terminal/TerminalPane'
+import type { TerminalInputHandle } from '@shared/workbench/terminal/TerminalPane'
+import type { TerminalStatus } from '@shared/workbench/terminal/terminal-controller'
 import { useT } from '../i18n'
 import type { Host } from '@shared/client/types/host'
 import type { Session, SessionState } from '@shared/client/types/session'
@@ -394,10 +394,10 @@ export function MobileSession({
         }}
         footer={(
           <>
-            <Button type="text" disabled={renameBusy} onClick={() => setRenameOpen(false)}>
+            <Button variant="ghost" disabled={renameBusy} onClick={() => setRenameOpen(false)}>
               {t('Cancel')}
             </Button>
-            <Button type="primary" loading={renameBusy} onClick={() => void saveRename()}>
+            <Button variant="primary" loading={renameBusy} onClick={() => void saveRename()}>
               {t('Save')}
             </Button>
           </>
@@ -434,10 +434,10 @@ export function MobileSession({
         }}
         footer={(
           <>
-            <Button type="text" disabled={stopBusy} onClick={() => setStopOpen(false)}>
+            <Button variant="ghost" disabled={stopBusy} onClick={() => setStopOpen(false)}>
               {t('Cancel')}
             </Button>
-            <Button danger loading={stopBusy} onClick={() => void confirmStop()}>
+            <Button tone="danger" loading={stopBusy} onClick={() => void confirmStop()}>
               {t('Stop')}
             </Button>
           </>
@@ -461,10 +461,10 @@ export function MobileSession({
         }}
         footer={(
           <>
-            <Button type="text" disabled={removeBusy} onClick={() => setRemoveOpen(false)}>
+            <Button variant="ghost" disabled={removeBusy} onClick={() => setRemoveOpen(false)}>
               {t('Cancel')}
             </Button>
-            <Button danger loading={removeBusy} onClick={() => void confirmRemove()}>
+            <Button tone="danger" loading={removeBusy} onClick={() => void confirmRemove()}>
               {t('Remove')}
             </Button>
           </>

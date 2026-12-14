@@ -121,7 +121,7 @@ export function MediaPreview({
             </p>
             <p className="max-w-full break-all text-[11px] text-muted">{fileName}</p>
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-              <Button size="small" type="text" onClick={onRetry}>
+              <Button size="sm" variant="ghost" onClick={onRetry}>
                 {labels.retry}
               </Button>
               {actions}

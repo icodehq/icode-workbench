@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { listFiles } from '@shared/client/api/files'
 import { Alert, Button } from '../components/ui'
-import { FileIcon, FilesIcon, RefreshIcon } from '../components/workbench/icons'
-import { DEFAULT_ENTRY_SORT, sortFileEntries } from '../components/workbench/files/sort-entries'
+import { FileIcon, FilesIcon, RefreshIcon } from '@shared/workbench/icons'
+import { DEFAULT_ENTRY_SORT, sortFileEntries } from '@shared/workbench/files/sort-entries'
 import { useT } from '../i18n'
 import type { FileEntry } from '@shared/client/types/files'
 import type { GitStatusEntry } from '@shared/client/types/git'
@@ -140,7 +140,7 @@ export function MobileFileBrowser({
             showIcon
             message={error}
             action={(
-              <Button size="small" type="text" onClick={refresh}>
+              <Button size="sm" variant="ghost" onClick={refresh}>
                 {t('Retry')}
               </Button>
             )}

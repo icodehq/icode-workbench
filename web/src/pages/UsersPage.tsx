@@ -180,7 +180,7 @@ export function UsersPage() {
             </Form.Item>
           </div>
           <div>
-            <Button type="primary" htmlType="submit" loading={busy}>
+            <Button variant="primary" type="submit" loading={busy}>
               {busy ? t('Creating…') : t('Create user')}
             </Button>
           </div>
@@ -208,8 +208,8 @@ export function UsersPage() {
             >
               <Input.Password autoComplete="new-password" />
             </Form.Item>
-            <Button type="primary" htmlType="submit" loading={busy}>{t('Reset password')}</Button>
-            <Button htmlType="button" onClick={() => { setResetFor(null); resetForm.resetFields() }}>
+            <Button variant="primary" type="submit" loading={busy}>{t('Reset password')}</Button>
+            <Button type="button" onClick={() => { setResetFor(null); resetForm.resetFields() }}>
               Cancel
             </Button>
           </div>
@@ -275,13 +275,13 @@ export function UsersPage() {
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
-                    <Button type="text" size="small" onClick={() => void onRename(user)}>
+                    <Button variant="ghost" size="sm" onClick={() => void onRename(user)}>
                       Rename
                     </Button>
                     {user.id !== currentUser?.id ? (
                       <Button
-                        type="text"
-                        size="small"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => { setResetFor(user) }}
                       >
                         Reset password

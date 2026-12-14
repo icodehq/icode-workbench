@@ -40,7 +40,7 @@ export function FileActions({ hostId, worktreeId, path, labels }: FileActionsPro
 
   if (!desktop) {
     return (
-      <Button size="small" type="text" onClick={() => triggerFileDownload(request)}>
+      <Button size="sm" variant="ghost" onClick={() => triggerFileDownload(request)}>
         {labels.download}
       </Button>
     )
@@ -49,11 +49,11 @@ export function FileActions({ hostId, worktreeId, path, labels }: FileActionsPro
   return (
     <>
       {canOpenExternally(path) ? (
-        <Button size="small" onClick={() => ask('open')}>
+        <Button size="sm" onClick={() => ask('open')}>
           {labels.openExternally}
         </Button>
       ) : null}
-      <Button size="small" type="text" onClick={() => ask('save')}>
+      <Button size="sm" variant="ghost" onClick={() => ask('save')}>
         {labels.saveCopy}
       </Button>
       <Dialog
@@ -64,10 +64,10 @@ export function FileActions({ hostId, worktreeId, path, labels }: FileActionsPro
         closeLabel={labels.cancel}
         footer={(
           <>
-            <Button size="small" type="text" onClick={() => setPending(null)}>
+            <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
               {labels.cancel}
             </Button>
-            <Button size="small" type="primary" onClick={() => pending !== null && run(pending)}>
+            <Button size="sm" variant="primary" onClick={() => pending !== null && run(pending)}>
               {labels.continueAction}
             </Button>
           </>

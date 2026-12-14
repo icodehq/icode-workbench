@@ -28,7 +28,7 @@ test('uses the centered column and a windowed transcript at 2K', async ({ page, 
   const viewport = page.viewportSize()
   expect(viewport).toMatchObject({ width: 2560, height: 1440 })
   const transcript = await page.locator('.chat-transcript').boundingBox()
-  const composer = await page.locator('.chat-composer textarea').boundingBox()
+  const composer = await page.locator('.chat-composer-card').boundingBox()
   expect(transcript?.width ?? 0).toBeGreaterThanOrEqual(798)
   expect(transcript?.width ?? 0).toBeLessThanOrEqual(802)
   expect(composer?.width ?? 0).toBeGreaterThanOrEqual(798)

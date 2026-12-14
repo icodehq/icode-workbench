@@ -6,8 +6,8 @@ import {
   unstagePaths,
 } from '@shared/client/api/scm'
 import { Alert, Button } from '../components/ui'
-import { SearchIcon } from '../components/workbench/icons'
-import { worktreePrimaryLabel } from '../components/workbench/tree-model'
+import { SearchIcon } from '@shared/workbench/icons'
+import { worktreePrimaryLabel } from '@shared/workbench/tree-model'
 import { useT } from '../i18n'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
@@ -396,7 +396,7 @@ export function MobileWorktreeSheet({
                     showIcon
                     message={review.statusError}
                     action={(
-                      <Button size="small" type="text" onClick={review.refresh}>
+                      <Button size="sm" variant="ghost" onClick={review.refresh}>
                         {t('Retry')}
                       </Button>
                     )}
@@ -470,7 +470,7 @@ export function MobileWorktreeSheet({
                 showIcon
                 message={review.statusError}
                 action={(
-                  <Button size="small" type="text" onClick={review.refresh}>
+                  <Button size="sm" variant="ghost" onClick={review.refresh}>
                     {t('Retry')}
                   </Button>
                 )}
@@ -582,7 +582,7 @@ export function MobileWorktreeSheet({
                 showIcon
                 message={review.logError}
                 action={(
-                  <Button size="small" type="text" onClick={review.refresh}>
+                  <Button size="sm" variant="ghost" onClick={review.refresh}>
                     {t('Retry')}
                   </Button>
                 )}

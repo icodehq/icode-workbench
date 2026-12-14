@@ -394,13 +394,13 @@ test('inserts mentions and commands from the real pickers', async ({ page, reque
   await resetFixture(request, { turns: [], items: [], requests: [] })
   await gotoChat(page)
 
-  await page.getByRole('button', { name: 'Mention a file' }).click()
+  const box = await composer(page)
+  await box.fill('@')
   await expect(page.locator('.chat-mention-list').getByText('README.md').first()).toBeVisible()
   await page.getByRole('option', { name: /README\.md/ }).click()
-  const box = await composer(page)
   await expect(box).toHaveValue('@README.md ')
 
-  await page.getByRole('button', { name: 'Commands and skills' }).click()
+  await box.press('/')
   await expect(page.getByText('Review the current diff')).toBeVisible()
   await page.getByRole('option', { name: /review/ }).click()
   await expect(page).toHaveURL(/chat-fixture/)

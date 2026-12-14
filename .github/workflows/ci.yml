@@ -60,6 +60,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --ignore-workspace typecheck
       - run: pnpm --ignore-workspace test
+      - run: node ../scripts/check-ui-boundaries.mjs
       - run: pnpm --ignore-workspace build
       - uses: actions/upload-artifact@v4
         with:

@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The chat composer's control row now follows Orca: a compact attach button, an
+  icon-only permission-mode menu with tooltips and per-mode descriptions, and a
+  round Send/Stop button. `@` file mentions and `/` commands open from typed
+  text instead of toolbar buttons.
+- The desktop and Web clients now run one shared workbench implementation for
+  the projects tree, workspace tabs, inspector, file editor, SCM panel,
+  terminal, quick open, and dialogs. The chat pane, composer, transcript,
+  queue, permission dock, and attachments use the same shared components in
+  both clients.
+- The shared UI primitives (Button, Input, Textarea, Tooltip, Popover,
+  DropdownMenu, IconButton) are rebuilt on Radix and lucide. Menus, tooltips,
+  composer controls, and dialogs now look and behave the same across the
+  desktop and Web clients.
+
+### Added
+
+- A UI-boundary check in CI keeps app-only imports out of the shared modules
+  that both clients consume.
+
+### Fixed
+
+- Resuming a chat session no longer leaves its last turn stuck as running. When
+  the session returns to live, or its pane is shown again, the transcript
+  resyncs from the host, so the composer returns to Send instead of staying on
+  Stop, queueing messages, or failing sends with "turn is not active".
+
 ## [0.60.3] - 2026-12-14
 
 ### Fixed

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { CloseIcon, RefreshIcon } from '../components/workbench/icons'
+import { CloseIcon, RefreshIcon } from '@shared/workbench/icons'
 import { useT } from '../i18n'
 
 export interface MobileSheetTab {

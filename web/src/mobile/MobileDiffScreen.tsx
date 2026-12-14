@@ -8,14 +8,14 @@ import {
   unstagePaths,
 } from '@shared/client/api/scm'
 import { Alert, Button, Dialog } from '../components/ui'
-import { ChevronLeftIcon } from '../components/workbench/icons'
+import { ChevronLeftIcon } from '@shared/workbench/icons'
 import {
   collapseContext,
   countUnifiedDiffChanges,
   parseUnifiedDiff,
   type DiffLine,
-} from '../components/workbench/files/parse-unified-diff'
-import { hunkPatch } from '../components/workbench/files/hunk-patch'
+} from '@shared/workbench/files/parse-unified-diff'
+import { hunkPatch } from '@shared/workbench/files/hunk-patch'
 import { useT } from '../i18n'
 import type {
   GitApplyPatchMode,
@@ -376,10 +376,10 @@ export function MobileDiffScreen({
         }}
         footer={(
           <>
-            <Button type="text" disabled={actionBusy !== null} onClick={() => setConfirmDiscard(false)}>
+            <Button variant="ghost" disabled={actionBusy !== null} onClick={() => setConfirmDiscard(false)}>
               {t('Cancel')}
             </Button>
-            <Button danger loading={actionBusy === 'discard'} onClick={() => void runAction('discard')}>
+            <Button tone="danger" loading={actionBusy === 'discard'} onClick={() => void runAction('discard')}>
               {t('Discard')}
             </Button>
           </>
@@ -400,11 +400,11 @@ export function MobileDiffScreen({
         }}
         footer={(
           <>
-            <Button type="text" disabled={hunkBusy !== null} onClick={() => setConfirmHunk(null)}>
+            <Button variant="ghost" disabled={hunkBusy !== null} onClick={() => setConfirmHunk(null)}>
               {t('Cancel')}
             </Button>
             <Button
-              danger
+              tone="danger"
               loading={confirmHunk !== null && hunkBusy === `${String(confirmHunk)}:discard`}
               onClick={() => {
                 if (confirmHunk !== null) void applyHunk(confirmHunk, 'discard')
