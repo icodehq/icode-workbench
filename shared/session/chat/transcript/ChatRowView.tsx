@@ -10,8 +10,16 @@ import { ChatUserRow } from './rows/ChatUserRow'
 import { ChatToolsRow } from './tools/ChatToolsRow'
 
 /** Rows come from the memoized projection, so identity is a safe skip test. */
-export const ChatRowView = memo(function ChatRowView({ row }: { row: ChatRow }) {
-  if (row.kind === 'user') return <ChatUserRow row={row} />
+export const ChatRowView = memo(function ChatRowView({
+  row,
+  attachmentPreviewPath,
+}: {
+  row: ChatRow
+  attachmentPreviewPath: (attachmentId: string) => string
+}) {
+  if (row.kind === 'user') {
+    return <ChatUserRow row={row} attachmentPreviewPath={attachmentPreviewPath} />
+  }
   if (row.kind === 'assistant') return <ChatAssistantRow row={row} />
   if (row.kind === 'reasoning') return <ChatReasoningRow row={row} />
   if (row.kind === 'tools') {

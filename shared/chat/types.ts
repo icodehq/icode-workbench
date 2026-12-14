@@ -10,10 +10,16 @@ export interface ChatItemView {
   updatedAt: number
 }
 
+export interface ChatUserAttachment {
+  attachmentId?: string
+  name: string
+  mime?: string
+}
+
 export interface PendingPrompt {
   id: string
   text: string
-  attachments?: string[]
+  attachments?: ChatUserAttachment[]
 }
 
 export interface ChatTranscriptState {

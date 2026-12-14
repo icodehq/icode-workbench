@@ -1,14 +1,98 @@
-import type { ChatRow } from '@shared/chat/projection'
+import { useState } from 'react'
 
-export function ChatUserRow({ row }: { row: Extract<ChatRow, { kind: 'user' }> }) {
+import type { ChatRow } from '@shared/chat/projection'
+import type { ChatUserAttachment } from '@shared/chat/types'
+import { useT, type Translator } from '@shared/i18n'
+import { Button, Dialog } from '@shared/ui'
+import { ImageOff } from '@shared/ui/icons'
+
+function isImageAttachment(
+  attachment: ChatUserAttachment,
+): attachment is ChatUserAttachment & { attachmentId: string; mime: string } {
+  return attachment.attachmentId !== undefined && attachment.attachmentId !== ''
+    && attachment.mime !== undefined && attachment.mime.startsWith('image/')
+}
+
+function UserAttachmentThumbnail({
+  attachment,
+  src,
+  translate,
+}: {
+  attachment: ChatUserAttachment & { attachmentId: string; mime: string }
+  src: string
+  translate: Translator
+}) {
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
+  const viewLabel = `${translate('View image')}: ${attachment.name}`
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="icon"
+        title={attachment.name}
+        aria-label={viewLabel}
+        className="chat-row-attachment-image size-16 overflow-hidden rounded-md border-line bg-panel-raised p-0 text-muted pointer-coarse:size-16"
+        onClick={() => setOpen(true)}
+      >
+        {failed ? (
+          <ImageOff className="size-4" aria-hidden="true" />
+        ) : (
+          <img
+            src={src}
+            alt={attachment.name}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+            onError={() => setFailed(true)}
+          />
+        )}
+      </Button>
+      <Dialog open={open} title={attachment.name} onClose={() => setOpen(false)} className="max-w-3xl">
+        {failed ? (
+          <p className="py-8 text-center text-label text-muted">{translate('Preview unavailable')}</p>
+        ) : (
+          <img
+            src={src}
+            alt={attachment.name}
+            className="mx-auto max-h-[70vh] w-auto max-w-full object-contain"
+          />
+        )}
+      </Dialog>
+    </>
+  )
+}
+
+export function ChatUserRow({
+  row,
+  attachmentPreviewPath,
+}: {
+  row: Extract<ChatRow, { kind: 'user' }>
+  attachmentPreviewPath: (attachmentId: string) => string
+}) {
+  const translate = useT()
+  const attachments = row.attachments ?? []
   return (
     <div className={`chat-row chat-user ${row.pending ? 'chat-pending' : ''}`}>
-      {row.attachments !== undefined && row.attachments.length > 0 ? (
+      {attachments.length > 0 ? (
         <div className="chat-row-attachments">
-          {row.attachments.map((name) => <span key={name} className="chat-row-attachment">{name}</span>)}
+          {attachments.map((attachment, index) => (
+            isImageAttachment(attachment) ? (
+              <UserAttachmentThumbnail
+                key={`${attachment.attachmentId}:${index}`}
+                attachment={attachment}
+                src={attachmentPreviewPath(attachment.attachmentId)}
+                translate={translate}
+              />
+            ) : (
+              <span key={`${attachment.name}:${index}`} className="chat-row-attachment">
+                {attachment.name}
+              </span>
+            )
+          ))}
         </div>
       ) : null}
-      <div>{row.text}</div>
+      {row.text !== '' ? <div>{row.text}</div> : null}
     </div>
   )
 }

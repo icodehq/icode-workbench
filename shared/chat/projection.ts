@@ -1,5 +1,5 @@
 import type { ChatRequest, ChatTurn } from '@shared/client/types/chat'
-import type { ChatItemView, ChatTranscriptState } from './types'
+import type { ChatItemView, ChatTranscriptState, ChatUserAttachment } from './types'
 
 export interface ChatToolRow {
   id: string
@@ -12,7 +12,7 @@ export interface ChatToolRow {
 }
 
 export type ChatRow =
-  | { kind: 'user'; id: string; text: string; attachments?: string[]; pending?: boolean }
+  | { kind: 'user'; id: string; text: string; attachments?: ChatUserAttachment[]; pending?: boolean }
   | { kind: 'assistant'; id: string; text: string; paceKey?: string; streaming?: boolean }
   | { kind: 'reasoning'; id: string; text: string; title?: string; reasoningKey?: string }
   | { kind: 'tools'; id: string; items: ChatToolRow[] }
@@ -102,13 +102,28 @@ function receiptFor(request: ChatRequest): ChatRow {
   }
 }
 
+function turnAttachments(turn: ChatTurn): ChatUserAttachment[] | undefined {
+  if (turn.attachmentRefs !== undefined && turn.attachmentRefs.length > 0) {
+    return turn.attachmentRefs.map((ref) => ({
+      attachmentId: ref.attachmentId,
+      name: ref.name,
+      mime: ref.mime,
+    }))
+  }
+  if (turn.attachments !== undefined && turn.attachments.length > 0) {
+    return turn.attachments.map((name) => ({ name }))
+  }
+  return undefined
+}
+
 export function projectChat(state: ChatTranscriptState): ChatProjection {
   const rows: ChatRow[] = []
   let liveLine: ChatLiveLine | null = null
   const turns = state.turns.slice().sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   for (const turn of turns) {
-    if (turn.prompt !== '' || (turn.attachments !== undefined && turn.attachments.length > 0)) {
-      rows.push({ kind: 'user', id: 'user:' + turn.turnId, text: turn.prompt, attachments: turn.attachments })
+    const attachments = turnAttachments(turn)
+    if (turn.prompt !== '' || (attachments !== undefined && attachments.length > 0)) {
+      rows.push({ kind: 'user', id: 'user:' + turn.turnId, text: turn.prompt, attachments })
     }
     const items = state.items
       .filter((item) => item.turnId === turn.turnId)

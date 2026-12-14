@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Sent image attachments now render as thumbnails in the chat transcript
+  instead of filename chips. New turns record attachment metadata with the
+  turn, show the thumbnail immediately on send, open a full-size preview on
+  click, and reload from history; older turns keep their name chips.
+
 ## [0.64.1] - 2026-12-14
 
 ### Fixed

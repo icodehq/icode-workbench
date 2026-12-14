@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import type { Session } from '@shared/client/types/session'
 import type { Harness } from '@shared/client/types/harness'
@@ -87,6 +88,10 @@ export function ChatSessionPane({
   }, [visible])
 
   const loadOlder = useCallback(() => store.loadOlder(), [store])
+  const attachmentPreviewPath = useCallback(
+    (attachmentId: string) => chatAttachmentPreviewPath(hostId, sessionId, attachmentId),
+    [hostId, sessionId],
+  )
   const scroll = useChatTranscriptScroll({
     hostId,
     sessionId,
@@ -144,6 +149,7 @@ export function ChatSessionPane({
         onScroll={scroll.onScroll}
         onLoadEarlier={scroll.onLoadEarlier}
         onJumpToLatest={scroll.jumpToLatest}
+        attachmentPreviewPath={attachmentPreviewPath}
         translate={translate}
       />
 
