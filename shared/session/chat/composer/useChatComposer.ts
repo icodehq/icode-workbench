@@ -23,6 +23,7 @@ import {
   type CommandPickerItem,
 } from '../command-picker'
 import { PERMISSION_MODE_LABELS } from './permission-modes'
+import type { ChatAttachmentUpload } from './ChatAttachmentStrip'
 import {
   deriveComposerPicker,
   formatMentionPath,
@@ -81,6 +82,13 @@ export function useChatComposer({
   const [mentionIndexError, setMentionIndexError] = useState<string | null>(null)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(0)
+  const [attachmentUploads, setAttachmentUploads] = useState<ChatAttachmentUpload[]>([])
+  const [attachmentPreviews, setAttachmentPreviews] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  )
+  const attachmentPreviewsRef = useRef(attachmentPreviews)
+  const previewObjectUrls = useRef(new Set<string>())
+  const uploadSequence = useRef(0)
   const editorRef = useRef<PromptEditorHandle | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pickerListRef = useRef<HTMLDivElement | null>(null)
@@ -108,6 +116,32 @@ export function useChatComposer({
     setUploading(0)
     commandRequestRef.current = false
   }, [hostId, sessionId])
+
+  // Drop previews for attachments that left the store (sent, deleted elsewhere),
+  // and revoke every object URL still alive when the composer unmounts.
+  useEffect(() => {
+    const ids = new Set(attachments.map((attachment) => attachment.attachmentId))
+    const current = attachmentPreviewsRef.current
+    let next: Map<string, string> | null = null
+    for (const [attachmentId, url] of current) {
+      if (ids.has(attachmentId)) continue
+      if (next === null) next = new Map(current)
+      next.delete(attachmentId)
+      if (previewObjectUrls.current.delete(url)) URL.revokeObjectURL(url)
+    }
+    if (next !== null) {
+      attachmentPreviewsRef.current = next
+      setAttachmentPreviews(next)
+    }
+  }, [attachments])
+
+  useEffect(() => {
+    const urls = previewObjectUrls.current
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+  }, [])
 
   useEffect(() => {
     writeDraft(hostId, sessionId, draft)
@@ -138,6 +172,13 @@ export function useChatComposer({
     })
   }, [])
 
+  const rememberAttachmentPreview = useCallback((attachmentId: string, url: string) => {
+    const next = new Map(attachmentPreviewsRef.current)
+    next.set(attachmentId, url)
+    attachmentPreviewsRef.current = next
+    setAttachmentPreviews(next)
+  }, [])
+
   const attachFiles = useCallback(async (files: File[]) => {
     if (session === null || files.length === 0) return
     setAttachmentError(null)
@@ -149,11 +190,20 @@ export function useChatComposer({
     if (images.length > 0) {
       setUploading((count) => count + images.length)
       for (const file of images) {
+        const uploadId = `upload-${++uploadSequence.current}`
+        // Mint the preview before the upload so the tile shows the picked
+        // image immediately; the host copy takes over after a reload.
+        const url = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null
+        if (url !== null) previewObjectUrls.current.add(url)
+        setAttachmentUploads((list) => [...list, { id: uploadId, name: file.name || 'Image', url }])
         try {
-          await store.uploadAttachment(file)
+          const attachment = await store.uploadAttachment(file)
+          if (url !== null) rememberAttachmentPreview(attachment.attachmentId, url)
         } catch (cause) {
+          if (url !== null && previewObjectUrls.current.delete(url)) URL.revokeObjectURL(url)
           setAttachmentError(cause instanceof Error ? cause.message : 'The image could not be attached.')
         } finally {
+          setAttachmentUploads((list) => list.filter((upload) => upload.id !== uploadId))
           setUploading((count) => Math.max(0, count - 1))
         }
       }
@@ -170,7 +220,7 @@ export function useChatComposer({
       }
       if (insertions.length > 0) insertDraftText(insertions.join(''))
     }
-  }, [attachments.length, harness?.capabilities.chatImages, hostId, insertDraftText, session, sessionId, store])
+  }, [attachments.length, harness?.capabilities.chatImages, hostId, insertDraftText, rememberAttachmentPreview, session, sessionId, store])
 
   const send = useCallback(async (value: string) => {
     const text = value.trim()
@@ -521,6 +571,8 @@ export function useChatComposer({
     mentionIndexTruncated,
     attachmentError,
     uploading,
+    attachmentUploads,
+    attachmentPreviews,
     editorRef,
     fileInputRef,
     disabled,

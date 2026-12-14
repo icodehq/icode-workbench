@@ -1364,6 +1364,13 @@ func TestChatAttachmentsStageSendAndDelete(t *testing.T) {
 	if err != nil || len(staged) != 1 || staged[0].AttachmentID != attachment.AttachmentID {
 		t.Fatalf("staged = %+v, %v", staged, err)
 	}
+	read, data, err := service.ReadChatAttachment(context.Background(), sessionID, attachment.AttachmentID)
+	if err != nil || read.AttachmentID != attachment.AttachmentID || string(data) != "png-data" {
+		t.Fatalf("read attachment = %+v, %q, %v", read, data, err)
+	}
+	if _, _, err := service.ReadChatAttachment(context.Background(), sessionID, "att_missing"); !errors.Is(err, ErrChatAttachmentNotFound) {
+		t.Fatalf("read missing = %v", err)
+	}
 	if _, err := service.PromptChatWithAttachments(context.Background(), sessionID,
 		"look", []string{attachment.AttachmentID}); err != nil {
 		t.Fatal(err)
@@ -1386,6 +1393,9 @@ func TestChatAttachmentsStageSendAndDelete(t *testing.T) {
 	}
 	if err := service.DeleteChatAttachment(context.Background(), sessionID, attachment.AttachmentID); !errors.Is(err, ErrChatAttachmentNotFound) {
 		t.Fatalf("delete missing = %v", err)
+	}
+	if _, _, err := service.ReadChatAttachment(context.Background(), sessionID, attachment.AttachmentID); !errors.Is(err, ErrChatAttachmentNotFound) {
+		t.Fatalf("read deleted = %v", err)
 	}
 }
 

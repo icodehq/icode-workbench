@@ -178,6 +178,7 @@ func TestChatPromptAndHistoryRoutes(t *testing.T) {
 	historyQuery := make(chan protocol.SessionChatHistoryParams, 1)
 	uploaded := make(chan protocol.SessionAttachmentUploadParams, 1)
 	deleted := make(chan string, 1)
+	previewed := make(chan protocol.SessionAttachmentPreviewParams, 1)
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
 	conn, err := protocol.Dial(context.Background(), wsURL,
 		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{
@@ -237,6 +238,15 @@ func TestChatPromptAndHistoryRoutes(t *testing.T) {
 					return protocol.SessionAttachmentUploadResult{Attachment: protocol.ChatAttachmentSnapshot{
 						AttachmentID: "att_1", Name: request.Name, Mime: request.Mime, Size: 3,
 					}}, nil
+				case protocol.MethodSessionAttachmentPreview:
+					var request protocol.SessionAttachmentPreviewParams
+					if err := protocol.Decode(params, &request); err != nil {
+						return nil, err
+					}
+					previewed <- request
+					return protocol.SessionAttachmentPreviewResult{
+						Mime: "image/png", DataB64: protocol.EncodeBase64([]byte("png")),
+					}, nil
 				case protocol.MethodSessionDeleteAttachment:
 					var request protocol.SessionAttachmentDeleteParams
 					if err := protocol.Decode(params, &request); err != nil {
@@ -370,6 +380,19 @@ func TestChatPromptAndHistoryRoutes(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("upload was not forwarded")
+	}
+	status, body = adminDo(t, server, http.MethodGet,
+		"/v1/hosts/"+hostID+"/sessions/ses_1/attachments/att_1/preview", nil)
+	if status != http.StatusOK || string(body) != "png" {
+		t.Fatalf("attachment preview: %d %s", status, body)
+	}
+	select {
+	case request := <-previewed:
+		if request.SessionID != "ses_1" || request.AttachmentID != "att_1" {
+			t.Fatalf("preview request = %+v", request)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("attachment preview was not forwarded")
 	}
 	status, body = adminDo(t, server, http.MethodDelete,
 		"/v1/hosts/"+hostID+"/sessions/ses_1/attachments/att_1", nil)

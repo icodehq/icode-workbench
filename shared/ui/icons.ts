@@ -7,6 +7,7 @@ export {
   Check,
   ChevronDown,
   Ellipsis,
+  ImageOff,
   Paperclip,
   Plus,
   Shield,

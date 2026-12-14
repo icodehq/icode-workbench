@@ -389,6 +389,28 @@ const server = createServer(async (request, response) => {
       json(response, 200, { attachment })
       return
     }
+    const attachmentPreviewMatch = tail.match(/^\/attachments\/([^/]+)\/preview$/)
+    if (attachmentPreviewMatch !== null && method === 'GET') {
+      const attachment = state.attachments.find(
+        (entry) => entry.attachmentId === decodeURIComponent(attachmentPreviewMatch[1]),
+      )
+      if (attachment === undefined) {
+        json(response, 404, { error: { code: 'chat_attachment_not_found', message: 'not found' } })
+        return
+      }
+      // A real 1x1 PNG so restored thumbnails exercise the actual image path.
+      const data = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      )
+      response.writeHead(200, {
+        'Content-Type': attachment.mime || 'image/png',
+        'Cache-Control': 'private, no-store',
+        'Content-Length': data.length,
+      })
+      response.end(data)
+      return
+    }
     const attachmentMatch = tail.match(/^\/attachments\/([^/]+)$/)
     if (attachmentMatch !== null && method === 'DELETE') {
       state.attachments = state.attachments.filter(

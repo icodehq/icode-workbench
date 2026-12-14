@@ -1,3 +1,4 @@
+import { apiPath } from './base'
 import { request } from './client'
 import type {
   ChatAttachment,
@@ -181,6 +182,17 @@ export function uploadChatAttachment(
       rawBody: file,
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
     },
+  )
+}
+
+/** URL for a staged attachment thumbnail. It is consumed by <img src>, not request(). */
+export function chatAttachmentPreviewPath(
+  hostId: string,
+  sessionId: string,
+  attachmentId: string,
+): string {
+  return apiPath(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}/preview`,
   )
 }
 

@@ -141,6 +141,7 @@ type Backend interface {
 	UploadChatAttachment(ctx context.Context, sessionID, name, mime string, data []byte) (session.ChatAttachment, error)
 	StageChatFile(ctx context.Context, sessionID, name string, data []byte) (session.StagedFile, error)
 	ChatAttachments(ctx context.Context, sessionID string) ([]session.ChatAttachment, error)
+	ReadChatAttachment(ctx context.Context, sessionID, attachmentID string) (session.ChatAttachment, []byte, error)
 	DeleteChatAttachment(ctx context.Context, sessionID, attachmentID string) error
 	ChatAdapters() []session.ChatAdapterInfo
 	ClearUnread(sessionID string) bool
@@ -592,6 +593,10 @@ func (b serviceBackend) StageChatFile(ctx context.Context, sessionID, name strin
 
 func (b serviceBackend) ChatAttachments(ctx context.Context, sessionID string) ([]session.ChatAttachment, error) {
 	return b.service.ChatAttachments(ctx, sessionID)
+}
+
+func (b serviceBackend) ReadChatAttachment(ctx context.Context, sessionID, attachmentID string) (session.ChatAttachment, []byte, error) {
+	return b.service.ReadChatAttachment(ctx, sessionID, attachmentID)
 }
 
 func (b serviceBackend) DeleteChatAttachment(ctx context.Context, sessionID, attachmentID string) error {

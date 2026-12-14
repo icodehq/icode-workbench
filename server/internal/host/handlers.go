@@ -423,6 +423,18 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return protocol.SessionAttachmentUploadResult{Attachment: chatAttachmentSnapshot(attachment)}, nil
+	case protocol.MethodSessionAttachmentPreview:
+		var request protocol.SessionAttachmentPreviewParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.AttachmentID == "" {
+			return nil, protocol.InvalidParamsError("invalid attachment preview request")
+		}
+		attachment, data, err := a.backend.ReadChatAttachment(ctx, request.SessionID, request.AttachmentID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionAttachmentPreviewResult{
+			Mime: attachment.Mime, DataB64: protocol.EncodeBase64(data),
+		}, nil
 	case protocol.MethodSessionStageFile:
 		var request protocol.SessionStageFileParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {

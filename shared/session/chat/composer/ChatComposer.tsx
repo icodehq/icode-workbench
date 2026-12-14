@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 
 import type { ChatAttachment } from '@shared/client/types/chat'
+import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
 import type { Harness } from '@shared/client/types/harness'
 import type { Session } from '@shared/client/types/session'
 import type { ChatSessionStore } from '@shared/chat/store'
@@ -108,7 +109,9 @@ export function ChatComposer({
       <div className="chat-composer-card">
         <ChatAttachmentStrip
           attachments={attachments}
-          uploading={composer.uploading}
+          uploads={composer.attachmentUploads}
+          previewUrls={composer.attachmentPreviews}
+          previewPath={(attachmentId) => chatAttachmentPreviewPath(hostId, sessionId, attachmentId)}
           error={composer.attachmentError}
           disabled={composer.disabled}
           onRemove={(attachmentId) => void composer.removeAttachment(attachmentId)}

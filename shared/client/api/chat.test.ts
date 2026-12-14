@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelChatTurn,
+  chatAttachmentPreviewPath,
   deleteChatAttachment,
   deleteQueuedChatPrompt,
   getChatHistory,
@@ -162,6 +163,11 @@ describe('chat api', () => {
     expect((call(1)[1].headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
     expect(call(2)[0]).toBe('/v1/hosts/h/sessions/s/attachments/att_1')
     expect(call(2)[1].method).toBe('DELETE')
+  })
+
+  it('builds an encoded attachment preview URL', () => {
+    expect(chatAttachmentPreviewPath('host/one', 'ses one', 'att/1'))
+      .toBe('/v1/hosts/host%2Fone/sessions/ses%20one/attachments/att%2F1/preview')
   })
 
   it('stages a picked file for a worktree reference', async () => {

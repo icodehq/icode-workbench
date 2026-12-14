@@ -179,6 +179,21 @@ type SessionAttachmentUploadResult struct {
 	Attachment ChatAttachmentSnapshot `json:"attachment"`
 }
 
+// SessionAttachmentPreviewParams reads one staged image back for a thumbnail.
+// The client shows the image immediately from its local copy; this path fills
+// in attachments restored from the host after a reload.
+type SessionAttachmentPreviewParams struct {
+	SessionID    string `json:"sessionId"`
+	AttachmentID string `json:"attachmentId"`
+}
+
+// SessionAttachmentPreviewResult carries one attachment's bytes as base64.
+// Uploads are capped at MaxChatAttachmentBytes, so the payload fits a control message.
+type SessionAttachmentPreviewResult struct {
+	Mime    string `json:"mime"`
+	DataB64 string `json:"dataB64"`
+}
+
 type SessionStageFileParams struct {
 	SessionID string `json:"sessionId"`
 	Name      string `json:"name"`
