@@ -416,6 +416,31 @@ html[data-motion="reduced"] .chat-dot-running { animation: none; }
   flex-direction: column;
   gap: 4px;
 }
+.chat-queue-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  padding: 0 4px;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+}
+.chat-queue-pause {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-queue-header button {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--ic-text);
+  font: inherit;
+  font-size: 10px;
+}
+.chat-queue-header button:hover { background: var(--ic-hover); }
 .chat-queue-item {
   display: flex;
   align-items: center;

@@ -12,6 +12,8 @@ import {
   queueChatPrompt,
   respondChatPermission,
   respondChatQuestion,
+  resumeChatQueue,
+  sendQueuedChatPrompt,
   stageChatFile,
   steerChat,
   steerQueuedChatPrompt,
@@ -45,7 +47,7 @@ describe('chat api', () => {
   }
 
   it('sends a prompt to an encoded session route', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { turnId: 'trn_1' }))
+    fetchMock.mockImplementation(async () => jsonResponse(200, { turnId: 'trn_1' }))
 
     const result = await promptSession('host/one', 'ses/one', 'hello')
 
@@ -54,6 +56,11 @@ describe('chat api', () => {
     expect(call()[1].method).toBe('POST')
     expect(call()[1].body).toBe(JSON.stringify({ text: 'hello', attachments: [] }))
     expect((call()[1].headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
+
+    await promptSession('host/one', 'ses/one', 'queued', [], { delivery: 'queue-if-active' })
+    expect(call(1)[1].body).toBe(JSON.stringify({
+      text: 'queued', attachments: [], delivery: 'queue-if-active',
+    }))
   })
 
   it('cancels a turn and answers requests', async () => {
@@ -95,6 +102,8 @@ describe('chat api', () => {
     await steerQueuedChatPrompt('h', 's', 'que_1')
     await deleteQueuedChatPrompt('h', 's', 'que_1')
     await steerChat('h', 's', 'more')
+    await sendQueuedChatPrompt('h', 's', 'que_1')
+    await resumeChatQueue('h', 's')
 
     expect(call(0)[0]).toBe('/v1/hosts/h/sessions/s/queue')
     expect(call(1)[0]).toBe('/v1/hosts/h/sessions/s/queue')
@@ -106,6 +115,8 @@ describe('chat api', () => {
     expect(call(4)[1].method).toBe('DELETE')
     expect(call(5)[0]).toBe('/v1/hosts/h/sessions/s/steer')
     expect(call(5)[1].body).toBe(JSON.stringify({ text: 'more' }))
+    expect(call(6)[0]).toBe('/v1/hosts/h/sessions/s/queue/que_1/send')
+    expect(call(7)[0]).toBe('/v1/hosts/h/sessions/s/queue/resume')
   })
 
   it('hands a chat off to a terminal session', async () => {

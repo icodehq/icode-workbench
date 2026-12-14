@@ -152,10 +152,15 @@ export function ChatSessionPane({
 
       <ChatQueueCards
         items={state.queue}
-        canSteer={harness?.capabilities.chatSteer === true}
+        pause={state.queuePause}
+        busy={busy}
+        canSteer={busy && harness?.capabilities.chatSteer === true}
+        translate={translate}
         onEdit={(queueId, text) => store.updateQueued(queueId, text)}
         onDelete={(queueId) => store.deleteQueued(queueId)}
         onSteer={(queueId) => store.steerQueued(queueId)}
+        onSend={(queueId) => store.sendQueued(queueId)}
+        onResume={() => { void store.resumeQueue() }}
       />
 
       <ChatComposer

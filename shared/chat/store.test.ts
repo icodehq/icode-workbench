@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   updateQueuedChatPrompt: vi.fn(),
   deleteQueuedChatPrompt: vi.fn(),
   steerQueuedChatPrompt: vi.fn(),
+  sendQueuedChatPrompt: vi.fn(),
+  resumeChatQueue: vi.fn(),
   steerChat: vi.fn(),
   listChatAttachments: vi.fn(),
   listChatCommands: vi.fn(),
@@ -38,6 +40,8 @@ beforeEach(() => {
   api.updateQueuedChatPrompt.mockResolvedValue({ ok: true })
   api.deleteQueuedChatPrompt.mockResolvedValue({ ok: true })
   api.steerQueuedChatPrompt.mockResolvedValue({ ok: true })
+  api.sendQueuedChatPrompt.mockResolvedValue({ turnId: 'trn_queued' })
+  api.resumeChatQueue.mockResolvedValue({ started: true })
   api.steerChat.mockResolvedValue({ ok: true })
   api.listChatAttachments.mockResolvedValue({ attachments: [] })
   api.deleteChatAttachment.mockResolvedValue({ ok: true })
@@ -106,17 +110,30 @@ describe('ChatSessionStore', () => {
     await store.reload()
     store.applyEvents([{
       sessionId: 'ses_1', ordinal: 0, type: 'queue.updated',
-      data: { queue: [{ queueId: 'que_9', position: 1, text: 'later', createdAt: '2026-01-01T00:00:00.000Z' }] },
+      data: {
+        queue: [{ queueId: 'que_9', position: 1, text: 'later', createdAt: '2026-01-01T00:00:00.000Z' }],
+        pause: { reason: 'stopped', at: '2026-01-01T00:00:00.000Z' },
+      },
     }])
     expect(store.getSnapshot().queue).toEqual([expect.objectContaining({ queueId: 'que_9' })])
+    expect(store.getSnapshot().queuePause).toMatchObject({ reason: 'stopped' })
 
-    api.listChatQueue.mockResolvedValue({ queue: [{ queueId: 'que_1', position: 1, text: 'next', createdAt: '2026-01-01T00:00:00.000Z' }] })
-    await store.enqueuePrompt('next')
-    expect(api.queueChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_1', 'next', [])
+    api.listChatQueue.mockResolvedValue({
+      queue: [{ queueId: 'que_1', position: 1, text: 'next', createdAt: '2026-01-01T00:00:00.000Z' }],
+      pause: { reason: 'failed', at: '2026-01-01T00:00:00.000Z' },
+    })
+    api.promptSession.mockResolvedValue({ queued: true, queueId: 'que_1' })
+    await store.sendPrompt('next')
+    expect(api.promptSession).toHaveBeenCalledWith('hst_1', 'ses_1', 'next', [], { delivery: 'queue-if-active' })
     expect(store.getSnapshot().queue[0]).toMatchObject({ queueId: 'que_1', text: 'next' })
+    expect(store.getSnapshot().queuePause).toMatchObject({ reason: 'failed' })
 
     await store.steerQueued('que_1')
     expect(api.steerQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_1', 'que_1')
+    await store.sendQueued('que_1')
+    expect(api.sendQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_1', 'que_1')
+    await store.resumeQueue()
+    expect(api.resumeChatQueue).toHaveBeenCalledWith('hst_1', 'ses_1')
     await store.steerActive('more')
     expect(api.steerChat).toHaveBeenCalledWith('hst_1', 'ses_1', 'more')
   })
@@ -130,7 +147,8 @@ describe('ChatSessionStore', () => {
     }
     api.uploadChatAttachment.mockResolvedValue({ attachment })
     await store.uploadAttachment(new File(['png'], 'queued.png', { type: 'image/png' }))
-    await store.enqueuePrompt('with image', ['att_q'])
+    api.promptSession.mockResolvedValue({ queued: true, queueId: 'que_1' })
+    await store.sendPrompt('with image', ['att_q'])
     expect(store.getSnapshot().attachments).toHaveLength(0)
 
     api.listChatAttachments.mockResolvedValue({ attachments: [attachment] })
@@ -151,7 +169,7 @@ describe('ChatSessionStore', () => {
     expect(store.getSnapshot().attachments).toHaveLength(1)
 
     await store.sendPrompt('look', ['att_1'])
-    expect(api.promptSession).toHaveBeenCalledWith('hst_1', 'ses_1', 'look', ['att_1'])
+    expect(api.promptSession).toHaveBeenCalledWith('hst_1', 'ses_1', 'look', ['att_1'], { delivery: 'queue-if-active' })
     expect(store.getSnapshot().attachments).toHaveLength(0)
 
     api.uploadChatAttachment.mockResolvedValue({

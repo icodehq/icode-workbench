@@ -340,6 +340,12 @@ func (b *fakeBackend) PromptChat(context.Context, string, string) (string, error
 func (b *fakeBackend) PromptChatWithAttachments(context.Context, string, string, []string) (string, error) {
 	return "trn_fixture", nil
 }
+func (b *fakeBackend) SendChatPrompt(_ context.Context, _ string, _ string, _ []string, queueIfActive bool) (session.PromptOutcome, error) {
+	if queueIfActive {
+		return session.PromptOutcome{QueueID: "que_fixture", Queued: true}, nil
+	}
+	return session.PromptOutcome{TurnID: "trn_fixture"}, nil
+}
 func (b *fakeBackend) QueueChat(context.Context, string, string, string) (string, error) {
 	return "que_fixture", nil
 }
@@ -362,11 +368,19 @@ func (b *fakeBackend) DeleteChatAttachment(context.Context, string, string) erro
 func (b *fakeBackend) QueuedChat(context.Context, string) ([]session.ChatQueueItem, error) {
 	return []session.ChatQueueItem{{QueueID: "que_fixture", Position: 1, Text: "queued"}}, nil
 }
+func (b *fakeBackend) ChatQueueState(context.Context, string) (session.ChatQueueState, error) {
+	items, _ := b.QueuedChat(context.Background(), "")
+	return session.ChatQueueState{Items: items}, nil
+}
 func (b *fakeBackend) UpdateQueuedChat(context.Context, string, string, string) error { return nil }
 func (b *fakeBackend) DeleteQueuedChat(context.Context, string, string) error         { return nil }
-func (b *fakeBackend) SteerChat(context.Context, string, string) error                { return nil }
-func (b *fakeBackend) SteerQueuedChat(context.Context, string, string) error          { return nil }
-func (b *fakeBackend) CancelChatTurn(context.Context, string, string) error           { return nil }
+func (b *fakeBackend) SendQueuedChat(context.Context, string, string) (string, error) {
+	return "trn_fixture", nil
+}
+func (b *fakeBackend) ResumeQueuedChat(context.Context, string) (bool, error) { return true, nil }
+func (b *fakeBackend) SteerChat(context.Context, string, string) error        { return nil }
+func (b *fakeBackend) SteerQueuedChat(context.Context, string, string) error  { return nil }
+func (b *fakeBackend) CancelChatTurn(context.Context, string, string) error   { return nil }
 func (b *fakeBackend) RespondChatPermission(context.Context, string, string, string) error {
 	return nil
 }

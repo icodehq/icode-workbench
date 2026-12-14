@@ -1,5 +1,11 @@
 import { request } from './client'
-import type { ChatAttachment, ChatCommand, ChatHistory, ChatQueueItem } from '../types/chat'
+import type {
+  ChatAttachment,
+  ChatCommand,
+  ChatHistory,
+  ChatQueueState,
+  PromptResult,
+} from '../types/chat'
 import type { SessionLaunchResult } from './sessions'
 
 export function promptSession(
@@ -7,10 +13,11 @@ export function promptSession(
   sessionId: string,
   text: string,
   attachments: string[] = [],
-): Promise<{ turnId: string }> {
-  return request<{ turnId: string }>(
+  options: { delivery?: 'queue-if-active' } = {},
+): Promise<PromptResult> {
+  return request<PromptResult>(
     `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/prompt`,
-    { method: 'POST', body: { text, attachments } },
+    { method: 'POST', body: { text, attachments, delivery: options.delivery } },
   )
 }
 
@@ -66,8 +73,8 @@ export function getChatHistory(
 export function listChatQueue(
   hostId: string,
   sessionId: string,
-): Promise<{ queue: ChatQueueItem[] }> {
-  return request<{ queue: ChatQueueItem[] }>(
+): Promise<ChatQueueState> {
+  return request<ChatQueueState>(
     `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue`,
   )
 }
@@ -114,6 +121,29 @@ export function steerQueuedChatPrompt(
 ): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(
     `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(queueId)}/steer`,
+    { method: 'POST' },
+  )
+}
+
+/** Start one waiting prompt as its own turn now. */
+export function sendQueuedChatPrompt(
+  hostId: string,
+  sessionId: string,
+  queueId: string,
+): Promise<PromptResult> {
+  return request<PromptResult>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(queueId)}/send`,
+    { method: 'POST' },
+  )
+}
+
+/** Lift a paused queue and dispatch its head when the session is idle. */
+export function resumeChatQueue(
+  hostId: string,
+  sessionId: string,
+): Promise<{ started: boolean }> {
+  return request<{ started: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/queue/resume`,
     { method: 'POST' },
   )
 }

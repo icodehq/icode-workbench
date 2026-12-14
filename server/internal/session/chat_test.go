@@ -1011,6 +1011,261 @@ func TestChatQueueDispatchesAfterTurn(t *testing.T) {
 	}
 }
 
+func TestChatQueuedPromptWaitsWhenIdle(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	queueID, err := service.QueueChat(context.Background(), sessionID, "held while idle", "desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitChatQueueState(t, service, sessionID, 1, "")
+	page, err := service.ChatHistory(context.Background(), sessionID, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range page.Turns {
+		if turn.Prompt == "held while idle" {
+			t.Fatalf("queued prompt started without a send: %+v", turn)
+		}
+	}
+	if _, err := service.SendQueuedChat(context.Background(), sessionID, queueID); err != nil {
+		t.Fatal(err)
+	}
+	waitChatQueueState(t, service, sessionID, 0, "")
+	waitChatPromptTurn(t, service, sessionID, "held while idle")
+}
+
+func waitChatQueueState(t *testing.T, service *Service, sessionID string, items int, pause string) ChatQueueState {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var state ChatQueueState
+	var err error
+	for time.Now().Before(deadline) {
+		state, err = service.ChatQueueState(context.Background(), sessionID)
+		if err == nil && len(state.Items) == items && state.PauseReason == pause {
+			return state
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("queue state = %+v, %v; want items=%d pause=%q", state, err, items, pause)
+	return state
+}
+
+func waitChatPromptTurn(t *testing.T, service *Service, sessionID, prompt string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		page, err := service.ChatHistory(context.Background(), sessionID, 0, 50)
+		if err == nil {
+			for _, turn := range page.Turns {
+				if turn.Prompt == prompt {
+					return
+				}
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("turn with prompt %q was not dispatched", prompt)
+}
+
+func TestChatSendPromptQueuesWhileActive(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	first, err := service.PromptChat(context.Background(), sessionID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: first, Seq: 1})
+	outcome, err := service.SendChatPrompt(context.Background(), sessionID, "second", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.Queued || outcome.QueueID == "" || outcome.TurnID != "" {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+	waitChatQueueState(t, service, sessionID, 1, "")
+	fake.emit(ChatEvent{Type: "turn.completed", TurnID: first, Seq: 2,
+		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	waitChatTurn(t, service, sessionID, first, "completed")
+	waitChatPromptTurn(t, service, sessionID, "second")
+	waitChatQueueState(t, service, sessionID, 0, "")
+}
+
+func TestChatSendPromptStartsWhenIdle(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	outcome, err := service.SendChatPrompt(context.Background(), sessionID, "hello", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Queued || outcome.TurnID == "" {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+	waitChatQueueState(t, service, sessionID, 0, "")
+	waitChatTurn(t, service, sessionID, outcome.TurnID, "pending")
+}
+
+func TestChatSendPromptRejectsWhileActiveWithoutQueueing(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	if _, err := service.PromptChat(context.Background(), sessionID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendChatPrompt(context.Background(), sessionID, "second", nil, false); !errors.Is(err, ErrChatTurnActive) {
+		t.Fatalf("direct send while active = %v", err)
+	}
+}
+
+func TestChatQueuePausesOnStopAndResumes(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	first, err := service.PromptChat(context.Background(), sessionID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: first, Seq: 1})
+	if _, err := service.QueueChat(context.Background(), sessionID, "queued", "desk"); err != nil {
+		t.Fatal(err)
+	}
+	fake.emit(ChatEvent{Type: "turn.cancelled", TurnID: first, Seq: 2})
+	waitChatTurn(t, service, sessionID, first, "cancelled")
+	waitChatQueueState(t, service, sessionID, 1, "stopped")
+	started, err := service.ResumeQueuedChat(context.Background(), sessionID)
+	if err != nil || !started {
+		t.Fatalf("resume = %v, %v", started, err)
+	}
+	waitChatQueueState(t, service, sessionID, 0, "")
+	waitChatPromptTurn(t, service, sessionID, "queued")
+}
+
+func TestChatQueuePausesOnFailure(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	first, err := service.PromptChat(context.Background(), sessionID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: first, Seq: 1})
+	if _, err := service.QueueChat(context.Background(), sessionID, "queued", "desk"); err != nil {
+		t.Fatal(err)
+	}
+	fake.emit(ChatEvent{Type: "turn.failed", TurnID: first, Seq: 2,
+		Data: json.RawMessage(`{"reason":"provider failed"}`)})
+	waitChatTurn(t, service, sessionID, first, "failed")
+	waitChatQueueState(t, service, sessionID, 1, "failed")
+	if _, err := service.ResumeQueuedChat(context.Background(), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	waitChatPromptTurn(t, service, sessionID, "queued")
+}
+
+func TestChatSendQueuedStartsNowAndLiftsPause(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	first, err := service.PromptChat(context.Background(), sessionID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: first, Seq: 1})
+	queueID, err := service.QueueChat(context.Background(), sessionID, "send me now", "desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.emit(ChatEvent{Type: "turn.cancelled", TurnID: first, Seq: 2})
+	waitChatQueueState(t, service, sessionID, 1, "stopped")
+	turnID, err := service.SendQueuedChat(context.Background(), sessionID, queueID)
+	if err != nil || turnID == "" {
+		t.Fatalf("send queued = %q, %v", turnID, err)
+	}
+	waitChatQueueState(t, service, sessionID, 0, "")
+	waitChatTurn(t, service, sessionID, turnID, "pending")
+}
+
+func TestChatQueueStaysPausedAfterRestart(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	first, err := service.PromptChat(context.Background(), sessionID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: first, Seq: 1})
+	if _, err := service.QueueChat(context.Background(), sessionID, "after restart", "desk"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Stop(context.Background(), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Resume(context.Background(), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	waitChatQueueState(t, service, sessionID, 1, "restarted")
+	if _, err := service.ResumeQueuedChat(context.Background(), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	waitChatPromptTurn(t, service, sessionID, "after restart")
+}
+
 func TestChatQueueEditDeleteAndSteer(t *testing.T) {
 	chat := newFakeChatRuntime()
 	service, _, target := newChatTestEnv(t, chat)
@@ -1235,6 +1490,11 @@ func TestDeletingQueuedPromptRestoresAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionID := result.Session.ID
+	// Keep a turn active: a queue item added while the session is idle is
+	// dispatched immediately, which would already consume the attachments.
+	if _, err := service.PromptChat(context.Background(), sessionID, "first"); err != nil {
+		t.Fatal(err)
+	}
 	attachment, err := service.UploadChatAttachment(context.Background(), sessionID,
 		"restored.png", "image/png", []byte("png"))
 	if err != nil {

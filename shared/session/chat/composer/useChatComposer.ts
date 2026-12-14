@@ -180,13 +180,14 @@ export function useChatComposer({
     setDraft('')
     setPicker(null)
     try {
-      if (busy) await store.enqueuePrompt(text, ids)
-      else await store.sendPrompt(text, ids)
+      // Send with the host's queue-if-active hint: the host decides whether a
+      // running turn should hold the message. The client never queues locally.
+      await store.sendPrompt(text, ids)
     } catch (cause) {
       setDraft(value)
       setSendError(cause instanceof Error ? cause.message : 'The message could not be sent.')
     }
-  }, [attachments, busy, needsYou, store, terminal])
+  }, [attachments, needsYou, store, terminal])
 
   const steer = useCallback(async (value: string) => {
     const text = value.trim()
@@ -362,16 +363,33 @@ export function useChatComposer({
     }
     if (event.key === 'Enter' && !event.shiftKey && !composing) {
       event.preventDefault()
-      if (busy && (event.metaKey || event.ctrlKey) && harness?.capabilities.chatSteer === true && draft.trim() !== '') {
-        void steer(draft)
-        return
+      if (event.metaKey || event.ctrlKey) {
+        // An empty composer's chord sends the head queued card now: into the
+        // running turn, or as its own turn when the queue is idle/paused.
+        const head = store.getSnapshot().queue[0]
+        if (draft.trim() === '' && head !== undefined) {
+          setSendError(null)
+          const action = busy
+            ? harness?.capabilities.chatSteer === true ? store.steerQueued(head.queueId) : undefined
+            : store.sendQueued(head.queueId)
+          if (action !== undefined) {
+            void action.catch((cause) => setSendError(
+              cause instanceof Error ? cause.message : 'The queued message could not be sent.',
+            ))
+            return
+          }
+        }
+        if (busy && harness?.capabilities.chatSteer === true && draft.trim() !== '') {
+          void steer(draft)
+          return
+        }
       }
       void send(draft)
     } else if (event.key === 'Escape' && busy) {
       event.preventDefault()
       stop()
     }
-  }, [busy, commandItems, completePicker, dispatchPickerCommand, draft, harness?.capabilities.chatSteer, mentionItems.length, picker, pickerActive, send, steer, stop])
+  }, [busy, commandItems, completePicker, dispatchPickerCommand, draft, harness?.capabilities.chatSteer, mentionItems.length, picker, pickerActive, send, steer, stop, store])
 
   const loadCommands = useCallback(async () => {
     if (commandRequestRef.current) return

@@ -121,11 +121,15 @@ type Backend interface {
 	UpdateChatPermissionMode(ctx context.Context, id string, mode session.ChatPermissionMode) (session.ChatPermissionMode, error)
 	PromptChat(ctx context.Context, sessionID, text string) (string, error)
 	PromptChatWithAttachments(ctx context.Context, sessionID, text string, attachments []string) (string, error)
+	SendChatPrompt(ctx context.Context, sessionID, text string, attachments []string, queueIfActive bool) (session.PromptOutcome, error)
 	QueueChat(ctx context.Context, sessionID, text, author string) (string, error)
 	QueueChatWithAttachments(ctx context.Context, sessionID, text, author string, attachments []string) (string, error)
 	QueuedChat(ctx context.Context, sessionID string) ([]session.ChatQueueItem, error)
+	ChatQueueState(ctx context.Context, sessionID string) (session.ChatQueueState, error)
 	UpdateQueuedChat(ctx context.Context, sessionID, queueID, text string) error
 	DeleteQueuedChat(ctx context.Context, sessionID, queueID string) error
+	SendQueuedChat(ctx context.Context, sessionID, queueID string) (string, error)
+	ResumeQueuedChat(ctx context.Context, sessionID string) (bool, error)
 	SteerChat(ctx context.Context, sessionID, text string) error
 	SteerQueuedChat(ctx context.Context, sessionID, queueID string) error
 	CancelChatTurn(ctx context.Context, sessionID, turnID string) error
@@ -510,6 +514,10 @@ func (b serviceBackend) PromptChatWithAttachments(ctx context.Context, sessionID
 	return b.service.PromptChatWithAttachments(ctx, sessionID, text, attachments)
 }
 
+func (b serviceBackend) SendChatPrompt(ctx context.Context, sessionID, text string, attachments []string, queueIfActive bool) (session.PromptOutcome, error) {
+	return b.service.SendChatPrompt(ctx, sessionID, text, attachments, queueIfActive)
+}
+
 func (b serviceBackend) QueueChat(ctx context.Context, sessionID, text, author string) (string, error) {
 	return b.service.QueueChat(ctx, sessionID, text, author)
 }
@@ -522,12 +530,24 @@ func (b serviceBackend) QueuedChat(ctx context.Context, sessionID string) ([]ses
 	return b.service.QueuedChat(ctx, sessionID)
 }
 
+func (b serviceBackend) ChatQueueState(ctx context.Context, sessionID string) (session.ChatQueueState, error) {
+	return b.service.ChatQueueState(ctx, sessionID)
+}
+
 func (b serviceBackend) UpdateQueuedChat(ctx context.Context, sessionID, queueID, text string) error {
 	return b.service.UpdateQueuedChat(ctx, sessionID, queueID, text)
 }
 
 func (b serviceBackend) DeleteQueuedChat(ctx context.Context, sessionID, queueID string) error {
 	return b.service.DeleteQueuedChat(ctx, sessionID, queueID)
+}
+
+func (b serviceBackend) SendQueuedChat(ctx context.Context, sessionID, queueID string) (string, error) {
+	return b.service.SendQueuedChat(ctx, sessionID, queueID)
+}
+
+func (b serviceBackend) ResumeQueuedChat(ctx context.Context, sessionID string) (bool, error) {
+	return b.service.ResumeQueuedChat(ctx, sessionID)
 }
 
 func (b serviceBackend) SteerChat(ctx context.Context, sessionID, text string) error {

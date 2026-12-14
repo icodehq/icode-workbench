@@ -351,11 +351,14 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
 			return nil, protocol.InvalidParamsError("invalid prompt request")
 		}
-		turnID, err := a.backend.PromptChatWithAttachments(ctx, request.SessionID, request.Input.Text, request.Input.Attachments)
+		queueIfActive := request.Input.Delivery == "queue-if-active"
+		outcome, err := a.backend.SendChatPrompt(ctx, request.SessionID, request.Input.Text, request.Input.Attachments, queueIfActive)
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
-		return protocol.SessionPromptResult{TurnID: turnID}, nil
+		return protocol.SessionPromptResult{
+			TurnID: outcome.TurnID, QueueID: outcome.QueueID, Queued: outcome.Queued,
+		}, nil
 	case protocol.MethodSessionHandoffTerminal:
 		var request protocol.SessionHandoffTerminalParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
@@ -458,18 +461,44 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
 			return nil, protocol.InvalidParamsError("invalid queue list request")
 		}
-		queue, err := a.backend.QueuedChat(ctx, request.SessionID)
+		state, err := a.backend.ChatQueueState(ctx, request.SessionID)
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
-		result := protocol.SessionQueueListResult{Queue: make([]protocol.ChatQueueItemSnapshot, 0, len(queue))}
-		for _, item := range queue {
+		result := protocol.SessionQueueListResult{Queue: make([]protocol.ChatQueueItemSnapshot, 0, len(state.Items))}
+		for _, item := range state.Items {
 			result.Queue = append(result.Queue, protocol.ChatQueueItemSnapshot{
 				QueueID: item.QueueID, Position: item.Position, Text: item.Text,
 				Attachments: item.Attachments, Author: item.Author, CreatedAt: item.CreatedAt,
 			})
 		}
+		if state.PauseReason != "" {
+			result.Pause = &protocol.ChatQueuePauseSnapshot{Reason: state.PauseReason}
+			if state.PausedAt != nil {
+				result.Pause.At = *state.PausedAt
+			}
+		}
 		return result, nil
+	case protocol.MethodSessionQueuedSend:
+		var request protocol.SessionQueuedSendParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.QueueID == "" {
+			return nil, protocol.InvalidParamsError("invalid queued send request")
+		}
+		turnID, err := a.backend.SendQueuedChat(ctx, request.SessionID, request.QueueID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionPromptResult{TurnID: turnID}, nil
+	case protocol.MethodSessionQueueResume:
+		var request protocol.SessionQueuedResumeParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid queue resume request")
+		}
+		started, err := a.backend.ResumeQueuedChat(ctx, request.SessionID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.SessionQueuedResumeResult{Started: started}, nil
 	case protocol.MethodSessionQueuedUpdate:
 		var request protocol.SessionQueuedUpdateParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.QueueID == "" {
@@ -1665,6 +1694,8 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrChatRequestResolved, "chat request is already resolved")
 	case errors.Is(err, session.ErrChatTurnNotActive):
 		return protocol.Errorf(protocol.ErrChatTurnNotActive, "chat turn is not active")
+	case errors.Is(err, session.ErrChatTurnActive):
+		return protocol.Errorf(protocol.ErrChatTurnActive, "chat turn is already active")
 	case errors.Is(err, session.ErrChatQueueNotFound):
 		return protocol.Errorf(protocol.ErrChatQueueNotFound, "chat queue item not found")
 	case errors.Is(err, session.ErrChatHandoffUnavailable):

@@ -54,6 +54,7 @@ function freshState() {
       ],
     },
     events: [],
+    queuePause: null,
     holdTurns: false,
     failHistory: 0,
   }
@@ -73,8 +74,26 @@ function queuePayload() {
   }))
 }
 
+function activeTurn() {
+  return state.turns.find((turn) =>
+    turn.state === 'pending' || turn.state === 'streaming' || turn.state === 'waiting_input') ?? null
+}
+
+function enqueuePrompt(sessionId, text, attachments) {
+  const queueId = `que_${state.queue.length + 1}_${Date.now()}`
+  state.queue.push({
+    queueId, position: state.queue.length + 1, text,
+    attachments: attachments ?? [], author: 'e2e', createdAt: now(),
+  })
+  emitQueue(sessionId)
+  return queueId
+}
+
 function emitQueue(sessionId) {
-  emit(sessionId, 'queue.updated', { queue: queuePayload() })
+  emit(sessionId, 'queue.updated', {
+    queue: queuePayload(),
+    ...(state.queuePause === null ? {} : { pause: state.queuePause }),
+  })
 }
 
 function json(response, status, value) {
@@ -247,21 +266,31 @@ const server = createServer(async (request, response) => {
       return
     }
     if (tail === '/queue' && method === 'GET') {
-      json(response, 200, { queue: queuePayload() })
+      json(response, 200, {
+        queue: queuePayload(),
+        ...(state.queuePause === null ? {} : { pause: state.queuePause }),
+      })
       return
     }
     if (tail === '/queue' && method === 'POST') {
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
-      const queueId = `que_${state.queue.length + 1}_${Date.now()}`
-      state.queue.push({
-        queueId, position: state.queue.length + 1, text: body.text ?? '',
-        attachments: body.attachments ?? [], author: 'e2e', createdAt: now(),
-      })
-      emitQueue(sessionId)
+      const queueId = enqueuePrompt(sessionId, body.text ?? '', body.attachments ?? [])
       json(response, 200, { queueId })
       return
     }
-    const queueMatch = tail.match(/^\/queue\/([^/]+)(\/steer)?$/)
+    if (tail === '/queue/resume' && method === 'POST') {
+      state.queuePause = null
+      let started = false
+      const head = activeTurn() === null ? state.queue.shift() : undefined
+      if (head !== undefined) {
+        started = true
+        simulateTurn(sessionId, head.text, head.attachments)
+      }
+      emitQueue(sessionId)
+      json(response, 200, { started })
+      return
+    }
+    const queueMatch = tail.match(/^\/queue\/([^/]+)(\/steer|\/send)?$/)
     if (queueMatch !== null) {
       const queueId = decodeURIComponent(queueMatch[1])
       const item = state.queue.find((entry) => entry.queueId === queueId)
@@ -270,6 +299,14 @@ const server = createServer(async (request, response) => {
         if (item !== undefined) emit(sessionId, 'message.delta', { text: `Steered: ${item.text}` }, 'trn_default')
         emitQueue(sessionId)
         json(response, 200, { ok: true })
+        return
+      }
+      if (queueMatch[2] === '/send' && method === 'POST') {
+        state.queue = state.queue.filter((entry) => entry.queueId !== queueId)
+        state.queuePause = null
+        const turnId = simulateTurn(sessionId, item?.text ?? '', item?.attachments ?? [])
+        emitQueue(sessionId)
+        json(response, 200, { turnId })
         return
       }
       if (method === 'PATCH') {
@@ -288,6 +325,11 @@ const server = createServer(async (request, response) => {
     }
     if (tail === '/prompt' && method === 'POST') {
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      if (body.delivery === 'queue-if-active' && activeTurn() !== null) {
+        const queueId = enqueuePrompt(sessionId, body.text ?? '', body.attachments ?? [])
+        json(response, 200, { queued: true, queueId })
+        return
+      }
       const turnId = simulateTurn(sessionId, body.text ?? '', body.attachments ?? [])
       json(response, 200, { turnId })
       return
