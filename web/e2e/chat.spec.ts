@@ -83,17 +83,60 @@ test('opens reasoning and tool disclosures', async ({ page, request }) => {
     requests: [],
   })
   await gotoChat(page)
-  const reasoning = page.locator('.chat-reasoning .chat-disclosure')
+  const fold = page.locator('.chat-turn-fold.chat-disclosure')
+  await expect(page.locator('.chat-turn-fold > .chat-disclosure-summary')).toContainText('Worked for 3s')
+  await expect(fold).not.toHaveClass(/is-open/)
+  await expect(page.locator('.chat-work')).toHaveCount(0)
+  await page.locator('.chat-turn-fold > .chat-disclosure-summary').click()
+  await expect(fold).toHaveClass(/is-open/)
+
+  const work = page.locator('.chat-work.chat-disclosure')
+  await expect(page.locator('.chat-work > .chat-disclosure-summary')).toContainText('Read 1 file · 1 thought')
+  await expect(work).not.toHaveClass(/is-open/)
+  await page.locator('.chat-work > .chat-disclosure-summary').click()
+  await expect(work).toHaveClass(/is-open/)
+
+  const reasoning = page.locator('.chat-work .chat-reasoning .chat-disclosure')
   await expect(reasoning).not.toHaveClass(/is-open/)
-  await page.locator('.chat-reasoning .chat-disclosure-summary').click()
+  await page.locator('.chat-work .chat-reasoning .chat-disclosure-summary').click()
   await expect(reasoning).toHaveClass(/is-open/)
   await expect(page.locator('.chat-reasoning-body')).toContainText('Considered')
   await expect(page.locator('.chat-reasoning-body strong')).toHaveText('options')
 
-  const tools = page.locator('.chat-tools.chat-disclosure')
-  await page.locator('.chat-tools > .chat-disclosure-summary').click()
+  const tools = page.locator('.chat-work .chat-tool.chat-disclosure')
+  await page.locator('.chat-work .chat-tool .chat-disclosure-summary').click()
   await expect(tools).toHaveClass(/is-open/)
-  await expect(page.locator('.chat-tools')).toContainText('README.md')
+  await expect(page.locator('.chat-work .chat-tool')).toContainText('README.md')
+})
+
+test('collapses consecutive thoughts into one work run', async ({ page, request }) => {
+  const stamp = '2026-01-01T00:00:00.000Z'
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_default', state: 'completed', prompt: 'Long thinking',
+      startedAt: stamp, endedAt: stamp,
+    }],
+    items: [1, 2, 3].map((ordinal) => ({
+      ordinal, turnId: 'trn_default', kind: 'reasoning.completed',
+      payload: { reasoningId: `r${String(ordinal)}`, text: `Thought ${String(ordinal)}`, durationMs: 2500 },
+      createdAt: stamp, updatedAt: stamp,
+    })),
+    requests: [],
+  })
+  await gotoChat(page)
+  await expect(page.locator('.chat-turn-fold > .chat-disclosure-summary')).toContainText('Worked for 1s')
+  await expect(page.locator('.chat-work')).toHaveCount(0)
+  await page.locator('.chat-turn-fold > .chat-disclosure-summary').click()
+  const work = page.locator('.chat-work')
+  await expect(work).toHaveCount(1)
+  await expect(page.locator('.chat-work > .chat-disclosure-summary')).toContainText('3 thoughts')
+  await expect(page.locator('.chat-reasoning')).toHaveCount(0)
+  await page.locator('.chat-work > .chat-disclosure-summary').click()
+  await expect(work.locator('.chat-reasoning')).toHaveCount(3)
+  await expect(work.locator('.chat-reasoning-title').first()).toHaveText('Thought for 2s')
+  const third = work.locator('.chat-reasoning').nth(2)
+  await third.locator('.chat-disclosure-summary').click()
+  await expect(third).toContainText('Thought 3')
 })
 
 test('opens the command picker from a typed slash and dispatches with Enter', async ({ page, request }) => {

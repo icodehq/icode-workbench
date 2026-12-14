@@ -272,6 +272,9 @@ func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSess
 		return
 	}
 	data := eventData(event.Data)
+	if event.Type == "reasoning.completed" {
+		event = s.withReasoningDuration(sessionID, event, data)
+	}
 	switch event.Type {
 	case "session.status":
 		if handle, ok := data["providerHandle"].(string); ok && handle != "" {
@@ -282,7 +285,11 @@ func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSess
 		s.setChatTurnState(sessionID, incarnationID, event.TurnID, "streaming")
 		s.applyChatActivity(sessionID, incarnationID, rt.harness, activity.TerminalWorking, nil, nil, nil, false, nil)
 		return
-	case "message.delta", "reasoning.delta", "tool.updated", "command.output":
+	case "reasoning.delta":
+		s.noteReasoningDelta(sessionID, event.TurnID)
+		s.publishChatEvent(sessionID, incarnationID, event, 0)
+		return
+	case "message.delta", "tool.updated", "command.output":
 		s.publishChatEvent(sessionID, incarnationID, event, 0)
 		return
 	case "turn.completed", "turn.failed", "turn.cancelled":
@@ -356,6 +363,7 @@ func (s *Service) finishChatTurn(sessionID, incarnationID string, event ChatEven
 	if turnID == "" {
 		return
 	}
+	s.clearReasoningStart(sessionID, turnID)
 	state := "completed"
 	stopReason, _ := data["stopReason"].(string)
 	errorCode, errorMessage := "", ""
@@ -488,6 +496,64 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 		return
 	}
 	s.publishState(updated)
+}
+
+func reasoningStartKey(sessionID, turnID string) string {
+	return sessionID + "\x00" + turnID
+}
+
+// noteReasoningDelta remembers when a thinking block began streaming so its
+// completed item can carry a duration like Orca's "Thought for 2s".
+func (s *Service) noteReasoningDelta(sessionID, turnID string) {
+	if turnID == "" {
+		return
+	}
+	key := reasoningStartKey(sessionID, turnID)
+	s.reasoningMu.Lock()
+	if _, ok := s.reasoningStarted[key]; !ok {
+		s.reasoningStarted[key] = s.now().UnixMilli()
+	}
+	s.reasoningMu.Unlock()
+}
+
+func (s *Service) withReasoningDuration(sessionID string, event ChatEvent, data map[string]any) ChatEvent {
+	if event.TurnID == "" {
+		return event
+	}
+	key := reasoningStartKey(sessionID, event.TurnID)
+	s.reasoningMu.Lock()
+	started, ok := s.reasoningStarted[key]
+	if ok {
+		delete(s.reasoningStarted, key)
+	}
+	s.reasoningMu.Unlock()
+	if !ok {
+		return event
+	}
+	duration := s.now().UnixMilli() - started
+	if duration < 0 {
+		duration = 0
+	}
+	enriched := make(map[string]any, len(data)+1)
+	for name, value := range data {
+		enriched[name] = value
+	}
+	enriched["durationMs"] = duration
+	raw, err := json.Marshal(enriched)
+	if err != nil {
+		return event
+	}
+	event.Data = raw
+	return event
+}
+
+func (s *Service) clearReasoningStart(sessionID, turnID string) {
+	if turnID == "" {
+		return
+	}
+	s.reasoningMu.Lock()
+	delete(s.reasoningStarted, reasoningStartKey(sessionID, turnID))
+	s.reasoningMu.Unlock()
 }
 
 func (s *Service) publishChatEvent(sessionID, incarnationID string, event ChatEvent, ordinal int64) {

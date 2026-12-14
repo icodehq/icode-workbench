@@ -102,15 +102,73 @@ describe('projectChat', () => {
       requests: [permission, pending],
     })
     expect(projection.rows.map((row) => row.kind)).toEqual([
-      'user', 'reasoning', 'tools', 'file', 'assistant', 'receipt',
+      'user', 'turn-fold', 'file', 'assistant', 'receipt',
     ])
     expect(projection.pendingRequests.map((request) => request.requestId)).toEqual(['req_2'])
-    expect(projection.rows[2]).toMatchObject({
-      kind: 'tools',
-      items: [{ name: 'Bash', title: 'pnpm test', status: 'completed' }],
-    })
+    expect(projection.rows[1]).toMatchObject({ kind: 'turn-fold', durationMs: 4000 })
+    const folded = projection.rows[1]
+    expect(folded?.kind === 'turn-fold' ? folded.rows : []).toMatchObject([{
+      kind: 'work',
+      entries: [
+        { kind: 'thought', thought: { text: 'Need a rule' } },
+        { kind: 'tool', tool: { name: 'Bash', title: 'pnpm test', status: 'completed' } },
+      ],
+    }])
     expect(projection.rows.find((row) => row.kind === 'file')).toMatchObject({ path: 'src/a.ts', additions: 1 })
-    expect(projection.rows[5]).toMatchObject({ kind: 'receipt', title: 'Run command?', answer: 'allow' })
+    expect(projection.rows[4]).toMatchObject({ kind: 'receipt', title: 'Run command?', answer: 'allow' })
+  })
+
+  it('groups consecutive thoughts and tools into collapsible work runs', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        { id: 'reasoning:r1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'First' }, updatedAt: 0 },
+        { id: 'reasoning:r2', ordinal: 2, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Second' }, updatedAt: 0 },
+        { id: 'tool:t1', ordinal: 3, turnId: 'trn_1', kind: 'tool.started', payload: { toolCallId: 't1', name: 'Read', path: 'README.md' }, status: 'completed', updatedAt: 0 },
+        { id: 'message:m1', ordinal: 4, turnId: 'trn_1', kind: 'message.completed', payload: { text: 'Answer' }, updatedAt: 0 },
+        { id: 'reasoning:r3', ordinal: 5, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Third' }, updatedAt: 0 },
+        { id: 'reasoning:r4', ordinal: 6, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Fourth' }, updatedAt: 0 },
+      ],
+    })
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'turn-fold', 'assistant'])
+    const fold = projection.rows[1]
+    const runs = fold?.kind === 'turn-fold' ? fold.rows : []
+    expect(runs.map((row) => row.kind)).toEqual(['work', 'work'])
+    expect(runs[0]?.kind === 'work' ? runs[0].entries.map((entry) => entry.kind) : [])
+      .toEqual(['thought', 'thought', 'tool'])
+    expect(runs[1]?.kind === 'work' ? runs[1].entries.map((entry) => entry.kind) : [])
+      .toEqual(['thought', 'thought'])
+  })
+
+  it('keeps reasoning rows open while a turn is still running', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, state: 'streaming', endedAt: null }],
+      items: [
+        { id: 'reasoning:r1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Only', durationMs: 2500 }, updatedAt: 0 },
+      ],
+    })
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'reasoning'])
+    expect(projection.rows[1]).toMatchObject({ kind: 'reasoning', durationMs: 2500 })
+  })
+
+  it('carries reasoning durations into folded work runs', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        { id: 'reasoning:r1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'First', durationMs: 2500 }, updatedAt: 0 },
+        { id: 'reasoning:r2', ordinal: 2, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Second' }, updatedAt: 0 },
+      ],
+    })
+    const fold = projection.rows[1]
+    const run = fold?.kind === 'turn-fold' ? fold.rows[0] : undefined
+    const first = run?.kind === 'work' ? run.entries[0] : undefined
+    expect(first?.kind === 'thought' ? first.thought.durationMs : undefined).toBe(2500)
   })
 
   it('keeps the readable target across tool events and strips result quotes', () => {
@@ -147,7 +205,10 @@ describe('projectChat', () => {
       ],
       requests: [],
     })
-    const tools = projection.rows.find((row) => row.kind === 'tools')
+    const fold = projection.rows.find((row) => row.kind === 'turn-fold')
+    const tools = fold?.kind === 'turn-fold'
+      ? fold.rows.find((row) => row.kind === 'tools')
+      : undefined
     expect(tools).toMatchObject({
       items: [
         { name: 'Read', title: 'src/a.ts' },

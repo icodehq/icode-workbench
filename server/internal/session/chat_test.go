@@ -1339,6 +1339,61 @@ func TestChatSteerActiveTurn(t *testing.T) {
 	}
 }
 
+func TestChatReasoningDurationRecorded(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openChatStore(t, dataDir)
+	target := seedChatWorktree(t, store)
+	chat := newFakeChatRuntime()
+	now := testNow
+	service := newChatTestServiceWith(t, dataDir, store, target, chat, func(opts *Options) {
+		opts.Now = func() time.Time { return now }
+	})
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	turnID, err := service.PromptChat(context.Background(), sessionID, "think")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chat.sessions) != 1 {
+		t.Fatalf("sessions = %d", len(chat.sessions))
+	}
+	chatSession := chat.sessions[0]
+	service.handleChatEvent(sessionID, result.Session.IncarnationID, chatSession, ChatEvent{
+		Type: "reasoning.delta", TurnID: turnID, Data: json.RawMessage(`{"text":"thinking"}`),
+	})
+	now = now.Add(2400 * time.Millisecond)
+	service.handleChatEvent(sessionID, result.Session.IncarnationID, chatSession, ChatEvent{
+		Type: "reasoning.completed", TurnID: turnID,
+		Data: json.RawMessage(`{"reasoningId":"reasoning:1","text":"thinking"}`),
+	})
+	page, err := service.ChatHistory(context.Background(), sessionID, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item *hostdata.ChatItem
+	for index := range page.Items {
+		if page.Items[index].Kind == "reasoning.completed" {
+			item = &page.Items[index]
+			break
+		}
+	}
+	if item == nil {
+		t.Fatalf("items = %+v", page.Items)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(item.Payload), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if duration, ok := payload["durationMs"].(float64); !ok || duration != 2400 {
+		t.Fatalf("reasoning payload = %s", item.Payload)
+	}
+}
+
 func TestChatAttachmentsStageSendAndDelete(t *testing.T) {
 	chat := newFakeChatRuntime()
 	service, _, target := newChatTestEnv(t, chat)

@@ -124,11 +124,11 @@
 .chat-markdown th, .chat-markdown td { border: 1px solid var(--ic-border); padding: 4px 8px; text-align: left; }
 
 .chat-reasoning {
-  margin: 4px 0;
+  margin: 2px 0;
   color: var(--ic-muted);
   font-size: 11.5px;
 }
-.chat-reasoning .chat-disclosure-summary { min-height: 24px; padding: 4px 0; }
+.chat-reasoning .chat-disclosure-summary { min-height: 24px; padding: 2px 0; }
 .chat-reasoning .chat-disclosure-summary:hover { color: var(--ic-text); }
 .chat-reasoning-title {
   min-width: 0;
@@ -137,8 +137,8 @@
   white-space: nowrap;
 }
 
-.chat-tools { margin: 5px 0; color: var(--ic-muted); font-size: 11.5px; }
-.chat-tools .chat-disclosure-summary {
+.chat-tools, .chat-work, .chat-turn-fold { margin: 5px 0; color: var(--ic-muted); font-size: 11.5px; }
+.chat-tools .chat-disclosure-summary, .chat-work .chat-disclosure-summary, .chat-turn-fold .chat-disclosure-summary {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -147,8 +147,10 @@
   margin: 0 -6px;
   border-radius: 5px;
 }
-.chat-tools .chat-disclosure-summary:hover { background: var(--ic-hover); color: var(--ic-text); }
+.chat-tools .chat-disclosure-summary:hover, .chat-work .chat-disclosure-summary:hover, .chat-turn-fold .chat-disclosure-summary:hover { background: var(--ic-hover); color: var(--ic-text); }
 .chat-tools-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-work-entries, .chat-turn-fold-rows { padding: 2px 0 4px; }
+.chat-work-entries .chat-reasoning { margin: 2px 0; }
 .chat-dot-done, .chat-dot-running, .chat-dot-failed { width: 6px; height: 6px; border-radius: 50%; background: var(--ic-green); flex: 0 0 auto; }
 .chat-dot-running { background: var(--ic-blue); animation: chat-pulse 1.4s infinite; }
 .chat-dot-failed { background: var(--ic-red); }
@@ -507,7 +509,7 @@ html[data-motion="reduced"] .chat-jump { transition: none; }
 .chat-queue-actions button:hover { color: var(--ic-text); background: var(--ic-hover); }
 .chat-queue-actions button:disabled { opacity: 0.5; }
 
-.chat-row, .chat-tools, .chat-file, .chat-notice, .chat-receipt {
+.chat-row, .chat-tools, .chat-work, .chat-turn-fold, .chat-file, .chat-notice, .chat-receipt {
   content-visibility: auto;
   contain-intrinsic-size: auto 48px;
 }
