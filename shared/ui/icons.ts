@@ -3,6 +3,7 @@
  * language can change in one place; harness and brand marks stay separate.
  */
 export {
+  ArrowDown,
   ArrowUp,
   Check,
   ChevronDown,

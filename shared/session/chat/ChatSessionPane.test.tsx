@@ -188,6 +188,45 @@ function keydown(element: Element | null, init: KeyboardEventInit): void {
   element?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
 }
 
+function installFakeIntersectionObserver(): {
+  trigger: () => void
+  restore: () => void
+} {
+  const original = globalThis.IntersectionObserver
+  const instances: Array<{
+    callback: IntersectionObserverCallback
+    observe: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
+  class FakeIntersectionObserver {
+    root: Element | Document | null = null
+    rootMargin = ''
+    thresholds: number[] = []
+    callback: IntersectionObserverCallback
+    observe = vi.fn()
+    unobserve = vi.fn()
+    disconnect = vi.fn()
+    takeRecords = () => []
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.callback = callback
+      this.root = options?.root ?? null
+      this.rootMargin = options?.rootMargin ?? ''
+      instances.push(this)
+    }
+    trigger() {
+      this.callback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      )
+    }
+  }
+  globalThis.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver
+  return {
+    trigger: () => { instances.at(-1)?.trigger() },
+    restore: () => { globalThis.IntersectionObserver = original },
+  }
+}
+
 async function mountPane(overrides: Record<string, unknown> = {}): Promise<{
   container: HTMLDivElement
   root: Root
@@ -968,7 +1007,7 @@ describe('ChatSessionPane', () => {
     expect(container?.querySelector('.chat-receipt')?.textContent).toContain('allow')
   })
 
-  it('windows very long transcripts and reveals earlier rows on demand', async () => {
+  it('windows very long transcripts and reveals earlier rows at the older-history sentinel', async () => {
     const items = Array.from({ length: 150 }, (_, index) => ({
       ordinal: index + 2,
       turnId: 'trn_long',
@@ -986,14 +1025,56 @@ describe('ChatSessionPane', () => {
       requests: [],
       hasMore: false,
     })
-    await mountPane()
-    expect(container?.querySelectorAll('.chat-row')).toHaveLength(120)
-    const earlier = [...(container?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent === 'Show earlier messages')
-    expect(earlier).toBeDefined()
-    await act(async () => { click(earlier) })
-    await flush()
-    expect(container?.querySelectorAll('.chat-row')).toHaveLength(151)
+    const observer = installFakeIntersectionObserver()
+    try {
+      await mountPane()
+      expect(container?.querySelectorAll('.chat-row')).toHaveLength(120)
+      expect(container?.querySelector('[data-chat-older-history]')).not.toBeNull()
+      expect(container?.textContent).not.toContain('Show earlier messages')
+      await act(async () => { observer.trigger() })
+      await flush()
+      expect(container?.querySelectorAll('.chat-row')).toHaveLength(151)
+    } finally {
+      observer.restore()
+    }
+  })
+
+  it('offers a retry when loading earlier history fails', async () => {
+    const turn = {
+      turnId: 'trn_old', state: 'completed' as const, prompt: 'Early conversation',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }
+    const item = (ordinal: number, text: string) => ({
+      ordinal,
+      turnId: 'trn_old',
+      kind: 'message.completed',
+      payload: { messageId: `m${ordinal}`, text },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    })
+    chatApi.getChatHistory.mockResolvedValueOnce({
+      turns: [turn], items: [item(10, 'Recent message')], requests: [], hasMore: true,
+    })
+    const observer = installFakeIntersectionObserver()
+    try {
+      await mountPane()
+      chatApi.getChatHistory.mockRejectedValueOnce(new Error('network down'))
+      await act(async () => { observer.trigger() })
+      await flush()
+      expect(container?.textContent).toContain("Couldn't load earlier messages.")
+      const retry = [...(container?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent === 'Retry')
+      expect(retry).toBeDefined()
+      chatApi.getChatHistory.mockResolvedValueOnce({
+        turns: [turn], items: [item(1, 'Older message')], requests: [], hasMore: false,
+      })
+      await act(async () => { click(retry) })
+      await flush()
+      expect(container?.textContent).toContain('Older message')
+      expect(container?.textContent).not.toContain("Couldn't load earlier messages.")
+    } finally {
+      observer.restore()
+    }
   })
 
   it('windows long tool runs and reveals earlier calls on demand', async () => {

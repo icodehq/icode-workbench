@@ -128,8 +128,7 @@ export function ChatSessionPane({
 
       <ChatTranscript
         rows={scroll.visibleRows}
-        hiddenRows={scroll.hiddenRows}
-        hasMore={state.hasMore}
+        hasOlder={scroll.hasOlder}
         showEmpty={showEmpty}
         session={session}
         liveLine={projection.liveLine}
@@ -137,8 +136,13 @@ export function ChatSessionPane({
         pinned={scroll.pinned}
         scrollRef={scroll.scrollRef}
         transcriptRef={scroll.transcriptRef}
+        sentinelRef={scroll.sentinelRef}
+        loadingEarlier={scroll.loadingEarlier}
+        loadFailed={scroll.loadFailed}
+        autoStopped={scroll.autoStopped}
+        autoLoadAvailable={scroll.autoLoadAvailable}
         onScroll={scroll.onScroll}
-        onRevealEarlier={scroll.revealEarlier}
+        onLoadEarlier={scroll.onLoadEarlier}
         onJumpToLatest={scroll.jumpToLatest}
         translate={translate}
       />

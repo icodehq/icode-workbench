@@ -40,7 +40,6 @@ test('uses the centered column and a windowed transcript at 2K', async ({ page, 
   expect(Math.abs(transcriptCenter - scrollCenter)).toBeLessThanOrEqual(2)
 
   await page.locator('.chat-scroll').evaluate((element) => { element.scrollTop = 0 })
-  await page.getByRole('button', { name: 'Show earlier messages' }).click()
   await expect(page.locator('.chat-row')).toHaveCount(240)
   expect(errors).toEqual([])
   await expect(page.locator('.chat-pane')).toHaveScreenshot('chat-wide.png')
