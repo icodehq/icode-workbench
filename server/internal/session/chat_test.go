@@ -1382,6 +1382,18 @@ func TestChatAttachmentsStageSendAndDelete(t *testing.T) {
 	if len(prompts) != 1 || len(prompts[0].Attachments) != 1 || prompts[0].Attachments[0] != attachment.Path {
 		t.Fatalf("prompts = %+v", prompts)
 	}
+	history, err := service.ChatHistory(context.Background(), sessionID, 0, 10)
+	if err != nil || len(history.Turns) != 1 {
+		t.Fatalf("history = %+v, %v", history, err)
+	}
+	var refs []hostdata.ChatTurnAttachment
+	if err := json.Unmarshal([]byte(history.Turns[0].AttachmentsJSON), &refs); err != nil {
+		t.Fatalf("turn attachments json = %q: %v", history.Turns[0].AttachmentsJSON, err)
+	}
+	if len(refs) != 1 || refs[0].AttachmentID != attachment.AttachmentID ||
+		refs[0].Name != "shot.png" || refs[0].Mime != "image/png" || refs[0].Size != 8 {
+		t.Fatalf("turn attachments = %+v", refs)
+	}
 	if staged, err = service.ChatAttachments(context.Background(), sessionID); err != nil || len(staged) != 0 {
 		t.Fatalf("staged after send = %+v, %v", staged, err)
 	}

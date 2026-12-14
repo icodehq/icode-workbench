@@ -382,7 +382,8 @@ html[data-motion="reduced"] .chat-jump { transition: none; }
 .chat-composer-notice { color: var(--ic-muted); font-size: 11px; margin-bottom: 6px; }
 .chat-composer-error { color: var(--ic-red); }
 
-.chat-row-attachments { display: flex; flex-basis: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 0; }
+.chat-row-attachments { display: flex; flex-basis: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; }
+.chat-row-attachment-image { cursor: zoom-in; }
 .chat-row-attachment {
   display: inline-flex;
   align-items: center;

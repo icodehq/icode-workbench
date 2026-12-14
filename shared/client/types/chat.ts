@@ -7,11 +7,21 @@ export interface ChatEvent {
   data?: unknown
 }
 
+export interface ChatTurnAttachment {
+  attachmentId: string
+  name: string
+  mime: string
+  size: number
+}
+
 export interface ChatTurn {
   turnId: string
   state: string
   prompt: string
+  /** Attachment names; kept for compatibility with legacy turns and hosts. */
   attachments?: string[]
+  /** Attachment metadata for turns whose host recorded it. */
+  attachmentRefs?: ChatTurnAttachment[]
   stopReason?: string
   errorCode?: string
   errorMessage?: string

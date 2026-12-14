@@ -899,7 +899,74 @@ describe('ChatSessionPane', () => {
     await flush()
     await flush()
     expect(chatApi.promptSession).toHaveBeenCalledWith('hst_1', 'ses_chat', '', ['att_1'], { delivery: 'queue-if-active' })
-    expect(container?.querySelector('.chat-user .chat-row-attachment')?.textContent).toContain('shot.png')
+    const sent = container?.querySelector('.chat-user img[alt="shot.png"]')
+    expect(sent?.getAttribute('src'))
+      .toBe('/v1/hosts/hst_1/sessions/ses_chat/attachments/att_1/preview')
+  })
+
+  it('shows an optimistic thumbnail while an image prompt is still being accepted', async () => {
+    harnessCapabilities({ chatImages: true })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.uploadChatAttachment.mockResolvedValue({
+      attachment: {
+        attachmentId: 'att_fast', name: 'fast.png', mime: 'image/png', size: 3,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    })
+    let resolvePrompt: (value: { turnId: string }) => void = () => undefined
+    chatApi.promptSession.mockReturnValue(new Promise((resolve) => {
+      resolvePrompt = resolve
+    }))
+    await mountPane()
+    const fileInput = container?.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(['png'], 'fast.png', { type: 'image/png' })
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    await flush()
+    await act(async () => { click(container?.querySelector('button[aria-label="Send"]')) })
+    await flush()
+    const optimistic = container?.querySelector('.chat-user.chat-pending')
+    expect(optimistic?.querySelector('img[alt="fast.png"]')?.getAttribute('src'))
+      .toBe('/v1/hosts/hst_1/sessions/ses_chat/attachments/att_fast/preview')
+    await act(async () => { resolvePrompt({ turnId: 'trn_fast' }) })
+    await flush()
+    await flush()
+    expect(container?.querySelector('.chat-user img[alt="fast.png"]')).not.toBeNull()
+  })
+
+  it('renders sent image refs as thumbnails and legacy names as chips', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [
+        {
+          turnId: 'trn_img', state: 'completed', prompt: 'see this',
+          attachments: ['photo.png'],
+          attachmentRefs: [{
+            attachmentId: 'att_photo', name: 'photo.png', mime: 'image/png', size: 3,
+          }],
+          startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          turnId: 'trn_old_img', state: 'completed', prompt: 'old',
+          attachments: ['legacy.png'],
+          startedAt: '2026-01-01T00:00:02.000Z', endedAt: '2026-01-01T00:00:03.000Z',
+        },
+      ],
+      items: [], requests: [], hasMore: false,
+    })
+    await mountPane()
+    const img = container?.querySelector('.chat-user img[alt="photo.png"]')
+    expect(img?.getAttribute('src'))
+      .toBe('/v1/hosts/hst_1/sessions/ses_chat/attachments/att_photo/preview')
+    const trigger = img?.closest('button')
+    expect(trigger?.getAttribute('title')).toBe('photo.png')
+    await act(async () => { click(trigger) })
+    await flush()
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('photo.png')
+    expect([...(container?.querySelectorAll('.chat-row-attachment') ?? [])]
+      .map((element) => element.textContent)).toEqual(['legacy.png'])
   })
 
   it('renders a restored image attachment from the host preview route', async () => {

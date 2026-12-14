@@ -15,10 +15,11 @@ func toWireChatHistory(page session.ChatHistoryPage) protocol.SessionChatHistory
 		HasMore:  page.HasMore,
 	}
 	for _, turn := range page.Turns {
+		attachments, attachmentRefs := turnAttachments(turn.AttachmentsJSON)
 		result.Turns = append(result.Turns, protocol.ChatTurnSnapshot{
 			TurnID: turn.TurnID, State: turn.State, Prompt: turn.Prompt,
-			Attachments: turnAttachments(turn.AttachmentsJSON),
-			StopReason:  turn.StopReason, ErrorCode: turn.ErrorCode, ErrorMessage: turn.ErrorMessage,
+			Attachments: attachments, AttachmentRefs: attachmentRefs,
+			StopReason: turn.StopReason, ErrorCode: turn.ErrorCode, ErrorMessage: turn.ErrorMessage,
 			Usage: rawJSON(turn.UsageJSON), StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
 		})
 	}
@@ -43,15 +44,36 @@ func toWireChatHistory(page session.ChatHistoryPage) protocol.SessionChatHistory
 	return result
 }
 
-func turnAttachments(value string) []string {
+// turnAttachments reads both legacy name arrays and new attachment object
+// arrays from a turn's stored JSON, keeping the names list for old clients.
+func turnAttachments(value string) ([]string, []protocol.ChatTurnAttachmentSnapshot) {
 	if value == "" {
-		return nil
+		return nil, nil
 	}
-	var out []string
-	if json.Unmarshal([]byte(value), &out) != nil {
-		return nil
+	var items []json.RawMessage
+	if json.Unmarshal([]byte(value), &items) != nil {
+		return nil, nil
 	}
-	return out
+	var names []string
+	var refs []protocol.ChatTurnAttachmentSnapshot
+	for _, item := range items {
+		var name string
+		if json.Unmarshal(item, &name) == nil {
+			if name != "" {
+				names = append(names, name)
+			}
+			continue
+		}
+		var ref protocol.ChatTurnAttachmentSnapshot
+		if json.Unmarshal(item, &ref) != nil || ref.AttachmentID == "" {
+			continue
+		}
+		refs = append(refs, ref)
+		if ref.Name != "" {
+			names = append(names, ref.Name)
+		}
+	}
+	return names, refs
 }
 
 func rawJSON(value string) json.RawMessage {

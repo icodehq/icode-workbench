@@ -211,6 +211,14 @@ type ChatItem struct {
 	UpdatedAt     time.Time
 }
 
+// ChatTurnAttachment is one image attachment recorded with a sent turn.
+type ChatTurnAttachment struct {
+	AttachmentID string `json:"attachmentId"`
+	Name         string `json:"name"`
+	Mime         string `json:"mime"`
+	Size         int64  `json:"size"`
+}
+
 // ChatAttachment is one uploaded file staged for a chat prompt.
 type ChatAttachment struct {
 	AttachmentID string

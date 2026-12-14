@@ -229,12 +229,23 @@ export class ChatSessionStore {
     const trimmed = text.trim()
     if (trimmed === '' && attachmentIds.length === 0) throw new Error('Message is empty')
     const pendingId = 'pending-' + String(++sequence)
-    const attachmentNames = this.state.attachments
+    const selectedAttachments = this.state.attachments
       .filter((attachment) => attachmentIds.includes(attachment.attachmentId))
-      .map((attachment) => attachment.name)
+    const attachmentNames = selectedAttachments.map((attachment) => attachment.name)
+    const attachmentRefs = selectedAttachments.map((attachment) => ({
+      attachmentId: attachment.attachmentId,
+      name: attachment.name,
+      mime: attachment.mime,
+      size: attachment.size,
+    }))
+    const pendingAttachments = attachmentRefs.map((attachment) => ({
+      attachmentId: attachment.attachmentId,
+      name: attachment.name,
+      mime: attachment.mime,
+    }))
     this.state = {
       ...this.state,
-      pending: [...this.state.pending, { id: pendingId, text: trimmed, attachments: attachmentNames }],
+      pending: [...this.state.pending, { id: pendingId, text: trimmed, attachments: pendingAttachments }],
     }
     this.emit()
     try {
@@ -262,6 +273,7 @@ export class ChatSessionStore {
             state: 'pending',
             prompt: trimmed,
             attachments: attachmentNames,
+            attachmentRefs,
             startedAt: now(),
           }),
         }

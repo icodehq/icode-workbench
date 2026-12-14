@@ -38,6 +38,7 @@ function freshState() {
     requests: [],
     queue: [],
     attachments: [],
+    sentAttachments: [],
     commands: [
       { name: 'review', description: 'Review the current diff', kind: 'command' },
       { name: 'fixture-skill', description: 'A fixture skill', kind: 'skill' },
@@ -119,11 +120,15 @@ function sessionFor(id) {
 function simulateTurn(sessionId, text, attachments) {
   turnCounter += 1
   const turnId = `trn_live_${turnCounter}`
-  const attachmentNames = state.attachments
-    .filter((attachment) => (attachments ?? []).includes(attachment.attachmentId))
-    .map((attachment) => attachment.name)
+  const matched = state.attachments.filter((attachment) =>
+    (attachments ?? []).includes(attachment.attachmentId))
+  const attachmentNames = matched.map((attachment) => attachment.name)
+  const attachmentRefs = matched.map(({ attachmentId, name, mime, size }) => ({
+    attachmentId, name, mime, size,
+  }))
+  state.sentAttachments.push(...matched)
   state.turns.push({
-    turnId, state: 'streaming', prompt: text, attachments: attachmentNames,
+    turnId, state: 'streaming', prompt: text, attachments: attachmentNames, attachmentRefs,
     startedAt: now(),
   })
   state.attachments = state.attachments.filter(
@@ -391,7 +396,7 @@ const server = createServer(async (request, response) => {
     }
     const attachmentPreviewMatch = tail.match(/^\/attachments\/([^/]+)\/preview$/)
     if (attachmentPreviewMatch !== null && method === 'GET') {
-      const attachment = state.attachments.find(
+      const attachment = [...state.attachments, ...state.sentAttachments].find(
         (entry) => entry.attachmentId === decodeURIComponent(attachmentPreviewMatch[1]),
       )
       if (attachment === undefined) {

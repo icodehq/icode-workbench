@@ -363,8 +363,20 @@ test('uploads, pastes and sends images through the real file input', async ({ pa
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Echo: look at this')).toBeVisible()
   await expect(page.locator('.chat-attachment')).toHaveCount(0)
+  await expect(page.locator('.chat-user .chat-row-attachment-image img')).toHaveCount(3)
+  await expect(page.locator('.chat-user img[alt="shot.png"]')).toBeVisible()
+  expect(await page.locator('.chat-user img[alt="shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
   const state = await (await request.get('/v1/e2e/state')).json()
   expect(state.attachments).toHaveLength(0)
+
+  // History reload keeps the same image refs and preview bytes after the prompt lands.
+  await gotoChat(page)
+  await expect(page.locator('.chat-user img[alt="shot.png"]')).toBeVisible()
+  expect(await page.locator('.chat-user img[alt="shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
 })
 
 test('restores an image when its queued prompt is deleted', async ({ page, request }) => {

@@ -40,6 +40,7 @@ export interface ChatTranscriptProps {
   onScroll: () => void
   onLoadEarlier: () => void
   onJumpToLatest: () => void
+  attachmentPreviewPath: (attachmentId: string) => string
   translate: SessionTranslate
 }
 
@@ -61,6 +62,7 @@ export function ChatTranscript({
   onScroll,
   onLoadEarlier,
   onJumpToLatest,
+  attachmentPreviewPath,
   translate,
 }: ChatTranscriptProps) {
   const jumpLabel = translate('Jump to latest')
@@ -90,7 +92,13 @@ export function ChatTranscript({
             </div>
           ) : null}
           {showEmpty ? <ChatEmpty session={session} translate={translate} /> : null}
-          {rows.map((row) => <ChatRowView key={row.id} row={row} />)}
+          {rows.map((row) => (
+            <ChatRowView
+              key={row.id}
+              row={row}
+              attachmentPreviewPath={attachmentPreviewPath}
+            />
+          ))}
           {liveLine !== null ? (
             <ChatLiveLineView line={liveLine} translate={translate} />
           ) : leavingLine !== null ? (

@@ -633,14 +633,19 @@ func (s *Service) startChatTurn(ctx context.Context, rec hostdata.Session, rt *s
 		return "", err
 	}
 	attachmentPaths := make([]string, 0, len(attachmentRecords))
-	attachmentNames := make([]string, 0, len(attachmentRecords))
+	attachmentRefs := make([]hostdata.ChatTurnAttachment, 0, len(attachmentRecords))
 	for _, attachment := range attachmentRecords {
 		attachmentPaths = append(attachmentPaths, attachment.Path)
-		attachmentNames = append(attachmentNames, attachment.Name)
+		attachmentRefs = append(attachmentRefs, hostdata.ChatTurnAttachment{
+			AttachmentID: attachment.AttachmentID,
+			Name:         attachment.Name,
+			Mime:         attachment.Mime,
+			Size:         attachment.Size,
+		})
 	}
 	attachmentJSON := "[]"
-	if len(attachmentNames) > 0 {
-		if data, err := json.Marshal(attachmentNames); err == nil {
+	if len(attachmentRefs) > 0 {
+		if data, err := json.Marshal(attachmentRefs); err == nil {
 			attachmentJSON = string(data)
 		}
 	}

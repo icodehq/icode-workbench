@@ -44,6 +44,33 @@ describe('projectChat', () => {
     expect(projection.liveLine).toMatchObject({ label: 'working', reasoning: null })
   })
 
+  it('prefers attachment refs and falls back to legacy attachment names', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [
+        {
+          ...turn,
+          turnId: 'trn_refs',
+          attachments: ['photo.png'],
+          attachmentRefs: [{
+            attachmentId: 'att_1', name: 'photo.png', mime: 'image/png', size: 3,
+          }],
+        },
+        { ...turn, turnId: 'trn_legacy', prompt: '', attachments: ['old.png'] },
+      ],
+    })
+    expect(projection.rows[0]).toMatchObject({
+      kind: 'user',
+      attachments: [{ attachmentId: 'att_1', name: 'photo.png', mime: 'image/png' }],
+    })
+    expect(projection.rows[1]).toMatchObject({
+      kind: 'user',
+      text: '',
+      attachments: [{ name: 'old.png' }],
+    })
+  })
+
   it('shows a working indicator for a pending turn before the first item arrives', () => {
     const projection = projectChat({
       ...EMPTY_CHAT_STATE,

@@ -85,17 +85,25 @@ type SessionChatHistoryParams struct {
 	Limit         int    `json:"limit,omitempty"`
 }
 
+type ChatTurnAttachmentSnapshot struct {
+	AttachmentID string `json:"attachmentId"`
+	Name         string `json:"name"`
+	Mime         string `json:"mime"`
+	Size         int64  `json:"size"`
+}
+
 type ChatTurnSnapshot struct {
-	TurnID       string          `json:"turnId"`
-	State        string          `json:"state"`
-	Prompt       string          `json:"prompt"`
-	Attachments  []string        `json:"attachments,omitempty"`
-	StopReason   string          `json:"stopReason,omitempty"`
-	ErrorCode    string          `json:"errorCode,omitempty"`
-	ErrorMessage string          `json:"errorMessage,omitempty"`
-	Usage        json.RawMessage `json:"usage,omitempty"`
-	StartedAt    time.Time       `json:"startedAt"`
-	EndedAt      *time.Time      `json:"endedAt,omitempty"`
+	TurnID         string                       `json:"turnId"`
+	State          string                       `json:"state"`
+	Prompt         string                       `json:"prompt"`
+	Attachments    []string                     `json:"attachments,omitempty"`
+	AttachmentRefs []ChatTurnAttachmentSnapshot `json:"attachmentRefs,omitempty"`
+	StopReason     string                       `json:"stopReason,omitempty"`
+	ErrorCode      string                       `json:"errorCode,omitempty"`
+	ErrorMessage   string                       `json:"errorMessage,omitempty"`
+	Usage          json.RawMessage              `json:"usage,omitempty"`
+	StartedAt      time.Time                    `json:"startedAt"`
+	EndedAt        *time.Time                   `json:"endedAt,omitempty"`
 }
 
 type ChatItemSnapshot struct {
