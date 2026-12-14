@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Long chat transcripts now group consecutive thinking and tool calls into
+  one collapsible work run, show recorded thinking durations such as
+  "Thought for 2s", and fold settled-turn work behind a "Worked for ..."
+  disclosure like Orca. Running turns stay expanded, while answers, file
+  changes, plans, notices and receipts remain visible.
+
 ## [0.65.0] - 2026-12-15
 
 ### Changed

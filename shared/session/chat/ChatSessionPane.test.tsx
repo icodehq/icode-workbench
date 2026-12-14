@@ -1057,16 +1057,24 @@ describe('ChatSessionPane', () => {
       hasMore: false,
     })
     await mountPane()
+    expect(container?.querySelector('.chat-turn-fold > .chat-disclosure-summary')?.textContent)
+      .toContain('Worked for 1s')
     await act(async () => {
-      click(container?.querySelector('.chat-reasoning .chat-disclosure-summary'))
+      click(container?.querySelector('.chat-turn-fold > .chat-disclosure-summary'))
     })
     await flush()
-    expect(container?.querySelector('.chat-reasoning')?.textContent).toContain('Considered the options.')
+    expect(container?.querySelector('.chat-work .chat-disclosure-summary')?.textContent)
+      .toContain('Read 1 file · 1 thought')
     await act(async () => {
-      click(container?.querySelector('.chat-tools .chat-disclosure-summary'))
+      click(container?.querySelector('.chat-work > .chat-disclosure-summary'))
     })
     await flush()
-    expect(container?.querySelector('.chat-tools')?.textContent).toContain('README.md')
+    expect(container?.querySelector('.chat-work')?.textContent).toContain('README.md')
+    await act(async () => {
+      click(container?.querySelector('.chat-work .chat-reasoning .chat-disclosure-summary'))
+    })
+    await flush()
+    expect(container?.querySelector('.chat-work .chat-reasoning')?.textContent).toContain('Considered the options.')
     expect(container?.querySelector('.chat-file')?.textContent).toContain('src/app.ts')
     expect(container?.querySelector('.chat-file')?.textContent).toContain('+new')
     expect(container?.textContent).toContain('Write code')
@@ -1167,6 +1175,10 @@ describe('ChatSessionPane', () => {
       hasMore: false,
     })
     await mountPane()
+    await act(async () => {
+      click(container?.querySelector('.chat-turn-fold > .chat-disclosure-summary'))
+    })
+    await flush()
     await act(async () => {
       click(container?.querySelector('.chat-tools .chat-disclosure-summary'))
     })

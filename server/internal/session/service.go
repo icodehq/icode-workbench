@@ -53,6 +53,9 @@ type Service struct {
 	locks    map[string]*sync.Mutex
 	warnings []string
 
+	reasoningMu      sync.Mutex
+	reasoningStarted map[string]int64
+
 	transitions        chan activity.Transition
 	transitionStop     chan struct{}
 	transitionDone     chan struct{}
@@ -119,18 +122,19 @@ func New(opts Options) (*Service, error) {
 		providerFiles = providerScopeMaterializer{m: materializer}
 	}
 	s := &Service{
-		opts:           opts,
-		detector:       detector,
-		providerFiles:  providerFiles,
-		pty:            ptyx.NewManager(ptyx.ManagerOptions{MaxSessions: opts.MaxPTYSessions}),
-		events:         newEventHub(),
-		chat:           opts.Chat,
-		store:          opts.Store,
-		runtimes:       make(map[string]*sessionRuntime),
-		locks:          make(map[string]*sync.Mutex),
-		transitions:    make(chan activity.Transition, 256),
-		transitionStop: make(chan struct{}),
-		transitionDone: make(chan struct{}),
+		opts:             opts,
+		detector:         detector,
+		providerFiles:    providerFiles,
+		pty:              ptyx.NewManager(ptyx.ManagerOptions{MaxSessions: opts.MaxPTYSessions}),
+		events:           newEventHub(),
+		chat:             opts.Chat,
+		store:            opts.Store,
+		runtimes:         make(map[string]*sessionRuntime),
+		locks:            make(map[string]*sync.Mutex),
+		reasoningStarted: make(map[string]int64),
+		transitions:      make(chan activity.Transition, 256),
+		transitionStop:   make(chan struct{}),
+		transitionDone:   make(chan struct{}),
 	}
 	activityService, err := activity.New(activity.Options{
 		Root: opts.ActivityRoot,

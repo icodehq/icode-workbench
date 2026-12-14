@@ -11,11 +11,47 @@ export interface ChatToolRow {
   path: string
 }
 
+export interface ChatWorkThought {
+  id: string
+  text: string
+  title?: string
+  durationMs?: number
+}
+
+export type ChatWorkEntry =
+  | { kind: 'thought'; thought: ChatWorkThought }
+  | { kind: 'tool'; tool: ChatToolRow }
+
+export interface ChatReasoningRowData {
+  kind: 'reasoning'
+  id: string
+  text: string
+  title?: string
+  durationMs?: number
+  reasoningKey?: string
+}
+
+export interface ChatToolsRowData {
+  kind: 'tools'
+  id: string
+  items: ChatToolRow[]
+}
+
+export interface ChatWorkRowData {
+  kind: 'work'
+  id: string
+  entries: ChatWorkEntry[]
+}
+
+export type ChatFoldableRow = ChatReasoningRowData | ChatToolsRowData | ChatWorkRowData
+
 export type ChatRow =
   | { kind: 'user'; id: string; text: string; attachments?: ChatUserAttachment[]; pending?: boolean }
   | { kind: 'assistant'; id: string; text: string; paceKey?: string; streaming?: boolean }
-  | { kind: 'reasoning'; id: string; text: string; title?: string; reasoningKey?: string }
-  | { kind: 'tools'; id: string; items: ChatToolRow[] }
+  | ChatReasoningRowData
+  | ChatToolsRowData
+  | ChatWorkRowData
+  | { kind: 'turn-fold'; id: string; rows: ChatFoldableRow[]; durationMs?: number }
   | { kind: 'file'; id: string; path: string; diff: string; additions: number; deletions: number }
   | { kind: 'plan'; id: string; text: string; steps: string[] }
   | { kind: 'notice'; id: string; level: 'info' | 'warning' | 'error'; title: string; message?: string; details?: string }
@@ -38,6 +74,22 @@ function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+function durationOf(payload: any): number | undefined {
+  const value = payload?.durationMs
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function isFoldableRow(row: ChatRow): row is ChatFoldableRow {
+  return row.kind === 'reasoning' || row.kind === 'tools' || row.kind === 'work'
+}
+
+function turnDurationMs(turn: ChatTurn): number | undefined {
+  const started = Date.parse(turn.startedAt)
+  const ended = turn.endedAt === null || turn.endedAt === undefined ? Number.NaN : Date.parse(turn.endedAt)
+  if (!Number.isFinite(started) || !Number.isFinite(ended) || ended < started) return undefined
+  return ended - started
+}
+
 /** A readable target when the provider omits a title: command, path, query, URL, or description. */
 function summarizeToolInput(input: unknown): string {
   if (typeof input === 'string') return input.trim()
@@ -50,12 +102,17 @@ function summarizeToolInput(input: unknown): string {
   return ''
 }
 
+function toolIdOf(item: ChatItemView): string {
+  const payload = item.payload ?? {}
+  return String(payload.toolCallId ?? item.id)
+}
+
 function toolRows(turn: ChatTurn, items: ChatItemView[]): ChatToolRow[] {
   const merged = new Map<string, ChatToolRow>()
   for (const item of items) {
     if (!item.kind.startsWith('tool.')) continue
+    const toolId = toolIdOf(item)
     const payload = item.payload ?? {}
-    const toolId = String(payload.toolCallId ?? item.id)
     const current = merged.get(toolId)
     const input = payload.input ?? {}
     const name = textOf(payload.name) || current?.name || 'Tool'
@@ -121,42 +178,90 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   let liveLine: ChatLiveLine | null = null
   const turns = state.turns.slice().sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   for (const turn of turns) {
+    const turnRows: ChatRow[] = []
     const attachments = turnAttachments(turn)
     if (turn.prompt !== '' || (attachments !== undefined && attachments.length > 0)) {
-      rows.push({ kind: 'user', id: 'user:' + turn.turnId, text: turn.prompt, attachments })
+      turnRows.push({ kind: 'user', id: 'user:' + turn.turnId, text: turn.prompt, attachments })
     }
     const items = state.items
       .filter((item) => item.turnId === turn.turnId)
       .sort((a, b) => a.ordinal - b.ordinal)
     const tools = toolRows(turn, items)
-    let toolsPlaced = false
-    let lastAssistantIndex = -1
+    const toolsById = new Map(tools.map((tool) => [tool.id, tool]))
+    const seenTools = new Set<string>()
+    let workEntries: ChatWorkEntry[] = []
     let sawReasoning = false
-    for (const item of items) {
-      if (item.kind.startsWith('tool.')) {
-        if (!toolsPlaced && tools.length > 0) {
-          rows.push({ kind: 'tools', id: 'tools:' + turn.turnId, items: tools })
-          toolsPlaced = true
-        }
-        continue
-      }
-      const payload = item.payload ?? {}
-      if (item.kind === 'message.completed' && textOf(payload.text) !== '') {
-        rows.push({ kind: 'assistant', id: item.id, text: textOf(payload.text) })
-        lastAssistantIndex = rows.length - 1
-      } else if (item.kind === 'reasoning.completed' && textOf(payload.text) !== '') {
-        rows.push({
+    const flushWork = (): void => {
+      if (workEntries.length === 0) return
+      const entries = workEntries
+      workEntries = []
+      const toolEntries = entries.filter(
+        (entry): entry is Extract<ChatWorkEntry, { kind: 'tool' }> => entry.kind === 'tool',
+      )
+      const thoughtEntries = entries.filter(
+        (entry): entry is Extract<ChatWorkEntry, { kind: 'thought' }> => entry.kind === 'thought',
+      )
+      if (toolEntries.length === 0 && thoughtEntries.length === 1) {
+        const thought = thoughtEntries[0]!.thought
+        turnRows.push({
           kind: 'reasoning',
-          id: item.id,
-          title: 'Thought for a moment',
-          text: textOf(payload.text),
+          id: thought.id,
+          ...(thought.durationMs !== undefined ? { durationMs: thought.durationMs } : {}),
+          text: thought.text,
           // The live line keys its thought by turn; the first settled block
           // keeps that key so an opened thought stays open.
           ...(sawReasoning ? {} : { reasoningKey: 'reasoning:' + turn.turnId }),
         })
         sawReasoning = true
+        return
+      }
+      if (thoughtEntries.length === 0 && toolEntries.length > 0) {
+        const first = toolEntries[0]!.tool
+        turnRows.push({
+          kind: 'tools',
+          id: `tools:${turn.turnId}:${first.id}`,
+          items: toolEntries.map((entry) => entry.tool),
+        })
+        return
+      }
+      if (thoughtEntries.length > 0) sawReasoning = true
+      const first = entries[0]!
+      const firstId = first.kind === 'thought' ? first.thought.id : first.tool.id
+      turnRows.push({
+        kind: 'work',
+        id: `work:${turn.turnId}:${first.kind}:${firstId}`,
+        entries,
+      })
+    }
+    for (const item of items) {
+      if (item.kind.startsWith('tool.')) {
+        const toolId = toolIdOf(item)
+        if (!seenTools.has(toolId)) {
+          seenTools.add(toolId)
+          const tool = toolsById.get(toolId)
+          if (tool !== undefined) workEntries.push({ kind: 'tool', tool })
+        }
+        continue
+      }
+      const payload = item.payload ?? {}
+      if (item.kind === 'reasoning.completed' && textOf(payload.text) !== '') {
+        // Consecutive thinking and tool activity reads as one collapsible
+        // work run, like Orca's work runs, instead of a row per thought.
+        const durationMs = durationOf(payload)
+        workEntries.push({
+          kind: 'thought',
+          thought: {
+            id: item.id,
+            text: textOf(payload.text),
+            ...(durationMs !== undefined ? { durationMs } : {}),
+          },
+        })
+      } else if (item.kind === 'message.completed' && textOf(payload.text) !== '') {
+        flushWork()
+        turnRows.push({ kind: 'assistant', id: item.id, text: textOf(payload.text) })
       } else if (item.kind === 'file.changed') {
-        rows.push({
+        flushWork()
+        turnRows.push({
           kind: 'file',
           id: item.id,
           path: textOf(payload.path) || textOf(payload.filePath) || 'Changed file',
@@ -165,10 +270,12 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
           deletions: Number(payload.deletions ?? 0),
         })
       } else if (item.kind === 'plan.updated') {
+        flushWork()
         const steps = Array.isArray(payload.steps) ? payload.steps.map((step: any) => String(step.text ?? step)) : []
-        rows.push({ kind: 'plan', id: item.id, text: textOf(payload.text), steps })
+        turnRows.push({ kind: 'plan', id: item.id, text: textOf(payload.text), steps })
       } else if (item.kind === 'auth.required') {
-        rows.push({
+        flushWork()
+        turnRows.push({
           kind: 'notice',
           id: item.id,
           level: 'warning',
@@ -178,7 +285,8 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       } else if (item.kind === 'log') {
         const text = textOf(payload.text)
         if (text === '' || text.includes('Model metadata')) continue
-        rows.push({
+        flushWork()
+        turnRows.push({
           kind: 'notice',
           id: item.id,
           level: 'info',
@@ -187,25 +295,26 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         })
       }
     }
-    if (!toolsPlaced && tools.length > 0) {
-      rows.push({ kind: 'tools', id: 'tools:' + turn.turnId, items: tools })
-    }
+    flushWork()
     const live = state.streaming[turn.turnId] ?? ''
     const liveReasoning = state.reasoning[turn.turnId] ?? ''
     if (live !== '') {
-      rows.push({
+      turnRows.push({
         kind: 'assistant',
         id: 'stream:' + turn.turnId,
         text: live,
         paceKey: 'stream:' + turn.turnId,
         streaming: true,
       })
-    } else if (lastAssistantIndex >= 0) {
-      // The just-settled message keeps the live row's pacing key so a tail
-      // still revealing finishes in place instead of jumping to full text.
-      const last = rows[lastAssistantIndex]
-      if (last !== undefined && last.kind === 'assistant') {
-        rows[lastAssistantIndex] = { ...last, paceKey: 'stream:' + turn.turnId }
+    } else {
+      for (let index = turnRows.length - 1; index >= 0; index -= 1) {
+        const last = turnRows[index]
+        if (last?.kind === 'assistant') {
+          // The just-settled message keeps the live row's pacing key so a tail
+          // still revealing finishes in place instead of jumping to full text.
+          turnRows[index] = { ...last, paceKey: 'stream:' + turn.turnId }
+          break
+        }
       }
     }
     // A turn accepted by the host is working even before its first settled
@@ -221,7 +330,7 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       }
     }
     if (turn.state === 'failed') {
-      rows.push({
+      turnRows.push({
         kind: 'notice',
         id: 'turn-failed:' + turn.turnId,
         level: 'error',
@@ -229,7 +338,7 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         message: turn.errorMessage || 'The turn failed.',
       })
     } else if (turn.state === 'cancelled') {
-      rows.push({
+      turnRows.push({
         kind: 'notice',
         id: 'turn-cancelled:' + turn.turnId,
         level: 'warning',
@@ -239,7 +348,36 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
     }
     for (const request of state.requests) {
       if (request.state === 'pending') continue
-      if (request.turnId === turn.turnId) rows.push(receiptFor(request))
+      if (request.turnId === turn.turnId) turnRows.push(receiptFor(request))
+    }
+    if (turn.state !== 'streaming' && turn.state !== 'pending') {
+      // Settled turns fold their work runs behind one "Worked for" disclosure,
+      // like Orca's turn fold; the answer, failures and receipts stay visible.
+      const workRows = turnRows.filter(isFoldableRow)
+      if (workRows.length > 0) {
+        const durationMs = turnDurationMs(turn)
+        const foldRow: ChatRow = {
+          kind: 'turn-fold',
+          id: 'turn-fold:' + turn.turnId,
+          rows: workRows,
+          ...(durationMs !== undefined ? { durationMs } : {}),
+        }
+        let placed = false
+        for (const row of turnRows) {
+          if (isFoldableRow(row)) {
+            if (!placed) {
+              rows.push(foldRow)
+              placed = true
+            }
+            continue
+          }
+          rows.push(row)
+        }
+      } else {
+        rows.push(...turnRows)
+      }
+    } else {
+      rows.push(...turnRows)
     }
   }
   for (const request of state.requests) {
