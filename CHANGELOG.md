@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-14
+
 ### Fixed
 
 - Claude Code terminal sessions no longer show Finished while Claude's
