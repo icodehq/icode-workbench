@@ -193,7 +193,10 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         rows[lastAssistantIndex] = { ...last, paceKey: 'stream:' + turn.turnId }
       }
     }
-    if (turn.state === 'streaming') {
+    // A turn accepted by the host is working even before its first settled
+    // item arrives; showing the indicator immediately prevents the transcript
+    // from looking like the send failed.
+    if (turn.state === 'streaming' || turn.state === 'pending') {
       liveLine = {
         turnId: turn.turnId,
         label: liveReasoning !== '' ? 'thinking' : 'working',
@@ -230,6 +233,11 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   }
   for (const pending of state.pending) {
     rows.push({ kind: 'user', id: 'pending:' + pending.id, text: pending.text, attachments: pending.attachments, pending: true })
+  }
+  // A just-sent prompt is already work in progress; show the spinner while
+  // the host accepts it instead of leaving only the raw echo on screen.
+  if (liveLine === null && state.pending.length > 0) {
+    liveLine = { turnId: 'pending', label: 'working', reasoning: null }
   }
   return {
     rows,

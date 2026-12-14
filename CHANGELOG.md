@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Sending a chat message now echoes the user bubble immediately, keeping its
+  attachment names, and shows the Working indicator while the host accepts the
+  turn. The transcript no longer sits silent between send and the first
+  thought or tool call. A locally accepted turn also shows Working until its
+  first event arrives.
+- Switching tabs no longer stalls the UI while a long chat transcript is open:
+  transcript rows and markdown bodies are memoized, so hidden panes and tab
+  switches stop re-parsing every rendered markdown block. In a 60-turn,
+  three-chat reproduction the switch main-thread task dropped from ~700 ms to
+  ~35 ms with no long tasks. The same freeze no longer delays a hidden
+  terminal's resume repaint when switching into it.
+- Terminal input can no longer go silently dead after switching tabs: entering
+  or clicking the terminal focuses it, a failed input-lease request retries
+  instead of leaving it disabled with no banner, and a lease reply that never
+  arrives falls back to retryable state after five seconds.
+
 ## [0.63.0] - 2026-12-14
 
 ### Changed

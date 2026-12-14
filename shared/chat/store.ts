@@ -261,6 +261,7 @@ export class ChatSessionStore {
             turnId,
             state: 'pending',
             prompt: trimmed,
+            attachments: attachmentNames,
             startedAt: now(),
           }),
         }
