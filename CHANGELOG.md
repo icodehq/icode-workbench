@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-14
+
 ### Fixed
 
 - The composer's permission control now names the active mode next to its
