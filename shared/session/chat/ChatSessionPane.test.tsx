@@ -1452,12 +1452,24 @@ describe('ChatSessionPane', () => {
     const dock = container?.querySelector('.chat-task-dock')
     expect(dock?.textContent).toContain('Background tasks')
     expect(dock?.textContent).toContain('1 running')
+    expect(dock?.textContent).not.toContain('pnpm dev')
+    expect(dock?.textContent).not.toContain('Listening on 3000')
+    expect(dock?.querySelector('.chat-task-dock-toggle')?.getAttribute('aria-expanded')).toBe('false')
+
+    await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
+    expect(dock?.querySelector('.chat-task-dock-toggle')?.getAttribute('aria-expanded')).toBe('true')
     expect(dock?.textContent).toContain('pnpm dev')
     expect(dock?.textContent).toContain('Listening on 3000')
 
     await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
     expect(container?.querySelector('.chat-task-dock-list')).toBeNull()
     await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
+    expect(container?.querySelector('.chat-task-dock-list')).not.toBeNull()
+    const toggle = dock?.querySelector<HTMLButtonElement>('.chat-task-dock-toggle')
+    await act(async () => { keydown(toggle ?? null, { key: 'Escape' }) })
+    expect(container?.querySelector('.chat-task-dock-list')).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+    await act(async () => { click(toggle) })
     expect(container?.querySelector('.chat-task-dock-list')).not.toBeNull()
 
     const stop = [...(dock?.querySelectorAll('button') ?? [])]
@@ -1478,8 +1490,11 @@ describe('ChatSessionPane', () => {
       }])
     })
     await flush()
-    expect(dock?.textContent).toContain('1 finished')
-    expect(dock?.textContent).not.toContain('Stopping…')
+    expect(container?.querySelector('.chat-task-dock')).toBeNull()
+    const settledRow = container?.querySelector(
+      '.chat-task-row[data-chat-task-id="task_shell"]',
+    )
+    expect(settledRow?.textContent).toContain('Done')
 
     await act(async () => {
       dispatchChatEvents('hst_1', [{
@@ -1491,13 +1506,43 @@ describe('ChatSessionPane', () => {
       }])
     })
     await flush()
-    const stopAll = [...(dock?.querySelectorAll('button') ?? [])]
+    const nextDock = container?.querySelector('.chat-task-dock')
+    expect(nextDock?.textContent).toContain('1 running')
+    expect(nextDock?.querySelector('.chat-task-dock-list')).toBeNull()
+    expect(nextDock?.textContent).not.toContain('watch files')
+    await act(async () => { click(nextDock?.querySelector('.chat-task-dock-toggle')) })
+    expect(nextDock?.textContent).toContain('watch files')
+    const stopAll = [...(nextDock?.querySelectorAll('button') ?? [])]
       .find((button) => button.textContent === 'Stop all')
     expect(stopAll).toBeDefined()
     await act(async () => { click(stopAll) })
     await flush()
     expect(chatApi.stopBackgroundTask).toHaveBeenLastCalledWith('hst_1', 'ses_chat', undefined)
-    expect(dock?.textContent).toContain('watch files')
+  })
+
+  it('keeps a finished background task in the transcript without opening the dock', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_work', state: 'completed', prompt: 'Run the suite',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_work', kind: 'background_task.updated',
+        payload: {
+          id: 'task_done', taskId: 'task_done', kind: 'command', label: 'pnpm test',
+          state: 'done', startedAt: Date.now() - 5_000, settledAt: Date.now() - 1_000,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+      supportsTaskStop: true,
+    })
+    await mountPane()
+    expect(container?.querySelector('.chat-task-dock')).toBeNull()
+    const row = container?.querySelector('.chat-task-row[data-chat-task-id="task_done"]')
+    expect(row?.textContent).toContain('pnpm test')
+    expect(row?.textContent).toContain('Done')
   })
 
   it('opens a subagent transcript with breadcrumbs, switcher, live output, stop and back', async () => {
@@ -1580,6 +1625,9 @@ describe('ChatSessionPane', () => {
     })
     await mountPane()
     const dock = container?.querySelector('.chat-task-dock')
+    expect(dock?.querySelector('.chat-task-dock-toggle')?.getAttribute('aria-expanded')).toBe('false')
+    expect(dock?.textContent).not.toContain('pnpm dev')
+    await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
     expect(dock?.textContent).toContain('pnpm dev')
     expect(dock?.textContent).not.toContain('Audit')
 

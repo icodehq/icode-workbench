@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The background task dock now matches Orca's behavior: it is collapsed by default,
+  lists only active work, and disappears as soon as every task settles. Finished
+  tasks remain in the transcript as durable rows, and a new run starts collapsed
+  instead of reopening a long list of completed tasks.
+
 ## [0.69.0] - 2026-12-15
 
 ### Added
