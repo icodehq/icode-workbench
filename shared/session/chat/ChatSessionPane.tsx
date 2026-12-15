@@ -168,8 +168,14 @@ export function ChatSessionPane({
         translate={translate}
         onEdit={(queueId, text) => store.updateQueued(queueId, text)}
         onDelete={(queueId) => store.deleteQueued(queueId)}
-        onSteer={(queueId) => store.steerQueued(queueId)}
-        onSend={(queueId) => store.sendQueued(queueId)}
+        onSteer={(queueId) => {
+          scroll.jumpToLatest()
+          return store.steerQueued(queueId)
+        }}
+        onSend={(queueId) => {
+          scroll.jumpToLatest()
+          return store.sendQueued(queueId)
+        }}
         onResume={() => { void store.resumeQueue() }}
       />
 
@@ -186,6 +192,7 @@ export function ChatSessionPane({
         store={store}
         translate={translate}
         onSnapshotRefresh={() => setSnapshotNonce((value) => value + 1)}
+        onRevealLatest={scroll.jumpToLatest}
       />
     </section>
   )

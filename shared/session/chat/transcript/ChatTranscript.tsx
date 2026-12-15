@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 
 import type { ChatLiveLine, ChatRow } from '@shared/chat/projection'
 import type { Session } from '@shared/client/types/session'
@@ -30,8 +30,8 @@ export interface ChatTranscriptProps {
   liveLine: ChatLiveLine | null
   leavingLine: ChatLiveLine | null
   pinned: boolean
-  scrollRef: RefObject<HTMLDivElement | null>
-  transcriptRef: RefObject<HTMLDivElement | null>
+  scrollRef: Ref<HTMLDivElement>
+  transcriptRef: Ref<HTMLDivElement>
   sentinelRef: (node: HTMLDivElement | null) => void
   loadingEarlier: boolean
   loadFailed: boolean

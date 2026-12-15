@@ -31,6 +31,7 @@ export interface ChatComposerProps {
   store: ChatSessionStore
   translate: SessionTranslate
   onSnapshotRefresh: () => void
+  onRevealLatest: () => void
 }
 
 export function ChatComposer({
@@ -46,6 +47,7 @@ export function ChatComposer({
   store,
   translate,
   onSnapshotRefresh,
+  onRevealLatest,
 }: ChatComposerProps) {
   const composer = useChatComposer({
     hostId,
@@ -59,6 +61,7 @@ export function ChatComposer({
     attachments,
     store,
     onSnapshotRefresh,
+    onRevealLatest,
   })
 
   const disabledReason = needsYou

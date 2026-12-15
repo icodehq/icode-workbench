@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Sending a chat prompt now jumps to the latest turn and resumes following
+  even when the transcript was scrolled up. Pinned transcripts also keep
+  following after history finishes loading and when the composer grows or
+  shrinks.
+
 ## [0.67.0] - 2026-12-15
 
 ### Added

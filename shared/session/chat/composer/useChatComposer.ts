@@ -54,6 +54,7 @@ export interface UseChatComposerOptions {
   attachments: ChatAttachment[]
   store: ChatSessionStore
   onSnapshotRefresh: () => void
+  onRevealLatest: () => void
 }
 
 export function useChatComposer({
@@ -68,6 +69,7 @@ export function useChatComposer({
   attachments,
   store,
   onSnapshotRefresh,
+  onRevealLatest,
 }: UseChatComposerOptions) {
   const worktreeId = session?.worktreeId ?? null
   const [mode, setMode] = useState<ChatPermissionMode>(session?.permissionMode ?? 'full-access')
@@ -236,6 +238,7 @@ export function useChatComposer({
     const ids = attachments.map((attachment) => attachment.attachmentId)
     setDraft('')
     setPicker(null)
+    onRevealLatest()
     try {
       // Send with the host's queue-if-active hint: the host decides whether a
       // running turn should hold the message. The client never queues locally.
@@ -244,7 +247,7 @@ export function useChatComposer({
       setDraft(value)
       setSendError(cause instanceof Error ? cause.message : 'The message could not be sent.')
     }
-  }, [attachments, needsYou, store, terminal])
+  }, [attachments, needsYou, onRevealLatest, store, terminal])
 
   const steer = useCallback(async (value: string) => {
     const text = value.trim()
@@ -252,13 +255,14 @@ export function useChatComposer({
     setSendError(null)
     setDraft('')
     setPicker(null)
+    onRevealLatest()
     try {
       await store.steerActive(text)
     } catch (cause) {
       setDraft(value)
       setSendError(cause instanceof Error ? cause.message : 'The message could not be steered into the turn.')
     }
-  }, [store])
+  }, [onRevealLatest, store])
 
   const stop = useCallback(() => {
     void store.cancelActive().catch(() => undefined)
@@ -430,6 +434,7 @@ export function useChatComposer({
             ? harness?.capabilities.chatSteer === true ? store.steerQueued(head.queueId) : undefined
             : store.sendQueued(head.queueId)
           if (action !== undefined) {
+            onRevealLatest()
             void action.catch((cause) => setSendError(
               cause instanceof Error ? cause.message : 'The queued message could not be sent.',
             ))
@@ -446,7 +451,7 @@ export function useChatComposer({
       event.preventDefault()
       stop()
     }
-  }, [busy, commandItems, completePicker, dispatchPickerCommand, draft, harness?.capabilities.chatSteer, mentionItems.length, picker, pickerActive, send, steer, stop, store])
+  }, [busy, commandItems, completePicker, dispatchPickerCommand, draft, harness?.capabilities.chatSteer, mentionItems.length, onRevealLatest, picker, pickerActive, send, steer, stop, store])
 
   const loadCommands = useCallback(async () => {
     if (commandRequestRef.current) return
