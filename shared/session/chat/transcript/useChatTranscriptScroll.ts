@@ -40,6 +40,7 @@ export function useChatTranscriptScroll({
   const [pinned, setPinned] = useState(true)
   const [renderLimit, setRenderLimit] = useState(RENDER_WINDOW)
   const [leavingLine, setLeavingLine] = useState<ChatLiveLine | null>(null)
+  const leavingLineRef = useRef<ChatLiveLine | null>(null)
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -68,6 +69,7 @@ export function useChatTranscriptScroll({
 
   useEffect(() => {
     setRenderLimit(RENDER_WINDOW)
+    leavingLineRef.current = null
     setLeavingLine(null)
     setLoadingEarlier(false)
     setLoadFailed(false)
@@ -81,14 +83,23 @@ export function useChatTranscriptScroll({
   useEffect(() => {
     if (liveLine !== null) {
       lastLiveLineRef.current = liveLine
-      setLeavingLine(null)
+      // Projection yields a fresh liveLine object on each update. Only touch
+      // state when there is actually a fading line to clear.
+      if (leavingLineRef.current !== null) {
+        leavingLineRef.current = null
+        setLeavingLine(null)
+      }
       return
     }
     const previous = lastLiveLineRef.current
     if (previous === null) return
     lastLiveLineRef.current = null
+    leavingLineRef.current = previous
     setLeavingLine(previous)
-    const timer = setTimeout(() => setLeavingLine(null), 600)
+    const timer = setTimeout(() => {
+      leavingLineRef.current = null
+      setLeavingLine(null)
+    }, 600)
     return () => clearTimeout(timer)
   }, [liveLine])
 

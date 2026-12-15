@@ -78,11 +78,14 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  // Reset only when closing; otherwise a closed menu would run a layout effect
+  // (and a state update) whenever its parent passes a fresh items array.
   useLayoutEffect(() => {
-    if (!open || anchor === null || menuRef.current === null) {
-      setPosition(null)
-      return
-    }
+    if (!open) setPosition(null)
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open || anchor === null || menuRef.current === null) return
     const rect = menuRef.current.getBoundingClientRect()
     const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - rect.width - VIEWPORT_MARGIN)
     const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - rect.height - VIEWPORT_MARGIN)

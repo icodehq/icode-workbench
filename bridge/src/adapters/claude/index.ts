@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { extname } from 'node:path'
 import {
@@ -104,6 +105,9 @@ class ClaudeSession implements AgentSession {
   private thinkingSequence = 0
   private lastTurnId: string | null = null
   private autoTurnSequence = 0
+  // A resumed adapter starts counting from one again; the nonce keeps wake-up
+  // turns distinct from turns persisted by earlier incarnations of the session.
+  private readonly autoTurnNonce = randomUUID().slice(0, 8)
   private readonly work: ClaudeWork
   private closed = false
 
@@ -272,7 +276,7 @@ class ClaudeSession implements AgentSession {
   private ensureAutoTurn(): string {
     if (this.currentTurnId !== null) return this.currentTurnId
     this.autoTurnSequence += 1
-    const turnId = `auto_${this.sessionId ?? 'session'}_${String(this.autoTurnSequence)}`
+    const turnId = `auto_${this.sessionId ?? 'session'}_${this.autoTurnNonce}_${String(this.autoTurnSequence)}`
     this.currentTurnId = turnId
     this.lastTurnId = turnId
     this.resetStreamState()

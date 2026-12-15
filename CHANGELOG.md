@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Streaming chat updates now render only the transcript rows that changed instead
+  of rebuilding the full transcript on every token. Message timestamps cache the
+  resolved timezone and skip re-rendering when unchanged, eliminating the heavy
+  `Intl.DateTimeFormat` work that saturated the renderer and made terminal panes
+  lag while a chat was active.
+- Automatic wake-up turns now use a per-adapter nonce in their turn id, preventing
+  a resumed session from colliding with an already-persisted turn and leaving the
+  host thinking the session is idle; prompts typed while the model is working are
+  queued instead of failing with an "active turn" error.
+
 ## [0.69.1] - 2026-12-15
 
 ### Changed
