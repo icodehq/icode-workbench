@@ -224,7 +224,9 @@ func TestSessionInputLease(t *testing.T) {
 // data: Snapshot plus Events must reproduce the stream exactly once, with no
 // gap and no duplication.
 func TestSessionAttachDuringOutput(t *testing.T) {
-	session, proc := newFakeSession(t, ManagerOptions{})
+	// The queue must hold every chunk even if the test goroutine is scheduled
+	// after the producer finishes; the test asserts an exact, uncovered stream.
+	session, proc := newFakeSession(t, ManagerOptions{SubscriberQueue: 256})
 
 	var expected strings.Builder
 	for i := 0; i < 200; i++ {
@@ -253,6 +255,9 @@ func TestSessionAttachDuringOutput(t *testing.T) {
 		case event, ok := <-attachment.Events:
 			if !ok {
 				goto finished
+			}
+			if event.Kind == EventLagged {
+				t.Fatalf("unexpected lag of %d bytes during attach", event.DroppedBytes)
 			}
 			if event.Kind == EventData {
 				out.Write(event.Data)
