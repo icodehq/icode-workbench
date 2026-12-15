@@ -1,0 +1,192 @@
+/*
+ * CSV/TSV table preview. Laid out as a virtualized absolute grid so large
+ * delimited files stay bounded in the DOM while keeping sticky headers.
+ */
+
+.csv-view {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--ic-bg);
+  color: var(--ic-text);
+}
+
+.csv-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ic-bg);
+  font-family: var(--ic-font-mono);
+  font-size: 11.5px;
+  outline: none;
+  user-select: none;
+}
+.csv-scroll:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ic-blue) 40%, transparent);
+}
+
+.csv-canvas {
+  position: relative;
+  min-width: 100%;
+}
+
+.csv-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--ic-surface);
+  border-bottom: 1px solid var(--ic-border);
+}
+
+.csv-corner {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+}
+
+.csv-header-cell,
+.csv-cell {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0 8px;
+  border-right: 1px solid color-mix(in srgb, var(--ic-border) 82%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ic-border) 68%, transparent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csv-header-cell {
+  background: var(--ic-surface);
+  color: var(--ic-text);
+  font-family: var(--ic-font-ui);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.csv-header-cell[data-selected],
+.csv-cell[data-selected] {
+  z-index: 1;
+  outline: 2px solid var(--ic-accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--ic-accent) 7%, var(--ic-bg));
+}
+
+.csv-body {
+  position: relative;
+}
+
+.csv-row {
+  position: absolute;
+  left: 0;
+}
+
+.csv-rownum {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-right: 1px solid var(--ic-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--ic-border) 68%, transparent);
+  background: var(--ic-surface);
+  color: var(--ic-faint);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.csv-cell-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ic-bg);
+  color: var(--ic-text);
+  font: inherit;
+  line-height: 26px;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  white-space: pre;
+  box-shadow: inset 0 0 0 2px var(--ic-accent);
+  user-select: text;
+}
+
+.csv-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--ic-border);
+  background: var(--ic-surface);
+  color: var(--ic-muted);
+  font-size: 11px;
+}
+.csv-footer-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.csv-footer-error { color: var(--ic-red); }
+.csv-delimiter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.csv-delimiter select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--ic-border);
+  border-radius: 5px;
+  background: var(--ic-bg);
+  color: var(--ic-text);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.csv-delimiter select:focus-visible {
+  border-color: var(--ic-accent);
+  box-shadow: 0 0 0 1px var(--ic-accent);
+}
+
+.csv-state {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 24px;
+  text-align: center;
+  color: var(--ic-muted);
+}
+.csv-state-title {
+  margin: 0;
+  color: var(--ic-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.csv-state-detail {
+  max-width: 46ch;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}

@@ -11,6 +11,8 @@ import {
   isRasterImageKind,
   svgDataURL,
 } from '@shared/client/image-kinds'
+import { CsvPreview } from '@shared/csv/CsvPreview'
+import { isCsvPath } from '@shared/csv/csv-kinds'
 import { isMarkdownPath } from '@shared/markdown/markdown-kinds'
 import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import type {
@@ -135,6 +137,7 @@ export function FileEditorPane({
   const [markdownLoadFailed, setMarkdownLoadFailed] = useState(false)
   const [markdownLoadNonce, setMarkdownLoadNonce] = useState(0)
   const [markdownPreviewText, setMarkdownPreviewText] = useState('')
+  const [csvPreviewText, setCsvPreviewText] = useState('')
   const [outline, setOutline] = useState<MarkdownOutlineHeading[]>([])
   const [outlineAnchor, setOutlineAnchor] = useState<MenuAnchor | null>(null)
   const [scrollHeading, setScrollHeading] = useState<MarkdownScrollTarget | null>(null)
@@ -168,11 +171,14 @@ export function FileEditorPane({
     [deferredSvg, svgReadable],
   )
   const isMarkdown = isMarkdownPath(path)
+  const isCsv = isCsvPath(path)
   const isPdf = isPdfPath(path)
   const officeKind = officeKindForPath(path)
   const mediaKind = mediaKindForPath(path)
   const readOnlyPreview = isPdf || officeKind !== null || mediaKind !== null
   const macroOffice = isMacroOfficePath(path)
+  const textPreview = (isMarkdown || isCsv) && viewMode === 'preview'
+  const csvSource = viewMode === 'preview' ? text : csvPreviewText
   const markdownSource = useDeferredValue(markdownPreviewText)
   const markdownImageVersion = buffer?.etag ?? String(buffer?.size ?? '')
 
@@ -366,6 +372,11 @@ export function FileEditorPane({
   }, [isMarkdown, text, viewMode])
 
   useEffect(() => {
+    if (!isCsv) return
+    if (viewMode === 'preview') setCsvPreviewText(text)
+  }, [isCsv, text, viewMode])
+
+  useEffect(() => {
     if (!isMarkdown) return
     let cancelled = false
     setMarkdownLoadFailed(false)
@@ -399,6 +410,7 @@ export function FileEditorPane({
     setSourceMounted(false)
     setPreviewNonce(0)
     setMarkdownPreviewText('')
+    setCsvPreviewText('')
     setOutline([])
     setOutlineAnchor(null)
     setScrollHeading(null)
@@ -412,16 +424,16 @@ export function FileEditorPane({
   }, [hostId, path, repoId, worktreeId])
 
   useEffect(() => {
-    if (!isMarkdown || gotoLine === null) return
+    if ((!isMarkdown && !isCsv) || gotoLine === null) return
     setViewMode('source')
     setSourceMounted(true)
-  }, [gotoLine, isMarkdown])
+  }, [gotoLine, isCsv, isMarkdown])
 
   useEffect(() => {
-    if (!isMarkdown || conflicts.length === 0) return
+    if ((!isMarkdown && !isCsv) || conflicts.length === 0) return
     setViewMode('source')
     setSourceMounted(true)
-  }, [conflicts.length, isMarkdown])
+  }, [conflicts.length, isCsv, isMarkdown])
 
   useEffect(() => {
     if (!copied) return
@@ -682,7 +694,10 @@ export function FileEditorPane({
             Unsaved
           </span>
         ) : null}
-        {caret !== null && editable && (!imageKind || ((isSvg || isMarkdown) && viewMode === 'source')) ? (
+        {caret !== null && editable && (
+          (!imageKind && !(isCsv && viewMode === 'preview')) ||
+          ((isSvg || isMarkdown) && viewMode === 'source')
+        ) ? (
           <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
             {caret.line}:{caret.column}
           </span>
@@ -690,13 +705,13 @@ export function FileEditorPane({
         <span className="shrink-0 text-[10px] tabular-nums text-muted">
           {formatSize(buffer.size)}
         </span>
-        {(isSvg && svgReadable) || (isMarkdown && ready) ? (
+        {(isSvg && svgReadable) || ((isMarkdown || isCsv) && ready) ? (
           <div className="flex shrink-0 items-center rounded border border-line p-0.5">
             <button
               type="button"
               aria-pressed={viewMode === 'preview'}
-              disabled={isMarkdown && conflicts.length > 0}
-              title={isMarkdown && conflicts.length > 0
+              disabled={(isMarkdown || isCsv) && conflicts.length > 0}
+              title={(isMarkdown || isCsv) && conflicts.length > 0
                 ? t('Resolve conflict markers before previewing')
                 : undefined}
               onClick={() => setViewMode('preview')}
@@ -734,7 +749,7 @@ export function FileEditorPane({
             {t('Contents')}
           </button>
         ) : null}
-        {!imageKind && !(isMarkdown && viewMode === 'preview') && editable && original !== null && disk === 'current' ? (
+        {!imageKind && !textPreview && editable && original !== null && disk === 'current' ? (
           <button
             type="button"
             disabled={changes.length === 0}
@@ -749,7 +764,7 @@ export function FileEditorPane({
             <span className="text-danger">−{counts.deletions}</span>
           </button>
         ) : null}
-        {!imageKind && !readOnlyPreview && !(isMarkdown && viewMode === 'preview') ? (
+        {!imageKind && !readOnlyPreview && !textPreview ? (
         <button
           type="button"
           aria-pressed={blameEnabled}
@@ -1127,6 +1142,46 @@ export function FileEditorPane({
                 labels={fileActionLabels}
               />
             </div>
+          </div>
+        ) : isCsv ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            <div className={viewMode === 'preview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+              <CsvPreview
+                source={csvSource}
+                path={path}
+                editable={editable}
+                onChange={(next) => fileBuffers.updateText(key, next)}
+              />
+            </div>
+            {sourceMounted ? (
+              <div className={viewMode === 'source' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                {editable ? (
+                  <ConflictMergeBar
+                    blocks={conflicts}
+                    onResolve={(block, choice) => {
+                      fileBuffers.updateText(key, resolveConflictBlock(buffer.text, block, choice))
+                    }}
+                  />
+                ) : null}
+                <div className="min-h-0 flex-1">
+                  <CodeViewer
+                    path={path}
+                    value={buffer.text}
+                    editable={editable}
+                    onChange={(next) => fileBuffers.updateText(key, next)}
+                    onSave={() => void save()}
+                    onCaret={(line, column) => setCaret({ line, column })}
+                    gotoLine={gotoLine}
+                    quickChanges={preferences.quickDiffDecorations ? changes : []}
+                    onQuickChange={(index) => void openQuickDiff(index)}
+                    blameLine={blameEntry?.line ?? null}
+                    blameText={blameText}
+                    blameHover={blameHover}
+                    visible={viewMode === 'source'}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : isMarkdown ? (
           <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
