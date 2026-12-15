@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, type FormEvent } from 'react'
+import { forwardRef, useImperativeHandle, useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import type { ChatAttachment } from '@shared/client/types/chat'
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
@@ -92,10 +92,15 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
           : !composer.hasDraft
             ? translate('Type a message to send')
             : null
+  const [dropActive, setDropActive] = useState(false)
+  const dragDepthRef = useRef(0)
+  const hasDraggedFiles = (event: DragEvent<HTMLFormElement>): boolean => (
+    Array.from(event.dataTransfer.types).includes('Files')
+  )
 
   return (
     <form
-      className="chat-composer"
+      className={`chat-composer${dropActive ? ' is-dropping' : ''}`}
       onSubmit={(event: FormEvent) => {
         event.preventDefault()
         if (!composer.stops) void composer.send(composer.draft)
@@ -107,12 +112,26 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
           composer.closePicker()
         }
       }}
+      onDragEnter={(event) => {
+        if (!hasDraggedFiles(event)) return
+        event.preventDefault()
+        dragDepthRef.current += 1
+        setDropActive(true)
+      }}
       onDragOver={(event) => {
         if (Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) {
           event.preventDefault()
+          setDropActive(true)
         }
       }}
+      onDragLeave={(event) => {
+        if (!hasDraggedFiles(event)) return
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+        if (dragDepthRef.current === 0) setDropActive(false)
+      }}
       onDrop={(event) => {
+        dragDepthRef.current = 0
+        setDropActive(false)
         const files = Array.from(event.dataTransfer.files)
         if (files.length > 0) {
           event.preventDefault()

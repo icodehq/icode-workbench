@@ -129,6 +129,7 @@ export function ChatBackgroundTasksDock({
     <div
       className="chat-task-dock"
       data-chat-task-dock=""
+      data-open={open ? 'true' : 'false'}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !open) return
         event.preventDefault()
@@ -152,7 +153,7 @@ export function ChatBackgroundTasksDock({
           <span className="chat-task-dock-count">
             {translate('{count} running', { count: active.length })}
           </span>
-          <span className="chat-task-dock-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+          <span className="chat-task-dock-chevron" aria-hidden="true">▸</span>
         </button>
         {supportsTaskStop ? (
           <Button

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Polished chat interactions: action buttons respond on press, hover controls
+  reveal immediately and linger before fading, the selection quote popover
+  grows from the selection edge, the background task dock rotates and fades
+  its disclosure, and dragging files over the composer shows a clear drop
+  target. All motion follows the in-app Reduce motion setting.
+
 ## [0.69.7] - 2026-12-15
 
 ### Fixed
