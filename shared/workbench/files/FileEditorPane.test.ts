@@ -5,6 +5,7 @@ import { OFFICE_PREVIEW_MAX_BYTES } from '@shared/client/office-kinds'
 import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import { FileEditorPane } from '@shared/workbench/files/FileEditorPane'
 import { fileBuffers } from '@shared/workbench/files/file-buffers'
+import { subscribeComposerText } from '@shared/session/chat/composer/composer-injection'
 
 // Keep pdf.js out of happy-dom; the pane only needs a presentational viewer.
 vi.mock('@shared/pdf/lazy', () => ({
@@ -46,6 +47,14 @@ describe('FileEditorPane', () => {
   let imageSize: number
   let deleted: boolean
   let fileText: string
+  let fileEtag: string
+  let statEtag: string
+  let htmlPreviewStatus: number
+  let htmlPreviewErrorCode: string
+  let htmlPreviewGrants: string[]
+  let htmlPreviewRevoked: string[]
+  let htmlPreviewRequestedDirectories: string[]
+  let htmlPreviewAuthorizedDirectories: string[]
 
   // The pane lazy-loads the Markdown renderer; transform it once before the
   // tests so act() does not wait on Vite's module graph.
@@ -61,6 +70,14 @@ describe('FileEditorPane', () => {
     imageSize = 123
     deleted = false
     fileText = '# Demo\n'
+    fileEtag = 'etag-1'
+    statEtag = 'image-etag-1'
+    htmlPreviewStatus = 200
+    htmlPreviewErrorCode = 'path_not_found'
+    htmlPreviewGrants = []
+    htmlPreviewRevoked = []
+    htmlPreviewRequestedDirectories = []
+    htmlPreviewAuthorizedDirectories = []
     fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test.local')
       if (url.pathname.endsWith('/files/stat')) {
@@ -72,8 +89,43 @@ describe('FileEditorPane', () => {
           path: body.path,
           kind: 'file',
           size: imageSize,
-          etag: 'image-etag-1',
+          etag: statEtag,
         })
+      }
+      if (url.pathname.endsWith('/file/html-preview-grant') && (init?.method ?? 'GET') === 'POST') {
+        const body = JSON.parse(String(init?.body)) as { path: string }
+        htmlPreviewGrants.push(body.path)
+        const grantId = `grant-${htmlPreviewGrants.length}`
+        const encoded = body.path.split('/').map(encodeURIComponent).join('/')
+        return jsonResponse(200, {
+          grantId,
+          url: `/v1/html-preview/${grantId}/${encoded}`,
+          expiresAtMillis: Date.now() + 3_600_000,
+        })
+      }
+      if (url.pathname.includes('/file/html-preview-grant/') && init?.method === 'DELETE') {
+        const grantId = url.pathname.split('/').pop() ?? ''
+        htmlPreviewRevoked.push(grantId)
+        return jsonResponse(200, { ok: true })
+      }
+      if (url.pathname.startsWith('/v1/html-preview/') && init?.method === 'HEAD') {
+        if (htmlPreviewStatus !== 200) {
+          return jsonResponse(htmlPreviewStatus, {
+            error: { code: htmlPreviewErrorCode, message: 'preview unavailable' },
+          })
+        }
+        return new Response(null, { status: 200 })
+      }
+      if (url.pathname.endsWith('/requests') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse(200, { directories: [...htmlPreviewRequestedDirectories] })
+      }
+      if (url.pathname.endsWith('/directories') && init?.method === 'POST') {
+        const body = JSON.parse(String(init?.body)) as { path: string }
+        htmlPreviewAuthorizedDirectories.push(body.path)
+        htmlPreviewRequestedDirectories = htmlPreviewRequestedDirectories.filter(
+          (directory) => directory !== body.path,
+        )
+        return jsonResponse(200, { ok: true })
       }
       if (url.pathname.endsWith('/file')) {
         const path = url.searchParams.get('path') ?? 'README.md'
@@ -84,7 +136,7 @@ describe('FileEditorPane', () => {
           path,
           data,
           size: data.length,
-          etag: 'etag-1',
+          etag: fileEtag,
           binary: false,
           tooLarge: false,
           missingTrailingNewline: false,
@@ -130,6 +182,7 @@ describe('FileEditorPane', () => {
     })
     container.remove()
     fileBuffers.resetForTests()
+    Reflect.deleteProperty(window, 'icodeShell')
     vi.unstubAllGlobals()
   })
 
@@ -568,6 +621,469 @@ describe('FileEditorPane', () => {
     const preview = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Preview')
     await act(async () => preview?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(document.querySelector('img')?.getAttribute('src')).toContain('data:image/svg+xml')
+  })
+
+  it('defaults HTML to a sandboxed iframe preview and exposes source', async () => {
+    fileText = '<!doctype html><h1>Hello</h1>'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('iframe') !== null)
+
+    const frame = document.querySelector('iframe')
+    expect(frame?.getAttribute('src')).toContain('/v1/html-preview/grant-1/docs/index.html')
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-modals')
+    expect(frame?.getAttribute('sandbox')).not.toContain('allow-same-origin')
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.textContent).toContain('Loading HTML preview…')
+
+    await act(async () => {
+      frame?.dispatchEvent(new Event('load'))
+    })
+    expect(document.body.textContent).not.toContain('Loading HTML preview…')
+
+    const source = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Source',
+    )
+    await act(async () => {
+      source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('textarea')?.value === fileText)
+    await waitFor(() => htmlPreviewRevoked.includes('grant-1'))
+
+    const preview = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Preview',
+    )
+    await act(async () => {
+      preview?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('iframe') !== null)
+    expect(htmlPreviewGrants).toHaveLength(2)
+  })
+
+  it('marks an HTML preview stale while editing and reloads after save', async () => {
+    fileText = '<h1>One</h1>'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('iframe') !== null)
+
+    const source = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Source',
+    )
+    await act(async () => {
+      source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('textarea')?.value === fileText)
+    edit('<h1>Two</h1>')
+
+    const preview = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Preview',
+    )
+    await act(async () => {
+      preview?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('iframe') !== null)
+    const before = document.querySelector('iframe')?.getAttribute('src') ?? ''
+    expect(document.body.textContent).toContain('Preview shows the saved file. Save to update.')
+
+    const save = document.body.querySelector<HTMLButtonElement>('[aria-label="Save file"]')
+    await act(async () => {
+      save?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(writes[0]).toMatchObject({
+      path: 'docs/index.html',
+      data: '<h1>Two</h1>',
+    })
+    await waitFor(() => {
+      const src = document.querySelector('iframe')?.getAttribute('src') ?? ''
+      return src.includes('v=etag-2') && src !== before
+    })
+    expect(document.body.textContent).not.toContain('Preview shows the saved file. Save to update.')
+  })
+
+  it('reloads the HTML frame when the file changes on disk', async () => {
+    fileText = '<h1>One</h1>'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('iframe') !== null)
+    const before = document.querySelector('iframe')?.getAttribute('src') ?? ''
+
+    fileText = '<h1>Two</h1>'
+    fileEtag = 'etag-2'
+    statEtag = 'etag-2'
+    await act(async () => {
+      await fileBuffers.reconcile('hst_1', 'repo_1', 'wt_1')
+    })
+    await waitFor(() => {
+      const src = document.querySelector('iframe')?.getAttribute('src') ?? ''
+      return src.includes('v=etag-2') && src !== before
+    })
+  })
+
+  it('shows an HTML preview error with retry and remints the grant', async () => {
+    htmlPreviewStatus = 413
+    htmlPreviewErrorCode = 'file_too_large'
+    fileText = '<h1>Too big</h1>'
+    await render('docs/index.html')
+    await waitFor(() => document.body.textContent?.includes('HTML preview is unavailable.') === true)
+
+    expect(document.body.textContent).toContain('File is too large to preview')
+    expect(document.querySelector('iframe')).toBeNull()
+    await waitFor(() => htmlPreviewRevoked.includes('grant-1'))
+
+    htmlPreviewStatus = 200
+    const retry = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Retry',
+    )
+    await act(async () => {
+      retry?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('iframe') !== null)
+    expect(htmlPreviewGrants).toHaveLength(2)
+    expect(document.querySelector('iframe')?.getAttribute('src')).toContain('/v1/html-preview/grant-2/')
+  })
+
+  it('asks before reading a folder outside the HTML directory and reloads after allowing it', async () => {
+    fileText = '<link rel="stylesheet" href="../shared/app.css">'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('iframe') !== null)
+    const before = document.querySelector('iframe')?.getAttribute('src') ?? ''
+
+    htmlPreviewRequestedDirectories = ['shared']
+    await act(async () => {
+      document.querySelector('iframe')?.dispatchEvent(new Event('load'))
+    })
+    await waitFor(() =>
+      document.body.textContent?.includes('This preview wants to read files in shared.') === true)
+
+    const allow = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Allow folder',
+    )
+    await act(async () => {
+      allow?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(htmlPreviewAuthorizedDirectories).toEqual(['shared'])
+    await waitFor(() =>
+      document.body.textContent?.includes('This preview wants to read files in shared.') !== true)
+    await waitFor(() => {
+      const src = document.querySelector('iframe')?.getAttribute('src') ?? ''
+      return src !== before && decodeURIComponent(src).endsWith(':0:1')
+    })
+  })
+
+  it('dismisses a folder request without prompting again in this preview', async () => {
+    fileText = '<p>Dismiss</p>'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('iframe') !== null)
+    htmlPreviewRequestedDirectories = ['shared']
+    await act(async () => {
+      document.querySelector('iframe')?.dispatchEvent(new Event('load'))
+    })
+    await waitFor(() =>
+      document.body.textContent?.includes('This preview wants to read files in shared.') === true)
+
+    const dismiss = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Dismiss',
+    )
+    await act(async () => {
+      dismiss?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(document.body.textContent).not.toContain('This preview wants to read files in shared.')
+    expect(htmlPreviewAuthorizedDirectories).toEqual([])
+  })
+
+  it('captures a preview element annotation and supports editing and deleting it', async () => {
+    fileText = '<button class="primary">Save</button>'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('iframe') !== null)
+    const frame = document.querySelector('iframe') as HTMLIFrameElement
+    await act(async () => {
+      frame.dispatchEvent(new Event('load'))
+      window.dispatchEvent(new MessageEvent('message', {
+        data: {
+          source: 'icode-preview-bridge',
+          type: 'ready',
+          url: '/v1/html-preview/grant-1/docs/index.html',
+          title: 'Demo',
+          viewportWidth: 1000,
+          viewportHeight: 800,
+        },
+        source: frame.contentWindow,
+      }))
+    })
+    await waitFor(() => {
+      const button = Array.from(document.querySelectorAll('button')).find(
+        (candidate) => candidate.textContent === 'Annotate',
+      )
+      return button !== undefined && !button.disabled
+    })
+    const annotate = Array.from(document.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent === 'Annotate',
+    )
+    await act(async () => {
+      annotate?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(annotate?.getAttribute('aria-pressed')).toBe('true')
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: {
+          source: 'icode-preview-bridge',
+          type: 'picked',
+          payload: {
+            page: { url: '/v1/html-preview/grant-1/docs/index.html', title: 'Demo', viewportWidth: 1000, viewportHeight: 800, scrollX: 0, scrollY: 0 },
+            target: {
+              selector: 'button.primary',
+              tagName: 'button',
+              role: 'button',
+              accessibleName: 'Save',
+              textSnippet: 'Save',
+              htmlSnippet: '<button class="primary">Save</button>',
+              cssClasses: 'primary',
+              computedStyles: [{ name: 'display', value: 'inline-flex' }],
+              rectViewport: { x: 40, y: 50, width: 80, height: 30 },
+              rectPage: { x: 40, y: 50, width: 80, height: 30 },
+              isFixed: false,
+            },
+            ancestors: ['main'],
+            nearbyText: [],
+          },
+        },
+        source: frame.contentWindow,
+      }))
+    })
+    await waitFor(() => document.querySelector('[data-preview-annotation-card]') !== null)
+    const card = document.querySelector('[data-preview-annotation-card]')!
+    expect(card.textContent).toContain('button "Save"')
+    expect(Array.from(document.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent === 'Annotate',
+    )?.getAttribute('aria-pressed')).toBe('false')
+    const comment = card.querySelector('textarea')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set
+      setter?.call(comment, 'Make it smaller')
+      comment.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const add = Array.from(card.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Add',
+    )
+    await act(async () => {
+      add?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('[data-preview-annotation-tray]') !== null)
+    const tray = document.querySelector('[data-preview-annotation-tray]')!
+    expect(tray.textContent).toContain('Annotations (1)')
+    expect(tray.textContent).toContain('Make it smaller')
+
+    const edit = Array.from(tray.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Edit',
+    )
+    await act(async () => {
+      edit?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const editArea = tray.querySelector('textarea')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set
+      setter?.call(editArea, 'Make it much smaller')
+      editArea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const save = Array.from(tray.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Save',
+    )
+    await act(async () => {
+      save?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(tray.textContent).toContain('Make it much smaller')
+
+    const remove = Array.from(tray.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Delete',
+    )
+    await act(async () => {
+      remove?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('[data-preview-annotation-tray]') === null)
+  })
+
+  it('copies annotation feedback and adds it to a target chat draft', async () => {
+    fileText = '<button>Save</button>'
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const activate = vi.fn()
+    const injected: string[] = []
+    const unsubscribe = subscribeComposerText('hst_1', 'ses_chat', (text) => {
+      injected.push(text)
+      return true
+    })
+    try {
+      await render('docs/index.html', {
+        chatTargets: [{ tabKey: 'chat-tab', sessionId: 'ses_chat', title: 'Chat' }],
+        onActivateChatTab: activate,
+      })
+      await waitFor(() => document.querySelector('iframe') !== null)
+      const frame = document.querySelector('iframe') as HTMLIFrameElement
+      await act(async () => {
+        frame.dispatchEvent(new Event('load'))
+      })
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', {
+          data: {
+            source: 'icode-preview-bridge',
+            type: 'picked',
+            payload: {
+              page: { url: '/v1/html-preview/grant-1/docs/index.html', title: '', viewportWidth: 1000, viewportHeight: 800, scrollX: 0, scrollY: 0 },
+              target: {
+                selector: 'button',
+                tagName: 'button',
+                role: 'button',
+                accessibleName: 'Save',
+                textSnippet: 'Save',
+                htmlSnippet: '<button>Save</button>',
+                cssClasses: '',
+                computedStyles: [],
+                rectViewport: { x: 10, y: 10, width: 50, height: 20 },
+                rectPage: { x: 10, y: 10, width: 50, height: 20 },
+                isFixed: false,
+              },
+              ancestors: [],
+              nearbyText: [],
+            },
+          },
+          source: frame.contentWindow,
+        }))
+      })
+      await waitFor(() => document.querySelector('[data-preview-annotation-card]') !== null)
+      const card = document.querySelector('[data-preview-annotation-card]')!
+      const textarea = card.querySelector('textarea')!
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLTextAreaElement.prototype,
+          'value',
+        )?.set
+        setter?.call(textarea, 'Too tall')
+        textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      const add = Array.from(card.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Add',
+      )
+      await act(async () => {
+        add?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      await waitFor(() => document.querySelector('[data-preview-annotation-tray]') !== null)
+      const tray = document.querySelector('[data-preview-annotation-tray]')!
+      const copy = Array.from(tray.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Copy feedback',
+      )
+      await act(async () => {
+        copy?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await new Promise((resolve) => window.setTimeout(resolve, 0))
+      })
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('## Design Feedback: docs/index.html'))
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Too tall'))
+
+      const addToChat = Array.from(tray.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Add to chat',
+      )
+      await act(async () => {
+        addToChat?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      expect(injected).toHaveLength(1)
+      expect(injected[0]).toContain('**Feedback:** Too tall')
+      expect(activate).toHaveBeenCalledWith('chat-tab')
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('uses a bound desktop preview webview and sends bridge commands over its IPC channel', async () => {
+    const bind = vi.fn(async (originKey: string) => ({
+      url: `icode-preview://${originKey}/docs/index.html`,
+      bindingId: 'binding-1',
+    }))
+    const unbind = vi.fn()
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: {
+        preview: {
+          enabled: true,
+          partition: 'persist:icode-html-preview',
+          bind,
+          unbind,
+        },
+      },
+    })
+    fileText = '<p>Desktop preview</p>'
+    await render('docs/index.html')
+    await waitFor(() => document.querySelector('webview') !== null)
+
+    expect(document.querySelector('iframe')).toBeNull()
+    const webview = document.querySelector('webview') as HTMLElement
+    expect(webview.getAttribute('partition')).toBe('persist:icode-html-preview')
+    expect(webview.getAttribute('src')).toMatch(/^icode-preview:\/\/p[0-9a-f]{16}\/docs\/index\.html\?v=/)
+    expect(bind).toHaveBeenCalledWith(
+      expect.stringMatching(/^p[0-9a-f]{16}$/),
+      '/v1/html-preview/grant-1/docs/index.html',
+    )
+    const originKey = bind.mock.calls[0]?.[0] as string
+
+    const send = vi.fn()
+    Object.defineProperty(webview, 'send', { configurable: true, value: send })
+    const ready = new Event('ipc-message')
+    Object.defineProperties(ready, {
+      channel: { value: 'icode-preview-guest-message' },
+      args: {
+        value: [{
+          source: 'icode-preview-bridge',
+          type: 'ready',
+          url: '/docs/index.html',
+          title: 'Demo',
+          viewportWidth: 1000,
+          viewportHeight: 800,
+        }],
+      },
+    })
+    await act(async () => {
+      webview.dispatchEvent(ready)
+    })
+    await waitFor(() => {
+      const button = Array.from(document.querySelectorAll('button')).find(
+        (candidate) => candidate.textContent === 'Annotate',
+      )
+      return button !== undefined && !button.disabled
+    })
+    const annotate = Array.from(document.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent === 'Annotate',
+    )
+    await act(async () => {
+      annotate?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(send).toHaveBeenCalledWith('icode-preview-host-message', expect.objectContaining({
+      source: 'icode-preview-host',
+      type: 'pick',
+      active: true,
+    }))
+
+    const source = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Source',
+    )
+    await act(async () => {
+      source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() =>
+      unbind.mock.calls.some(([key, bindingId]) => key === originKey && bindingId === 'binding-1'))
+  })
+
+  it('starts HTML in source when opened at a line', async () => {
+    fileText = '<h1>Line</h1>'
+    await render('docs/index.html', { gotoLine: 1 })
+    await waitFor(() => document.querySelector('textarea')?.value === fileText)
+    expect(htmlPreviewGrants).toHaveLength(0)
   })
 
 })

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- HTML and HTM files now open in a sandboxed preview with a Source toggle.
+  Relative assets load only through per-preview grants scoped to the page's
+  folder; requests outside that scope prompt to allow the requested folder,
+  and previews reject hidden paths and symlinks that resolve outside policy.
+  Preview responses use a strict CSP and block external network access, while
+  saved edits reload the frame automatically.
+- HTML preview Design Mode lets you pick an element in the page, annotate it
+  with a change request or question, review and edit annotations in a tray,
+  copy them as Markdown, or insert them directly into a chat composer.
+- The desktop app renders HTML previews in an isolated Electron webview on an
+  `icode-preview://` origin backed by a persistent partition, so page storage
+  survives reloads and restarts without sharing the workbench session.
+  Webviews are pinned to a sandboxed preload with no Node or shell access,
+  external navigation and non-preview requests are blocked, and the web build
+  keeps using a sandboxed iframe.
+
 ## [0.70.0] - 2026-12-15
 
 ### Added

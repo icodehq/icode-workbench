@@ -268,8 +268,11 @@ export function WorkspaceSurface({
         </div>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {Object.values(state.worktrees).flatMap((entry) => (
-          entry.tabs.map((tab) => {
+        {Object.values(state.worktrees).flatMap((entry) => {
+          const chatTargets = entry.tabs
+            .filter((tab): tab is SessionWorkspaceTab => tab.kind === 'session' && tab.sessionKind === 'chat')
+            .map((tab) => ({ tabKey: tab.key, sessionId: tab.sessionId, title: tab.title }))
+          return entry.tabs.map((tab) => {
             const paneVisible = visible
               && entry.key === state.activeWorktreeKey
               && tab.key === entry.activeTabKey
@@ -377,12 +380,14 @@ export function WorkspaceSurface({
                       repoId: tab.repoId,
                       worktreeId: tab.worktreeId,
                     }, target)}
+                    chatTargets={chatTargets}
+                    onActivateChatTab={(tabKey) => onActivateTab(entry.key, tabKey)}
                   />
                 )}
               </div>
             )
           })
-        ))}
+        })}
         {empty ? (
           <EmptyState
             title={worktree === null ? t('No workspace open') : t('No session open')}

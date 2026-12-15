@@ -141,6 +141,9 @@ type FileStatResult struct {
 	Size             int64  `json:"size"`
 	ETag             string `json:"etag,omitempty"`
 	ModifiedAtMillis *int64 `json:"modifiedAtMillis,omitempty"`
+	// ResolvedPath is the canonical worktree-relative path after contained
+	// symlinks are followed. Older hosts omit it.
+	ResolvedPath string `json:"resolvedPath,omitempty"`
 }
 
 // FileCreateParams creates one empty file or directory. It never overwrites.

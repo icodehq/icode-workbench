@@ -31,7 +31,8 @@ func TestPlaceholderHandler(t *testing.T) {
 		!strings.Contains(csp, "worker-src 'self' blob:") ||
 		!strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval'") ||
 		!strings.Contains(csp, "object-src 'none'") ||
-		!strings.Contains(csp, "frame-src 'none'") ||
+		!strings.Contains(csp, "frame-src 'self'") ||
+		strings.Contains(csp, "frame-src 'none'") ||
 		strings.Contains(csp, "http:") {
 		t.Fatalf("CSP = %q", csp)
 	}

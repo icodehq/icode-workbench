@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import type { ChatAttachment } from '@shared/client/types/chat'
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
@@ -16,6 +16,7 @@ import { ChatPermissionPicker } from './ChatPermissionPicker'
 import { ComposerFileInput } from './ComposerFileInput'
 import { ComposerPicker } from './ComposerPicker'
 import { PromptEditor } from './PromptEditor'
+import { subscribeComposerText } from './composer-injection'
 import { useChatComposer } from './useChatComposer'
 
 export interface ChatComposerHandle {
@@ -80,6 +81,14 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
     },
     focus: () => composer.editorRef.current?.focus(),
   }), [composer])
+
+  useEffect(
+    () => subscribeComposerText(hostId, sessionId, (text) => {
+      if (composer.disabled) return false
+      return composer.appendDraft(text)
+    }),
+    [composer.appendDraft, composer.disabled, hostId, sessionId],
+  )
 
   const disabledReason = needsYou
     ? translate('Answer the request above to continue')

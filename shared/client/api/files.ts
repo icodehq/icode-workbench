@@ -17,6 +17,7 @@ import type {
   FileTrashListResult,
   FileTrashResult,
   FileWriteResult,
+  HtmlPreviewGrant,
 } from '../types/files'
 
 function filesPath(hostId: string, worktreeId: string, kind: 'files' | 'file', path: string): string {
@@ -42,6 +43,89 @@ export function imagePreviewPath(
   return apiPath(
     `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/preview?${query.toString()}`,
   )
+}
+
+function htmlPreviewGrantPath(hostId: string, worktreeId: string): string {
+  return `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file/html-preview-grant`
+}
+
+/** Mint a short-lived read-only grant for one HTML document's preview. */
+export function createHtmlPreviewGrant(
+  hostId: string,
+  worktreeId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<HtmlPreviewGrant> {
+  return request<HtmlPreviewGrant>(htmlPreviewGrantPath(hostId, worktreeId), {
+    method: 'POST',
+    body: { path },
+    signal,
+  })
+}
+
+/** Revoke an HTML preview grant when its preview pane closes or reloads. */
+export function revokeHtmlPreviewGrant(
+  hostId: string,
+  worktreeId: string,
+  grantId: string,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `${htmlPreviewGrantPath(hostId, worktreeId)}/${encodeURIComponent(grantId)}`,
+    { method: 'DELETE', signal },
+  )
+}
+
+/** Verify a preview URL before mounting the sandboxed frame. HEAD has no body. */
+export async function probeHtmlPreview(
+  grantUrl: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request<unknown>(grantUrl, { method: 'HEAD', signal, skipAuthEvent: true })
+}
+
+function htmlPreviewGrantActionPath(
+  hostId: string,
+  worktreeId: string,
+  grantId: string,
+  action: 'requests' | 'directories',
+): string {
+  return `${htmlPreviewGrantPath(hostId, worktreeId)}/${encodeURIComponent(grantId)}/${action}`
+}
+
+/** Folders the preview tried to read outside its current grant roots. */
+export function listHtmlPreviewDirectories(
+  hostId: string,
+  worktreeId: string,
+  grantId: string,
+  signal?: AbortSignal,
+): Promise<{ directories: string[] }> {
+  return request<{ directories: string[] }>(
+    htmlPreviewGrantActionPath(hostId, worktreeId, grantId, 'requests'),
+    { signal, skipAuthEvent: true },
+  )
+}
+
+/** Let one preview grant read an explicitly approved folder. */
+export function authorizeHtmlPreviewDirectory(
+  hostId: string,
+  worktreeId: string,
+  grantId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    htmlPreviewGrantActionPath(hostId, worktreeId, grantId, 'directories'),
+    { method: 'POST', body: { path }, signal },
+  )
+}
+
+/** Resolve a preview grant URL through the app base path and add a reload key. */
+export function htmlPreviewSrc(grantUrl: string, version?: string): string {
+  const resolved = apiPath(grantUrl)
+  if (version === undefined || version === '') return resolved
+  const separator = resolved.includes('?') ? '&' : '?'
+  return `${resolved}${separator}v=${encodeURIComponent(version)}`
 }
 
 /** URL for an inline audio/video preview. It is consumed by <audio>/<video>. */

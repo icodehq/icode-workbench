@@ -78,6 +78,16 @@ declare global {
           fileName?: string
         }) => Promise<{ ok: boolean; reason?: string }>
       }
+      preview: {
+        enabled: boolean
+        partition: string
+        bind: (originKey: string, grantUrl: string) => Promise<{
+          url?: string
+          bindingId?: string
+          error?: string
+        } | null>
+        unbind: (originKey: string, bindingId: string) => void
+      }
       window: {
         minimize: () => void
         toggleMaximize: () => void

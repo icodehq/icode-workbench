@@ -102,6 +102,10 @@ func (w *Workspace) Stat(ctx context.Context, path string) (Stat, error) {
 	if err != nil {
 		return Stat{}, pathErr("stat", rel, err)
 	}
+	resolved, err := resolvedRelPath(w.Root(), rel)
+	if err != nil {
+		return Stat{}, pathErr("stat", rel, err)
+	}
 	if info.IsDir() {
 		return Stat{
 			Path:             rel,
@@ -109,6 +113,7 @@ func (w *Workspace) Stat(ctx context.Context, path string) (Stat, error) {
 			Size:             info.Size(),
 			ETag:             statETag(info),
 			ModifiedAtMillis: modifiedMillis(info),
+			ResolvedPath:     resolved,
 		}, nil
 	}
 	if !info.Mode().IsRegular() {
@@ -120,6 +125,7 @@ func (w *Workspace) Stat(ctx context.Context, path string) (Stat, error) {
 		Size:             info.Size(),
 		ETag:             etagForInfo(w.root(), rel, info, w.opts().MaxReadBytes, w.etags()),
 		ModifiedAtMillis: modifiedMillis(info),
+		ResolvedPath:     resolved,
 	}, nil
 }
 

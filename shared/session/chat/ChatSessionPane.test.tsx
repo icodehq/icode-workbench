@@ -58,6 +58,7 @@ import {
 import { resetChatDisclosures } from './chat-disclosure-store'
 import { resetChatPacedText } from './use-chat-paced-text'
 import { ChatSessionPane } from './ChatSessionPane'
+import { injectComposerText } from './composer/composer-injection'
 
 const session: Session = {
   id: 'ses_chat',
@@ -575,6 +576,23 @@ describe('ChatSessionPane', () => {
     await act(async () => { allow?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     await flush()
     expect(chatApi.respondChatPermission).toHaveBeenCalledWith('hst_1', 'ses_chat', 'req_1', 'allow')
+  })
+
+  it('appends injected preview feedback to the composer draft', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    expect(textarea).toBeTruthy()
+    await act(async () => {
+      expect(injectComposerText('hst_1', 'ses_chat', '## Design Feedback: docs/index.html')).toBe(true)
+    })
+    await flush()
+    expect(textarea.value).toBe('## Design Feedback: docs/index.html')
+    await act(async () => {
+      expect(injectComposerText('hst_1', 'ses_chat', '**Feedback:** Too tall')).toBe(true)
+    })
+    await flush()
+    expect(textarea.value).toBe('## Design Feedback: docs/index.html\n\n**Feedback:** Too tall')
   })
 
   it('opens the command picker from a typed slash and dispatches with Enter', async () => {
