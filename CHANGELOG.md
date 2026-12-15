@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-15
+
 ### Changed
 
 - The background task dock now matches Orca's behavior: it is collapsed by default,
