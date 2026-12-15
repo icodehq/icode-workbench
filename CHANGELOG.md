@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.5] - 2026-12-15
+
 ### Fixed
 
 - The Changes panel now paints its last status snapshot immediately when
