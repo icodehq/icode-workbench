@@ -105,6 +105,21 @@ function errorText(cause: unknown, fallback: string): string {
   return cause instanceof ApiError ? cause.message : fallback
 }
 
+/** Drop a directory that disappeared (and any nested expansions) from the restored tree. */
+export function pruneExpandedPath(current: Set<string>, missing: string): Set<string> {
+  const prefix = `${missing}/`
+  let changed = false
+  const next = new Set<string>()
+  for (const path of current) {
+    if (path === missing || path.startsWith(prefix)) {
+      changed = true
+      continue
+    }
+    next.add(path)
+  }
+  return changed ? next : current
+}
+
 function conflictCode(cause: unknown): string | undefined {
   return cause instanceof ApiError ? cause.code : undefined
 }
@@ -272,6 +287,35 @@ export function FileTree({
         return next
       })
     } catch (cause) {
+      // Restored expansion state can outlive a directory moved or deleted in a
+      // refactor. Drop the stale branch instead of leaving a permanent error row.
+      if (path !== '' && cause instanceof ApiError && cause.code === 'path_not_found') {
+        const prefix = `${path}/`
+        setExpanded((current) => pruneExpandedPath(current, path))
+        setChildren((current) => {
+          if (!(path in current) && !Object.keys(current).some((key) => key.startsWith(prefix))) {
+            return current
+          }
+          const next = { ...current }
+          for (const key of Object.keys(next)) {
+            if (key === path || key.startsWith(prefix)) delete next[key]
+          }
+          return next
+        })
+        setErrors((current) => {
+          let changed = false
+          const next: Record<string, string> = {}
+          for (const [key, value] of Object.entries(current)) {
+            if (key === path || key.startsWith(prefix)) {
+              changed = true
+              continue
+            }
+            next[key] = value
+          }
+          return changed ? next : current
+        })
+        return
+      }
       setErrors((current) => ({
         ...current,
         [path]: errorText(cause, 'Unable to read this folder.'),
