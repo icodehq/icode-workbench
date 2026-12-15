@@ -45,6 +45,16 @@ export function useChatTranscriptScroll({
   const [autoStopped, setAutoStopped] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const transcriptRef = useRef<HTMLDivElement | null>(null)
+  const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null)
+  const [transcriptNode, setTranscriptNode] = useState<HTMLDivElement | null>(null)
+  const setScrollRef = useCallback((node: HTMLDivElement | null) => {
+    scrollRef.current = node
+    setScrollNode(node)
+  }, [])
+  const setTranscriptRef = useCallback((node: HTMLDivElement | null) => {
+    transcriptRef.current = node
+    setTranscriptNode(node)
+  }, [])
   const pinnedRef = useRef(true)
   const lastLiveLineRef = useRef<ChatLiveLine | null>(null)
   const lastClientHeightRef = useRef(0)
@@ -106,19 +116,18 @@ export function useChatTranscriptScroll({
   // observed too: a banner appearing above it shrinks the viewport without
   // changing the content height.
   useEffect(() => {
-    if (!visible) return
-    const content = transcriptRef.current
-    const element = scrollRef.current
-    if (content === null || element === null || typeof ResizeObserver === 'undefined') return
+    if (!visible || transcriptNode === null || scrollNode === null) return
+    if (typeof ResizeObserver === 'undefined') return
+    lastClientHeightRef.current = scrollNode.clientHeight
     const observer = new ResizeObserver(() => {
-      lastClientHeightRef.current = element.clientHeight
+      lastClientHeightRef.current = scrollNode.clientHeight
       if (!pinnedRef.current) return
-      element.scrollTop = element.scrollHeight
+      scrollNode.scrollTop = scrollNode.scrollHeight
     })
-    observer.observe(content)
-    observer.observe(element)
+    observer.observe(transcriptNode)
+    observer.observe(scrollNode)
     return () => observer.disconnect()
-  }, [visible, sessionId])
+  }, [visible, sessionId, transcriptNode, scrollNode])
 
   // A window resize must not let the layout scroll event unpin a reader who
   // was at the bottom; re-anchor after the new layout settles.
@@ -213,6 +222,7 @@ export function useChatTranscriptScroll({
   }, [canAutoLoad, sentinel, visible, hostId, sessionId, hiddenRows, rows.length, hasMore, renderLimit])
 
   const jumpToLatest = useCallback(() => {
+    pinnedRef.current = true
     setPinned(true)
     const element = scrollRef.current
     if (element !== null) element.scrollTop = element.scrollHeight
@@ -223,8 +233,8 @@ export function useChatTranscriptScroll({
     hiddenRows,
     visibleRows,
     leavingLine,
-    scrollRef,
-    transcriptRef,
+    scrollRef: setScrollRef,
+    transcriptRef: setTranscriptRef,
     onScroll,
     hasOlder,
     sentinelRef: setSentinel,

@@ -455,6 +455,41 @@ describe('ChatSessionPane', () => {
     }
   })
 
+  it('pins to the latest turn when sending while scrolled up', async () => {
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(() => 1200)
+    const clientHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(() => 400)
+    try {
+      chatApi.getChatHistory.mockResolvedValue({
+        turns: [{
+          turnId: 'trn_1', state: 'completed', prompt: 'Done',
+          startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+        }],
+        items: [], requests: [], hasMore: false,
+      })
+      await mountPane()
+      const scroll = container?.querySelector<HTMLDivElement>('.chat-scroll')
+      expect(scroll).not.toBeNull()
+      await act(async () => {
+        scroll!.scrollTop = 100
+        scroll!.dispatchEvent(new Event('scroll'))
+      })
+      await flush()
+      expect(container?.querySelector('.chat-jump')?.getAttribute('data-shown')).toBe('true')
+      const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+      await act(async () => { setText(textarea, 'follow up') })
+      await act(async () => { keydown(textarea, { key: 'Enter' }) })
+      await flush()
+      await flush()
+      expect(scroll?.scrollTop).toBe(1200)
+      expect(container?.querySelector('.chat-jump')?.getAttribute('data-shown')).toBe('false')
+    } finally {
+      scrollHeight.mockRestore()
+      clientHeight.mockRestore()
+    }
+  })
+
   it('renders the transcript, permission dock and sends a prompt', async () => {
     container = document.createElement('div')
     document.body.appendChild(container)

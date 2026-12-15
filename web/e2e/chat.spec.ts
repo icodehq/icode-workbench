@@ -604,3 +604,69 @@ test('keeps a long transcript anchored while reading history, auto-loads earlier
   await expect(page.locator('.chat-row').first()).toContainText('Long conversation')
   await expect(page.locator('.chat-row')).toHaveCount(152)
 })
+
+test('jumps to latest and follows after sending while reading history', async ({ page, request }) => {
+  const items = Array.from({ length: 80 }, (_, index) => ({
+    ordinal: index + 2,
+    turnId: 'trn_scroll_send',
+    kind: 'message.completed',
+    payload: { messageId: `send${index}`, text: `Scroll message ${index}` },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_scroll_send', state: 'completed', prompt: 'Start',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items,
+  })
+  await gotoChat(page)
+  const scroll = page.locator('.chat-scroll')
+  const atBottom = (): Promise<boolean> => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))
+  const jump = page.locator('.chat-jump')
+  await expect.poll(atBottom).toBe(true)
+  await expect(jump).toHaveAttribute('data-shown', 'false')
+
+  await scroll.evaluate((element) => { element.scrollTop = 200 })
+  await expect(jump).toHaveAttribute('data-shown', 'true')
+
+  await send(page, 'follow the new turn')
+  await expect.poll(atBottom).toBe(true)
+  await expect(jump).toHaveAttribute('data-shown', 'false')
+  await expect(page.getByText('Echo: follow the new turn')).toBeVisible()
+  await expect.poll(atBottom).toBe(true)
+  await expect(jump).toHaveAttribute('data-shown', 'false')
+})
+
+test('keeps a pinned transcript at the bottom while the composer grows', async ({ page, request }) => {
+  const items = Array.from({ length: 80 }, (_, index) => ({
+    ordinal: index + 2,
+    turnId: 'trn_composer_grow',
+    kind: 'message.completed',
+    payload: { messageId: `grow${index}`, text: `Grow message ${index}` },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_composer_grow', state: 'completed', prompt: 'Start',
+      startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items,
+  })
+  await gotoChat(page)
+  const scroll = page.locator('.chat-scroll')
+  const atBottom = (): Promise<boolean> => scroll.evaluate((element) => (
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 24
+  ))
+  await expect.poll(atBottom).toBe(true)
+
+  const box = await composer(page)
+  await box.fill(Array.from({ length: 8 }, (_, index) => `line ${index}`).join('\n'))
+  await expect.poll(atBottom).toBe(true)
+  await box.fill('')
+  await expect.poll(atBottom).toBe(true)
+})
