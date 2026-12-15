@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.6] - 2026-12-15
+
 ### Fixed
 
 - The composer Stop button now uses a stronger outline and raised fill so its
