@@ -83,6 +83,24 @@ function readDraft(identity: WorktreeTabIdentity): string {
   }
 }
 
+interface CachedStatus {
+  status: GitStatus
+  operation: GitOperationKind
+}
+
+// Tab switches remount the panel. Keeping the last snapshot gives instant
+// paint and a quiet refresh instead of the loading skeleton on every visit.
+const statusCache = new Map<string, CachedStatus>()
+
+function statusCacheKey(identity: WorktreeTabIdentity): string {
+  return `${identity.hostId}\u0000${identity.worktreeId}`
+}
+
+/** Clears the in-memory status cache (used by tests). */
+export function clearChangesPanelStatusCache(): void {
+  statusCache.clear()
+}
+
 function errorText(cause: unknown, fallback: string): string {
   return cause instanceof ApiError ? cause.message : fallback
 }
@@ -141,10 +159,11 @@ export function ChangesPanel({
   onGitChanged,
 }: ChangesPanelProps) {
   const t = useT()
-  const [status, setStatus] = useState<GitStatus | null>(null)
-  const [operation, setOperation] = useState<GitOperationKind>('')
+  const cacheKey = statusCacheKey(identity)
+  const [status, setStatus] = useState<GitStatus | null>(() => statusCache.get(cacheKey)?.status ?? null)
+  const [operation, setOperation] = useState<GitOperationKind>(() => statusCache.get(cacheKey)?.operation ?? '')
   const [remotes, setRemotes] = useState<GitRemote[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !statusCache.has(cacheKey))
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -163,8 +182,24 @@ export function ChangesPanel({
   const [pushRemote, setPushRemote] = useState('')
   const [pushRemoteBranch, setPushRemoteBranch] = useState('')
   const sequence = useRef(0)
+  const inFlight = useRef(false)
+  const queued = useRef(false)
+  const mounted = useRef(true)
+  const loadRef = useRef<(quiet?: boolean) => Promise<void>>(async () => undefined)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const load = useCallback(async (quiet = false): Promise<void> => {
+    if (inFlight.current) {
+      queued.current = true
+      return
+    }
+    inFlight.current = true
     const request = ++sequence.current
     if (!quiet) setLoading(true)
     try {
@@ -172,21 +207,39 @@ export function ChangesPanel({
         gitStatus(identity.hostId, identity.worktreeId, true),
         gitOperationState(identity.hostId, identity.worktreeId),
       ])
-      if (request !== sequence.current) return
+      if (request !== sequence.current || !mounted.current) return
+      statusCache.set(cacheKey, { status: nextStatus, operation: nextOperation })
       setStatus(nextStatus)
       setOperation(nextOperation)
       setError(null)
     } catch (cause) {
-      if (request !== sequence.current) return
+      if (request !== sequence.current || !mounted.current) return
       setError(errorText(cause, t('Unable to read Git status.')))
     } finally {
-      if (request === sequence.current) setLoading(false)
+      inFlight.current = false
+      if (mounted.current && request === sequence.current) setLoading(false)
+      if (mounted.current && queued.current) {
+        queued.current = false
+        void loadRef.current(true)
+      }
     }
-  }, [identity.hostId, identity.worktreeId])
+  }, [cacheKey, identity.hostId, identity.worktreeId])
 
+  loadRef.current = load
+
+  const loadedKey = useRef<string | null>(null)
   useEffect(() => {
-    void load()
-  }, [load, refreshKey])
+    if (loadedKey.current !== cacheKey) {
+      loadedKey.current = cacheKey
+      void load(statusCache.has(cacheKey))
+      return
+    }
+    // Coalesce file-watch bursts; an initial read is immediate above.
+    const timer = window.setTimeout(() => {
+      void load(true)
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [cacheKey, load, refreshKey])
 
   useEffect(() => {
     let cancelled = false

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/icodehq/icode-workbench/server/internal/execx"
 )
 
 func TestOpenAndStatus(t *testing.T) {
@@ -174,5 +176,140 @@ func TestStatusLimitStopsEarly(t *testing.T) {
 	}
 	if !status.LimitHit || status.StatusLength != 2 || len(status.Entries) != 2 {
 		t.Fatalf("status = %+v", status)
+	}
+}
+
+func fakeStatusWorktree(t *testing.T, streamOut string, diffHandler func(req execx.Request) execx.Result) (*Worktree, *execx.Fake) {
+	t.Helper()
+	fake := &execx.Fake{
+		StreamHandler: func(_ context.Context, req execx.Request, handlers execx.StreamHandlers) (execx.StreamResult, error) {
+			if containsString(req.Argv, "status") && handlers.Stdout != nil {
+				if err := handlers.Stdout([]byte(streamOut)); err != nil {
+					return execx.StreamResult{}, err
+				}
+			}
+			return execx.StreamResult{}, nil
+		},
+	}
+	fake.Handler = func(_ context.Context, req execx.Request) (execx.Result, error) {
+		if len(req.Argv) > 1 && req.Argv[len(req.Argv)-1] == "--version" {
+			return execx.Result{Stdout: "git version 2.53.0\n"}, nil
+		}
+		if containsString(req.Argv, "diff") && diffHandler != nil {
+			return diffHandler(req), nil
+		}
+		return execx.Result{}, nil
+	}
+	engine, err := New(fake, Options{ProbeDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	repo := &Repository{engine: engine, commonDir: "/repo/.git", root: "/repo", queue: newKeyedQueue()}
+	wt := &Worktree{engine: engine, repo: repo, dir: "/repo", gitDir: "/repo/.git", queue: newKeyedQueue()}
+	return wt, fake
+}
+
+func TestStatusStatsSkipsDiffWhenNoTrackedChanges(t *testing.T) {
+	wt, fake := fakeStatusWorktree(t,
+		"# branch.oid abc\x00# branch.head main\x00? note.txt\x00", nil)
+	status, err := wt.Status(context.Background(), StatusOptions{IncludeStats: true})
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if len(status.Entries) != 1 || status.Entries[0].Path != "note.txt" {
+		t.Fatalf("entries = %+v", status.Entries)
+	}
+	for _, req := range fake.Requests() {
+		if containsString(req.Argv, "diff") {
+			t.Fatalf("unexpected diff command for untracked-only status: %+v", req.Argv)
+		}
+	}
+}
+
+func TestStatusStatsRestrictsDiffToChangedPaths(t *testing.T) {
+	streamOut := strings.Join([]string{
+		"# branch.oid abc",
+		"# branch.head main",
+		"2 R. N... 100644 100644 100644 aaaa bbbb R100 new.txt",
+		"old.txt",
+		"1 .M N... 100644 100644 100644 aaaa bbbb unstaged.txt",
+		"? note.txt",
+	}, "\x00") + "\x00"
+	wt, fake := fakeStatusWorktree(t, streamOut, func(req execx.Request) execx.Result {
+		if containsString(req.Argv, "--cached") {
+			return execx.Result{Stdout: "4\t0\tnew.txt\x00"}
+		}
+		return execx.Result{Stdout: "1\t2\tunstaged.txt\x00"}
+	})
+	status, err := wt.Status(context.Background(), StatusOptions{IncludeStats: true})
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	var diffs [][]string
+	for _, req := range fake.Requests() {
+		if containsString(req.Argv, "diff") {
+			diffs = append(diffs, req.Argv)
+		}
+	}
+	if len(diffs) != 2 {
+		t.Fatalf("diff requests = %d, want 2: %+v", len(diffs), diffs)
+	}
+	var stagedArgs, unstagedArgs []string
+	for _, args := range diffs {
+		if containsString(args, "--cached") {
+			stagedArgs = args
+		} else {
+			unstagedArgs = args
+		}
+	}
+	for _, want := range []string{"new.txt", "old.txt"} {
+		if !containsString(stagedArgs, want) {
+			t.Fatalf("staged diff argv = %+v, want %q", stagedArgs, want)
+		}
+	}
+	if containsString(stagedArgs, "unstaged.txt") || containsString(stagedArgs, "note.txt") {
+		t.Fatalf("staged diff argv includes unrelated paths: %+v", stagedArgs)
+	}
+	if !containsString(unstagedArgs, "unstaged.txt") {
+		t.Fatalf("unstaged diff argv = %+v", unstagedArgs)
+	}
+	if containsString(unstagedArgs, "new.txt") || containsString(unstagedArgs, "old.txt") || containsString(unstagedArgs, "note.txt") {
+		t.Fatalf("unstaged diff argv includes unrelated paths: %+v", unstagedArgs)
+	}
+	var renamed, unstaged *StatusEntry
+	for i := range status.Entries {
+		switch status.Entries[i].Path {
+		case "new.txt":
+			renamed = &status.Entries[i]
+		case "unstaged.txt":
+			unstaged = &status.Entries[i]
+		}
+	}
+	if renamed == nil || renamed.OldPath != "old.txt" || renamed.Additions == nil || *renamed.Additions != 4 {
+		t.Fatalf("renamed entry = %+v", renamed)
+	}
+	if unstaged == nil || unstaged.Additions == nil || *unstaged.Additions != 1 || unstaged.Deletions == nil || *unstaged.Deletions != 2 {
+		t.Fatalf("unstaged entry = %+v", unstaged)
+	}
+}
+
+func TestBatchStatusStatGroupsKeepsRenameTogether(t *testing.T) {
+	groups := [][]string{
+		{"a.txt"},
+		{"new.txt", "old.txt"},
+		{"b.txt"},
+	}
+	batches := batchStatusStatGroups(groups)
+	if len(batches) != 1 {
+		t.Fatalf("batches = %+v", batches)
+	}
+	want := []string{"a.txt", "new.txt", "old.txt", "b.txt"}
+	if len(batches[0]) != len(want) {
+		t.Fatalf("batch = %+v", batches[0])
+	}
+	for i := range want {
+		if batches[0][i] != want[i] {
+			t.Fatalf("batch = %+v, want %+v", batches[0], want)
+		}
 	}
 }

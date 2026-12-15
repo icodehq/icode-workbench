@@ -39,11 +39,29 @@ func (w *Worktree) Status(ctx context.Context, opts StatusOptions) (Status, erro
 	return status, nil
 }
 
+const (
+	statusStatsMaxPaths = 256
+	statusStatsMaxBytes = 16 << 10
+)
+
 // attachStatusStats enriches staged/unstaged entries with numstat counts. Stats
 // are best effort; a failure leaves the entries unchanged.
 func (w *Worktree) attachStatusStats(ctx context.Context, status *Status) {
-	staged, stagedErr := w.statusNumstat(ctx, true)
-	unstaged, unstagedErr := w.statusNumstat(ctx, false)
+	stagedGroups, unstagedGroups := collectStatusStatsPaths(status.Entries)
+	if len(stagedGroups) == 0 && len(unstagedGroups) == 0 {
+		return
+	}
+	// Restrict each diff to the changed paths. A pathspec-free `git diff`
+	// re-stats every tracked file in the worktree, which is expensive on
+	// network or 9p/DrvFs checkouts and doubles review-pane latency.
+	var staged, unstaged map[string]numstat
+	var stagedErr, unstagedErr error
+	if len(stagedGroups) > 0 {
+		staged, stagedErr = w.collectStatusNumstat(ctx, true, stagedGroups)
+	}
+	if len(unstagedGroups) > 0 {
+		unstaged, unstagedErr = w.collectStatusNumstat(ctx, false, unstagedGroups)
+	}
 	for i := range status.Entries {
 		entry := &status.Entries[i]
 		var stats map[string]numstat
@@ -69,12 +87,76 @@ func (w *Worktree) attachStatusStats(ctx context.Context, status *Status) {
 	}
 }
 
-func (w *Worktree) statusNumstat(ctx context.Context, staged bool) (map[string]numstat, error) {
+// collectStatusStatsPaths groups each staged/unstaged entry with its rename
+// source so rename detection stays intact when paths are batched.
+func collectStatusStatsPaths(entries []StatusEntry) (staged, unstaged [][]string) {
+	for i := range entries {
+		entry := &entries[i]
+		var target *[][]string
+		switch entry.Area {
+		case AreaStaged:
+			target = &staged
+		case AreaUnstaged:
+			target = &unstaged
+		default:
+			continue
+		}
+		paths := []string{entry.Path}
+		if entry.OldPath != "" && entry.OldPath != entry.Path {
+			paths = append(paths, entry.OldPath)
+		}
+		*target = append(*target, paths)
+	}
+	return staged, unstaged
+}
+
+// batchStatusStatGroups keeps both sides of a rename in the same `git diff`
+// invocation and bounds argv size for Windows hosts.
+func batchStatusStatGroups(groups [][]string) [][]string {
+	var batches [][]string
+	var current []string
+	size := 0
+	for _, group := range groups {
+		groupSize := 0
+		for _, path := range group {
+			groupSize += len(path) + 1
+		}
+		if len(current) > 0 &&
+			(len(current) >= statusStatsMaxPaths || size+groupSize > statusStatsMaxBytes) {
+			batches = append(batches, current)
+			current = nil
+			size = 0
+		}
+		current = append(current, group...)
+		size += groupSize
+	}
+	if len(current) > 0 {
+		batches = append(batches, current)
+	}
+	return batches
+}
+
+func (w *Worktree) collectStatusNumstat(ctx context.Context, staged bool, groups [][]string) (map[string]numstat, error) {
+	result := make(map[string]numstat)
+	for _, batch := range batchStatusStatGroups(groups) {
+		stats, err := w.statusNumstat(ctx, staged, batch)
+		if err != nil {
+			return nil, err
+		}
+		for path, stat := range stats {
+			result[path] = stat
+		}
+	}
+	return result, nil
+}
+
+func (w *Worktree) statusNumstat(ctx context.Context, staged bool, paths []string) (map[string]numstat, error) {
 	args := []string{"diff"}
 	if staged {
 		args = append(args, "--cached")
 	}
 	args = append(args, "--numstat", "-z", "-M", "--")
+	args = append(args, paths...)
 	cmd := w.engine.cmd(ClassObserve, "status stats", args...)
 	cmd.stdoutBudget = 8 << 20
 	cmd.allowTruncated = true

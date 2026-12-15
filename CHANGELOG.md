@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Changes panel now paints its last status snapshot immediately when
+  reopened, coalesces bursts of file-watch refreshes, and limits Git numstat
+  queries to changed paths (skipping them entirely when there are no tracked
+  changes), cutting load time on WSL and network-mounted worktrees.
+
 ## [0.69.4] - 2026-12-15
 
 ### Fixed
