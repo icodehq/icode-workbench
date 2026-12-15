@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChangesPanel } from '@shared/workbench/scm/ChangesPanel'
+import { ChangesPanel, clearChangesPanelStatusCache } from '@shared/workbench/scm/ChangesPanel'
 import type { OpenDiffInput, WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 
 function jsonResponse(status: number, value: unknown): Response {
@@ -26,12 +26,14 @@ describe('ChangesPanel', () => {
   let root: Root
   let calls: Array<{ path: string; body: Record<string, unknown> }>
   let staged: boolean
+  let fetchMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    clearChangesPanelStatusCache()
     staged = false
     calls = []
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test.local')
       const body = init?.body === undefined ? {} : JSON.parse(String(init.body)) as Record<string, unknown>
       calls.push({ path: url.pathname, body })
@@ -70,7 +72,8 @@ describe('ChangesPanel', () => {
         return jsonResponse(200, { oid: 'def456', shortOid: 'def4560', subject: 'web commit', files: 1 })
       }
       return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } })
-    }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -135,5 +138,65 @@ describe('ChangesPanel', () => {
     })
     const commitCall = calls.find((call) => call.path.endsWith('/git/commit'))
     expect(commitCall?.body.message).toBe('web commit')
+  })
+
+  it('paints the cached snapshot immediately while refreshing on remount', async () => {
+    await render()
+    expect(document.body.textContent).toContain('README.md')
+
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+
+    let resolveStatus: (response: Response) => void = () => undefined
+    const pendingStatus = new Promise<Response>((resolve) => {
+      resolveStatus = resolve
+    })
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://test.local')
+      if (url.pathname.endsWith('/git/status')) return pendingStatus
+      if (url.pathname.endsWith('/git/operationState')) {
+        return jsonResponse(200, { operation: '' })
+      }
+      if (url.pathname.endsWith('/git/remotes')) {
+        return jsonResponse(200, { remotes: [] })
+      }
+      return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } })
+    })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+
+    await act(async () => {
+      root.render(createElement(ChangesPanel, {
+        identity,
+        onOpenDiff: (_identity: WorktreeTabIdentity, _input: OpenDiffInput) => undefined,
+        onOpenFile: () => undefined,
+        onOpenHistory: () => undefined,
+      }))
+    })
+    expect(document.body.textContent).toContain('README.md')
+    expect(document.body.querySelector('[aria-busy="true"]')).toBeNull()
+
+    await act(async () => {
+      resolveStatus(jsonResponse(200, {
+        branch: 'refreshed',
+        headOid: 'abc123',
+        upstream: 'origin/refreshed',
+        ahead: 0,
+        behind: 0,
+        staged: [],
+        unstaged: [README],
+        untracked: [],
+        conflicted: [],
+        clean: false,
+        statusLength: 1,
+        revision: 'rev-2',
+      }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(document.body.textContent).toContain('refreshed')
   })
 })
