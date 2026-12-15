@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
 import { listHarnesses } from '@shared/client/api/harnesses'
@@ -28,6 +28,8 @@ export interface ChatSessionPaneProps {
   title: string
   visible: boolean
   isAdmin: boolean
+  /** Lifecycle state known by the open workspace tab (updated immediately by session actions). */
+  sessionState?: Session['state']
   pendingAction?: SessionActionKind | 'close' | null
   labels: SessionStatusLabels
   translate: SessionTranslate
@@ -41,6 +43,7 @@ export function ChatSessionPane({
   title,
   visible,
   isAdmin,
+  sessionState,
   pendingAction = null,
   labels,
   translate,
@@ -53,7 +56,33 @@ export function ChatSessionPane({
     enabled: true,
     refreshKey: snapshotNonce,
   })
-  const session = snapshot.session
+  const snapshotSession = snapshot.session
+  const reloadSnapshot = snapshot.reload
+  const snapshotStateRef = useRef(snapshotSession?.state)
+  snapshotStateRef.current = snapshotSession?.state
+  const previousTabState = useRef(sessionState)
+  useEffect(() => {
+    const previous = previousTabState.current
+    previousTabState.current = sessionState
+    if (sessionState === undefined || previous === sessionState) return
+    if (snapshotStateRef.current === sessionState) return
+    // A sidebar/tab lifecycle action updated the workspace tab before this
+    // pane's snapshot poll noticed; fetch the new session snapshot at once.
+    reloadSnapshot()
+  }, [reloadSnapshot, sessionState])
+
+  const session = useMemo(() => (
+    snapshotSession !== null
+    && sessionState !== undefined
+    && (sessionState === 'live' || sessionState === 'starting')
+    && (snapshotSession.state === 'failed'
+      || snapshotSession.state === 'unavailable'
+      || snapshotSession.state === 'exited')
+      ? { ...snapshotSession, state: sessionState }
+      : snapshotSession
+  ), [sessionState, snapshotSession])
+  const onSessionSnapshotRef = useRef(onSessionSnapshot)
+  onSessionSnapshotRef.current = onSessionSnapshot
   const [harness, setHarness] = useState<Harness | null>(null)
 
   const reloadTranscript = useCallback(() => { void store.reload() }, [store])
@@ -66,9 +95,9 @@ export function ChatSessionPane({
   const terminal = session !== null && (session.state === 'failed' || session.state === 'unavailable' || session.state === 'exited')
 
   useEffect(() => {
-    if (session === null) return
-    onSessionSnapshot?.(session)
-  }, [session, onSessionSnapshot])
+    if (snapshotSession === null) return
+    onSessionSnapshotRef.current?.(snapshotSession)
+  }, [snapshotSession])
 
   useEffect(() => {
     let cancelled = false

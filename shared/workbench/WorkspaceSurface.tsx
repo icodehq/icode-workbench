@@ -292,6 +292,7 @@ export function WorkspaceSurface({
                       title={tab.title}
                       visible={paneVisible}
                       isAdmin={isAdmin}
+                      sessionState={tab.state}
                       pendingAction={pendingSessionId === tab.sessionId ? pendingAction : null}
                       labels={sessionLabels}
                       translate={t}
