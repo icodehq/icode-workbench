@@ -464,3 +464,154 @@ describe('subagent and background task projection', () => {
     expect(settled).toEqual({ rows: [], liveLine: null })
   })
 })
+
+describe('message timestamps and actions', () => {
+  it('marks only the last assistant response per turn and the newest response overall', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [
+        {
+          ...turn,
+          turnId: 'trn_1',
+          prompt: 'First',
+          startedAt: '2026-01-01T00:00:00.000Z',
+          endedAt: '2026-01-01T00:00:03.000Z',
+        },
+        {
+          ...turn,
+          turnId: 'trn_2',
+          prompt: 'Second',
+          startedAt: '2026-01-01T00:00:04.000Z',
+          endedAt: '2026-01-01T00:00:07.000Z',
+        },
+      ],
+      items: [
+        {
+          id: 'message:m1', ordinal: 1, turnId: 'trn_1', kind: 'message.completed',
+          payload: { messageId: 'm1', text: 'First answer' }, createdAt: 1_000, updatedAt: 1_000,
+        },
+        {
+          id: 'message:m2', ordinal: 2, turnId: 'trn_1', kind: 'message.completed',
+          payload: { messageId: 'm2', text: 'Final answer of first turn' },
+          createdAt: 2_000, updatedAt: 2_000,
+        },
+        {
+          id: 'message:m3', ordinal: 3, turnId: 'trn_2', kind: 'message.completed',
+          payload: { messageId: 'm3', text: 'Second answer' }, createdAt: 3_000, updatedAt: 3_000,
+        },
+      ],
+      requests: [],
+    })
+    const assistantRows = projection.rows.filter((row) => row.kind === 'assistant')
+    expect(assistantRows).toHaveLength(3)
+    expect(assistantRows[0]).not.toHaveProperty('actions')
+    expect(assistantRows[1]).toMatchObject({
+      text: 'Final answer of first turn',
+      timestamp: 2_000,
+      actions: { latest: false },
+    })
+    expect(assistantRows[2]).toMatchObject({
+      text: 'Second answer',
+      timestamp: 3_000,
+      actions: { latest: true },
+    })
+    const userRows = projection.rows.filter((row) => row.kind === 'user')
+    expect(userRows[0]?.kind === 'user' ? userRows[0].timestamp : null)
+      .toBe(Date.parse('2026-01-01T00:00:00.000Z'))
+    expect(userRows[1]?.kind === 'user' ? userRows[1].timestamp : null)
+      .toBe(Date.parse('2026-01-01T00:00:04.000Z'))
+  })
+
+  it('hides controls while a turn is active and leaves the prior latest answer hover-only', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [
+        { ...turn, turnId: 'trn_1' },
+        {
+          turnId: 'trn_2', state: 'streaming', prompt: 'Again',
+          startedAt: '2026-01-01T00:00:05.000Z',
+        },
+      ],
+      items: [
+        {
+          id: 'message:m1', ordinal: 1, turnId: 'trn_1', kind: 'message.completed',
+          payload: { messageId: 'm1', text: 'Earlier answer' }, createdAt: 1_000, updatedAt: 1_000,
+        },
+        {
+          id: 'message:m2', ordinal: 2, turnId: 'trn_2', kind: 'message.completed',
+          payload: { messageId: 'm2', text: 'Working answer' }, createdAt: 2_000, updatedAt: 2_000,
+        },
+      ],
+      streaming: { trn_2: 'Streaming tail' },
+      requests: [],
+    })
+    const earlier = projection.rows.find((row) => row.kind === 'assistant' && row.text === 'Earlier answer')
+    expect(earlier).toMatchObject({ actions: { latest: false } })
+    const active = projection.rows.filter((row) => row.kind === 'assistant' && row.text === 'Working answer')
+    expect(active).toHaveLength(1)
+    expect(active[0]).not.toHaveProperty('actions')
+    const live = projection.rows.find((row) => row.kind === 'assistant' && row.streaming === true)
+    expect(live).not.toHaveProperty('actions')
+  })
+
+  it('does not give pending user prompts timestamps or controls', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      pending: [{ id: 'p1', text: 'unsent', attachments: [] }],
+    })
+    expect(projection.rows).toEqual([
+      expect.objectContaining({ kind: 'user', text: 'unsent', pending: true }),
+    ])
+    expect(projection.rows[0]).not.toHaveProperty('timestamp')
+  })
+
+  it('marks the last settled response in a subagent transcript', () => {
+    const state = {
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready' as const,
+      items: [{
+        id: 'subagent:agent_1', ordinal: 1, turnId: 'trn_1', kind: 'subagent.updated',
+        payload: {
+          id: 'agent_1', groupId: 'trn_1', label: 'Audit', state: 'working',
+          prompt: 'Inspect auth', startedAt: 4_000,
+        },
+        createdAt: 4_000, updatedAt: 4_000,
+      }],
+      subagentTranscripts: {
+        agent_1: {
+          loaded: true, loading: false, hasMore: false, error: null,
+          items: [
+            {
+              id: 'message:cm1', ordinal: 2, turnId: 'trn_1', kind: 'message.completed',
+              agentId: 'agent_1', payload: { messageId: 'cm1', text: 'First' },
+              createdAt: 5_000, updatedAt: 5_000,
+            },
+            {
+              id: 'message:cm2', ordinal: 3, turnId: 'trn_1', kind: 'message.completed',
+              agentId: 'agent_1', payload: { messageId: 'cm2', text: 'Second' },
+              createdAt: 6_000, updatedAt: 6_000,
+            },
+          ],
+        },
+      },
+    }
+    const working = projectSubagentChat(state, 'agent_1')
+    expect(working.rows.map((row) => row.kind)).toEqual(['user', 'assistant', 'assistant'])
+    expect(working.rows[0]).toMatchObject({ timestamp: 4_000 })
+    expect(working.rows[1]).not.toHaveProperty('actions')
+    expect(working.rows[2]).not.toHaveProperty('actions')
+
+    const settled = projectSubagentChat({
+      ...state,
+      items: [{
+        ...state.items[0]!,
+        payload: { ...state.items[0]!.payload, state: 'completed' },
+      }],
+    }, 'agent_1')
+    expect(settled.rows[1]).not.toHaveProperty('actions')
+    expect(settled.rows[2]).toMatchObject({ timestamp: 6_000, actions: { latest: true } })
+  })
+})

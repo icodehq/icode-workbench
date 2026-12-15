@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Chat transcripts now offer Orca-style message actions. The newest assistant
+  response keeps Copy message, scroll-to-top and timestamp controls visible
+  while older responses reveal them on hover or keyboard focus; only the final
+  response of each turn holds controls, and streaming turns hide them. User
+  prompts show Sending… while unconfirmed, then hover/focus Copy and timestamp
+  controls.
+- Fenced code blocks now have a language header with Copy code and a persistent
+  line-wrap toggle; bare fenced blocks show the same controls on hover. Copy
+  uses the desktop shell clipboard when available and the browser Clipboard API
+  otherwise, with inline Copied feedback and platform-aware code line endings.
+- Right-clicking inside a transcript opens a context menu for the target:
+  Copy selection with its shortcut, Add to chat, Copy link or Copy path,
+  Copy code and Copy message. Selecting assistant prose also offers a floating
+  Add to chat button; both paths append the selection as a Markdown blockquote
+  to the composer without sending it.
+
 ## [0.68.0] - 2026-12-15
 
 ### Added

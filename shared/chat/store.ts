@@ -538,6 +538,7 @@ function itemFromEvent(
         }
       : payload,
     status: event.status ?? (kind === 'tool.completed' ? 'completed' : kind === 'tool.started' ? 'running' : existing?.status),
+    createdAt: existing?.createdAt ?? Date.now(),
     updatedAt: Date.now(),
   }
 }

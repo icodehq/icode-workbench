@@ -33,7 +33,7 @@ function freshState() {
     items: [{
       ordinal: 1, turnId: 'trn_default', kind: 'message.completed',
       payload: { messageId: 'm_default', text: 'All tests pass.' },
-      createdAt: now(), updatedAt: now(),
+      createdAt: '2026-01-01T00:00:02', updatedAt: '2026-01-01T00:00:02',
     }],
     requests: [],
     queue: [],

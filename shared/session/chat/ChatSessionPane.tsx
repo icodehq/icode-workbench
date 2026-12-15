@@ -15,7 +15,7 @@ import { Button } from '@shared/ui'
 import { useChatSession } from '@shared/chat/use-chat-session'
 import { projectChat } from '@shared/chat/projection'
 import { collectChatWork, normalizeSubagentState, stopTaskKey } from '@shared/chat/subagents'
-import { ChatComposer } from './composer/ChatComposer'
+import { ChatComposer, type ChatComposerHandle } from './composer/ChatComposer'
 import { ChatQueueCards } from './queue/ChatQueueCards'
 import { ChatRequestDock } from './dock/ChatRequestDock'
 import { ChatTerminalBanner } from './ChatTerminalBanner'
@@ -115,6 +115,12 @@ export function ChatSessionPane({
     () => new Map(work.subagents.map((agent) => [agent.id, agent] as const)),
     [work.subagents],
   )
+  const composerRef = useRef<ChatComposerHandle | null>(null)
+  const quoteToComposer = useCallback((text: string) => {
+    composerRef.current?.appendQuote(text)
+  }, [])
+  const canQuote = openAgentId === null && session !== null && !terminal && !needsYou
+    && session.state !== 'starting'
   const openAgentRecord = openAgentId === null ? undefined : agentById.get(openAgentId)
   const dockTasks = useMemo(
     () => work.tasks.filter((task) => (
@@ -315,6 +321,8 @@ export function ChatSessionPane({
           onJumpToLatest={scroll.jumpToLatest}
           attachmentPreviewPath={attachmentPreviewPath}
           onOpenSubagent={openSubagent}
+          scrollMessageToTop={scroll.scrollRowToTop}
+          onQuote={canQuote ? quoteToComposer : undefined}
           translate={translate}
         />
       </div>
@@ -394,6 +402,7 @@ export function ChatSessionPane({
           />
 
           <ChatComposer
+            ref={composerRef}
             hostId={hostId}
             sessionId={sessionId}
             session={session}

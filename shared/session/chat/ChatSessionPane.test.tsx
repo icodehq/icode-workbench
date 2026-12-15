@@ -1739,4 +1739,285 @@ describe('ChatSessionPane', () => {
     expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('Recovered transcript')
   })
 
+
+  it('copies messages with feedback and marks older responses hover-only', async () => {
+    const writeText = vi.fn(async () => true)
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { platform: 'linux', clipboard: { writeText } },
+    })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [
+        {
+          turnId: 'trn_old', state: 'completed', prompt: 'First',
+          startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          turnId: 'trn_new', state: 'completed', prompt: 'Second',
+          startedAt: '2026-01-01T00:00:02.000Z', endedAt: '2026-01-01T00:00:03.000Z',
+        },
+      ],
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_old', kind: 'message.completed',
+          payload: { messageId: 'm_old', text: 'Older **answer**' },
+          createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          ordinal: 2, turnId: 'trn_new', kind: 'message.completed',
+          payload: { messageId: 'm_new', text: 'Latest *answer*' },
+          createdAt: '2026-01-01T00:00:03.000Z', updatedAt: '2026-01-01T00:00:03.000Z',
+        },
+      ],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const assistantRows = [...(container?.querySelectorAll('.chat-assistant') ?? [])]
+    expect(assistantRows).toHaveLength(2)
+    const oldActions = assistantRows[0]?.querySelector('.chat-message-actions')
+    const newActions = assistantRows[1]?.querySelector('.chat-message-actions')
+    expect(oldActions?.classList.contains('is-hover-only')).toBe(true)
+    expect(newActions?.classList.contains('is-hover-only')).toBe(false)
+    expect(assistantRows[1]?.querySelector('.chat-message-time')).not.toBeNull()
+    expect(
+      assistantRows[1]?.querySelector('button[aria-label="Scroll this message to top"]'),
+    ).not.toBeNull()
+
+    const copy = assistantRows[1]?.querySelector<HTMLButtonElement>('.chat-copy-button')
+    expect(copy?.getAttribute('aria-label')).toBe('Copy message')
+    await act(async () => { click(copy) })
+    await flush()
+    expect(writeText).toHaveBeenCalledWith('Latest *answer*')
+    expect(copy?.getAttribute('aria-label')).toBe('Copied')
+    expect(copy?.classList.contains('is-copied')).toBe(true)
+
+    const oldCopy = assistantRows[0]?.querySelector<HTMLButtonElement>('.chat-copy-button')
+    await act(async () => { click(oldCopy) })
+    await flush()
+    expect(writeText).toHaveBeenCalledWith('Older **answer**')
+  })
+
+  it('shows user copy and timestamp on hover and Sending… while a prompt is pending', async () => {
+    const writeText = vi.fn(async () => true)
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { platform: 'linux', clipboard: { writeText } },
+    })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_1', state: 'completed', prompt: 'Fix the rule',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [],
+      requests: [],
+      hasMore: false,
+    })
+    let resolvePrompt: (value: { turnId: string }) => void = () => undefined
+    chatApi.promptSession.mockReturnValue(new Promise((resolve) => {
+      resolvePrompt = resolve
+    }))
+    await mountPane()
+    const userRow = container?.querySelector('.chat-user')
+    const meta = userRow?.querySelector('.chat-user-meta')
+    expect(meta?.classList.contains('is-hover-only')).toBe(true)
+    expect(meta?.querySelector('.chat-message-time')).not.toBeNull()
+    const copy = meta?.querySelector<HTMLButtonElement>('.chat-copy-button')
+    expect(copy?.getAttribute('aria-label')).toBe('Copy message')
+    await act(async () => { click(copy) })
+    await flush()
+    expect(writeText).toHaveBeenCalledWith('Fix the rule')
+
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { setText(textarea, 'queued while sending') })
+    await act(async () => { keydown(textarea, { key: 'Enter' }) })
+    await flush()
+    const pending = container?.querySelector('.chat-user.chat-pending')
+    expect(pending?.querySelector('.chat-user-meta.is-sending')?.textContent).toContain('Sending…')
+    expect(pending?.querySelector('.chat-message-time')).toBeNull()
+    expect(pending?.querySelector('.chat-copy-button.is-hover-only')).not.toBeNull()
+
+    await act(async () => { resolvePrompt({ turnId: 'trn_pending' }) })
+    await flush()
+    await flush()
+    expect(container?.querySelector('.chat-user.chat-pending')).toBeNull()
+    const accepted = [...(container?.querySelectorAll('.chat-user') ?? [])].at(-1)
+    expect(accepted?.querySelector('.chat-user-meta.is-hover-only')).not.toBeNull()
+    expect(accepted?.querySelector('.chat-message-time')).not.toBeNull()
+  })
+
+  it('adds copy and wrap controls to fenced code blocks', async () => {
+    const writeText = vi.fn(async () => true)
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { platform: 'linux', clipboard: { writeText } },
+    })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_code', state: 'completed', prompt: 'Show code',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_code', kind: 'message.completed',
+        payload: {
+          messageId: 'm_code',
+          text: 'Run:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nDone.',
+        },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const block = container?.querySelector('.chat-code-block')
+    expect(block?.querySelector('.chat-code-language')?.textContent).toBe('TypeScript')
+    const wrap = block?.querySelector<HTMLButtonElement>('.chat-code-wrap-button')
+    expect(wrap?.getAttribute('aria-pressed')).toBe('false')
+    expect(wrap?.getAttribute('aria-label')).toBe('Wrap lines')
+    await act(async () => { click(wrap) })
+    expect(block?.classList.contains('is-wrapped')).toBe(true)
+    expect(wrap?.getAttribute('aria-pressed')).toBe('true')
+    expect(wrap?.getAttribute('aria-label')).toBe('Disable line wrap')
+    const copy = block?.querySelector<HTMLButtonElement>('.chat-copy-button')
+    expect(copy?.getAttribute('aria-label')).toBe('Copy code')
+    await act(async () => { click(copy) })
+    await flush()
+    expect(writeText).toHaveBeenCalledWith('const a = 1\nconst b = 2\n')
+    expect(copy?.getAttribute('aria-label')).toBe('Copied')
+  })
+
+  it('offers copy link, code, and message actions from the transcript context menu', async () => {
+    const writeText = vi.fn(async () => true)
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { platform: 'linux', clipboard: { writeText } },
+    })
+    const markdown = 'See [docs](https://example.com/docs).\n\n```js\nconst x = 1\n```\n\nMore text.'
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_menu', state: 'completed', prompt: 'Explain',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_menu', kind: 'message.completed',
+        payload: { messageId: 'm_menu', text: markdown },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const menuItems = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    const rightClick = async (target: Element | null, x = 20, y = 30): Promise<void> => {
+      await act(async () => {
+        target?.dispatchEvent(new MouseEvent('contextmenu', {
+          bubbles: true, cancelable: true, clientX: x, clientY: y,
+        }))
+      })
+      await flush()
+    }
+    const clickItem = async (label: string): Promise<void> => {
+      const item = menuItems().find((entry) => entry.textContent?.includes(label))
+      expect(item).toBeDefined()
+      await act(async () => { click(item) })
+      await flush()
+    }
+
+    const link = container?.querySelector('.chat-markdown a')
+    await rightClick(link)
+    expect(menuItems().map((entry) => entry.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Copy link'), expect.stringContaining('Copy message')]),
+    )
+    await clickItem('Copy link')
+    expect(writeText).toHaveBeenLastCalledWith('https://example.com/docs')
+
+    await rightClick(container?.querySelector('.chat-code-block pre'))
+    expect(menuItems().map((entry) => entry.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Copy code'), expect.stringContaining('Copy message')]),
+    )
+    await clickItem('Copy code')
+    expect(writeText).toHaveBeenLastCalledWith('const x = 1\n')
+
+    await rightClick(container?.querySelector('.chat-markdown p:last-of-type'))
+    await clickItem('Copy message')
+    expect(writeText).toHaveBeenLastCalledWith(markdown)
+  })
+
+  it('quotes a prose selection from the selection popover into the composer', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_quote', state: 'completed', prompt: 'Explain',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_quote', kind: 'message.completed',
+        payload: { messageId: 'm_quote', text: 'The shipping rule is **fixed**.' },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const paragraph = container?.querySelector('.chat-assistant .chat-markdown p')
+    expect(paragraph).not.toBeNull()
+    const range = document.createRange()
+    range.selectNodeContents(paragraph!)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'))
+      paragraph?.dispatchEvent(new MouseEvent('mouseup', {
+        bubbles: true, button: 0, clientX: 120, clientY: 80, detail: 1,
+      }))
+    })
+    await flush()
+    const quoteButton = container?.querySelector<HTMLButtonElement>('.chat-selection-quote')
+    expect(quoteButton).not.toBeNull()
+    expect(quoteButton?.textContent).toContain('Add to chat')
+    await act(async () => { click(quoteButton) })
+    await flush()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    expect(textarea.value).toBe('> The shipping rule is fixed.\n\n')
+  })
+
+  it('adds selected assistant prose to the composer from the context menu', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_quote_menu', state: 'completed', prompt: 'Explain',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_quote_menu', kind: 'message.completed',
+        payload: { messageId: 'm_quote_menu', text: 'A quotable paragraph.' },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const paragraph = container?.querySelector('.chat-assistant .chat-markdown p')
+    const range = document.createRange()
+    range.selectNodeContents(paragraph!)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'))
+      paragraph?.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, clientX: 30, clientY: 40,
+      }))
+    })
+    await flush()
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(items.map((entry) => entry.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Add to chat'), expect.stringContaining('Copy message')]),
+    )
+    const add = items.find((entry) => entry.textContent?.includes('Add to chat'))
+    await act(async () => { click(add) })
+    await flush()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    expect(textarea.value).toBe('> A quotable paragraph.\n\n')
+  })
+
 })

@@ -116,6 +116,7 @@ export function ChatSubagentView({
         onJumpToLatest={scroll.jumpToLatest}
         attachmentPreviewPath={attachmentPreviewPath}
         onOpenSubagent={onOpenSubagent}
+        scrollMessageToTop={scroll.scrollRowToTop}
         translate={translate}
       />
     </div>

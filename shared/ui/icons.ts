@@ -7,15 +7,18 @@ export {
   ArrowUp,
   Check,
   ChevronDown,
+  Copy,
   Ellipsis,
   ImageOff,
   Paperclip,
   Plus,
+  Quote,
   Shield,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
   Square,
+  WrapText,
   X,
 } from 'lucide-react'
 export type { LucideIcon } from 'lucide-react'

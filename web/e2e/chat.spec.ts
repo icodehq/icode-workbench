@@ -786,3 +786,150 @@ test('shows background tasks and subagents, stops them, and walks the subagent t
   await expect(page.locator('.chat-main-pane')).toContainText('Delegating work')
   await expect(await composer(page)).toBeVisible()
 })
+
+
+test('shows message actions, copies prose and code, and quotes selections', async ({ page, request }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const readClipboard = async (): Promise<string> => (
+    await page.evaluate(() => navigator.clipboard.readText())
+  ).replace(/\r\n/g, '\n')
+  const stamp = '2026-01-01T00:00:00.000Z'
+  const firstText = 'Older answer text.'
+  const latestText = 'Check [the docs](https://example.com/docs).\n\n```ts\nconst x = 1\nconst y = 2\n```\n\nMore details follow.'
+  await resetFixture(request, {
+    turns: [
+      {
+        turnId: 'trn_actions_1', state: 'completed', prompt: 'First question',
+        startedAt: stamp, endedAt: '2026-01-01T00:00:01.000Z',
+      },
+      {
+        turnId: 'trn_actions_2', state: 'completed', prompt: 'Second question',
+        startedAt: '2026-01-01T00:00:02.000Z', endedAt: '2026-01-01T00:00:03.000Z',
+      },
+    ],
+    items: [
+      {
+        ordinal: 1, turnId: 'trn_actions_1', kind: 'message.completed',
+        payload: { messageId: 'm_actions_1', text: firstText },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:01.000Z',
+      },
+      {
+        ordinal: 2, turnId: 'trn_actions_2', kind: 'message.completed',
+        payload: { messageId: 'm_actions_2', text: latestText },
+        createdAt: '2026-01-01T00:00:03.000Z', updatedAt: '2026-01-01T00:00:03.000Z',
+      },
+    ],
+    requests: [],
+  })
+  await gotoChat(page)
+  const assistants = page.locator('.chat-assistant')
+  await expect(assistants).toHaveCount(2)
+  const older = assistants.nth(0)
+  const latest = assistants.nth(1)
+
+  // Older response controls reveal on hover; the newest answer keeps them visible.
+  await expect(older.locator('.chat-message-actions')).toHaveClass(/is-hover-only/)
+  expect(await older.locator('.chat-message-actions').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+  await older.hover()
+  await expect.poll(() => older.locator('.chat-message-actions').evaluate((el) => getComputedStyle(el).opacity))
+    .toBe('1')
+  await expect(latest.locator('.chat-message-actions')).not.toHaveClass(/is-hover-only/)
+  await expect(latest.locator('.chat-message-time')).toBeVisible()
+
+  await latest.getByRole('button', { name: 'Copy message' }).click()
+  await expect(latest.getByRole('button', { name: 'Copied' })).toBeVisible()
+  await expect.poll(readClipboard).toBe(latestText)
+
+  // User prompt metadata is hover-only and copies the prompt.
+  const userRow = page.locator('.chat-user').nth(1)
+  await expect(userRow.locator('.chat-user-meta')).toHaveClass(/is-hover-only/)
+  expect(await userRow.locator('.chat-user-meta').evaluate((el) => getComputedStyle(el).opacity))
+    .toBe('0')
+  await userRow.hover()
+  await expect.poll(() => userRow.locator('.chat-user-meta').evaluate((el) => getComputedStyle(el).opacity))
+    .toBe('1')
+  await userRow.getByRole('button', { name: 'Copy message' }).click()
+  await expect.poll(readClipboard).toBe('Second question')
+
+  // Code blocks have their own copy and wrap controls.
+  const code = latest.locator('.chat-code-block')
+  await expect(code.locator('.chat-code-language')).toHaveText('TypeScript')
+  await code.getByRole('button', { name: 'Wrap lines' }).click()
+  await expect(code).toHaveClass(/is-wrapped/)
+  await expect(code.getByRole('button', { name: 'Disable line wrap' })).toHaveAttribute('aria-pressed', 'true')
+  await code.getByRole('button', { name: 'Copy code' }).click()
+  await expect.poll(readClipboard).toBe('const x = 1\nconst y = 2\n')
+
+  // Right-click menu: link, code, and message targets.
+  await latest.locator('.chat-markdown a').click({ button: 'right' })
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Copy link/ }).click()
+  await expect.poll(readClipboard).toBe('https://example.com/docs')
+
+  await code.locator('pre').click({ button: 'right' })
+  await page.getByRole('menu').getByRole('menuitem', { name: /Copy code/ }).click()
+  await expect.poll(readClipboard).toBe('const x = 1\nconst y = 2\n')
+
+  await latest.locator('.chat-markdown p').last().click({ button: 'right' })
+  await page.getByRole('menu').getByRole('menuitem', { name: /Copy message/ }).click()
+  await expect.poll(readClipboard).toBe(latestText)
+
+  // Selecting assistant prose offers Add to chat and quotes it into the draft.
+  await page.evaluate(() => {
+    const paragraph = document.querySelectorAll('.chat-assistant')[1]?.querySelector('.chat-markdown p') ?? null
+    if (paragraph === null) throw new Error('missing paragraph')
+    const range = document.createRange()
+    range.selectNodeContents(paragraph)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    paragraph.dispatchEvent(new MouseEvent('mouseup', {
+      bubbles: true, button: 0, clientX: 420, clientY: 300, detail: 1,
+    }))
+  })
+  const quoteButton = page.locator('.chat-selection-quote')
+  await expect(quoteButton).toBeVisible()
+  await expect(quoteButton).toContainText('Add to chat')
+  await quoteButton.click()
+  const box = await composer(page)
+  await expect(box).toHaveValue('> Check the docs.\n\n')
+
+  // The context menu offers the same quote action for a selection.
+  await box.fill('')
+  await page.evaluate(() => {
+    const paragraph = document.querySelectorAll('.chat-assistant')[1]?.querySelector('.chat-markdown p:last-of-type') ?? null
+    if (paragraph === null) throw new Error('missing paragraph')
+    const range = document.createRange()
+    range.selectNodeContents(paragraph)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    paragraph.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, clientX: 420, clientY: 360,
+    }))
+  })
+  const quoteMenu = page.getByRole('menu')
+  await expect(quoteMenu).toBeVisible()
+  const copySelection = quoteMenu.getByRole('menuitem').filter({ hasText: /Ctrl\+C|⌘C/ })
+  await expect(copySelection).toBeVisible()
+  await copySelection.click()
+  await expect.poll(readClipboard).toBe('More details follow.')
+  await page.evaluate(() => {
+    const paragraph = document.querySelectorAll('.chat-assistant')[1]?.querySelector('.chat-markdown p:last-of-type') ?? null
+    if (paragraph === null) throw new Error('missing paragraph')
+    const range = document.createRange()
+    range.selectNodeContents(paragraph)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    paragraph.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, clientX: 420, clientY: 360,
+    }))
+  })
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Add to chat' }).click()
+  await expect(box).toHaveValue('> More details follow.\n\n')
+})

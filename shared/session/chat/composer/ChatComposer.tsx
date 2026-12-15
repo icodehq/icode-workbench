@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { forwardRef, useImperativeHandle, type FormEvent } from 'react'
 
 import type { ChatAttachment } from '@shared/client/types/chat'
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
@@ -18,6 +18,14 @@ import { ComposerPicker } from './ComposerPicker'
 import { PromptEditor } from './PromptEditor'
 import { useChatComposer } from './useChatComposer'
 
+export interface ChatComposerHandle {
+  /** Whether the editor can take appended text right now. */
+  acceptsText: () => boolean
+  /** Append a quoted selection as a draft, never sending it. */
+  appendQuote: (text: string) => boolean
+  focus: () => void
+}
+
 export interface ChatComposerProps {
   hostId: string
   sessionId: string
@@ -34,7 +42,7 @@ export interface ChatComposerProps {
   onRevealLatest: () => void
 }
 
-export function ChatComposer({
+export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer({
   hostId,
   sessionId,
   session,
@@ -48,7 +56,7 @@ export function ChatComposer({
   translate,
   onSnapshotRefresh,
   onRevealLatest,
-}: ChatComposerProps) {
+}, ref) {
   const composer = useChatComposer({
     hostId,
     sessionId,
@@ -63,6 +71,15 @@ export function ChatComposer({
     onSnapshotRefresh,
     onRevealLatest,
   })
+  useImperativeHandle(ref, () => ({
+    acceptsText: () => !composer.disabled,
+    appendQuote: (text: string) => {
+      if (composer.disabled) return false
+      composer.appendQuote(text)
+      return true
+    },
+    focus: () => composer.editorRef.current?.focus(),
+  }), [composer])
 
   const disabledReason = needsYou
     ? translate('Answer the request above to continue')
@@ -187,4 +204,4 @@ export function ChatComposer({
       />
     </form>
   )
-}
+})
