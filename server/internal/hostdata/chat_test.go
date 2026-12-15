@@ -309,7 +309,6 @@ func TestChatQueueRoundTrip(t *testing.T) {
 	}
 }
 
-
 func TestChatScopedItemsAndIncarnationWork(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

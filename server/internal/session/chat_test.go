@@ -1729,7 +1729,6 @@ func TestChatQueueCarriesAttachments(t *testing.T) {
 	}
 }
 
-
 func waitForCondition(t *testing.T, description string, check func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)

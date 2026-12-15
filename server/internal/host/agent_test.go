@@ -99,11 +99,11 @@ func (t *fakeTerminal) written() string {
 }
 
 type fakeBackend struct {
-	mu         sync.Mutex
-	snapshot   session.Snapshot
-	terminal   *fakeTerminal
-	created    session.CreateRequest
-	preview    workspace.ImagePreview
+	mu             sync.Mutex
+	snapshot       session.Snapshot
+	terminal       *fakeTerminal
+	created        session.CreateRequest
+	preview        workspace.ImagePreview
 	previewErr     error
 	fileRange      fsx.FileRange
 	rangeErr       error

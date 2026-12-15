@@ -260,7 +260,6 @@ func mustJSON(t *testing.T, value any) json.RawMessage {
 	return data
 }
 
-
 func TestChatWorkRPCsMapSnapshotsAndStop(t *testing.T) {
 	backend := &fakeBackend{
 		snapshot: session.Snapshot{ID: "ses_chat", Kind: session.KindChat, State: session.StateLive},
