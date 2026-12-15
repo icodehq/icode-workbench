@@ -353,6 +353,58 @@ describe('ChatSessionPane', () => {
     }
   })
 
+  it('clears the terminal banner at once when a sidebar resume updates the tab', async () => {
+    const failed: Session = {
+      ...session,
+      state: 'failed',
+      resumeAvailable: true,
+      error: { code: 'host_restarted', message: 'host restarted before the session terminated' },
+    }
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    sessionApi.getSession.mockResolvedValue({ session: failed })
+    const onSessionSnapshot = vi.fn()
+    const { root: paneRoot, container: paneElement } = await mountPane({
+      sessionState: 'failed',
+      onSessionSnapshot,
+    })
+    expect(paneElement.querySelector('.chat-banner')?.textContent)
+      .toContain('host restarted before the session terminated')
+    expect((paneElement.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(true)
+
+    const callsBefore = sessionApi.getSession.mock.calls.length
+    let resolveSnapshot: (value: { session: Session }) => void = () => undefined
+    sessionApi.getSession.mockReturnValue(new Promise((resolve) => {
+      resolveSnapshot = resolve
+    }))
+    onSessionSnapshot.mockClear()
+    await act(async () => {
+      paneRoot.render(createElement(ChatSessionPane, {
+        hostId: 'hst_1',
+        sessionId: 'ses_chat',
+        title: 'Fix the rule',
+        visible: true,
+        isAdmin: false,
+        sessionState: 'live',
+        labels,
+        translate: (key: string) => key,
+        onSessionSnapshot,
+        onAction: () => undefined,
+      }))
+    })
+    await flush()
+    expect(sessionApi.getSession.mock.calls.length).toBe(callsBefore + 1)
+    expect(paneElement.querySelector('.chat-banner')).toBeNull()
+    expect((paneElement.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(false)
+    expect(onSessionSnapshot).not.toHaveBeenCalled()
+
+    await act(async () => { resolveSnapshot({ session }) })
+    await flush()
+    await flush()
+    expect(onSessionSnapshot).toHaveBeenCalledTimes(1)
+    expect(onSessionSnapshot.mock.calls[0]?.[0]).toMatchObject({ state: 'live' })
+    expect(paneElement.querySelector('.chat-banner')).toBeNull()
+  })
+
   it('streams a long turn without React update-depth errors', async () => {
     const settledTurns = Array.from({ length: 15 }, (_, turnIndex) => ({
       turnId: `trn_${String(turnIndex)}`,

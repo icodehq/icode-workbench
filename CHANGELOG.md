@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Resuming a chat session from the sidebar now clears the terminal banner
+  and re-enables the composer immediately, instead of keeping the stale
+  "host restarted" state until the next five-second snapshot poll.
+
 ## [0.67.1] - 2026-12-15
 
 ### Fixed
