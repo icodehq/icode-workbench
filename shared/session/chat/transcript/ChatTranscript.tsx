@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 
 import type { ChatLiveLine, ChatRow } from '@shared/chat/projection'
 import type { Session } from '@shared/client/types/session'
@@ -9,6 +9,9 @@ import { ArrowDown } from '@shared/ui/icons'
 import { ChatEmpty } from './ChatEmpty'
 import { ChatLiveLineView } from './ChatLiveLine'
 import { ChatRowView } from './ChatRowView'
+import { ChatActionsContext } from './ChatActionsContext'
+import { ChatSelectionQuote } from './actions/ChatSelectionQuote'
+import { useChatTranscriptContextMenu } from './use-chat-transcript-context-menu'
 
 /** Pages that land quickly (local reads) should not flash a label. */
 const LOADING_LABEL_DELAY_MS = 200
@@ -44,6 +47,10 @@ export interface ChatTranscriptProps {
   /** Replace the default new-conversation empty state (used for subagent views). */
   emptyContent?: ReactNode
   onOpenSubagent?: (agentId: string) => void
+  /** Scroll a row to the top of the transcript viewport. */
+  scrollMessageToTop?: (element: HTMLElement | null) => void
+  /** Append a selected passage to the composer as a Markdown quote. */
+  onQuote?: (text: string) => void
   translate: SessionTranslate
 }
 
@@ -68,14 +75,39 @@ export function ChatTranscript({
   attachmentPreviewPath,
   emptyContent,
   onOpenSubagent,
+  scrollMessageToTop,
+  onQuote,
   translate,
 }: ChatTranscriptProps) {
   const jumpLabel = translate('Jump to latest')
+  const quoteRootRef = useRef<HTMLDivElement | null>(null)
+  const assignTranscriptRef = useCallback((node: HTMLDivElement | null) => {
+    quoteRootRef.current = node
+    if (typeof transcriptRef === 'function') transcriptRef(node)
+    else if (transcriptRef !== null) {
+      (transcriptRef as { current: HTMLDivElement | null }).current = node
+    }
+  }, [transcriptRef])
+  const actionsContext = useMemo(() => ({
+    scrollMessageToTop: scrollMessageToTop ?? (() => undefined),
+  }), [scrollMessageToTop])
+  const contextMenu = useChatTranscriptContextMenu({
+    rows,
+    rootRef: quoteRootRef,
+    translate,
+    ...(onQuote === undefined ? {} : { onQuote }),
+  })
 
   return (
-    <div className="chat-viewport">
-      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
-        <div className="chat-transcript" aria-live="polite" ref={transcriptRef}>
+    <ChatActionsContext.Provider value={actionsContext}>
+      <div className="chat-viewport">
+        <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+          <div
+            className="chat-transcript"
+            aria-live="polite"
+            ref={assignTranscriptRef}
+            onContextMenu={contextMenu.onContextMenu}
+          >
           {hasOlder ? (
             <div ref={sentinelRef} className="chat-history-top" data-chat-older-history="">
               {loadFailed && !loadingEarlier ? (
@@ -114,11 +146,18 @@ export function ChatTranscript({
               <ChatLiveLineView line={leavingLine} translate={translate} />
             </div>
           ) : null}
+          </div>
         </div>
-      </div>
 
-      {/* Kept mounted so the fade-out plays; hidden state is inert and out of the tree. */}
-      <IconButton
+        <ChatSelectionQuote
+          rootRef={quoteRootRef}
+          enabled={onQuote !== undefined && !contextMenu.menuOpen}
+          onAdd={(text) => onQuote?.(text)}
+        />
+        {contextMenu.menu}
+
+        {/* Kept mounted so the fade-out plays; hidden state is inert and out of the tree. */}
+        <IconButton
         className="chat-jump bg-panel/80 shadow-sidebar backdrop-blur-md transition-[opacity,translate,background-color] hover:bg-panel data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0"
         size="round"
         label={jumpLabel}
@@ -129,7 +168,8 @@ export function ChatTranscript({
         tabIndex={pinned ? -1 : undefined}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onJumpToLatest}
-      />
-    </div>
+        />
+      </div>
+    </ChatActionsContext.Provider>
   )
 }

@@ -51,6 +51,11 @@ export interface ChatWorkRowData {
 
 export type ChatFoldableRow = ChatReasoningRowData | ChatToolsRowData | ChatWorkRowData
 
+export interface ChatMessageActions {
+  /** The newest assistant response keeps its controls visible; older ones reveal on hover. */
+  latest: boolean
+}
+
 export interface ChatBackgroundTaskRowData {
   kind: 'background-task'
   id: string
@@ -66,8 +71,23 @@ export interface ChatSubagentGroupRowData {
 }
 
 export type ChatRow =
-  | { kind: 'user'; id: string; text: string; attachments?: ChatUserAttachment[]; pending?: boolean }
-  | { kind: 'assistant'; id: string; text: string; paceKey?: string; streaming?: boolean }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      attachments?: ChatUserAttachment[]
+      pending?: boolean
+      timestamp?: number
+    }
+  | {
+      kind: 'assistant'
+      id: string
+      text: string
+      paceKey?: string
+      streaming?: boolean
+      timestamp?: number
+      actions?: ChatMessageActions
+    }
   | ChatReasoningRowData
   | ChatToolsRowData
   | ChatWorkRowData
@@ -99,6 +119,21 @@ export interface ChatScopedProjection {
 
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function timestampOfIso(value: string | undefined): number | undefined {
+  if (value === undefined || value === '') return undefined
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function timestampOfItem(item: ChatItemView): number | undefined {
+  if (item.createdAt !== undefined && item.createdAt > 0) return item.createdAt
+  return item.updatedAt > 0 ? item.updatedAt : undefined
+}
+
+function withMessageActions(row: ChatRow, latest: boolean): ChatRow {
+  return row.kind === 'assistant' ? { ...row, actions: { latest } } : row
 }
 
 function durationOf(payload: any): number | undefined {
@@ -267,7 +302,14 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
     const turnRows: ChatRow[] = []
     const attachments = turnAttachments(turn)
     if (turn.prompt !== '' || (attachments !== undefined && attachments.length > 0)) {
-      turnRows.push({ kind: 'user', id: 'user:' + turn.turnId, text: turn.prompt, attachments })
+      const timestamp = timestampOfIso(turn.startedAt)
+      turnRows.push({
+        kind: 'user',
+        id: 'user:' + turn.turnId,
+        text: turn.prompt,
+        attachments,
+        ...(timestamp === undefined ? {} : { timestamp }),
+      })
     }
     const items = state.items
       .filter((item) => item.turnId === turn.turnId && (item.agentId === undefined || item.agentId === ''))
@@ -357,7 +399,13 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         })
       } else if (item.kind === 'message.completed' && textOf(payload.text) !== '') {
         flushWork()
-        turnRows.push({ kind: 'assistant', id: item.id, text: textOf(payload.text) })
+        const timestamp = timestampOfItem(item)
+        turnRows.push({
+          kind: 'assistant',
+          id: item.id,
+          text: textOf(payload.text),
+          ...(timestamp === undefined ? {} : { timestamp }),
+        })
       } else if (item.kind === 'file.changed') {
         flushWork()
         turnRows.push({
@@ -449,7 +497,18 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       if (request.state === 'pending') continue
       if (request.turnId === turn.turnId) turnRows.push(receiptFor(request))
     }
-    if (turn.state !== 'streaming' && turn.state !== 'pending') {
+    const settled = turn.state !== 'streaming' && turn.state !== 'pending'
+    if (settled) {
+      // One action holder per turn: the final assistant response with text.
+      for (let index = turnRows.length - 1; index >= 0; index -= 1) {
+        const row = turnRows[index]
+        if (row?.kind === 'assistant' && row.streaming !== true && row.text.trim() !== '') {
+          turnRows[index] = withMessageActions(row, false)
+          break
+        }
+      }
+    }
+    if (settled) {
       // Settled turns fold their work runs behind one "Worked for" disclosure,
       // like Orca's turn fold; the answer, failures and receipts stay visible.
       const workRows = turnRows.filter(isFoldableRow)
@@ -489,6 +548,15 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   for (const pending of state.pending) {
     rows.push({ kind: 'user', id: 'pending:' + pending.id, text: pending.text, attachments: pending.attachments, pending: true })
   }
+  // The newest assistant words own the always-visible controls. A streaming
+  // frontier hides its own controls, so earlier answers reveal on hover.
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]
+    if (row?.kind === 'assistant' && row.text.trim() !== '') {
+      if (row.actions !== undefined) rows[index] = withMessageActions(row, true)
+      break
+    }
+  }
   // A just-sent prompt is already work in progress; show the spinner while
   // the host accepts it instead of leaving only the raw echo on screen.
   if (liveLine === null && state.pending.length > 0) {
@@ -522,7 +590,15 @@ export function projectSubagentChat(state: ChatTranscriptState, agentId: string)
   const seenTools = new Set<string>()
   const rows: ChatRow[] = []
   if (typeof agentPayload?.prompt === 'string' && agentPayload.prompt !== '') {
-    rows.push({ kind: 'user', id: 'subagent-prompt:' + agentId, text: agentPayload.prompt })
+    const startedAt = typeof agentPayload.startedAt === 'number' && Number.isFinite(agentPayload.startedAt)
+      ? agentPayload.startedAt
+      : undefined
+    rows.push({
+      kind: 'user',
+      id: 'subagent-prompt:' + agentId,
+      text: agentPayload.prompt,
+      ...(startedAt === undefined ? {} : { timestamp: startedAt }),
+    })
   }
   let workEntries: ChatWorkEntry[] = []
   let sawReasoning = false
@@ -589,7 +665,13 @@ export function projectSubagentChat(state: ChatTranscriptState, agentId: string)
       })
     } else if (item.kind === 'message.completed' && textOf(payload.text) !== '') {
       flushWork()
-      rows.push({ kind: 'assistant', id: item.id, text: textOf(payload.text) })
+      const timestamp = timestampOfItem(item)
+      rows.push({
+        kind: 'assistant',
+        id: item.id,
+        text: textOf(payload.text),
+        ...(timestamp === undefined ? {} : { timestamp }),
+      })
     } else if (item.kind === 'file.changed') {
       flushWork()
       rows.push({
@@ -637,6 +719,15 @@ export function projectSubagentChat(state: ChatTranscriptState, agentId: string)
       paceKey: 'stream:subagent:' + agentId,
       streaming: true,
     })
+  }
+  if (!working) {
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const row = rows[index]
+      if (row?.kind === 'assistant' && row.streaming !== true && row.text.trim() !== '') {
+        rows[index] = withMessageActions(row, true)
+        break
+      }
+    }
   }
   const liveLine: ChatLiveLine | null = working
     ? {

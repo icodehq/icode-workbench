@@ -881,6 +881,15 @@ export const zhCN: Record<string, string> = {
   "The subagent transcript couldn't be loaded.": '无法加载子代理记录。',
   'Waiting for subagent output…': '正在等待子代理输出…',
   'No subagent output yet.': '子代理暂无输出。',
+  'Copy message': '复制消息',
+  'Scroll this message to top': '将这条消息滚动到顶部',
+  'Yesterday {time}': '昨天 {time}',
+  'Sending…': '发送中…',
+  'Add to chat': '添加到对话',
+  'Chat actions': '聊天操作',
+  'Copy link': '复制链接',
+  'Disable line wrap': '关闭自动换行',
+  'Wrap lines': '自动换行',
 
   // Mobile review sheet
   'Back': '返回',

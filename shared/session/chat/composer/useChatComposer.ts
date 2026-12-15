@@ -14,6 +14,7 @@ import type { ChatAttachment, ChatCommand } from '@shared/client/types/chat'
 import type { Harness } from '@shared/client/types/harness'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
 import type { ChatSessionStore } from '@shared/chat/store'
+import { appendChatQuote, formatChatQuote } from '@shared/chat/quote'
 import { loadFileIndex, rankPathsWithHistory, withFolderPaths } from '@shared/files/quick-open'
 import { readQuickOpenHistory, recordQuickOpenHistory } from '@shared/files/quick-open-history'
 import {
@@ -178,6 +179,22 @@ export function useChatComposer({
     requestAnimationFrame(() => {
       editor.focus()
       editor.setSelection(start + insertion.length, start + insertion.length)
+    })
+  }, [])
+
+  const appendQuote = useCallback((text: string) => {
+    setSendError(null)
+    setPicker(null)
+    const quote = formatChatQuote(text)
+    setDraft((current) => {
+      const next = appendChatQuote(current, quote)
+      requestAnimationFrame(() => {
+        const editor = editorRef.current
+        if (editor === null) return
+        editor.focus()
+        editor.setSelection(next.length, next.length)
+      })
+      return next
     })
   }, [])
 
@@ -631,6 +648,7 @@ export function useChatComposer({
     send,
     steer,
     stop,
+    appendQuote,
     changeMode,
     onEditorChange,
     onEditorSelect,

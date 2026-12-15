@@ -8,6 +8,7 @@ export interface ChatItemView {
   agentId?: string
   payload: any
   status?: string
+  createdAt?: number
   updatedAt: number
 }
 
@@ -119,6 +120,7 @@ export function chatItemViewFrom(item: ChatItem): ChatItemView {
     kind: item.kind,
     ...(item.agentId === undefined || item.agentId === '' ? {} : { agentId: item.agentId }),
     payload,
+    createdAt: Date.parse(item.createdAt) || 0,
     updatedAt: Date.parse(item.updatedAt) || 0,
   }
 }

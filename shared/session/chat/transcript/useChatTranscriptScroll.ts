@@ -7,6 +7,7 @@ import {
 } from 'react'
 
 import type { ChatLiveLine, ChatRow } from '@shared/chat/projection'
+import { motionReduced } from '@shared/motion/motion-preference'
 
 const RENDER_WINDOW = 120
 const RENDER_STEP = 120
@@ -232,6 +233,23 @@ export function useChatTranscriptScroll({
     if (element !== null) element.scrollTop = element.scrollHeight
   }, [])
 
+  /** Align a row with the top of the scroll viewport, like Orca's message scroll action. */
+  const scrollRowToTop = useCallback((row: HTMLElement | null) => {
+    const element = scrollRef.current
+    if (element === null || row === null) return
+    const top = Math.max(
+      0,
+      element.scrollTop + row.getBoundingClientRect().top - element.getBoundingClientRect().top - 12,
+    )
+    pinnedRef.current = false
+    setPinned(false)
+    if (typeof element.scrollTo === 'function') {
+      element.scrollTo({ top, behavior: motionReduced() ? 'auto' : 'smooth' })
+    } else {
+      element.scrollTop = top
+    }
+  }, [])
+
   return {
     pinned,
     hiddenRows,
@@ -248,5 +266,6 @@ export function useChatTranscriptScroll({
     autoLoadAvailable,
     onLoadEarlier: loadEarlierManually,
     jumpToLatest,
+    scrollRowToTop,
   }
 }

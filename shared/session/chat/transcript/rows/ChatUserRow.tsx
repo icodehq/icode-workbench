@@ -6,6 +6,9 @@ import { useT, type Translator } from '@shared/i18n'
 import { Button, Dialog } from '@shared/ui'
 import { ImageOff } from '@shared/ui/icons'
 
+import { ChatCopyButton } from '../actions/ChatCopyButton'
+import { ChatMessageTimestamp } from '../actions/ChatMessageTimestamp'
+
 function isImageAttachment(
   attachment: ChatUserAttachment,
 ): attachment is ChatUserAttachment & { attachmentId: string; mime: string } {
@@ -72,8 +75,13 @@ export function ChatUserRow({
 }) {
   const translate = useT()
   const attachments = row.attachments ?? []
+  const hasText = row.text.trim() !== ''
+  const showMeta = row.pending === true || hasText || row.timestamp !== undefined
   return (
-    <div className={`chat-row chat-user ${row.pending ? 'chat-pending' : ''}`}>
+    <div
+      className={`chat-row chat-user ${row.pending ? 'chat-pending' : ''}`}
+      data-chat-message-id={hasText ? row.id : undefined}
+    >
       {attachments.length > 0 ? (
         <div className="chat-row-attachments">
           {attachments.map((attachment, index) => (
@@ -92,7 +100,25 @@ export function ChatUserRow({
           ))}
         </div>
       ) : null}
-      {row.text !== '' ? <div>{row.text}</div> : null}
+      {row.text !== '' ? <div className="chat-user-text">{row.text}</div> : null}
+      {showMeta ? (
+        <div
+          className={`chat-user-meta${row.pending ? ' is-sending' : ' is-hover-only'}`}
+          data-chat-find-skip=""
+        >
+          {hasText ? (
+            <ChatCopyButton
+              text={row.text}
+              className={row.pending ? 'is-hover-only' : undefined}
+            />
+          ) : null}
+          {row.pending ? (
+            <span className="chat-user-sending">{translate('Sending…')}</span>
+          ) : (
+            <ChatMessageTimestamp timestamp={row.timestamp} focusable />
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }

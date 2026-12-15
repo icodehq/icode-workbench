@@ -12,6 +12,8 @@ export interface MenuItem {
   key: string
   label: string
   icon?: ReactNode
+  /** Optional keyboard hint shown at the trailing edge. */
+  shortcut?: string
   danger?: boolean
   disabled?: boolean
   separatorBefore?: boolean
@@ -226,6 +228,9 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
               <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             )}
             <span className="min-w-0 truncate">{item.label}</span>
+            {item.shortcut !== undefined ? (
+              <span className="ml-auto shrink-0 pl-3 text-[10px] text-muted">{item.shortcut}</span>
+            ) : null}
           </button>
         </Fragment>
       ))}

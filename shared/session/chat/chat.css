@@ -86,7 +86,7 @@
 .chat-row { border-radius: 7px; padding: 6px 10px; margin: 0 -10px; font-size: 13px; line-height: 1.55; }
 .chat-row:hover { background: color-mix(in srgb, var(--ic-hover) 65%, transparent); }
 .chat-user { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; margin-top: 14px; }
-.chat-user > div:not(.chat-row-attachments) {
+.chat-user > div:not(.chat-row-attachments):not(.chat-user-meta) {
   max-width: 82%;
   padding: 8px 11px;
   border: 1px solid var(--ic-border);
@@ -95,7 +95,7 @@
   white-space: pre-wrap;
   font-size: 12.5px;
 }
-.chat-pending > div { opacity: 0.62; }
+.chat-pending > div:not(.chat-user-meta) { opacity: 0.62; }
 
 .chat-markdown p { margin: 0 0 8px; }
 .chat-markdown p:last-child { margin-bottom: 0; }
@@ -1171,4 +1171,208 @@ html[data-motion="reduced"] .chat-tools-live .chat-tools-label { animation: none
 .chat-task-row, .chat-subagent-group {
   content-visibility: auto;
   contain-intrinsic-size: auto 44px;
+}
+
+
+/* Message actions, timestamps, quotes, and code block controls */
+.chat-message-actions,
+.chat-user-meta,
+.chat-code-actions {
+  user-select: none;
+}
+.chat-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: fit-content;
+  min-height: 24px;
+  margin-top: 4px;
+  transition: opacity 120ms ease;
+}
+.chat-action-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ic-faint);
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.chat-action-button:hover {
+  background: var(--ic-hover);
+  color: var(--ic-text);
+}
+.chat-action-button:focus-visible {
+  outline: 2px solid var(--ic-blue);
+  outline-offset: 1px;
+}
+.chat-action-button.is-active {
+  background: var(--ic-hover);
+  color: var(--ic-text);
+}
+.chat-action-button.is-copied { color: var(--ic-green); }
+.chat-message-time {
+  padding-left: 3px;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chat-message-time:focus-visible {
+  outline: 2px solid var(--ic-blue);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+@media (hover: hover) {
+  .chat-message-actions.is-hover-only {
+    pointer-events: none;
+    opacity: 0;
+  }
+  .chat-assistant:hover .chat-message-actions.is-hover-only,
+  .chat-assistant:focus-within .chat-message-actions.is-hover-only {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+.chat-assistant:has(+ .chat-user) .chat-message-actions { margin-bottom: -4px; }
+
+.chat-user-meta {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 22px;
+  transition: opacity 120ms ease;
+}
+.chat-user-sending {
+  color: var(--ic-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .chat-user-meta.is-hover-only,
+  .chat-user-meta.is-sending .chat-copy-button.is-hover-only {
+    pointer-events: none;
+    opacity: 0;
+  }
+  .chat-user:hover .chat-user-meta.is-hover-only,
+  .chat-user:focus-within .chat-user-meta.is-hover-only,
+  .chat-user:hover .chat-user-meta.is-sending .chat-copy-button.is-hover-only,
+  .chat-user:focus-within .chat-user-meta.is-sending .chat-copy-button.is-hover-only {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
+.chat-markdown .chat-code-block {
+  position: relative;
+  margin: 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--ic-border);
+  border-radius: 7px;
+  background: var(--ic-surface);
+}
+.chat-markdown .chat-code-block .chat-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  white-space: pre;
+}
+.chat-markdown .chat-code-block.is-wrapped .chat-code-pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chat-markdown .chat-code-block-bare .chat-code-pre { padding-right: 56px; }
+.chat-markdown .chat-code-block .chat-code-pre code {
+  padding: 0;
+  background: none;
+  font-size: 12px;
+}
+.chat-code-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 2px 4px 2px 10px;
+  border-bottom: 1px solid var(--ic-border);
+  color: var(--ic-faint);
+}
+.chat-code-language {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ic-muted);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.chat-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+}
+.chat-code-actions .chat-action-button { width: 22px; height: 22px; }
+.chat-code-actions-floating {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin-left: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ic-surface) 88%, transparent);
+  transition: opacity 120ms ease;
+}
+@media (hover: hover) {
+  .chat-code-block-bare .chat-code-actions-floating {
+    pointer-events: none;
+    opacity: 0;
+  }
+  .chat-code-block-bare:hover .chat-code-actions-floating,
+  .chat-code-block-bare:focus-within .chat-code-actions-floating {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
+.chat-selection-quote {
+  position: fixed;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ic-border-strong);
+  border-radius: 6px;
+  background: var(--ic-bg);
+  box-shadow: var(--ic-elev-2);
+  color: var(--ic-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.chat-selection-quote:hover { background: var(--ic-hover); }
+.chat-selection-quote:focus-visible {
+  outline: 2px solid var(--ic-blue);
+  outline-offset: 1px;
+}
+
+html[data-motion="reduced"] .chat-message-actions,
+html[data-motion="reduced"] .chat-user-meta,
+html[data-motion="reduced"] .chat-code-actions-floating,
+html[data-motion="reduced"] .chat-action-button,
+html[data-motion="reduced"] .chat-selection-quote {
+  transition: none;
 }
