@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A newly opened empty chat now shows the harness's own avatar mark (Claude,
+  Codex, and the other core harnesses) instead of a generic letter tile.
+
 ## [0.69.2] - 2026-12-15
 
 ### Fixed

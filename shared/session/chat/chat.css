@@ -407,16 +407,7 @@ html[data-motion="reduced"] .chat-jump { transition: none; }
   gap: 6px;
 }
 .chat-empty-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ic-text);
-  color: var(--ic-bg);
-  font-size: 14px;
-  font-weight: 700;
+  display: inline-flex;
 }
 .chat-empty h2 { margin: 4px 0 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .chat-empty p { margin: 0; max-width: 420px; color: var(--ic-muted); font-size: 12px; }
