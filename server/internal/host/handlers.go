@@ -722,6 +722,7 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return protocol.FileStatResult{
 			Path: result.Path, Kind: result.Kind.String(), Size: result.Size,
 			ETag: result.ETag, ModifiedAtMillis: result.ModifiedAtMillis,
+			ResolvedPath: result.ResolvedPath,
 		}, nil
 	case protocol.MethodFileCreate:
 		var request protocol.FileCreateParams

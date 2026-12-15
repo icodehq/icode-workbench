@@ -109,5 +109,5 @@ func setSecurityHeaders(w http.ResponseWriter) {
 			"media-src 'self' data: blob:; "+
 			"script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "+
 			"connect-src 'self' ws: wss:; "+
-			"object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'")
+			"object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'")
 }

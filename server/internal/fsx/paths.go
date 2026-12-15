@@ -111,6 +111,31 @@ func baseRel(rel string) string {
 	return rel
 }
 
+// resolvedRelPath resolves contained symlinks and returns the canonical
+// worktree-relative slash path. It refuses any target outside root.
+func resolvedRelPath(root, rel string) (string, error) {
+	absolute := root
+	if rel != "" {
+		absolute = filepath.Join(root, filepath.FromSlash(rel))
+	}
+	canonical, err := canonicalPath(absolute)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(root, canonical)
+	if err != nil {
+		return "", err
+	}
+	relative = filepath.ToSlash(relative)
+	if relative == "." {
+		return "", nil
+	}
+	if relative == ".." || strings.HasPrefix(relative, "../") || filepath.IsAbs(relative) {
+		return "", fmt.Errorf("%w: symlink resolves outside workspace", ErrOutsideWorkspace)
+	}
+	return relative, nil
+}
+
 // isUnder reports whether child is parent or a descendant of parent.
 func isUnder(parent, child string) bool {
 	if parent == "" {

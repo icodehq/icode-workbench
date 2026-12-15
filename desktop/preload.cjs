@@ -17,6 +17,19 @@ try {
   // localStorage can be unavailable during early startup; skip the seed.
 }
 
+let previewConfig = { enabled: false, partition: '' };
+try {
+  const value = ipcRenderer.sendSync('html-preview:config');
+  if (value && typeof value === 'object') {
+    previewConfig = {
+      enabled: value.enabled === true,
+      partition: typeof value.partition === 'string' ? value.partition : '',
+    };
+  }
+} catch {
+  // Older shells do not expose webviews; the renderer keeps using iframes.
+}
+
 const windowControls = Object.freeze({
   minimize: () => ipcRenderer.send('window:minimize'),
   toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
@@ -67,6 +80,13 @@ contextBridge.exposeInMainWorld(
     files: Object.freeze({
       openExternal: (request) => ipcRenderer.invoke('files:open-external', request),
       saveCopy: (request) => ipcRenderer.invoke('files:save-copy', request),
+    }),
+    preview: Object.freeze({
+      enabled: previewConfig.enabled === true,
+      partition: typeof previewConfig.partition === 'string' ? previewConfig.partition : '',
+      bind: (originKey, grantUrl) => ipcRenderer.invoke('html-preview:bind-origin', originKey, grantUrl),
+      unbind: (originKey, bindingId) =>
+        ipcRenderer.send('html-preview:unbind-origin', originKey, bindingId),
     }),
   }),
 );

@@ -31,21 +31,22 @@ type Options struct {
 
 // Server is the icode-api control plane.
 type Server struct {
-	opts        Options
-	store       *store
-	keyring     *keyring
-	adminToken  string
-	adminPath   string
-	hosts       *hostRegistry
-	providers   *providerStore
-	tickets     *ticketStore
-	auth        *authStore
-	passworder  *passwordHasher
-	limiter     *loginLimiter
-	lock        *lockfile.Lock
-	logger      *slog.Logger
-	mux         *http.ServeMux
-	contextPath string
+	opts         Options
+	store        *store
+	keyring      *keyring
+	adminToken   string
+	adminPath    string
+	hosts        *hostRegistry
+	providers    *providerStore
+	tickets      *ticketStore
+	auth         *authStore
+	passworder   *passwordHasher
+	limiter      *loginLimiter
+	htmlPreviews *htmlPreviewGrantStore
+	lock         *lockfile.Lock
+	logger       *slog.Logger
+	mux          *http.ServeMux
+	contextPath  string
 }
 
 // New opens the central store, loads or creates the master key and admin
@@ -104,6 +105,7 @@ func New(opts Options) (*Server, error) {
 	s.auth = newAuthStore(st, opts.Now)
 	s.passworder = newPasswordHasher()
 	s.limiter = newLoginLimiter(opts.Now)
+	s.htmlPreviews = newHTMLPreviewGrantStore(opts.Now)
 	s.lock = lock
 	s.routes()
 	return s, nil

@@ -1,17 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileRangeAbortError, FileSourceChangedError } from '../file-range'
 import {
+  authorizeHtmlPreviewDirectory,
   copyFilePaths,
+  createHtmlPreviewGrant,
   fileDownloadPath,
   getFileIndex,
+  htmlPreviewSrc,
   imagePreviewPath,
   listFiles,
+  listHtmlPreviewDirectories,
   mediaPreviewPath,
   moveFiles,
+  probeHtmlPreview,
   readFile,
   readFileRange,
   readWholeFile,
   removeFiles,
+  revokeHtmlPreviewGrant,
   writeFile,
 } from './files'
 
@@ -104,6 +110,73 @@ describe('file api', () => {
       .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/media?path=clips%2Fdemo.mp4&v=etag-1%3A2')
     expect(mediaPreviewPath('hst/one', 'wt two', 'a b.mp3'))
       .toBe('/v1/hosts/hst%2Fone/worktrees/wt%20two/file/media?path=a+b.mp3')
+  })
+
+  it('mints, probes, and revokes an HTML preview grant', async () => {
+    const grant = {
+      grantId: 'grant-1',
+      url: '/v1/html-preview/grant-1/docs/index.html',
+      expiresAtMillis: 1_700_000_000_000,
+    }
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, grant))
+    await expect(createHtmlPreviewGrant('hst/one', 'wt/two', 'docs/index.html'))
+      .resolves.toEqual(grant)
+    const [grantPath, grantInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(grantPath).toBe('/v1/hosts/hst%2Fone/worktrees/wt%2Ftwo/file/html-preview-grant')
+    expect(grantInit).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ path: 'docs/index.html' }),
+      credentials: 'same-origin',
+    })
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }))
+    await expect(probeHtmlPreview(grant.url)).resolves.toBeUndefined()
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/v1/html-preview/grant-1/docs/index.html')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'HEAD',
+      credentials: 'same-origin',
+    })
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }))
+    await expect(revokeHtmlPreviewGrant('hst_1', 'wt_1', 'grant-1'))
+      .resolves.toEqual({ ok: true })
+    expect(fetchMock.mock.calls[2]?.[0])
+      .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/html-preview-grant/grant-1')
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: 'DELETE' })
+  })
+
+  it('lists and authorizes preview folders outside the initial grant root', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { directories: ['shared'] }))
+    await expect(listHtmlPreviewDirectories('hst_1', 'wt_1', 'grant-1'))
+      .resolves.toEqual({ directories: ['shared'] })
+    expect(fetchMock.mock.calls[0]?.[0])
+      .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/html-preview-grant/grant-1/requests')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ credentials: 'same-origin' })
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }))
+    await expect(authorizeHtmlPreviewDirectory('hst_1', 'wt_1', 'grant-1', 'shared'))
+      .resolves.toEqual({ ok: true })
+    expect(fetchMock.mock.calls[1]?.[0])
+      .toBe('/v1/hosts/hst_1/worktrees/wt_1/file/html-preview-grant/grant-1/directories')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ path: 'shared' }),
+    })
+  })
+
+  it('builds an HTML preview source URL with its reload version', () => {
+    expect(htmlPreviewSrc('/v1/html-preview/grant-1/docs/index.html', 'etag-1:2:9'))
+      .toBe('/v1/html-preview/grant-1/docs/index.html?v=etag-1%3A2%3A9')
+    expect(htmlPreviewSrc('/v1/html-preview/grant-1/docs/index.html'))
+      .toBe('/v1/html-preview/grant-1/docs/index.html')
+  })
+
+  it('preserves preview errors from the HEAD probe', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(413, {
+      error: { code: 'file_too_large', message: 'file is too large to preview' },
+    }))
+    await expect(probeHtmlPreview('/v1/html-preview/grant-1/docs/index.html'))
+      .rejects.toMatchObject({ status: 413, code: 'file_too_large' })
   })
 
   it('reads a bounded PDF range with offset and length', async () => {

@@ -61,12 +61,15 @@ type FileRange struct {
 }
 
 // Stat is metadata for one path. ETag is opaque and safe to pass back to Write.
+// ResolvedPath is the canonical worktree-relative path after contained
+// symlinks are followed, so grant checks cannot be bypassed by a link.
 type Stat struct {
 	Path             string
 	Kind             Kind
 	Size             int64
 	ETag             string
 	ModifiedAtMillis *int64
+	ResolvedPath     string
 }
 
 // WritePrecondition is the optimistic-concurrency mode for Write.

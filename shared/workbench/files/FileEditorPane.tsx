@@ -13,6 +13,9 @@ import {
 } from '@shared/client/image-kinds'
 import { CsvPreview } from '@shared/csv/CsvPreview'
 import { isCsvPath } from '@shared/csv/csv-kinds'
+import { HtmlPreview } from '@shared/html/HtmlPreview'
+import type { PreviewChatTarget } from '@shared/preview/annotations/types'
+import { isHtmlPath } from '@shared/html/html-kinds'
 import { isMarkdownPath } from '@shared/markdown/markdown-kinds'
 import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import type {
@@ -56,6 +59,8 @@ interface FileEditorPaneProps {
   onGitChanged?: () => void
   onShowHistory?: (path: string) => void
   onOpenFile?: (path: string, options?: { anchor?: string | null }) => void
+  chatTargets?: PreviewChatTarget[]
+  onActivateChatTab?: (tabKey: string) => void
 }
 
 function formatSize(size?: number): string {
@@ -112,6 +117,8 @@ export function FileEditorPane({
   onGitChanged,
   onShowHistory,
   onOpenFile,
+  chatTargets = [],
+  onActivateChatTab,
 }: FileEditorPaneProps) {
   const t = useT()
   const locale = useLocale()
@@ -153,6 +160,7 @@ export function FileEditorPane({
   const [officeReloadNonce, setOfficeReloadNonce] = useState(0)
   const [officeDownloadPending, setOfficeDownloadPending] = useState(false)
   const [mediaNonce, setMediaNonce] = useState(0)
+  const [htmlReloadToken, setHtmlReloadToken] = useState(0)
 
   const ready = buffer !== undefined && buffer.load === 'ready'
   const editable = buffer !== undefined && buffer.load === 'ready' && !buffer.binary && !buffer.tooLarge
@@ -172,12 +180,16 @@ export function FileEditorPane({
   )
   const isMarkdown = isMarkdownPath(path)
   const isCsv = isCsvPath(path)
+  const isHtml = isHtmlPath(path)
+  const htmlPreviewable = isHtml && ready && buffer !== undefined && !buffer.binary && !buffer.tooLarge
   const isPdf = isPdfPath(path)
   const officeKind = officeKindForPath(path)
   const mediaKind = mediaKindForPath(path)
   const readOnlyPreview = isPdf || officeKind !== null || mediaKind !== null
   const macroOffice = isMacroOfficePath(path)
-  const textPreview = (isMarkdown || isCsv) && viewMode === 'preview'
+  const textPreview =
+    ((isMarkdown || isCsv) && viewMode === 'preview') ||
+    (htmlPreviewable && viewMode === 'preview')
   const csvSource = viewMode === 'preview' ? text : csvPreviewText
   const markdownSource = useDeferredValue(markdownPreviewText)
   const markdownImageVersion = buffer?.etag ?? String(buffer?.size ?? '')
@@ -420,20 +432,21 @@ export function FileEditorPane({
     setOfficeLoadFailed(false)
     setOfficeReloadNonce(0)
     setMediaNonce(0)
+    setHtmlReloadToken(0)
     void fileBuffers.load(hostId, repoId, worktreeId, path)
   }, [hostId, path, repoId, worktreeId])
 
   useEffect(() => {
-    if ((!isMarkdown && !isCsv) || gotoLine === null) return
+    if ((!isMarkdown && !isCsv && !isHtml) || gotoLine === null) return
     setViewMode('source')
     setSourceMounted(true)
-  }, [gotoLine, isCsv, isMarkdown])
+  }, [gotoLine, isCsv, isHtml, isMarkdown])
 
   useEffect(() => {
-    if ((!isMarkdown && !isCsv) || conflicts.length === 0) return
+    if ((!isMarkdown && !isCsv && !isHtml) || conflicts.length === 0) return
     setViewMode('source')
     setSourceMounted(true)
-  }, [conflicts.length, isCsv, isMarkdown])
+  }, [conflicts.length, isCsv, isHtml, isMarkdown])
 
   useEffect(() => {
     if (!copied) return
@@ -673,6 +686,11 @@ export function FileEditorPane({
     void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
   }
 
+  function reloadHtml(): void {
+    setHtmlReloadToken((current) => current + 1)
+    void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })
+  }
+
   const imageLabels = {
     fit: t('Fit'),
     actual: t('1:1'),
@@ -695,7 +713,7 @@ export function FileEditorPane({
           </span>
         ) : null}
         {caret !== null && editable && (
-          (!imageKind && !(isCsv && viewMode === 'preview')) ||
+          (!imageKind && !(isCsv && viewMode === 'preview') && !(isHtml && viewMode === 'preview')) ||
           ((isSvg || isMarkdown) && viewMode === 'source')
         ) ? (
           <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
@@ -705,13 +723,13 @@ export function FileEditorPane({
         <span className="shrink-0 text-[10px] tabular-nums text-muted">
           {formatSize(buffer.size)}
         </span>
-        {(isSvg && svgReadable) || ((isMarkdown || isCsv) && ready) ? (
+        {(isSvg && svgReadable) || ((isMarkdown || isCsv) && ready) || htmlPreviewable ? (
           <div className="flex shrink-0 items-center rounded border border-line p-0.5">
             <button
               type="button"
               aria-pressed={viewMode === 'preview'}
-              disabled={(isMarkdown || isCsv) && conflicts.length > 0}
-              title={(isMarkdown || isCsv) && conflicts.length > 0
+              disabled={(isMarkdown || isCsv || isHtml) && conflicts.length > 0}
+              title={(isMarkdown || isCsv || isHtml) && conflicts.length > 0
                 ? t('Resolve conflict markers before previewing')
                 : undefined}
               onClick={() => setViewMode('preview')}
@@ -812,7 +830,7 @@ export function FileEditorPane({
           aria-label={t('Reload file')}
           disabled={dirty || buffer.saving || (!editable && !raster && !readOnlyPreview)}
           title={dirty ? t('Save or discard your changes first') : t('Reload from disk')}
-          onClick={() => isPdf ? reloadPdf() : officeKind !== null ? reloadOffice() : mediaKind !== null ? reloadMedia() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
+          onClick={() => isPdf ? reloadPdf() : officeKind !== null ? reloadOffice() : mediaKind !== null ? reloadMedia() : isHtml ? reloadHtml() : raster ? reloadImage() : void fileBuffers.load(hostId, repoId, worktreeId, path, { force: true })}
         />
         <Button variant="ghost" size="sm" onClick={() => void copyPath()}>
           <span aria-live="polite">{copied ? t('Copied') : t('Copy path')}</span>
@@ -1142,6 +1160,63 @@ export function FileEditorPane({
                 labels={fileActionLabels}
               />
             </div>
+          </div>
+        ) : isHtml ? (
+          <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">
+            <div className={viewMode === 'preview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+              {buffer.disk === 'deleted' ? (
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
+                    <FileIcon className="h-5 w-5" />
+                  </span>
+                  <p className="text-[12px] font-medium text-ink">{t('This file was deleted on disk.')}</p>
+                  <p className="max-w-full break-all text-[11px] text-muted">{path}</p>
+                </div>
+              ) : (
+                <HtmlPreview
+                  hostId={hostId}
+                  worktreeId={worktreeId}
+                  path={path}
+                  active={viewMode === 'preview'}
+                  version={`${buffer.etag ?? ''}:${buffer.size}:${buffer.savedText.length}`}
+                  dirty={dirty}
+                  saving={buffer.saving}
+                  onSave={() => void save()}
+                  reloadToken={htmlReloadToken}
+                  chatTargets={chatTargets}
+                  onActivateChatTab={onActivateChatTab}
+                />
+              )}
+            </div>
+            {sourceMounted ? (
+              <div className={viewMode === 'source' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                {editable ? (
+                  <ConflictMergeBar
+                    blocks={conflicts}
+                    onResolve={(block, choice) => {
+                      fileBuffers.updateText(key, resolveConflictBlock(buffer.text, block, choice))
+                    }}
+                  />
+                ) : null}
+                <div className="min-h-0 flex-1">
+                  <CodeViewer
+                    path={path}
+                    value={buffer.text}
+                    editable={editable}
+                    onChange={(next) => fileBuffers.updateText(key, next)}
+                    onSave={() => void save()}
+                    onCaret={(line, column) => setCaret({ line, column })}
+                    gotoLine={gotoLine}
+                    quickChanges={preferences.quickDiffDecorations ? changes : []}
+                    onQuickChange={(index) => void openQuickDiff(index)}
+                    blameLine={blameEntry?.line ?? null}
+                    blameText={blameText}
+                    blameHover={blameHover}
+                    visible={viewMode === 'source'}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : isCsv ? (
           <div className="file-content-enter absolute inset-0 flex min-h-0 flex-col">

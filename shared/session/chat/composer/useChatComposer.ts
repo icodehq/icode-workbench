@@ -198,6 +198,24 @@ export function useChatComposer({
     })
   }, [])
 
+  const appendDraft = useCallback((text: string): boolean => {
+    if (text === '') return false
+    setSendError(null)
+    setPicker(null)
+    setDraft((current) => {
+      const kept = current.trimEnd()
+      const next = kept === '' ? text : `${kept}\n\n${text}`
+      requestAnimationFrame(() => {
+        const editor = editorRef.current
+        if (editor === null) return
+        editor.focus()
+        editor.setSelection(next.length, next.length)
+      })
+      return next
+    })
+    return true
+  }, [])
+
   const rememberAttachmentPreview = useCallback((attachmentId: string, url: string) => {
     const next = new Map(attachmentPreviewsRef.current)
     next.set(attachmentId, url)
@@ -649,6 +667,7 @@ export function useChatComposer({
     steer,
     stop,
     appendQuote,
+    appendDraft,
     changeMode,
     onEditorChange,
     onEditorSelect,

@@ -18,6 +18,17 @@ const { Readable } = require('node:stream');
 const os = require('node:os');
 const path = require('node:path');
 const { readClipboardCopiedFiles } = require('./clipboard-files.cjs');
+const {
+  PREVIEW_SCHEME,
+  PREVIEW_PARTITION,
+  isPreviewOriginKey,
+  parseGrantUrl,
+  previewBindingUrl,
+  previewUrlOriginKey,
+  previewUpstreamPath,
+  isAllowedPreviewRequestUrl,
+  sanitizePreviewWebviewPreferences,
+} = require('./preview-origin.cjs');
 
 const APP_NAME = 'iCode';
 const IS_MAC = process.platform === 'darwin';
@@ -57,6 +68,10 @@ const LOAD_URL = EMBEDDED ? `${APP_ORIGIN}/` : WEB_URL;
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'icode',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
+  {
+    scheme: PREVIEW_SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
   },
 ]);
@@ -103,6 +118,10 @@ const WSL_SCOPE = crypto.createHash('sha256').update(path.resolve(PROFILE_DIR)).
 
 let win = null;
 let host = null;
+let previewSession = null;
+let previewProtocolRegistered = false;
+const previewOrigins = new Map();
+const PREVIEW_PRELOAD_PATH = path.join(__dirname, 'preview-preload.cjs');
 let logDir = null;
 let errorShown = false;
 let smokeDone = false;
@@ -612,7 +631,7 @@ async function serveRenderer(url) {
         "img-src 'self' data: blob: https:; font-src 'self' data: blob:; media-src 'self' data: blob:; " +
         "worker-src 'self' blob:; " +
         `connect-src 'self'${socketSource}; ` +
-        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self' icode-preview:";
     }
     return new Response(data, { headers });
   } catch {
@@ -670,6 +689,167 @@ async function proxyApi(request, url) {
     if (body !== null) upstream.write(body);
     upstream.end();
   });
+}
+
+function previewAvailable() {
+  return EMBEDDED && embeddedRuntime.port > 0 &&
+    embeddedRuntime.adminToken.length > 0 && Boolean(embeddedRuntime.caPem);
+}
+
+function previewProtocolError(status, message) {
+  return new Response(message, {
+    status,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+function handlePreviewProtocolRequest(request) {
+  if (!previewAvailable()) return previewProtocolError(503, 'Preview runtime is not ready');
+  const method = String(request.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return previewProtocolError(405, 'Method not allowed');
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return previewProtocolError(400, 'Bad request');
+  }
+  const originKey = url.hostname.toLowerCase();
+  const binding = isPreviewOriginKey(originKey) ? previewOrigins.get(originKey) : null;
+  if (!binding) return previewProtocolError(404, 'Not found');
+  const headers = {};
+  for (const name of ['accept', 'accept-language', 'range', 'if-range', 'sec-fetch-dest', 'sec-fetch-mode']) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  if (!headers['sec-fetch-dest']) {
+    headers['sec-fetch-dest'] = /text\/html/i.test(headers.accept || '') ? 'document' : 'empty';
+  }
+  headers.authorization = `Bearer ${embeddedRuntime.adminToken}`;
+
+  return new Promise((resolve) => {
+    const upstream = https.request(
+      {
+        hostname: '127.0.0.1',
+        port: embeddedRuntime.port,
+        path: previewUpstreamPath(binding.grantId, url.pathname, url.search),
+        method,
+        headers,
+        ca: embeddedRuntime.caPem,
+      },
+      (response) => {
+        const responseHeaders = new Headers();
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (value === undefined) continue;
+          const lower = name.toLowerCase();
+          if (['set-cookie', 'connection', 'keep-alive', 'transfer-encoding'].includes(lower)) continue;
+          if (Array.isArray(value)) {
+            for (const item of value) responseHeaders.append(name, item);
+          } else {
+            responseHeaders.set(name, value);
+          }
+        }
+        const noBody = response.statusCode === 204 || response.statusCode === 304 || method === 'HEAD';
+        resolve(
+          new Response(noBody ? null : Readable.toWeb(response), {
+            status: response.statusCode ?? 502,
+            statusText: response.statusMessage,
+            headers: responseHeaders,
+          }),
+        );
+      },
+    );
+    upstream.on('error', (error) => {
+      log('preview protocol failed', error.message);
+      resolve(previewProtocolError(502, 'Preview unavailable'));
+    });
+    upstream.end();
+  });
+}
+
+function registerPreviewProtocol() {
+  if (previewProtocolRegistered) return;
+  if (previewSession === null) return;
+  previewProtocolRegistered = true;
+  // The preview lives in its own persistent session, and Electron custom
+  // scheme handlers are per-session: register on the preview session so the
+  // isolated origin resolves there and never on the shell's default session.
+  previewSession.protocol.handle(PREVIEW_SCHEME, handlePreviewProtocolRequest);
+}
+
+function configurePreviewSession() {
+  if (previewSession !== null) return;
+  previewSession = session.fromPartition(PREVIEW_PARTITION);
+  previewSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  previewSession.setPermissionCheckHandler(() => false);
+  previewSession.on('will-download', (event) => {
+    event.preventDefault();
+  });
+  previewSession.webRequest.onBeforeRequest((details, callback) => {
+    const allowed = isAllowedPreviewRequestUrl(details.url);
+    if (!allowed) log('blocked preview request', details.url);
+    callback({ cancel: !allowed });
+  });
+}
+
+function isAllowedPreviewNavigation(value) {
+  const originKey = previewUrlOriginKey(value);
+  return originKey !== null && previewOrigins.has(originKey);
+}
+
+function hardenPreviewWebviewAttach(webPreferences, params) {
+  if (!webPreferences || !params) return false;
+  const requestedPartition =
+    typeof webPreferences.partition === 'string' && webPreferences.partition !== ''
+      ? webPreferences.partition
+      : typeof params.partition === 'string'
+        ? params.partition
+        : '';
+  if (requestedPartition !== PREVIEW_PARTITION) return false;
+  const src = typeof params.src === 'string' ? params.src : '';
+  const originKey = previewUrlOriginKey(src);
+  if (!originKey || !previewOrigins.has(originKey)) return false;
+  return sanitizePreviewWebviewPreferences(webPreferences, params, PREVIEW_PRELOAD_PATH);
+}
+
+function installWebContentsGuard(contents) {
+  contents.on('will-attach-webview', (attachEvent, webPreferences, params) => {
+    const admitted = Boolean(
+      win && !win.isDestroyed() && contents === win.webContents &&
+      hardenPreviewWebviewAttach(webPreferences, params),
+    );
+    if (!admitted) {
+      log('blocked webview attach', {
+        mainContents: Boolean(win && contents === win.webContents),
+        partition: typeof webPreferences?.partition === 'string' ? webPreferences.partition : '',
+        paramPartition: typeof params?.partition === 'string' ? params.partition : '',
+        src: typeof params?.src === 'string' ? params.src : '',
+      });
+      attachEvent.preventDefault();
+    }
+  });
+  if (contents.getType() === 'webview') {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    if (previewSession !== null && contents.session === previewSession) {
+      contents.on('will-navigate', (event, url) => {
+        if (!isAllowedPreviewNavigation(url)) {
+          event.preventDefault();
+          log('blocked preview navigation', url);
+        }
+      });
+      contents.on('will-redirect', (event, url) => {
+        if (!isAllowedPreviewNavigation(url)) {
+          event.preventDefault();
+          log('blocked preview redirect', url);
+        }
+      });
+      if (typeof contents.setWebRTCIPHandlingPolicy === 'function') {
+        contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+      }
+    }
+  }
 }
 
 function registerAppProtocol() {
@@ -1168,6 +1348,28 @@ ipcMain.handle('runtime:info', (event) => {
     wsOrigin: ready ? `wss://127.0.0.1:${embeddedRuntime.port}` : null,
   };
 });
+ipcMain.on('html-preview:config', (event) => {
+  event.returnValue = isShellSender(event) && previewAvailable()
+    ? { enabled: true, partition: PREVIEW_PARTITION }
+    : { enabled: false, partition: PREVIEW_PARTITION };
+});
+ipcMain.handle('html-preview:bind-origin', (event, originKey, grantUrl) => {
+  if (!isShellSender(event) || !previewAvailable()) return { error: 'unavailable' };
+  if (!isPreviewOriginKey(originKey)) return { error: 'invalid_request' };
+  const grant = parseGrantUrl(grantUrl);
+  if (!grant) return { error: 'invalid_request' };
+  const url = previewBindingUrl(originKey, grant.entryPath);
+  if (!url) return { error: 'invalid_request' };
+  const bindingId = crypto.randomBytes(16).toString('hex');
+  previewOrigins.set(originKey, { grantId: grant.grantId, bindingId });
+  return { url, bindingId };
+});
+ipcMain.on('html-preview:unbind-origin', (event, originKey, bindingId) => {
+  if (!isShellSender(event) || typeof originKey !== 'string' || typeof bindingId !== 'string') return;
+  const binding = previewOrigins.get(originKey);
+  if (!binding || binding.bindingId !== bindingId) return;
+  previewOrigins.delete(originKey);
+});
 ipcMain.handle('clipboard:read-text', (event) => {
   if (!isShellSender(event)) return '';
   return clipboard.readText();
@@ -1217,6 +1419,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      webviewTag: true,
     },
   });
 
@@ -1234,12 +1437,17 @@ function createWindow() {
   win.on('unmaximize', () => win.webContents.send('window:maximized', false));
 
   win.on('closed', () => {
+    previewOrigins.clear();
     win = null;
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) previewOrigins.clear();
   });
 
   win.webContents.on('will-navigate', (event, url) => {
@@ -1353,7 +1561,7 @@ if (!hasLock) {
   });
 
   app.on('web-contents-created', (event, contents) => {
-    contents.on('will-attach-webview', (attachEvent) => attachEvent.preventDefault());
+    installWebContentsGuard(contents);
   });
 
   app.on('before-quit', () => {
@@ -1384,6 +1592,8 @@ if (!hasLock) {
     installMenu();
     if (EMBEDDED) {
       registerAppProtocol();
+      configurePreviewSession();
+      registerPreviewProtocol();
       try {
         await startEmbeddedRuntime();
         session.defaultSession.setCertificateVerifyProc((request, callback) => {

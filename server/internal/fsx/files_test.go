@@ -601,7 +601,7 @@ func TestListFileAndReadSymlink(t *testing.T) {
 		t.Fatalf("Read symlink = %q, %v", content.Data, err)
 	}
 	stat, err := workspace.Stat(ctx, "link.txt")
-	if err != nil || stat.Kind != KindFile {
+	if err != nil || stat.Kind != KindFile || stat.ResolvedPath != "file.txt" {
 		t.Fatalf("Stat symlink = %+v, %v", stat, err)
 	}
 }

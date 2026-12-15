@@ -14,6 +14,13 @@ export interface FileListing {
   truncated: boolean
 }
 
+/** A short-lived read-only capability URL for one HTML preview document. */
+export interface HtmlPreviewGrant {
+  grantId: string
+  url: string
+  expiresAtMillis: number
+}
+
 export interface FileContent {
   path: string
   data?: string
