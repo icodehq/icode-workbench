@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Files tree now drops saved expanded directories that no longer exist
+  instead of showing permanent "path not found" error rows after a repository
+  refactor removed those paths.
 - macOS arm64 release builds now use the macos-15 arm64 runner instead of the
   frequently queued macos-26 runner, so releases are not blocked waiting for a
   runner.
