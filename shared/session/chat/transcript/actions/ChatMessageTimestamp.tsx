@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 import { useLocale, useT } from '@shared/i18n'
 
 import {
@@ -5,7 +7,8 @@ import {
   formatChatMessageTime,
 } from '../../format-chat-time'
 
-export function ChatMessageTimestamp({
+/** Memoized: streaming updates re-render transcripts often, while timestamps rarely change. */
+export const ChatMessageTimestamp = memo(function ChatMessageTimestamp({
   timestamp,
   focusable = false,
   now,
@@ -36,4 +39,4 @@ export function ChatMessageTimestamp({
       {label}
     </time>
   )
-}
+})

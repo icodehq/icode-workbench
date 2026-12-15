@@ -12,11 +12,25 @@ interface TimeFormatters {
 
 const cachedFormatters = new Map<string, TimeFormatters>()
 
+/**
+ * resolvedOptions() constructs an Intl.DateTimeFormat on every call. Transcript
+ * rows format timestamps on render, so resolve the zone once instead of paying
+ * that cost for every row on every streaming update.
+ */
+let cachedTimeZone: string | undefined
+
+function resolvedTimeZone(): string {
+  if (cachedTimeZone === undefined) {
+    cachedTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  }
+  return cachedTimeZone
+}
+
 function formattersFor(locale: string | undefined): TimeFormatters {
-  const key = `${locale ?? ''}\u0000${Intl.DateTimeFormat().resolvedOptions().timeZone}`
+  const timeZone = resolvedTimeZone()
+  const key = `${locale ?? ''}\u0000${timeZone}`
   const cached = cachedFormatters.get(key)
   if (cached !== undefined) return cached
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const dateOptions: Intl.DateTimeFormatOptions = {
     ...TIME_FORMAT,
     timeZone,

@@ -15,7 +15,57 @@ import { ChatSubagentGroupRow } from '../work/ChatSubagentGroupRow'
 
 const noopOpenSubagent = (): void => undefined
 
-/** Rows come from the memoized projection, so identity is a safe skip test. */
+/**
+ * The projection rebuilds every row object on each store update (including
+ * streamed text deltas). Compare plain row data so unchanged rows stay memoized
+ * instead of re-rendering the whole transcript on every token.
+ */
+function plainValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) {
+    return false
+  }
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false
+    for (let index = 0; index < left.length; index += 1) {
+      if (!plainValuesEqual(left[index], right[index])) return false
+    }
+    return true
+  }
+  if (Array.isArray(right)) return false
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const leftKeys = Object.keys(leftRecord)
+  if (leftKeys.length !== Object.keys(rightRecord).length) return false
+  for (const key of leftKeys) {
+    if (!Object.hasOwn(rightRecord, key)) return false
+    if (!plainValuesEqual(leftRecord[key], rightRecord[key])) return false
+  }
+  return true
+}
+
+/** True when two projected rows carry the same display data. */
+export function chatRowsEqual(left: ChatRow, right: ChatRow): boolean {
+  return plainValuesEqual(left, right)
+}
+
+function areRowPropsEqual(
+  previous: {
+    row: ChatRow
+    attachmentPreviewPath: (attachmentId: string) => string
+    onOpenSubagent?: (agentId: string) => void
+  },
+  next: {
+    row: ChatRow
+    attachmentPreviewPath: (attachmentId: string) => string
+    onOpenSubagent?: (agentId: string) => void
+  },
+): boolean {
+  return previous.attachmentPreviewPath === next.attachmentPreviewPath
+    && previous.onOpenSubagent === next.onOpenSubagent
+    && chatRowsEqual(previous.row, next.row)
+}
+
 export const ChatRowView = memo(function ChatRowView({
   row,
   attachmentPreviewPath,
@@ -49,4 +99,4 @@ export const ChatRowView = memo(function ChatRowView({
     return <ChatNoticeRow row={row} />
   }
   return null
-})
+}, areRowPropsEqual)
