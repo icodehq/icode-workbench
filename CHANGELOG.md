@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.7] - 2026-12-15
+
 ### Fixed
 
 - Background tasks now keep a stable identity across turns, so tasks started
