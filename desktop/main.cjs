@@ -17,6 +17,7 @@ const https = require('node:https');
 const { Readable } = require('node:stream');
 const os = require('node:os');
 const path = require('node:path');
+const { readClipboardCopiedFiles } = require('./clipboard-files.cjs');
 
 const APP_NAME = 'iCode';
 const IS_MAC = process.platform === 'darwin';
@@ -1175,6 +1176,10 @@ ipcMain.handle('clipboard:write-text', (event, text) => {
   if (!isShellSender(event) || typeof text !== 'string') return false;
   clipboard.writeText(text);
   return true;
+});
+ipcMain.handle('clipboard:read-copied-files', (event) => {
+  if (!isShellSender(event)) return [];
+  return readClipboardCopiedFiles(clipboard).catch(() => []);
 });
 ipcMain.handle('dialog:pick-directory', async (event, options = {}) => {
   if (!isShellSender(event) || !win || win.isDestroyed()) return null;

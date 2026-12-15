@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld(
     clipboard: Object.freeze({
       readText: () => ipcRenderer.invoke('clipboard:read-text'),
       writeText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
+      readCopiedFiles: () => ipcRenderer.invoke('clipboard:read-copied-files'),
     }),
     files: Object.freeze({
       openExternal: (request) => ipcRenderer.invoke('files:open-external', request),

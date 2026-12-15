@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Chat composer Ctrl+V now accepts files copied from Windows Explorer, macOS
+  Finder, and Linux file managers through the desktop shell's native clipboard
+  reader. Images become image attachments; other files are staged into the
+  worktree with an `@` mention, and filename-only clipboard labels no longer
+  get pasted as prompt text.
+
 ## [0.66.0] - 2026-12-15
 
 ### Changed

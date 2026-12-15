@@ -169,6 +169,7 @@ afterEach(async () => {
   container?.remove()
   container = null
   vi.clearAllMocks()
+  Reflect.deleteProperty(window, 'icodeShell')
 })
 
 function setText(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -186,6 +187,19 @@ function click(element: Element | null | undefined): void {
 
 function keydown(element: Element | null, init: KeyboardEventInit): void {
   element?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
+}
+
+function paste(element: Element | null, text: string, files: File[] = []): void {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    configurable: true,
+    value: {
+      files,
+      items: [],
+      getData: (type: string) => (type === 'text/plain' ? text : ''),
+    },
+  })
+  element?.dispatchEvent(event)
 }
 
 function installFakeIntersectionObserver(): {
@@ -1004,6 +1018,104 @@ describe('ChatSessionPane', () => {
     expect(chatApi.uploadChatAttachment).not.toHaveBeenCalled()
     expect((container?.querySelector('textarea') as HTMLTextAreaElement).value)
       .toBe('@.icode/drops/notes.txt ')
+  })
+
+  it('stages a file copied from the OS clipboard through the Electron bridge', async () => {
+    harnessCapabilities({ chatImages: true })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.stageChatFile.mockResolvedValue({
+      path: '.icode/drops/报表.xlsx', name: '报表.xlsx', size: 5,
+    })
+    const readCopiedFiles = vi.fn().mockResolvedValue([{
+      name: '报表.xlsx',
+      mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      size: 5,
+      dataBase64: 'aGVsbG8=',
+    }])
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { clipboard: { readCopiedFiles } },
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { paste(textarea, '报表') })
+    await flush()
+    await flush()
+    expect(readCopiedFiles).toHaveBeenCalledTimes(1)
+    expect(chatApi.uploadChatAttachment).not.toHaveBeenCalled()
+    expect(chatApi.stageChatFile).toHaveBeenCalledTimes(1)
+    const stagedFile = chatApi.stageChatFile.mock.calls[0]?.[2] as File
+    expect(stagedFile.name).toBe('报表.xlsx')
+    expect(stagedFile.type).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    expect(stagedFile.size).toBe(5)
+    expect(await stagedFile.text()).toBe('hello')
+    expect(textarea.value).toBe('@.icode/drops/报表.xlsx ')
+  })
+
+  it('uploads an image from the paste event when the shell reports no file path', async () => {
+    harnessCapabilities({ chatImages: true })
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    chatApi.uploadChatAttachment.mockResolvedValue({
+      attachment: {
+        attachmentId: 'att_paste', name: 'screenshot.png', mime: 'image/png', size: 3,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    })
+    const readCopiedFiles = vi.fn().mockResolvedValue([])
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { clipboard: { readCopiedFiles } },
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    const file = new File(['png'], 'screenshot.png', { type: 'image/png' })
+    await act(async () => { paste(textarea, '', [file]) })
+    await flush()
+    await flush()
+    expect(readCopiedFiles).toHaveBeenCalledTimes(1)
+    expect(chatApi.stageChatFile).not.toHaveBeenCalled()
+    expect(chatApi.uploadChatAttachment).toHaveBeenCalledTimes(1)
+    expect((chatApi.uploadChatAttachment.mock.calls[0]?.[2] as File).name).toBe('screenshot.png')
+  })
+
+  it('pastes text when the native clipboard has no copied files', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    const readCopiedFiles = vi.fn().mockResolvedValue([])
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { clipboard: { readCopiedFiles } },
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { paste(textarea, 'hello\r\nworld') })
+    await flush()
+    expect(readCopiedFiles).toHaveBeenCalledTimes(1)
+    expect(textarea.value).toBe('hello\nworld')
+    expect(chatApi.stageChatFile).not.toHaveBeenCalled()
+    expect(chatApi.uploadChatAttachment).not.toHaveBeenCalled()
+  })
+
+  it('shows a native clipboard file failure instead of pasting its label', async () => {
+    chatApi.getChatHistory.mockResolvedValue({ turns: [], items: [], requests: [], hasMore: false })
+    const readCopiedFiles = vi.fn().mockResolvedValue([{
+      name: 'huge.pdf',
+      mime: 'application/pdf',
+      size: 9_000_000,
+      error: 'too-large',
+    }])
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { clipboard: { readCopiedFiles } },
+    })
+    await mountPane()
+    const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => { paste(textarea, 'huge.pdf') })
+    await flush()
+    expect(textarea.value).toBe('')
+    expect(chatApi.stageChatFile).not.toHaveBeenCalled()
+    expect(container?.textContent).toContain('huge.pdf is too large to attach (max 8 MB).')
   })
 
   it('stages images when the harness cannot inline them', async () => {
