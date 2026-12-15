@@ -218,6 +218,33 @@ describe('ChatSessionStore', () => {
     })
   })
 
+  it('deduplicates a background task whose adapter record id gained a suffix', async () => {
+    api.getChatHistory.mockResolvedValue({
+      turns: [],
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_1', kind: 'background_task.updated',
+          payload: { id: 'task_1', taskId: 'task_1', kind: 'command', label: 'dev', state: 'working' },
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 5, turnId: 'trn_1', kind: 'background_task.updated',
+          payload: { id: 'task_1:2', taskId: 'task_1', kind: 'command', label: 'dev', state: 'done' },
+          updatedAt: '2026-01-01T00:01:00.000Z',
+        },
+      ],
+      requests: [],
+      hasMore: false,
+    })
+    const store = new ChatSessionStore('hst_1', 'ses_1')
+    await store.reload()
+    const state = store.getSnapshot()
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: 'background-task:task_1', ordinal: 5, payload: { state: 'done' },
+    })
+  })
+
   it('routes scoped child events into subagent transcripts and replaces work snapshots', async () => {
     const store = new ChatSessionStore('hst_1', 'ses_1')
     await store.reload()

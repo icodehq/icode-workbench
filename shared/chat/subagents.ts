@@ -226,7 +226,10 @@ export function collectChatWork(items: readonly { kind: string; payload: any }[]
     if (item.kind === 'background_task.updated') {
       const task = item.payload as ChatBackgroundTask | null
       if (task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '') {
-        if (task.ambient !== true) tasks.set(task.id, task)
+        if (task.ambient !== true) {
+          const taskKey = typeof task.taskId === 'string' && task.taskId !== '' ? task.taskId : task.id
+          tasks.set(taskKey, task)
+        }
       }
     } else if (item.kind === 'subagent.updated') {
       const agent = item.payload as ChatSubagent | null

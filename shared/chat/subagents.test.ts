@@ -127,4 +127,24 @@ describe('subagent helpers', () => {
       expect.objectContaining({ id: 'task_1', state: 'working' }),
     ])
   })
+
+  it('collapses background task records that share a CLI task id', () => {
+    const collected = collectChatWork([
+      {
+        kind: 'background_task.updated',
+        payload: {
+          id: 'task_1', taskId: 'task_1', kind: 'command', label: 'dev', state: 'working',
+        },
+      },
+      {
+        kind: 'background_task.updated',
+        payload: {
+          id: 'task_1:2', taskId: 'task_1', kind: 'command', label: 'dev', state: 'done',
+        },
+      },
+    ])
+    expect(collected.tasks).toEqual([
+      expect.objectContaining({ id: 'task_1:2', taskId: 'task_1', state: 'done' }),
+    ])
+  })
 })
