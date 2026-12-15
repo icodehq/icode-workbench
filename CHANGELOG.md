@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.8] - 2026-12-15
+
 ### Changed
 
 - Polished chat interactions: action buttons respond on press, hover controls
