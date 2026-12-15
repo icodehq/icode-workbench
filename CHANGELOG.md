@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.2] - 2026-12-15
+
 ### Fixed
 
 - Resuming a chat session from the sidebar now clears the terminal banner
