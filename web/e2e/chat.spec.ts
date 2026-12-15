@@ -734,6 +734,9 @@ test('shows background tasks and subagents, stops them, and walks the subagent t
   const dock = page.locator('.chat-task-dock')
   await expect(dock).toContainText('Background tasks')
   await expect(dock).toContainText('1 running')
+  await expect(dock).not.toContainText('pnpm dev')
+  await expect(dock).not.toContainText('Listening on 3000')
+  await dock.locator('.chat-task-dock-toggle').click()
   await expect(dock).toContainText('pnpm dev')
   await expect(dock).toContainText('Listening on 3000')
   await expect(dock).not.toContainText('Audit')
@@ -778,12 +781,15 @@ test('shows background tasks and subagents, stops them, and walks the subagent t
     id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
     state: 'done', startedAt: Date.now() - 5_000, settledAt: Date.now(), summary: 'Ready',
   }, { turnId: 'trn_work', ordinal: true })
-  await expect(dock).toContainText('1 finished')
+  await expect(dock).toHaveCount(0)
 
   await page.keyboard.press('Escape')
   await expect(page.locator('.chat-subagent-view')).toHaveCount(0)
   await expect(page.locator('.chat-main-pane')).toBeVisible()
   await expect(page.locator('.chat-main-pane')).toContainText('Delegating work')
+  const settled = page.locator('.chat-task-row[data-chat-task-id="task_shell"]')
+  await expect(settled).toContainText('pnpm dev')
+  await expect(settled).toContainText('Done')
   await expect(await composer(page)).toBeVisible()
 })
 
