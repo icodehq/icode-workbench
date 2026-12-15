@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The composer Stop button now uses a stronger outline and raised fill so its
+  circle stays visible against the composer card.
+
 ## [0.69.5] - 2026-12-15
 
 ### Fixed
