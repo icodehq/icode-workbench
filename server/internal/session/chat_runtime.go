@@ -209,6 +209,7 @@ func (s *Service) launchChat(
 		incarnationID: rec.IncarnationID,
 		harness:       rec.Harness,
 		providerClean: closeProvider,
+		chatWork:      newChatWorkState(),
 	}
 	s.setRuntime(rec.ID, rt)
 	go s.watchChat(rec.ID, rec.IncarnationID, chat)
@@ -272,21 +273,56 @@ func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSess
 		return
 	}
 	data := eventData(event.Data)
-	if event.Type == "reasoning.completed" {
+	scopedAgentID := chatScopedAgentID(event.Type, data)
+	if event.Type == "reasoning.completed" && scopedAgentID == "" {
 		event = s.withReasoningDuration(sessionID, event, data)
 	}
+	if event.Type == "background_task.updated" {
+		id, _ := data["id"].(string)
+		kind, _ := data["kind"].(string)
+		state, _ := data["state"].(string)
+		ambient, _ := data["ambient"].(bool)
+		if rt.chatWork != nil {
+			rt.chatWork.updateTask(id, kind, state, ambient)
+			s.refreshChatWorkActivity(sessionID, incarnationID, rt)
+		}
+	}
+	if event.Type == "subagent.updated" {
+		id, _ := data["id"].(string)
+		state, _ := data["state"].(string)
+		if rt.chatWork != nil {
+			rt.chatWork.updateSubagent(id, state)
+			s.refreshChatWorkActivity(sessionID, incarnationID, rt)
+		}
+	}
 	switch event.Type {
+	case "turn.started":
+		if event.TurnID == "" {
+			return
+		}
+		created, _ := store.Chat().EnsureTurn(context.Background(), hostdata.ChatTurn{
+			TurnID: event.TurnID, SessionID: sessionID, IncarnationID: incarnationID,
+			State: "streaming", Prompt: "", AttachmentsJSON: "[]", StartedAt: s.now(),
+		})
+		_ = store.Chat().SetTurnState(context.Background(), sessionID, incarnationID, event.TurnID, "streaming")
+		if rt.chatWork != nil {
+			rt.chatWork.setTurnActive(true)
+		}
+		s.applyChatActivity(sessionID, incarnationID, rt.harness, activity.TerminalWorking, nil, nil, nil, false, nil)
+		_, auto := data["auto"].(bool)
+		if created || auto {
+			s.publishChatEvent(sessionID, incarnationID, event, 0)
+		}
+		return
 	case "session.status":
 		if handle, ok := data["providerHandle"].(string); ok && handle != "" {
 			_ = store.Chat().SetProviderHandle(context.Background(), sessionID, handle)
 		}
 		return
-	case "turn.started":
-		s.setChatTurnState(sessionID, incarnationID, event.TurnID, "streaming")
-		s.applyChatActivity(sessionID, incarnationID, rt.harness, activity.TerminalWorking, nil, nil, nil, false, nil)
-		return
 	case "reasoning.delta":
-		s.noteReasoningDelta(sessionID, event.TurnID)
+		if scopedAgentID == "" {
+			s.noteReasoningDelta(sessionID, event.TurnID)
+		}
 		s.publishChatEvent(sessionID, incarnationID, event, 0)
 		return
 	case "message.delta", "tool.updated", "command.output":
@@ -337,16 +373,20 @@ func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSess
 	if key == "" {
 		return
 	}
+	if scopedAgentID != "" {
+		key = "agent:" + scopedAgentID + ":" + key
+	}
 	ordinal, err := store.Chat().AppendItem(context.Background(), hostdata.ChatItem{
 		SessionID: sessionID, IncarnationID: incarnationID, TurnID: event.TurnID,
 		BridgeSeq: int64(event.Seq), ItemKey: key, Kind: event.Type,
-		Payload: cappedChatPayload(event.Data), CreatedAt: s.now(), UpdatedAt: s.now(),
+		Payload: cappedChatPayload(event.Data), AgentID: scopedAgentID,
+		CreatedAt: s.now(), UpdatedAt: s.now(),
 	})
 	if err != nil {
 		s.addWarning("chat journal write failed: " + err.Error())
 		return
 	}
-	if event.Type == "tool.started" {
+	if event.Type == "tool.started" && scopedAgentID == "" {
 		if name, ok := data["name"].(string); ok {
 			s.applyChatActivity(sessionID, incarnationID, rt.harness, activity.TerminalWorking, nil, &name, nil, false, nil)
 		}
@@ -385,6 +425,9 @@ func (s *Service) finishChatTurn(sessionID, incarnationID string, event ChatEven
 	}
 	_ = store.Chat().FinishTurn(context.Background(), sessionID, incarnationID, turnID,
 		state, stopReason, errorCode, errorMessage, "", s.now())
+	if rt := s.runtimeFor(sessionID); rt != nil && rt.chatWork != nil {
+		rt.chatWork.finishTurn(activityState, outcome, state == "completed")
+	}
 	s.applyChatActivity(sessionID, incarnationID, s.runtimeHarness(sessionID), activityState,
 		nil, nil, nil, state == "completed", outcome)
 	s.publishChatEvent(sessionID, incarnationID, event, 0)
@@ -488,7 +531,34 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 			}
 		}
 	}
+	taskState, subagentState := "unverifiable", "unverifiable"
+	if requested {
+		taskState, subagentState = "idle", "stopped"
+	}
+	settled, settleErr := store.Chat().SettleIncarnationWork(
+		context.Background(), sessionID, incarnationID, taskState, subagentState, s.now())
+	if settleErr == nil {
+		for _, item := range settled {
+			s.publishChatEvent(sessionID, incarnationID, ChatEvent{
+				Type: item.Kind, TurnID: item.TurnID, Data: json.RawMessage(item.Payload),
+			}, 0)
+		}
+	}
 	if rt := s.runtimeFor(sessionID); rt != nil && rt.incarnationID == incarnationID {
+		if rt.chatWork != nil {
+			rt.chatWork.clear()
+			if len(settled) > 0 {
+				if state == hostdata.SessionStateFailed {
+					failed := activity.OutcomeFailed
+					s.applyChatActivity(sessionID, incarnationID, rt.harness,
+						activity.TerminalError, nil, nil, nil, false, &failed)
+				} else {
+					completed := activity.OutcomeCompleted
+					s.applyChatActivity(sessionID, incarnationID, rt.harness,
+						activity.TerminalDone, nil, nil, nil, false, &completed)
+				}
+			}
+		}
 		s.closePrepared(rt)
 	}
 	updated, err := store.Sessions().Get(context.Background(), sessionID)
@@ -572,11 +642,30 @@ func (s *Service) applyChatActivity(
 	unread bool,
 	outcome *activity.Outcome,
 ) {
+	agents, nonAgents := 0, 0
+	if rt := s.runtimeFor(sessionID); rt != nil && rt.chatWork != nil {
+		agents, nonAgents = rt.chatWork.counts()
+	}
 	s.activity.ApplyChat(activity.ChatUpdate{
 		SessionID: sessionID, IncarnationID: incarnationID, Harness: harnessID,
 		State: state, Kind: kind, ToolName: toolName, Prompt: prompt,
 		Unread: unread, Outcome: outcome,
+		BackgroundAgents: agents, BackgroundNonAgents: nonAgents,
 	})
+}
+
+func (s *Service) refreshChatWorkActivity(sessionID, incarnationID string, rt *sessionRuntime) {
+	if rt == nil || rt.chatWork == nil {
+		return
+	}
+	active, state, outcome, unread := rt.chatWork.snapshot()
+	if active {
+		s.applyChatActivity(sessionID, incarnationID, rt.harness,
+			activity.TerminalWorking, nil, nil, nil, false, nil)
+		return
+	}
+	s.applyChatActivity(sessionID, incarnationID, rt.harness, state,
+		nil, nil, nil, unread, outcome)
 }
 
 func (s *Service) runtimeHarness(sessionID string) string {
@@ -664,9 +753,27 @@ func chatItemKey(event ChatEvent, data map[string]any) string {
 		return fmt.Sprintf("reasoning:%s:%d", event.TurnID, event.Seq)
 	case "log":
 		return fmt.Sprintf("log:%d", event.Seq)
+	case "subagent.updated":
+		if id, ok := data["id"].(string); ok && id != "" {
+			return "subagent:" + id
+		}
+		return ""
+	case "background_task.updated":
+		if id, ok := data["id"].(string); ok && id != "" {
+			return "background-task:" + id
+		}
+		return ""
 	default:
 		return ""
 	}
+}
+
+func chatScopedAgentID(eventType string, data map[string]any) string {
+	if eventType == "subagent.updated" || eventType == "background_task.updated" {
+		return ""
+	}
+	id, _ := data["agentId"].(string)
+	return id
 }
 
 // PromptChat sends one chat prompt without attachments.
@@ -733,6 +840,9 @@ func (s *Service) startChatTurn(ctx context.Context, rec hostdata.Session, rt *s
 	}
 	if len(attachmentIDs) > 0 {
 		_ = store.Chat().MarkAttachmentsSent(ctx, rec.ID, attachmentIDs)
+	}
+	if rt := s.runtimeFor(rec.ID); rt != nil && rt.chatWork != nil {
+		rt.chatWork.setTurnActive(true)
 	}
 	s.applyChatActivity(rec.ID, rec.IncarnationID, rec.Harness,
 		activity.TerminalWorking, nil, nil, &text, false, nil)
@@ -915,7 +1025,57 @@ func (s *Service) ChatHistory(ctx context.Context, sessionID string, before int6
 			}
 		}
 	}
-	return ChatHistoryPage{Turns: turns, Items: items, Requests: requests, Streaming: streaming, HasMore: hasMore}, nil
+	supportsTaskStop := false
+	if rt := s.runtimeFor(sessionID); rt != nil && rt.chat != nil && rt.incarnationID == rec.IncarnationID {
+		_, supportsTaskStop = rt.chat.(ChatBackgroundTaskStopper)
+	}
+	return ChatHistoryPage{
+		Turns: turns, Items: items, Requests: requests, Streaming: streaming,
+		HasMore: hasMore, SupportsTaskStop: supportsTaskStop,
+	}, nil
+}
+
+// ChatSubagentHistory returns one subagent's own transcript.
+func (s *Service) ChatSubagentHistory(ctx context.Context, sessionID, agentID string, before int64, limit int) (ChatSubagentHistoryPage, error) {
+	if ctx == nil {
+		return ChatSubagentHistoryPage{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	rec, err := s.get(ctx, sessionID)
+	if err != nil {
+		return ChatSubagentHistoryPage{}, err
+	}
+	if rec.Kind != KindChat {
+		return ChatSubagentHistoryPage{}, ErrNotChatSession
+	}
+	store, err := s.mustStore()
+	if err != nil {
+		return ChatSubagentHistoryPage{}, err
+	}
+	items, hasMore, err := store.Chat().SubagentItems(ctx, sessionID, agentID, before, limit)
+	if err != nil {
+		return ChatSubagentHistoryPage{}, err
+	}
+	return ChatSubagentHistoryPage{Items: items, HasMore: hasMore}, nil
+}
+
+// StopBackgroundTask stops one background task, or all live tasks when taskID is empty.
+func (s *Service) StopBackgroundTask(ctx context.Context, sessionID, taskID string) error {
+	rec, err := s.get(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if rec.Kind != KindChat {
+		return ErrNotChatSession
+	}
+	rt := s.runtimeFor(sessionID)
+	if rt == nil || rt.chat == nil || rt.incarnationID != rec.IncarnationID {
+		return ErrChatUnavailable
+	}
+	stopper, ok := rt.chat.(ChatBackgroundTaskStopper)
+	if !ok {
+		return ErrBackgroundTaskUnsupported
+	}
+	return stopper.StopBackgroundTask(ctx, taskID)
 }
 
 // UpdateChatPermissionMode changes a chat's permission mode.

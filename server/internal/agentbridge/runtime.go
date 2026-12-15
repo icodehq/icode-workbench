@@ -106,6 +106,13 @@ func (r *chatRuntime) Cancel(ctx context.Context, turnID string) error {
 	}, nil)
 }
 
+func (r *chatRuntime) StopBackgroundTask(ctx context.Context, taskID string) error {
+	return r.client.Call(ctx, "session.stopBackgroundTask", bridgewire.SessionStopBackgroundTaskParams{
+		SessionID: r.sessionID,
+		TaskID:    taskID,
+	}, nil)
+}
+
 func (r *chatRuntime) Respond(ctx context.Context, response session.ChatResponse) error {
 	r.mu.Lock()
 	pending := r.pending[response.RequestID]
@@ -185,9 +192,10 @@ func (r *chatRuntime) handleEvent(event bridgewire.Event) {
 	}
 	if event.Type == "message.delta" {
 		var data struct {
-			Text string `json:"text"`
+			Text    string `json:"text"`
+			AgentID string `json:"agentId"`
 		}
-		if json.Unmarshal(event.Data, &data) == nil {
+		if json.Unmarshal(event.Data, &data) == nil && data.AgentID == "" {
 			r.mu.Lock()
 			if event.TurnID == r.streamingTurn {
 				r.streamingText += data.Text

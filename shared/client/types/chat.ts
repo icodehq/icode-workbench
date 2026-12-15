@@ -34,6 +34,7 @@ export interface ChatItem {
   ordinal: number
   turnId: string
   kind: string
+  agentId?: string
   payload?: unknown
   createdAt: string
   updatedAt: string
@@ -107,4 +108,76 @@ export interface ChatHistory {
   requests: ChatRequest[]
   streaming?: ChatStreaming | null
   hasMore: boolean
+  supportsTaskStop?: boolean
+}
+
+export interface ChatSubagentHistory {
+  items: ChatItem[]
+  hasMore: boolean
+}
+
+export type ChatBackgroundTaskKind = 'agent' | 'workflow' | 'command' | 'monitor' | 'unknown'
+export type ChatBackgroundTaskState =
+  | 'working'
+  | 'monitoring'
+  | 'waiting'
+  | 'blocked'
+  | 'done'
+  | 'idle'
+  | 'unverifiable'
+
+export interface ChatBackgroundTask {
+  id: string
+  taskId?: string
+  runId?: string
+  kind: ChatBackgroundTaskKind
+  label: string
+  description?: string
+  state: ChatBackgroundTaskState
+  startedAt?: number
+  settledAt?: number
+  totalTokens?: number
+  durationMs?: number
+  outputFile?: string
+  summary?: string
+  error?: string
+  parentTaskId?: string
+  toolUseId?: string
+  agentId?: string
+  backgrounded?: boolean
+  ambient?: boolean
+  skipTranscript?: boolean
+}
+
+export type ChatSubagentState =
+  | 'working'
+  | 'completed'
+  | 'failed'
+  | 'stopped'
+  | 'idle'
+  | 'unverifiable'
+
+export interface ChatSubagent {
+  id: string
+  runId?: string
+  groupId: string
+  parentId?: string
+  label: string
+  agentType?: string
+  model?: string
+  effort?: string
+  state: ChatSubagentState
+  startedAt?: number
+  settledAt?: number
+  totalTokens?: number
+  prompt?: string
+  operation?: { toolName: string; input?: string }
+  lastMessage?: string
+  backgrounded?: boolean
+  taskId?: string
+}
+
+export interface ChatSubagentOperation {
+  toolName: string
+  input?: string
 }

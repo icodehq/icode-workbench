@@ -85,6 +85,23 @@ type SessionChatHistoryParams struct {
 	Limit         int    `json:"limit,omitempty"`
 }
 
+type SessionChatSubagentHistoryParams struct {
+	SessionID     string `json:"sessionId"`
+	AgentID       string `json:"agentId"`
+	BeforeOrdinal int64  `json:"beforeOrdinal,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
+}
+
+type SessionChatSubagentHistoryResult struct {
+	Items   []ChatItemSnapshot `json:"items"`
+	HasMore bool               `json:"hasMore"`
+}
+
+type SessionStopBackgroundTaskParams struct {
+	SessionID string `json:"sessionId"`
+	TaskID    string `json:"taskId,omitempty"`
+}
+
 type ChatTurnAttachmentSnapshot struct {
 	AttachmentID string `json:"attachmentId"`
 	Name         string `json:"name"`
@@ -110,6 +127,7 @@ type ChatItemSnapshot struct {
 	Ordinal   int64           `json:"ordinal"`
 	TurnID    string          `json:"turnId"`
 	Kind      string          `json:"kind"`
+	AgentID   string          `json:"agentId,omitempty"`
 	Payload   json.RawMessage `json:"payload,omitempty"`
 	CreatedAt time.Time       `json:"createdAt"`
 	UpdatedAt time.Time       `json:"updatedAt"`
@@ -132,11 +150,12 @@ type ChatStreamingSnapshot struct {
 }
 
 type SessionChatHistoryResult struct {
-	Turns     []ChatTurnSnapshot     `json:"turns"`
-	Items     []ChatItemSnapshot     `json:"items"`
-	Requests  []ChatRequestSnapshot  `json:"requests"`
-	Streaming *ChatStreamingSnapshot `json:"streaming,omitempty"`
-	HasMore   bool                   `json:"hasMore"`
+	Turns            []ChatTurnSnapshot     `json:"turns"`
+	Items            []ChatItemSnapshot     `json:"items"`
+	Requests         []ChatRequestSnapshot  `json:"requests"`
+	Streaming        *ChatStreamingSnapshot `json:"streaming,omitempty"`
+	HasMore          bool                   `json:"hasMore"`
+	SupportsTaskStop bool                   `json:"supportsTaskStop,omitempty"`
 }
 
 type ChatQueueItemSnapshot struct {

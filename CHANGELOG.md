@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Claude Code chats now show background tasks and subagents end to end.
+  A compact task dock above the composer lists running and finished background
+  tasks with per-task Stop, Stop all, elapsed time and token counts; durable
+  task rows also appear in the transcript outside turn folds. Subagent
+  invocations are grouped into roster rows with duplicate-label suffixes,
+  shared elapsed/token summaries and expandable sibling details. Opening a
+  subagent shows its own streamed transcript with prompt, tool calls,
+  reasoning, breadcrumbs, a switcher for sibling/nested agents, status bar
+  and Stop control, while the main transcript stays mounted underneath.
+  Background work persists across reloads with scoped subagent journal rows,
+  task/subagent snapshots, subagent history paging, model wake turns and
+  session status that keeps background agents Working and shell/monitor work
+  under Monitoring background tasks.
+
+### Fixed
+
+- Interrupted background tasks and subagents left by a host restart now
+  settle as unverifiable instead of showing as permanently running, and a
+  pinned transcript no longer snaps back to the bottom when content height
+  changes while the reader scrolls up.
+
 ## [0.67.2] - 2026-12-15
 
 ### Fixed

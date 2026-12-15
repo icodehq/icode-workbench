@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -246,4 +246,14 @@ SELECT DISTINCT session_id, 'restarted',
        CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
        CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
 FROM chat_queue WHERE state = 'queued';
+`
+
+// schemaV8 scopes chat items by subagent (empty for the main conversation) so
+// subagent transcripts can be stored beside the main journal without crowding
+// its history pages.
+const schemaV8 = `
+ALTER TABLE chat_items ADD COLUMN agent_id TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX chat_items_session_agent_ordinal_idx
+  ON chat_items(session_id, agent_id, ordinal);
 `

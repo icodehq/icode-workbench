@@ -5,6 +5,7 @@ import type {
   ChatCommand,
   ChatHistory,
   ChatQueueState,
+  ChatSubagentHistory,
   PromptResult,
 } from '../types/chat'
 import type { SessionLaunchResult } from './sessions'
@@ -68,6 +69,32 @@ export function getChatHistory(
   const suffix = query.toString() === '' ? '' : `?${query.toString()}`
   return request<ChatHistory>(
     `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/chat/history${suffix}`,
+  )
+}
+
+export function getSubagentChatHistory(
+  hostId: string,
+  sessionId: string,
+  agentId: string,
+  options: { before?: number; limit?: number } = {},
+): Promise<ChatSubagentHistory> {
+  const query = new URLSearchParams()
+  if (options.before !== undefined) query.set('before', String(options.before))
+  if (options.limit !== undefined) query.set('limit', String(options.limit))
+  const suffix = query.toString() === '' ? '' : `?${query.toString()}`
+  return request<ChatSubagentHistory>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/chat/subagents/${encodeURIComponent(agentId)}/history${suffix}`,
+  )
+}
+
+export function stopBackgroundTask(
+  hostId: string,
+  sessionId: string,
+  taskId?: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/background-tasks/stop`,
+    { method: 'POST', body: taskId === undefined ? {} : { taskId } },
   )
 }
 

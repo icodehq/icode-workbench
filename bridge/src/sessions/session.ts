@@ -45,9 +45,13 @@ const turnScopedEvents = new Set<EventType>([
   'file.changed',
   'plan.updated',
   'usage.updated',
+])
+
+const durableEvents = new Set<EventType>([
   'subagent.started',
   'subagent.updated',
   'subagent.completed',
+  'background_task.updated',
 ])
 
 export class Session {
@@ -221,6 +225,16 @@ export class Session {
     return this.agent.listCommands()
   }
 
+  async stopBackgroundTask(taskId?: string): Promise<void> {
+    if (this.closed || this.agent === null) {
+      throw new BridgeError(ErrorCodes.sessionNotFound, `session ${this.id} is not active`)
+    }
+    if (this.agent.stopBackgroundTask === undefined) {
+      throw new BridgeError(ErrorCodes.unsupportedCapability, 'background task stop is not supported')
+    }
+    await this.agent.stopBackgroundTask(taskId)
+  }
+
   async setPermissionMode(mode: PermissionMode): Promise<PermissionModeResult> {
     if (this.closed || this.agent === null) {
       throw new BridgeError(ErrorCodes.sessionNotFound, `session ${this.id} is not active`)
@@ -286,7 +300,20 @@ export class Session {
 
   private handleAdapterEvent(event: AdapterEvent): void {
     if (event.type === 'turn.started') {
-      // Adapter-level turn.started is optional; the session emits it.
+      // A provider may open an automatic turn (for example, a background task
+      // wake) without a user prompt. Register it so its output can be emitted.
+      if (event.turnId === undefined || this.turns.has(event.turnId)) return
+      this.turns.set(event.turnId, { state: 'streaming', startedAt: Date.now() })
+      if (this.activeTurnId === null) this.activeTurnId = event.turnId
+      this.state = 'active'
+      this.emit(event)
+      return
+    }
+    const scoped = typeof event.data?.['agentId'] === 'string' && event.data['agentId'] !== ''
+    if (durableEvents.has(event.type) || scoped) {
+      // Task, subagent, and child-transcript rows outlive the main turn that
+      // spawned them; do not drop them when that turn is already terminal.
+      this.emit(event)
       return
     }
     if (turnScopedEvents.has(event.type) && event.turnId === undefined) {

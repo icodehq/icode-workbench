@@ -155,7 +155,11 @@ export function useChatTranscriptScroll({
       lastClientHeightRef.current = element.clientHeight
       return
     }
-    setPinned(element.scrollHeight - element.scrollTop - element.clientHeight <= 90)
+    const nextPinned = element.scrollHeight - element.scrollTop - element.clientHeight <= 90
+    // Keep the ref current synchronously so a ResizeObserver callback arriving
+    // before the next effect cannot re-pin the transcript underneath the reader.
+    pinnedRef.current = nextPinned
+    setPinned(nextPinned)
   }, [])
 
   const hiddenRows = Math.max(0, rows.length - renderLimit)

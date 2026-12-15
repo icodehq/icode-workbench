@@ -670,3 +670,119 @@ test('keeps a pinned transcript at the bottom while the composer grows', async (
   await box.fill('')
   await expect.poll(atBottom).toBe(true)
 })
+
+
+test('shows background tasks and subagents, stops them, and walks the subagent transcript', async ({ page, request }) => {
+  const stamp = '2026-01-01T00:00:00.000Z'
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_work', state: 'completed', prompt: 'Delegate work',
+      startedAt: stamp, endedAt: '2026-01-01T00:00:03.000Z',
+    }],
+    items: [
+      {
+        ordinal: 1, turnId: 'trn_work', kind: 'message.completed',
+        payload: { messageId: 'm_work', text: 'Delegating work' },
+        createdAt: stamp, updatedAt: stamp,
+      },
+      {
+        ordinal: 2, turnId: 'trn_work', kind: 'subagent.updated',
+        payload: {
+          id: 'agent_1', groupId: 'trn_work', label: 'Audit', state: 'working',
+          prompt: 'Inspect auth', startedAt: Date.now() - 3_000, taskId: 'task_agent',
+        },
+        createdAt: stamp, updatedAt: stamp,
+      },
+      {
+        ordinal: 3, turnId: 'trn_work', kind: 'subagent.updated',
+        payload: {
+          id: 'agent_2', groupId: 'trn_work', label: 'Audit', state: 'completed',
+          startedAt: Date.now() - 5_000, settledAt: Date.now() - 4_000,
+        },
+        createdAt: stamp, updatedAt: stamp,
+      },
+      {
+        ordinal: 4, turnId: 'trn_work', kind: 'background_task.updated',
+        payload: {
+          id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+          state: 'working', startedAt: Date.now() - 5_000, backgrounded: true,
+          summary: 'Listening on 3000',
+        },
+        createdAt: stamp, updatedAt: stamp,
+      },
+      {
+        ordinal: 5, turnId: 'trn_work', kind: 'background_task.updated',
+        payload: {
+          id: 'task_agent', taskId: 'task_agent', kind: 'agent', label: 'Audit',
+          state: 'working', startedAt: Date.now() - 3_000, backgrounded: true,
+          agentId: 'agent_1',
+        },
+        createdAt: stamp, updatedAt: stamp,
+      },
+    ],
+    requests: [],
+    subagentTranscripts: {
+      agent_1: [{
+        ordinal: 10, turnId: 'trn_work', kind: 'message.completed', agentId: 'agent_1',
+        payload: { messageId: 'cm1', text: 'Found the auth bug' },
+        createdAt: stamp, updatedAt: stamp,
+      }],
+    },
+  })
+  await gotoChat(page)
+
+  const dock = page.locator('.chat-task-dock')
+  await expect(dock).toContainText('Background tasks')
+  await expect(dock).toContainText('1 running')
+  await expect(dock).toContainText('pnpm dev')
+  await expect(dock).toContainText('Listening on 3000')
+  await expect(dock).not.toContainText('Audit')
+
+  const group = page.locator('.chat-subagent-group').first()
+  await expect(group.locator('.chat-subagent-group-summary')).toContainText('Kicked off 2 subagents')
+  await expect(group.locator('.chat-subagent-group-summary')).toContainText('1 working')
+  await group.locator('.chat-subagent-group-summary').click()
+  await page.locator('.chat-subagent-row[data-chat-subagent-id="agent_1"] .chat-subagent-open').click()
+
+  const view = page.locator('.chat-subagent-view')
+  await expect(view).toContainText('Inspect auth')
+  await expect(view).toContainText('Found the auth bug')
+  await expect(page.locator('.chat-main-pane')).toBeHidden()
+  const bar = page.locator('.chat-subagent-bar')
+  await expect(bar).toContainText('Main agent')
+  await expect(bar).toContainText('Audit')
+  await expect(page.locator('.chat-subagent-switcher')).toHaveValue('agent_1')
+
+  await page.locator('.chat-subagent-stop').click()
+  await expect.poll(async () => {
+    const state = await (await request.get('/v1/e2e/state')).json()
+    return state.stoppedTaskIds
+  }).toEqual(['task_agent'])
+  await emit(request, 'background_task.updated', {
+    id: 'task_agent', taskId: 'task_agent', kind: 'agent', label: 'Audit',
+    state: 'done', startedAt: Date.now() - 3_000, settledAt: Date.now(), agentId: 'agent_1',
+  }, { turnId: 'trn_work', ordinal: true })
+  await emit(request, 'subagent.updated', {
+    id: 'agent_1', groupId: 'trn_work', label: 'Audit', state: 'completed',
+    prompt: 'Inspect auth', startedAt: Date.now() - 3_000, settledAt: Date.now(), taskId: 'task_agent',
+  }, { turnId: 'trn_work', ordinal: true })
+  await expect(bar).toContainText('Completed')
+  await expect(page.locator('.chat-subagent-stop')).toHaveCount(0)
+
+  await page.locator('.chat-task-dock-stop-all').click()
+  await expect.poll(async () => {
+    const state = await (await request.get('/v1/e2e/state')).json()
+    return state.stoppedTaskIds
+  }).toEqual(['task_agent', ''])
+  await emit(request, 'background_task.updated', {
+    id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+    state: 'done', startedAt: Date.now() - 5_000, settledAt: Date.now(), summary: 'Ready',
+  }, { turnId: 'trn_work', ordinal: true })
+  await expect(dock).toContainText('1 finished')
+
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.chat-subagent-view')).toHaveCount(0)
+  await expect(page.locator('.chat-main-pane')).toBeVisible()
+  await expect(page.locator('.chat-main-pane')).toContainText('Delegating work')
+  await expect(await composer(page)).toBeVisible()
+})

@@ -13,6 +13,7 @@ import {
   type SpawnOptions as ClaudeSpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk'
 import { spawnCommand } from '../../process/command'
+import { ClaudeWork } from './claude-work'
 import type {
   AgentAdapter,
   AgentSession,
@@ -40,7 +41,7 @@ const capabilities: Capabilities = {
   resume: true,
   usage: true,
   compaction: false,
-  subagents: false,
+  subagents: true,
   commands: true,
 }
 
@@ -101,6 +102,9 @@ class ClaudeSession implements AgentSession {
   private thinkingOpen = false
   private thinkingText = ''
   private thinkingSequence = 0
+  private lastTurnId: string | null = null
+  private autoTurnSequence = 0
+  private readonly work: ClaudeWork
   private closed = false
 
   get providerHandle(): string | null {
@@ -110,6 +114,7 @@ class ClaudeSession implements AgentSession {
   private constructor(ctx: SessionContext) {
     this.ctx = ctx
     this.permissionMode = ctx.permissionMode ?? 'ask'
+    this.work = new ClaudeWork((event) => this.ctx.emit(event))
   }
 
   static async open(
@@ -131,6 +136,8 @@ class ClaudeSession implements AgentSession {
         : {}),
       ...(model === undefined ? {} : { model }),
       ...(resume === undefined ? {} : { resume }),
+      forwardSubagentText: true,
+      perTaskStopAffordance: true,
       // A bundled bridge cannot resolve the SDK's platform package relative to
       // its own module graph, so use the host-resolved CLI path when supplied.
       ...(params.launch.program === undefined
@@ -162,10 +169,9 @@ class ClaudeSession implements AgentSession {
   async send(input: PromptInput, turnId: string): Promise<void> {
     if (this.closed) throw new Error('Claude session is closed')
     this.currentTurnId = turnId
-    this.sawTextDelta = false
-    this.sawThinkingDelta = false
-    this.thinkingOpen = false
-    this.thinkingText = ''
+    this.lastTurnId = turnId
+    this.work.noteTurn(turnId)
+    this.resetStreamState()
     const content = this.contentFor(input)
     this.queue.push({
       type: 'user',
@@ -237,6 +243,44 @@ class ClaudeSession implements AgentSession {
     return { mode: effective, applied: effective === mode }
   }
 
+  async stopBackgroundTask(taskId?: string): Promise<void> {
+    if (this.closed || this.query === null) throw new Error('Claude session is closed')
+    const ids = taskId !== undefined && taskId !== '' ? [taskId] : this.work.liveTaskIds()
+    if (ids.length === 0) return
+    const errors: unknown[] = []
+    let succeeded = 0
+    for (const id of ids) {
+      try {
+        await this.query.stopTask(id)
+        succeeded += 1
+      } catch (cause) {
+        errors.push(cause)
+      }
+    }
+    if (errors.length > 0 && (taskId !== undefined || succeeded === 0)) {
+      throw errors[0]
+    }
+  }
+
+  private resetStreamState(): void {
+    this.sawTextDelta = false
+    this.sawThinkingDelta = false
+    this.thinkingOpen = false
+    this.thinkingText = ''
+  }
+
+  private ensureAutoTurn(): string {
+    if (this.currentTurnId !== null) return this.currentTurnId
+    this.autoTurnSequence += 1
+    const turnId = `auto_${this.sessionId ?? 'session'}_${String(this.autoTurnSequence)}`
+    this.currentTurnId = turnId
+    this.lastTurnId = turnId
+    this.resetStreamState()
+    this.work.noteTurn(turnId)
+    this.ctx.emit({ type: 'turn.started', turnId, data: { auto: true } })
+    return turnId
+  }
+
   async close(): Promise<void> {
     this.closed = true
     this.queue.close()
@@ -283,16 +327,34 @@ class ClaudeSession implements AgentSession {
   }
 
   private handleMessage(message: SDKMessage): void {
+    const raw = message as unknown as Record<string, any>
     if (message.type === 'system' && message.subtype === 'init') {
       this.sessionId = message.session_id
+      this.work.reset()
+      this.work.noteTurn(this.currentTurnId)
       this.ctx.emit({
         type: 'session.status',
         data: { state: 'active', providerHandle: message.session_id },
       })
       return
     }
+    if (message.type === 'system' && this.work.observeSystem(raw)) {
+      return
+    }
+    const parentToolUseId = typeof raw['parent_tool_use_id'] === 'string'
+      && raw['parent_tool_use_id'] !== ''
+      ? raw['parent_tool_use_id'] as string
+      : null
+    if (
+      parentToolUseId !== null
+      && (message.type === 'stream_event' || message.type === 'assistant' || message.type === 'user')
+    ) {
+      this.work.observeChildMessage(raw, parentToolUseId, this.currentTurnId)
+      return
+    }
     if (message.type === 'stream_event') {
       const event = message.event
+      this.ensureAutoTurn()
       if (event.type === 'content_block_start') {
         if (event.content_block.type === 'thinking') {
           this.thinkingOpen = true
@@ -333,47 +395,48 @@ class ClaudeSession implements AgentSession {
       return
     }
     if (message.type === 'assistant') {
-      const turnId = this.currentTurnId ?? undefined
+      const turnId = this.ensureAutoTurn()
       const content = message.message.content
       if (typeof content === 'string') {
         if (content !== '') {
           this.ctx.emit({
             type: 'message.completed',
-            ...(turnId === undefined ? {} : { turnId }),
+            turnId,
             data: { messageId: message.uuid, text: content },
           })
         }
         this.sawThinkingDelta = false
         return
       }
-      const text = content
+      const messageText = content
         .filter((block) => block.type === 'text')
         .map((block) => block.text)
         .join('')
-      if (text !== '') {
+      if (messageText !== '') {
         this.ctx.emit({
           type: 'message.completed',
-          ...(turnId === undefined ? {} : { turnId }),
-          data: { messageId: message.uuid, text },
+          turnId,
+          data: { messageId: message.uuid, text: messageText },
         })
       }
       for (const block of content) {
         if (block.type === 'tool_use') {
           this.ctx.emit({
             type: 'tool.started',
-            ...(turnId === undefined ? {} : { turnId }),
+            turnId,
             data: { toolCallId: block.id, name: block.name, input: block.input },
           })
+          this.work.observeMainToolUse(turnId, block as unknown as Record<string, any>)
         } else if (block.type === 'text' && !this.sawTextDelta) {
           this.ctx.emit({
             type: 'message.delta',
-            ...(turnId === undefined ? {} : { turnId }),
+            turnId,
             data: { text: block.text },
           })
         } else if (block.type === 'thinking' && !this.sawThinkingDelta) {
           this.ctx.emit({
             type: 'reasoning.delta',
-            ...(turnId === undefined ? {} : { turnId }),
+            turnId,
             data: { text: block.thinking },
           })
           this.emitReasoningCompleted(block.thinking)
@@ -397,6 +460,12 @@ class ClaudeSession implements AgentSession {
               result: typeof block.content === 'string' ? block.content : '',
             },
           })
+          this.work.observeMainToolResult(
+            turnId ?? this.lastTurnId ?? '',
+            block.tool_use_id,
+            block.content,
+            block.is_error === true,
+          )
         }
       }
       return
@@ -410,6 +479,7 @@ class ClaudeSession implements AgentSession {
         this.thinkingText = ''
       }
       this.currentTurnId = null
+      this.work.noteTurn(null)
       this.ctx.emit({
         type: 'usage.updated',
         ...(turnId === undefined ? {} : { turnId }),
@@ -428,6 +498,7 @@ class ClaudeSession implements AgentSession {
           data: { reason: message.errors.join(' · ') || message.subtype },
         })
       }
+      this.resetStreamState()
     }
   }
 

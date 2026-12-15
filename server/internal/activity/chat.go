@@ -16,6 +16,9 @@ func (s *Service) ApplyChat(update ChatUpdate) {
 	next.Source = SourceChat
 	next.Since = now
 	next.State = StateIdle
+	next.WorkingMode = ""
+	next.BackgroundAgents = update.BackgroundAgents
+	next.BackgroundNonAgents = update.BackgroundNonAgents
 	switch update.State {
 	case TerminalWorking:
 		next.State = StateWorking
@@ -61,6 +64,18 @@ func (s *Service) ApplyChat(update ChatUpdate) {
 	next.AttentionKind = attention
 	if update.Unread {
 		next.Unread = true
+	}
+	if next.hasBackgroundWork() &&
+		update.State != TerminalWorking && update.State != TerminalWaiting {
+		// The turn ended but background work still owns the session. Running
+		// agents/workflows stay ordinary Working; shells and monitors alone
+		// report Monitoring background tasks.
+		next.State = StateWorking
+		next.WorkingMode = next.backgroundWorkingMode()
+		next.Unread = false
+		next.ToolName = nil
+	} else if update.State == TerminalWorking && next.WorkingMode != "" {
+		next.WorkingMode = ""
 	}
 	e.activity = next
 	s.mu.Unlock()

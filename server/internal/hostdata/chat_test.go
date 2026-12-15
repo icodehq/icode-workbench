@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -305,5 +306,165 @@ func TestChatQueueRoundTrip(t *testing.T) {
 	}
 	if err := store.Chat().DeleteQueuedPrompt(ctx, "ses_queue", "que_2"); err == nil {
 		t.Fatal("deleting an absent queue item succeeded")
+	}
+}
+
+
+func TestChatScopedItemsAndIncarnationWork(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	seedChatSession(t, store, "ses_work")
+	appendItem := func(key, kind, payload, agentID string, seq int64) int64 {
+		t.Helper()
+		ordinal, err := store.Chat().AppendItem(ctx, ChatItem{
+			SessionID: "ses_work", IncarnationID: "inc_work", TurnID: "turn_1",
+			BridgeSeq: seq, ItemKey: key, Kind: kind, Payload: payload,
+			AgentID: agentID, CreatedAt: testClock, UpdatedAt: testClock,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ordinal
+	}
+	mainOrdinal := appendItem("message:m1", "message.completed", `{"messageId":"m1","text":"main"}`, "", 1)
+	childFirst := appendItem("agent:agent_1:message:cm1", "message.completed",
+		`{"messageId":"cm1","text":"child","agentId":"agent_1"}`, "agent_1", 2)
+	childSecond := appendItem("agent:agent_1:tool:ct1", "tool.started",
+		`{"toolCallId":"ct1","name":"Read","agentId":"agent_1"}`, "agent_1", 3)
+	if childSecond <= childFirst {
+		t.Fatalf("child ordinals = %d, %d", childFirst, childSecond)
+	}
+
+	items, hasMore, err := store.Chat().Items(ctx, "ses_work", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasMore || len(items) != 1 || items[0].Ordinal != mainOrdinal || items[0].AgentID != "" {
+		t.Fatalf("main items = %+v, hasMore = %v", items, hasMore)
+	}
+	sub, hasMore, err := store.Chat().SubagentItems(ctx, "ses_work", "agent_1", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasMore || len(sub) != 2 || sub[0].Ordinal != childFirst || sub[1].Ordinal != childSecond {
+		t.Fatalf("subagent items = %+v, hasMore = %v", sub, hasMore)
+	}
+	if sub[0].AgentID != "agent_1" || sub[1].AgentID != "agent_1" {
+		t.Fatalf("subagent scope = %+v", sub)
+	}
+	page, hasMore, err := store.Chat().SubagentItems(ctx, "ses_work", "agent_1", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasMore || len(page) != 1 || page[0].Ordinal != childSecond {
+		t.Fatalf("subagent newest page = %+v, hasMore = %v", page, hasMore)
+	}
+	older, hasMore, err := store.Chat().SubagentItems(ctx, "ses_work", "agent_1", page[0].Ordinal, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasMore || len(older) != 1 || older[0].Ordinal != childFirst {
+		t.Fatalf("subagent older page = %+v, hasMore = %v", older, hasMore)
+	}
+	if missing, more, err := store.Chat().SubagentItems(ctx, "ses_work", "agent_missing", 0, 10); err != nil || more || len(missing) != 0 {
+		t.Fatalf("missing subagent items = %+v, more = %v, err = %v", missing, more, err)
+	}
+
+	taskOrdinal := appendItem("background-task:task_1", "background_task.updated",
+		`{"id":"task_1","taskId":"task_1","kind":"command","label":"dev","state":"working"}`, "", 4)
+	agentOrdinal := appendItem("subagent:agent_1", "subagent.updated",
+		`{"id":"agent_1","groupId":"turn_1","label":"Audit","state":"working"}`, "", 5)
+	doneOrdinal := appendItem("background-task:task_2", "background_task.updated",
+		`{"id":"task_2","taskId":"task_2","kind":"command","label":"done","state":"done"}`, "", 6)
+	settledAt := testClock.Add(time.Minute)
+	updated, err := store.Chat().SettleIncarnationWork(ctx, "ses_work", "inc_work", "idle", "stopped", settledAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated) != 2 {
+		t.Fatalf("settled work = %+v", updated)
+	}
+	byOrdinal := make(map[int64]ChatItem, len(updated))
+	for _, item := range updated {
+		byOrdinal[item.Ordinal] = item
+	}
+	if _, ok := byOrdinal[doneOrdinal]; ok {
+		t.Fatal("settled work was rewritten")
+	}
+	if task, ok := byOrdinal[taskOrdinal]; !ok || !strings.Contains(task.Payload, `"state":"idle"`) ||
+		!strings.Contains(task.Payload, `"settledAt":`) {
+		t.Fatalf("settled task = %+v", task)
+	}
+	if agent, ok := byOrdinal[agentOrdinal]; !ok || !strings.Contains(agent.Payload, `"state":"stopped"`) ||
+		!strings.Contains(agent.Payload, `"settledAt":`) {
+		t.Fatalf("settled subagent = %+v", agent)
+	}
+	all, _, err := store.Chat().Items(ctx, "ses_work", 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range all {
+		if item.Ordinal == taskOrdinal && !strings.Contains(item.Payload, `"state":"idle"`) {
+			t.Fatalf("persisted task = %+v", item)
+		}
+		if item.Ordinal == doneOrdinal && !strings.Contains(item.Payload, `"state":"done"`) {
+			t.Fatalf("persisted done task = %+v", item)
+		}
+	}
+}
+
+func TestChatSchemaMigratesV7ToV8(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_items (
+		session_id, incarnation_id, turn_id, bridge_seq, item_key, kind, payload, created_at, updated_at
+	) VALUES ('ses_old', 'inc_old', 'turn_old', 1, 'message:old', 'message.completed', '{}', 1, 1)`); err != nil {
+		t.Fatalf("insert legacy item: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var agentColumns int
+	if err := store.db.QueryRow(
+		`SELECT count(*) FROM pragma_table_info('chat_items') WHERE name = 'agent_id'`,
+	).Scan(&agentColumns); err != nil {
+		t.Fatal(err)
+	}
+	if agentColumns != 1 {
+		t.Fatalf("chat_items.agent_id columns = %d", agentColumns)
+	}
+	var indexes int
+	if err := store.db.QueryRow(
+		`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'chat_items_session_agent_ordinal_idx'`,
+	).Scan(&indexes); err != nil {
+		t.Fatal(err)
+	}
+	if indexes != 1 {
+		t.Fatalf("scope index count = %d", indexes)
+	}
+	var agentID string
+	if err := store.db.QueryRow(
+		`SELECT agent_id FROM chat_items WHERE session_id = 'ses_old'`,
+	).Scan(&agentID); err != nil {
+		t.Fatal(err)
+	}
+	if agentID != "" {
+		t.Fatalf("legacy agent_id = %q", agentID)
 	}
 }

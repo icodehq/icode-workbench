@@ -5,6 +5,7 @@ export interface ChatItemView {
   ordinal: number
   turnId: string
   kind: string
+  agentId?: string
   payload: any
   status?: string
   updatedAt: number
@@ -22,6 +23,14 @@ export interface PendingPrompt {
   attachments?: ChatUserAttachment[]
 }
 
+export interface ChatSubagentTranscript {
+  items: ChatItemView[]
+  hasMore: boolean
+  loaded: boolean
+  loading: boolean
+  error: string | null
+}
+
 export interface ChatTranscriptState {
   phase: 'idle' | 'loading' | 'ready' | 'error'
   error: string | null
@@ -35,6 +44,10 @@ export interface ChatTranscriptState {
   queuePause: ChatQueuePause | null
   attachments: ChatAttachment[]
   hasMore: boolean
+  supportsTaskStop: boolean
+  subagentTranscripts: Record<string, ChatSubagentTranscript>
+  subagentStreaming: Record<string, string>
+  subagentReasoning: Record<string, string>
 }
 
 export const EMPTY_CHAT_STATE: ChatTranscriptState = {
@@ -50,6 +63,10 @@ export const EMPTY_CHAT_STATE: ChatTranscriptState = {
   queuePause: null,
   attachments: [],
   hasMore: false,
+  supportsTaskStop: false,
+  subagentTranscripts: {},
+  subagentStreaming: {},
+  subagentReasoning: {},
 }
 
 export function parsePayload(value: unknown): any {
@@ -84,6 +101,12 @@ export function itemIdFor(kind: string, payload: any, turnId: string, ordinal: n
   if (kind === 'log') {
     return 'log:' + (ordinal > 0 ? ordinal : turnId + ':' + String(data.text ?? '').slice(0, 24))
   }
+  if (kind === 'subagent.updated') {
+    return 'subagent:' + (data.id ?? turnId + ':' + ordinal)
+  }
+  if (kind === 'background_task.updated') {
+    return 'background-task:' + (data.id ?? data.taskId ?? turnId + ':' + ordinal)
+  }
   return kind + ':' + (ordinal > 0 ? ordinal : turnId + ':' + JSON.stringify(data).slice(0, 32))
 }
 
@@ -94,6 +117,7 @@ export function chatItemViewFrom(item: ChatItem): ChatItemView {
     ordinal: item.ordinal,
     turnId: item.turnId,
     kind: item.kind,
+    ...(item.agentId === undefined || item.agentId === '' ? {} : { agentId: item.agentId }),
     payload,
     updatedAt: Date.parse(item.updatedAt) || 0,
   }

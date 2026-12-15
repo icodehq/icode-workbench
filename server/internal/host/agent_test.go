@@ -104,9 +104,13 @@ type fakeBackend struct {
 	terminal   *fakeTerminal
 	created    session.CreateRequest
 	preview    workspace.ImagePreview
-	previewErr error
-	fileRange  fsx.FileRange
-	rangeErr   error
+	previewErr     error
+	fileRange      fsx.FileRange
+	rangeErr       error
+	chatHistory    session.ChatHistoryPage
+	subagent       session.ChatSubagentHistoryPage
+	stoppedTaskIDs []string
+	stopErr        error
 }
 
 func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, error) {
@@ -391,7 +395,21 @@ func (b *fakeBackend) RespondChatQuestion(context.Context, string, string, []str
 	return nil
 }
 func (b *fakeBackend) ChatHistory(context.Context, string, int64, int) (session.ChatHistoryPage, error) {
-	return session.ChatHistoryPage{}, nil
+	return b.chatHistory, nil
+}
+
+func (b *fakeBackend) ChatSubagentHistory(context.Context, string, string, int64, int) (session.ChatSubagentHistoryPage, error) {
+	return b.subagent, nil
+}
+
+func (b *fakeBackend) StopBackgroundTask(_ context.Context, _ string, taskID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopErr != nil {
+		return b.stopErr
+	}
+	b.stoppedTaskIDs = append(b.stoppedTaskIDs, taskID)
+	return nil
 }
 func (b *fakeBackend) ChatCommands(context.Context, string) ([]session.ChatCommand, error) {
 	return []session.ChatCommand{{

@@ -30,6 +30,134 @@ type sessionRuntime struct {
 	preparedClosed bool
 	providerClean  func() error
 	providerClosed bool
+	chatWork       *chatWorkState
+}
+
+// chatWorkState tracks one live chat's background task/subagent roster for
+// activity projection and history snapshots.
+type chatWorkState struct {
+	mu          sync.Mutex
+	tasks       map[string]chatWorkTask
+	subagents   map[string]string
+	turnActive  bool
+	lastState   activity.TerminalState
+	lastOutcome *activity.Outcome
+	lastUnread  bool
+}
+
+type chatWorkTask struct {
+	kind    string
+	state   string
+	ambient bool
+}
+
+func newChatWorkState() *chatWorkState {
+	completed := activity.OutcomeCompleted
+	return &chatWorkState{
+		tasks:       make(map[string]chatWorkTask),
+		subagents:   make(map[string]string),
+		lastState:   activity.TerminalDone,
+		lastOutcome: &completed,
+	}
+}
+
+func (c *chatWorkState) setTurnActive(active bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.turnActive = active
+	c.mu.Unlock()
+}
+
+func (c *chatWorkState) finishTurn(state activity.TerminalState, outcome *activity.Outcome, unread bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.turnActive = false
+	c.lastState = state
+	c.lastOutcome = outcome
+	c.lastUnread = unread
+	c.mu.Unlock()
+}
+
+func (c *chatWorkState) updateTask(id, kind, state string, ambient bool) {
+	if c == nil || id == "" {
+		return
+	}
+	c.mu.Lock()
+	c.tasks[id] = chatWorkTask{kind: kind, state: state, ambient: ambient}
+	c.mu.Unlock()
+}
+
+func (c *chatWorkState) updateSubagent(id, state string) {
+	if c == nil || id == "" {
+		return
+	}
+	c.mu.Lock()
+	c.subagents[id] = state
+	c.mu.Unlock()
+}
+
+func (c *chatWorkState) clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.tasks = make(map[string]chatWorkTask)
+	c.subagents = make(map[string]string)
+	c.turnActive = false
+	c.mu.Unlock()
+}
+
+func (c *chatWorkState) counts() (agents, nonAgents int) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, task := range c.tasks {
+		if task.ambient || !chatWorkActiveState(task.state) {
+			continue
+		}
+		switch task.kind {
+		case "agent", "workflow":
+			agents++
+		default:
+			nonAgents++
+		}
+	}
+	for _, state := range c.subagents {
+		if state == "working" {
+			agents++
+		}
+	}
+	return agents, nonAgents
+}
+
+func (c *chatWorkState) snapshot() (turnActive bool, state activity.TerminalState, outcome *activity.Outcome, unread bool) {
+	if c == nil {
+		completed := activity.OutcomeCompleted
+		return false, activity.TerminalDone, &completed, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var copied *activity.Outcome
+	if c.lastOutcome != nil {
+		value := *c.lastOutcome
+		copied = &value
+	}
+	return c.turnActive, c.lastState, copied, c.lastUnread
+}
+
+func chatWorkActiveState(state string) bool {
+	switch state {
+	case "working", "monitoring", "waiting":
+		return true
+	default:
+		return false
+	}
 }
 
 type Service struct {
@@ -197,6 +325,9 @@ func (s *Service) Start(ctx context.Context) error {
 		return err
 	}
 	if _, err := s.store.Chat().FailOpenTurns(ctx, "host restarted before the turn ended", s.now()); err != nil {
+		return err
+	}
+	if _, err := s.store.Chat().SettleOpenWork(ctx, "unverifiable", "unverifiable", s.now()); err != nil {
 		return err
 	}
 	if err := s.activity.Start(ctx); err != nil {

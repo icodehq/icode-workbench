@@ -211,6 +211,8 @@ export class Bridge implements HostRequester {
         return this.compactSession(params)
       case 'session.setPermissionMode':
         return this.setPermissionMode(params)
+      case 'session.stopBackgroundTask':
+        return this.stopBackgroundTask(params)
       case 'session.close':
         return this.closeSession(params)
       case 'models.list':
@@ -324,6 +326,15 @@ export class Bridge implements HostRequester {
   private async compactSession(params: unknown): Promise<unknown> {
     const value = requireRecord(params)
     await this.manager.compact(requireString(value, 'sessionId'))
+    return { ok: true }
+  }
+
+  private async stopBackgroundTask(params: unknown): Promise<unknown> {
+    const value = requireRecord(params)
+    await this.manager.stopBackgroundTask(
+      requireString(value, 'sessionId'),
+      typeof value['taskId'] === 'string' && value['taskId'] !== '' ? value['taskId'] : undefined,
+    )
     return { ok: true }
   }
 
