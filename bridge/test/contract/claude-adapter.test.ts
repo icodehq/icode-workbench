@@ -718,4 +718,53 @@ describe('claude adapter contract', () => {
     )
     expect(settled.data).toMatchObject({ state: 'idle', backgrounded: false })
   })
+
+  it('keeps background task identity and stop support across per-turn init frames', async () => {
+    const host = await createHost()
+    await host.create('claude-turn-init')
+    sdk.state.hold = true
+    await host.prompt('claude-turn-init', 'background work')
+    const query = sdk.state.query
+    if (query === null) throw new Error('missing scripted query')
+    query.push({
+      type: 'system', subtype: 'task_started', uuid: 'turn-task-start',
+      session_id: 'claude-fixture', task_id: 'task-turn', task_type: 'local_bash',
+      description: 'Long watcher', is_backgrounded: true,
+    })
+    await host.waitForEvent(
+      (event) => event.sessionId === 'claude-turn-init'
+        && event.type === 'background_task.updated'
+        && event.data?.taskId === 'task-turn'
+        && event.data?.state === 'working',
+    )
+    // The CLI emits init at the start of the next turn while the task keeps running.
+    query.push({
+      type: 'system', subtype: 'init', uuid: 'init-turn-2',
+      session_id: 'claude-fixture',
+      apiKeySource: 'none', cwd: process.cwd(), tools: [], mcp_servers: [],
+      model: 'fixture-model', permissionMode: 'default', slash_commands: [],
+      output_style: 'default',
+    })
+    await vi.waitFor(() => {
+      expect(host.eventsFor('claude-turn-init').filter((event) => event.type === 'session.status'))
+        .toHaveLength(2)
+    })
+    await host.call('session.stopBackgroundTask', { sessionId: 'claude-turn-init' })
+    expect(query.stopTask).toHaveBeenCalledWith('task-turn')
+    query.push({
+      type: 'system', subtype: 'task_notification', uuid: 'turn-task-stop',
+      session_id: 'claude-fixture', task_id: 'task-turn', status: 'stopped', summary: 'Stopped',
+    })
+    const settled = await host.waitForEvent(
+      (event) => event.sessionId === 'claude-turn-init'
+        && event.type === 'background_task.updated'
+        && event.data?.taskId === 'task-turn'
+        && event.data?.state === 'idle',
+    )
+    expect(settled.data).toMatchObject({ id: 'task-turn', state: 'idle', backgrounded: false })
+    const taskIds = host.eventsFor('claude-turn-init')
+      .filter((event) => event.type === 'background_task.updated' && event.data?.taskId === 'task-turn')
+      .map((event) => event.data?.id)
+    expect(taskIds.every((id) => id === 'task-turn')).toBe(true)
+  })
 })

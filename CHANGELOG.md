@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Background tasks now keep a stable identity across turns, so tasks started
+  in earlier turns can be stopped with Stop / Stop all and completed tasks no
+  longer leave stale "running" rows and a permanent "Stopping…" state.
+- The background task stop controls now clear their "Stopping…" state after
+  the settle timeout even when no task update arrives.
+
 ## [0.69.6] - 2026-12-15
 
 ### Fixed

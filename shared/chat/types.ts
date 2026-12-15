@@ -106,7 +106,10 @@ export function itemIdFor(kind: string, payload: any, turnId: string, ordinal: n
     return 'subagent:' + (data.id ?? turnId + ':' + ordinal)
   }
   if (kind === 'background_task.updated') {
-    return 'background-task:' + (data.id ?? data.taskId ?? turnId + ':' + ordinal)
+    // A task keeps one logical identity across runs/incarnations; prefer the
+    // CLI task id over the adapter's record id (which can add a run suffix).
+    const taskId = typeof data.taskId === 'string' && data.taskId !== '' ? data.taskId : data.id
+    return 'background-task:' + (taskId ?? turnId + ':' + ordinal)
   }
   return kind + ':' + (ordinal > 0 ? ordinal : turnId + ':' + JSON.stringify(data).slice(0, 32))
 }

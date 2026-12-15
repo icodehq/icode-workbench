@@ -333,8 +333,14 @@ class ClaudeSession implements AgentSession {
   private handleMessage(message: SDKMessage): void {
     const raw = message as unknown as Record<string, any>
     if (message.type === 'system' && message.subtype === 'init') {
-      this.sessionId = message.session_id
-      this.work.reset()
+      // Claude emits `init` at the start of every turn, not once per process.
+      // Background task records span turns, so keep their identity unless the
+      // provider session itself changed.
+      const nextSessionId = message.session_id
+      if (this.sessionId !== null && this.sessionId !== nextSessionId) {
+        this.work.reset()
+      }
+      this.sessionId = nextSessionId
       this.work.noteTurn(this.currentTurnId)
       this.ctx.emit({
         type: 'session.status',

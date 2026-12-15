@@ -284,6 +284,7 @@ export class ClaudeWork {
   reset(): void {
     this.tasks.clear()
     this.latestTaskByTaskId.clear()
+    this.taskRunCounts.clear()
     this.subagents.clear()
     this.taskToAgent.clear()
     this.toolOrigins.clear()

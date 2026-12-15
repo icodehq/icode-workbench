@@ -49,10 +49,13 @@ export function useChatTaskStop(
   }, [tasks, stoppingAll])
 
   useEffect(() => {
-    if (stoppingKeys.size === 0) return
-    const timer = window.setTimeout(() => setStoppingKeys(new Set()), STOP_SETTLE_TIMEOUT_MS)
+    if (stoppingKeys.size === 0 && !stoppingAll) return
+    const timer = window.setTimeout(() => {
+      setStoppingKeys(new Set())
+      setStoppingAll(false)
+    }, STOP_SETTLE_TIMEOUT_MS)
     return () => window.clearTimeout(timer)
-  }, [stoppingKeys])
+  }, [stoppingKeys, stoppingAll])
 
   const stopTask = useCallback(async (taskId: string) => {
     if (!supportsTaskStop || taskId === '') return
