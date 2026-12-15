@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS arm64 release builds now use the macos-15 arm64 runner instead of the
+  frequently queued macos-26 runner, so releases are not blocked waiting for a
+  runner.
+
 ## [0.69.3] - 2026-12-15
 
 ### Fixed
