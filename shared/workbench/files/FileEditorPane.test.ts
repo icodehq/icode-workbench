@@ -45,6 +45,7 @@ describe('FileEditorPane', () => {
   let writes: Array<Record<string, unknown>>
   let imageSize: number
   let deleted: boolean
+  let fileText: string
 
   // The pane lazy-loads the Markdown renderer; transform it once before the
   // tests so act() does not wait on Vite's module graph.
@@ -59,6 +60,7 @@ describe('FileEditorPane', () => {
     writes = []
     imageSize = 123
     deleted = false
+    fileText = '# Demo\n'
     fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test.local')
       if (url.pathname.endsWith('/files/stat')) {
@@ -77,7 +79,7 @@ describe('FileEditorPane', () => {
         const path = url.searchParams.get('path') ?? 'README.md'
         const data = path.endsWith('.svg')
           ? '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>'
-          : '# Demo\n'
+          : fileText
         return jsonResponse(200, {
           path,
           data,
@@ -491,6 +493,59 @@ describe('FileEditorPane', () => {
       source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await waitFor(() => document.querySelector('textarea')?.value === '# Demo\n')
+  }, 15000)
+
+  it('defaults CSV to a table preview and saves inline cell edits', async () => {
+    fileText = 'name,score\nAda,10\nGrace,20\n'
+    await render('data/people.csv')
+    expect(document.querySelector('[data-csv-preview]')).not.toBeNull()
+    expect(document.body.textContent).toContain('Ada')
+    expect(document.body.textContent).toContain('2 rows · 2 columns')
+    expect(document.querySelector('textarea')).toBeNull()
+
+    const target = document.querySelector('[data-csv-row="1"][data-csv-column="0"]')
+    expect(target).not.toBeNull()
+    await act(async () => {
+      target?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    })
+    const editor = document.querySelector<HTMLTextAreaElement>('.csv-cell-editor')
+    expect(editor).not.toBeNull()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set
+      setter?.call(editor, 'Ada L')
+      editor?.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      editor?.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    expect(document.body.textContent).toContain('Ada L')
+
+    const save = document.body.querySelector<HTMLButtonElement>('[aria-label="Save file"]')
+    expect(save?.disabled).toBe(false)
+    await act(async () => {
+      save?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      path: 'data/people.csv',
+      data: 'name,score\nAda L,10\nGrace,20\n',
+    })
+
+    const source = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Source',
+    )
+    await act(async () => {
+      source?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitFor(() => document.querySelector('textarea')?.value === 'name,score\nAda L,10\nGrace,20\n')
   }, 15000)
 
   it('starts Markdown in source when opened at a line', async () => {

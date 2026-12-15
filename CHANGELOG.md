@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CSV and TSV files now open in a virtualized table preview with sticky
+  headers, delimiter detection and selection, inline cell editing, keyboard
+  navigation, cell copy, and a Source toggle. Table edits rewrite only the
+  changed record and preserve untouched rows' quoting and line endings.
+
 ## [0.69.8] - 2026-12-15
 
 ### Changed
