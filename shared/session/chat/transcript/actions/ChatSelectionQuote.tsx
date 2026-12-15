@@ -11,6 +11,7 @@ interface QuoteRequest {
   text: string
   x: number
   y: number
+  originX: number
 }
 
 /** Offers "Add to chat" beside a settled selection inside assistant prose. */
@@ -76,7 +77,9 @@ export function ChatSelectionQuote({
         const y = (point?.y ?? end.bottom) + 8
         const left = Math.max(8, Math.min(x, window.innerWidth - 132))
         const top = Math.max(8, Math.min(y, window.innerHeight - 42))
-        show({ text: quotable.text, x: left, y: top })
+        // Anchor the entrance to the selection edge, even after edge clamping.
+        const originX = Math.max(0, Math.min(x - left, 132))
+        show({ text: quotable.text, x: left, y: top, originX })
       }, delay)
     }
     const onMouseUp = (event: MouseEvent): void => {
@@ -123,7 +126,11 @@ export function ChatSelectionQuote({
       ref={buttonRef}
       type="button"
       className="chat-selection-quote"
-      style={{ left: request.x, top: request.y }}
+      style={{
+        left: request.x,
+        top: request.y,
+        transformOrigin: `${request.originX}px 0px`,
+      }}
       data-chat-selection-quote=""
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {

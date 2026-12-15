@@ -1455,9 +1455,11 @@ describe('ChatSessionPane', () => {
     expect(dock?.textContent).not.toContain('pnpm dev')
     expect(dock?.textContent).not.toContain('Listening on 3000')
     expect(dock?.querySelector('.chat-task-dock-toggle')?.getAttribute('aria-expanded')).toBe('false')
+    expect(dock?.getAttribute('data-open')).toBe('false')
 
     await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
     expect(dock?.querySelector('.chat-task-dock-toggle')?.getAttribute('aria-expanded')).toBe('true')
+    expect(dock?.getAttribute('data-open')).toBe('true')
     expect(dock?.textContent).toContain('pnpm dev')
     expect(dock?.textContent).toContain('Listening on 3000')
 
@@ -2023,6 +2025,7 @@ describe('ChatSessionPane', () => {
     const quoteButton = container?.querySelector<HTMLButtonElement>('.chat-selection-quote')
     expect(quoteButton).not.toBeNull()
     expect(quoteButton?.textContent).toContain('Add to chat')
+    expect(quoteButton?.style.transformOrigin).toContain('px 0px')
     await act(async () => { click(quoteButton) })
     await flush()
     const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
