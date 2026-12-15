@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-16
+
 ### Added
 
 - HTML and HTM files now open in a sandboxed preview with a Source toggle.
