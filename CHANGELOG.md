@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-15
+
 ### Added
 
 - Chat composer Ctrl+V now accepts files copied from Windows Explorer, macOS
