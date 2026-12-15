@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { projectChat } from './projection'
+import { projectChat, projectSubagentChat } from './projection'
 import { EMPTY_CHAT_STATE } from './types'
 import type { ChatRequest, ChatTurn } from '@shared/client/types/chat'
 
@@ -262,5 +262,205 @@ describe('projectChat', () => {
       turns: [{ ...turn, state: 'streaming', endedAt: null }],
     })
     expect(projection.liveLine).toEqual({ turnId: 'trn_1', label: 'working', reasoning: null })
+  })
+})
+
+
+describe('subagent and background task projection', () => {
+  it('places subagent groups and task rows outside the turn fold and hides duplicate Task tools', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:read', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'read_call', name: 'Read', input: { file_path: 'src/a.ts' } },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:task', ordinal: 2, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'agent_call', name: 'Task', input: { description: 'Audit' } },
+          updatedAt: 0,
+        },
+        {
+          id: 'subagent:agent_call', ordinal: 3, turnId: 'trn_1', kind: 'subagent.updated',
+          payload: {
+            id: 'agent_call', groupId: 'trn_1', label: 'Audit', state: 'working',
+            startedAt: 1_000, taskId: 'task_agent',
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'subagent:agent_call_2', ordinal: 4, turnId: 'trn_1', kind: 'subagent.updated',
+          payload: {
+            id: 'agent_call_2', groupId: 'trn_1', label: 'Audit', state: 'completed',
+            startedAt: 2_000, settledAt: 3_000,
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'message:child', ordinal: 5, turnId: 'trn_1', kind: 'message.completed',
+          agentId: 'agent_call', payload: { messageId: 'child', text: 'child output' },
+          updatedAt: 0,
+        },
+        {
+          id: 'background-task:task_shell', ordinal: 6, turnId: 'trn_1', kind: 'background_task.updated',
+          payload: { id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev', state: 'working' },
+          updatedAt: 0,
+        },
+        {
+          id: 'background-task:task_agent', ordinal: 7, turnId: 'trn_1', kind: 'background_task.updated',
+          payload: {
+            id: 'task_agent', taskId: 'task_agent', kind: 'agent', label: 'Audit task',
+            state: 'working', agentId: 'agent_call',
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'background-task:ambient', ordinal: 8, turnId: 'trn_1', kind: 'background_task.updated',
+          payload: { id: 'ambient', kind: 'monitor', label: 'ambient', state: 'working', ambient: true },
+          updatedAt: 0,
+        },
+        {
+          id: 'background-task:skip', ordinal: 9, turnId: 'trn_1', kind: 'background_task.updated',
+          payload: { id: 'skip', kind: 'command', label: 'skip', state: 'working', skipTranscript: true },
+          updatedAt: 0,
+        },
+        {
+          id: 'message:m1', ordinal: 10, turnId: 'trn_1', kind: 'message.completed',
+          payload: { messageId: 'm1', text: 'Done' },
+          updatedAt: 0,
+        },
+      ],
+    })
+
+    expect(projection.rows.map((row) => row.kind)).toEqual([
+      'user', 'turn-fold', 'subagent-group', 'background-task', 'assistant',
+    ])
+    const fold = projection.rows[1]
+    const foldedTools = fold?.kind === 'turn-fold' ? fold.rows : []
+    expect(foldedTools).toHaveLength(1)
+    expect(foldedTools[0]).toMatchObject({ kind: 'tools', items: [{ name: 'Read' }] })
+    const group = projection.rows[2]
+    expect(group).toMatchObject({
+      kind: 'subagent-group',
+      groupId: 'trn_1',
+      agents: [
+        { id: 'agent_call', label: 'Audit', state: 'working' },
+        { id: 'agent_call_2', label: 'Audit 2', state: 'completed' },
+      ],
+    })
+    const taskRow = projection.rows[3]
+    expect(taskRow?.kind === 'background-task' ? taskRow.task.id : null).toBe('task_shell')
+    expect(projection.rows.some((row) => row.kind === 'assistant' && row.text === 'child output')).toBe(false)
+  })
+
+  it('moves a durable row with no matching turn to the end instead of dropping it', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'background-task:task_orphan', ordinal: 1, turnId: 'trn_missing',
+          kind: 'background_task.updated',
+          payload: { id: 'task_orphan', kind: 'command', label: 'orphan', state: 'done' },
+          updatedAt: 0,
+        },
+      ],
+    })
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'background-task'])
+  })
+
+  it('projects a subagent transcript without folding its work runs', () => {
+    const state = {
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready' as const,
+      items: [{
+        id: 'subagent:agent_1', ordinal: 2, turnId: 'trn_1', kind: 'subagent.updated',
+        payload: {
+          id: 'agent_1', groupId: 'trn_1', label: 'Audit', state: 'working',
+          prompt: 'Inspect auth', startedAt: 1_000,
+        },
+        updatedAt: 0,
+      }],
+      subagentTranscripts: {
+        agent_1: {
+          loaded: true,
+          loading: false,
+          hasMore: false,
+          error: null,
+          items: [
+            {
+              id: 'reasoning:r1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed',
+              agentId: 'agent_1', payload: { text: 'Think first', durationMs: 1_200 }, updatedAt: 0,
+            },
+            {
+              id: 'tool:t1', ordinal: 2, turnId: 'trn_1', kind: 'tool.started', agentId: 'agent_1',
+              payload: { toolCallId: 't1', name: 'Read', input: { file_path: 'auth.go' } }, updatedAt: 0,
+            },
+            {
+              id: 'tool:t1', ordinal: 3, turnId: 'trn_1', kind: 'tool.completed', agentId: 'agent_1',
+              payload: { toolCallId: 't1', result: 'ok' }, updatedAt: 0,
+            },
+            {
+              id: 'message:m1', ordinal: 4, turnId: 'trn_1', kind: 'message.completed', agentId: 'agent_1',
+              payload: { messageId: 'm1', text: 'Found it' }, updatedAt: 0,
+            },
+          ],
+        },
+      },
+      subagentStreaming: { agent_1: 'Still checking' },
+      subagentReasoning: { agent_1: 'A live thought' },
+    }
+    const projection = projectSubagentChat(state, 'agent_1')
+    expect(projection.rows.map((row) => row.kind)).toEqual([
+      'user', 'work', 'assistant', 'assistant',
+    ])
+    expect(projection.rows[0]).toMatchObject({ kind: 'user', text: 'Inspect auth' })
+    expect(projection.rows[1]).toMatchObject({
+      kind: 'work',
+      entries: [
+        { kind: 'thought', thought: { text: 'Think first', durationMs: 1_200 } },
+        { kind: 'tool', tool: { name: 'Read', title: 'auth.go', output: 'ok' } },
+      ],
+    })
+    expect(projection.rows[2]).toMatchObject({ kind: 'assistant', text: 'Found it' })
+    expect(projection.rows[3]).toMatchObject({
+      kind: 'assistant', text: 'Still checking', streaming: true,
+    })
+    expect(projection.liveLine).toEqual({
+      turnId: 'subagent:agent_1',
+      label: 'thinking',
+      reasoning: { text: 'A live thought', key: 'subagent-reasoning:agent_1' },
+    })
+  })
+
+  it('renders an empty settled subagent transcript and a working line without reasoning', () => {
+    const working = projectSubagentChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      items: [{
+        id: 'subagent:agent_2', ordinal: 1, turnId: 'trn_1', kind: 'subagent.updated',
+        payload: { id: 'agent_2', groupId: 'trn_1', label: 'Audit', state: 'working' },
+        updatedAt: 0,
+      }],
+    }, 'agent_2')
+    expect(working.rows).toEqual([])
+    expect(working.liveLine).toEqual({
+      turnId: 'subagent:agent_2', label: 'working', reasoning: null,
+    })
+
+    const settled = projectSubagentChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      items: [{
+        id: 'subagent:agent_3', ordinal: 1, turnId: 'trn_1', kind: 'subagent.updated',
+        payload: { id: 'agent_3', groupId: 'trn_1', label: 'Audit', state: 'completed' },
+        updatedAt: 0,
+      }],
+    }, 'agent_3')
+    expect(settled).toEqual({ rows: [], liveLine: null })
   })
 })

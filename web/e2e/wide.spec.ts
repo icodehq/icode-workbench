@@ -44,3 +44,63 @@ test('uses the centered column and a windowed transcript at 2K', async ({ page, 
   expect(errors).toEqual([])
   await expect(page.locator('.chat-pane')).toHaveScreenshot('chat-wide.png')
 })
+
+
+test('keeps background tasks and subagent rows inside the 2K column', async ({ page, request }) => {
+  const stamp = '2026-01-01T00:00:00.000Z'
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await resetFixture(request, {
+    turns: [{
+      turnId: 'trn_work', state: 'completed', prompt: 'Delegate',
+      startedAt: stamp, endedAt: '2026-01-01T00:00:01.000Z',
+    }],
+    items: [
+      {
+        ordinal: 1, turnId: 'trn_work', kind: 'subagent.updated',
+        payload: {
+          id: 'agent_1', groupId: 'trn_work', label: 'Audit', state: 'working',
+          prompt: 'Inspect auth', startedAt: Date.now() - 2_000, taskId: 'task_agent',
+        },
+        createdAt: stamp, updatedAt: stamp,
+      },
+      {
+        ordinal: 2, turnId: 'trn_work', kind: 'background_task.updated',
+        payload: {
+          id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+          state: 'working', startedAt: Date.now() - 2_000, backgrounded: true,
+          summary: 'Listening on 3000',
+        },
+        createdAt: stamp, updatedAt: stamp,
+      },
+    ],
+    requests: [],
+    subagentTranscripts: {
+      agent_1: [{
+        ordinal: 3, turnId: 'trn_work', kind: 'message.completed', agentId: 'agent_1',
+        payload: { messageId: 'cm1', text: 'Found the auth bug' },
+        createdAt: stamp, updatedAt: stamp,
+      }],
+    },
+  })
+  await gotoChat(page)
+  expect(page.viewportSize()).toMatchObject({ width: 2560, height: 1440 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(1)
+
+  const dock = await page.locator('.chat-task-dock').boundingBox()
+  expect(dock?.width ?? 0).toBeGreaterThanOrEqual(798)
+  expect(dock?.width ?? 0).toBeLessThanOrEqual(802)
+  const composerBox = await page.locator('.chat-composer').boundingBox()
+  const composerCenter = (composerBox?.x ?? 0) + (composerBox?.width ?? 0) / 2
+  expect(Math.abs((dock?.x ?? 0) + (dock?.width ?? 0) / 2 - composerCenter)).toBeLessThanOrEqual(2)
+
+  await page.locator('.chat-subagent-open').click()
+  await expect(page.locator('.chat-subagent-view')).toContainText('Found the auth bug')
+  const bar = await page.locator('.chat-subagent-bar-status').boundingBox()
+  expect(bar?.width ?? 0).toBeGreaterThanOrEqual(798)
+  expect(bar?.width ?? 0).toBeLessThanOrEqual(802)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
+})

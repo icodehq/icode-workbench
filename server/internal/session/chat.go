@@ -132,17 +132,30 @@ type ChatStreaming struct {
 
 // ChatHistoryPage is the durable transcript plus live state.
 type ChatHistoryPage struct {
-	Turns     []hostdata.ChatTurn
-	Items     []hostdata.ChatItem
-	Requests  []hostdata.ChatRequest
-	Streaming *ChatStreaming
-	HasMore   bool
+	Turns            []hostdata.ChatTurn
+	Items            []hostdata.ChatItem
+	Requests         []hostdata.ChatRequest
+	Streaming        *ChatStreaming
+	HasMore          bool
+	SupportsTaskStop bool
+}
+
+// ChatSubagentHistoryPage is one subagent's own transcript.
+type ChatSubagentHistoryPage struct {
+	Items   []hostdata.ChatItem
+	HasMore bool
 }
 
 // PermissionModeResult reports the effective mode and whether it is live.
 type PermissionModeResult struct {
 	Mode    ChatPermissionMode
 	Applied bool
+}
+
+// ChatBackgroundTaskStopper is implemented by chat runtimes that can stop a
+// provider background task (or every live task when taskID is empty).
+type ChatBackgroundTaskStopper interface {
+	StopBackgroundTask(ctx context.Context, taskID string) error
 }
 
 // ChatSession is one live structured chat.
@@ -178,6 +191,7 @@ var (
 	ErrUnsupportedPermissionMode = errors.New("session: permission mode is not supported")
 	ErrChatAttachmentUnsupported = errors.New("session: chat attachments are not supported")
 	ErrChatAttachmentNotFound    = errors.New("session: chat attachment not found")
+	ErrBackgroundTaskUnsupported = errors.New("session: background task control is not supported")
 	ErrChatAttachmentInvalid     = errors.New("session: chat attachment is invalid")
 	ErrChatCommandsUnsupported   = errors.New("session: chat commands are not supported")
 	ErrChatHandoffUnavailable    = errors.New("session: chat conversation cannot be handed off")

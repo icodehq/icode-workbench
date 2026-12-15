@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 )
@@ -257,4 +258,84 @@ func mustJSON(t *testing.T, value any) json.RawMessage {
 		t.Fatal(err)
 	}
 	return data
+}
+
+
+func TestChatWorkRPCsMapSnapshotsAndStop(t *testing.T) {
+	backend := &fakeBackend{
+		snapshot: session.Snapshot{ID: "ses_chat", Kind: session.KindChat, State: session.StateLive},
+		chatHistory: session.ChatHistoryPage{
+			SupportsTaskStop: true,
+			Items: []hostdata.ChatItem{{
+				Ordinal: 7, TurnID: "turn_1", Kind: "background_task.updated",
+				Payload: `{"id":"task_1","state":"working"}`,
+			}},
+		},
+		subagent: session.ChatSubagentHistoryPage{
+			HasMore: true,
+			Items: []hostdata.ChatItem{{
+				Ordinal: 9, TurnID: "turn_1", Kind: "message.completed", AgentID: "agent_1",
+				Payload: `{"messageId":"cm1","text":"child","agentId":"agent_1"}`,
+			}},
+		},
+	}
+	agent := &Agent{backend: backend}
+	ctx := context.Background()
+
+	history, err := agent.handleRequest(ctx, protocol.MethodSessionChatHistory,
+		mustJSON(t, protocol.SessionChatHistoryParams{SessionID: "ses_chat", Limit: 10}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	historyResult := history.(protocol.SessionChatHistoryResult)
+	if !historyResult.SupportsTaskStop || len(historyResult.Items) != 1 ||
+		historyResult.Items[0].Kind != "background_task.updated" ||
+		string(historyResult.Items[0].Payload) != `{"id":"task_1","state":"working"}` {
+		t.Fatalf("history = %+v", historyResult)
+	}
+
+	sub, err := agent.handleRequest(ctx, protocol.MethodSessionChatSubagentHistory,
+		mustJSON(t, protocol.SessionChatSubagentHistoryParams{
+			SessionID: "ses_chat", AgentID: "agent_1", Limit: 5,
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subResult := sub.(protocol.SessionChatSubagentHistoryResult)
+	if !subResult.HasMore || len(subResult.Items) != 1 ||
+		subResult.Items[0].AgentID != "agent_1" || subResult.Items[0].Kind != "message.completed" {
+		t.Fatalf("subagent history = %+v", subResult)
+	}
+
+	stopped, err := agent.handleRequest(ctx, protocol.MethodSessionStopBackgroundTask,
+		mustJSON(t, protocol.SessionStopBackgroundTaskParams{SessionID: "ses_chat", TaskID: "task_1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok := stopped.(map[string]any)["ok"]; ok != true {
+		t.Fatalf("stop result = %+v", stopped)
+	}
+	if len(backend.stoppedTaskIDs) != 1 || backend.stoppedTaskIDs[0] != "task_1" {
+		t.Fatalf("stopped task IDs = %+v", backend.stoppedTaskIDs)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodSessionStopBackgroundTask,
+		mustJSON(t, protocol.SessionStopBackgroundTaskParams{SessionID: "ses_chat"})); err != nil {
+		t.Fatal(err)
+	}
+	if len(backend.stoppedTaskIDs) != 2 || backend.stoppedTaskIDs[1] != "" {
+		t.Fatalf("stop-all task IDs = %+v", backend.stoppedTaskIDs)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodSessionChatSubagentHistory,
+		mustJSON(t, protocol.SessionChatSubagentHistoryParams{SessionID: "ses_chat"})); err == nil {
+		t.Fatal("subagent history without an agent ID succeeded")
+	}
+
+	backend.stopErr = session.ErrBackgroundTaskUnsupported
+	_, err = agent.handleRequest(ctx, protocol.MethodSessionStopBackgroundTask,
+		mustJSON(t, protocol.SessionStopBackgroundTaskParams{SessionID: "ses_chat", TaskID: "task_1"}))
+	var rpcErr *protocol.RPCError
+	if !errors.As(err, &rpcErr) || rpcErr.Data == nil ||
+		rpcErr.Data.Code != protocol.ErrChatBackgroundTaskUnsupported {
+		t.Fatalf("unsupported stop error = %v", err)
+	}
 }

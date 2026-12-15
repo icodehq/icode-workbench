@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 
 import type { ChatLiveLine, ChatRow } from '@shared/chat/projection'
 import type { Session } from '@shared/client/types/session'
@@ -41,6 +41,9 @@ export interface ChatTranscriptProps {
   onLoadEarlier: () => void
   onJumpToLatest: () => void
   attachmentPreviewPath: (attachmentId: string) => string
+  /** Replace the default new-conversation empty state (used for subagent views). */
+  emptyContent?: ReactNode
+  onOpenSubagent?: (agentId: string) => void
   translate: SessionTranslate
 }
 
@@ -63,6 +66,8 @@ export function ChatTranscript({
   onLoadEarlier,
   onJumpToLatest,
   attachmentPreviewPath,
+  emptyContent,
+  onOpenSubagent,
   translate,
 }: ChatTranscriptProps) {
   const jumpLabel = translate('Jump to latest')
@@ -91,12 +96,15 @@ export function ChatTranscript({
               )}
             </div>
           ) : null}
-          {showEmpty ? <ChatEmpty session={session} translate={translate} /> : null}
+          {showEmpty
+            ? (emptyContent ?? <ChatEmpty session={session} translate={translate} />)
+            : null}
           {rows.map((row) => (
             <ChatRowView
               key={row.id}
               row={row}
               attachmentPreviewPath={attachmentPreviewPath}
+              onOpenSubagent={onOpenSubagent}
             />
           ))}
           {liveLine !== null ? (

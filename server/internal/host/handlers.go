@@ -584,6 +584,25 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireChatHistory(page), nil
+	case protocol.MethodSessionChatSubagentHistory:
+		var request protocol.SessionChatSubagentHistoryParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" || request.AgentID == "" {
+			return nil, protocol.InvalidParamsError("invalid subagent history request")
+		}
+		page, err := a.backend.ChatSubagentHistory(ctx, request.SessionID, request.AgentID, request.BeforeOrdinal, request.Limit)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return toWireSubagentHistory(page), nil
+	case protocol.MethodSessionStopBackgroundTask:
+		var request protocol.SessionStopBackgroundTaskParams
+		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
+			return nil, protocol.InvalidParamsError("invalid background task stop request")
+		}
+		if err := a.backend.StopBackgroundTask(ctx, request.SessionID, request.TaskID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
 	case protocol.MethodSessionRead:
 		var request protocol.SessionIDParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
@@ -1714,6 +1733,8 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrChatHandoffUnavailable, err.Error())
 	case errors.Is(err, session.ErrChatCommandsUnsupported):
 		return protocol.Errorf(protocol.ErrChatCommandsUnsupported, err.Error())
+	case errors.Is(err, session.ErrBackgroundTaskUnsupported):
+		return protocol.Errorf(protocol.ErrChatBackgroundTaskUnsupported, err.Error())
 	case errors.Is(err, session.ErrChatAttachmentNotFound):
 		return protocol.Errorf(protocol.ErrChatAttachmentNotFound, "chat attachment not found")
 	case errors.Is(err, session.ErrChatAttachmentUnsupported):

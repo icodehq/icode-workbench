@@ -9,10 +9,11 @@ import (
 
 func toWireChatHistory(page session.ChatHistoryPage) protocol.SessionChatHistoryResult {
 	result := protocol.SessionChatHistoryResult{
-		Turns:    make([]protocol.ChatTurnSnapshot, 0, len(page.Turns)),
-		Items:    make([]protocol.ChatItemSnapshot, 0, len(page.Items)),
-		Requests: make([]protocol.ChatRequestSnapshot, 0, len(page.Requests)),
-		HasMore:  page.HasMore,
+		Turns:            make([]protocol.ChatTurnSnapshot, 0, len(page.Turns)),
+		Items:            make([]protocol.ChatItemSnapshot, 0, len(page.Items)),
+		Requests:         make([]protocol.ChatRequestSnapshot, 0, len(page.Requests)),
+		HasMore:          page.HasMore,
+		SupportsTaskStop: page.SupportsTaskStop,
 	}
 	for _, turn := range page.Turns {
 		attachments, attachmentRefs := turnAttachments(turn.AttachmentsJSON)
@@ -25,7 +26,7 @@ func toWireChatHistory(page session.ChatHistoryPage) protocol.SessionChatHistory
 	}
 	for _, item := range page.Items {
 		result.Items = append(result.Items, protocol.ChatItemSnapshot{
-			Ordinal: item.Ordinal, TurnID: item.TurnID, Kind: item.Kind,
+			Ordinal: item.Ordinal, TurnID: item.TurnID, Kind: item.Kind, AgentID: item.AgentID,
 			Payload: rawJSON(item.Payload), CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
 		})
 	}
@@ -81,4 +82,18 @@ func rawJSON(value string) json.RawMessage {
 		return nil
 	}
 	return json.RawMessage(value)
+}
+
+func toWireSubagentHistory(page session.ChatSubagentHistoryPage) protocol.SessionChatSubagentHistoryResult {
+	result := protocol.SessionChatSubagentHistoryResult{
+		Items:   make([]protocol.ChatItemSnapshot, 0, len(page.Items)),
+		HasMore: page.HasMore,
+	}
+	for _, item := range page.Items {
+		result.Items = append(result.Items, protocol.ChatItemSnapshot{
+			Ordinal: item.Ordinal, TurnID: item.TurnID, Kind: item.Kind, AgentID: item.AgentID,
+			Payload: rawJSON(item.Payload), CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+		})
+	}
+	return result
 }

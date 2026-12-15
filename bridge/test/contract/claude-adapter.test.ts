@@ -10,6 +10,8 @@ const sdk = vi.hoisted(() => {
     private readonly waiters: Array<(result: IteratorResult<any>) => void> = []
     private ended = false
     readonly interrupt = vi.fn(async () => {})
+    readonly stopTask = vi.fn(async (_taskId: string) => {})
+    readonly backgroundTasks = vi.fn(async () => true)
     readonly setPermissionMode = vi.fn(async (mode: string) => ({
       mode: state.permissionModeAnswer ?? mode,
     }))
@@ -177,6 +179,143 @@ const sdk = vi.hoisted(() => {
             },
           })
           scripted.push(result())
+          continue
+        }
+        if (text.includes('subagent')) {
+          scripted.push(assistant('Delegating', [
+            { type: 'tool_use', id: 'task-tool', name: 'Task', input: {
+              description: 'Inspect code', subagent_type: 'Explore', prompt: 'look around',
+            } },
+          ]))
+          scripted.push({
+            type: 'stream_event', uuid: 'child-stream', session_id: 'claude-fixture',
+            parent_tool_use_id: 'task-tool',
+            event: {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: 'child ' },
+            },
+          })
+          scripted.push({
+            type: 'assistant', uuid: 'child-1', session_id: 'claude-fixture',
+            parent_tool_use_id: 'task-tool',
+            message: {
+              role: 'assistant', model: 'claude-haiku',
+              content: [
+                { type: 'text', text: 'child working' },
+                { type: 'tool_use', id: 'child-tool-1', name: 'Read', input: { file_path: 'README.md' } },
+              ],
+              usage: { input_tokens: 10, output_tokens: 5 },
+            },
+          })
+          scripted.push({
+            type: 'user', uuid: 'child-res', session_id: 'claude-fixture',
+            parent_tool_use_id: 'task-tool',
+            message: {
+              role: 'user',
+              content: [{ type: 'tool_result', tool_use_id: 'child-tool-1', content: 'file contents', is_error: false }],
+            },
+          })
+          scripted.push({
+            type: 'system', subtype: 'task_started', uuid: 'task-start',
+            session_id: 'claude-fixture', task_id: 'task-agent', tool_use_id: 'task-tool',
+            task_type: 'local_agent', subagent_type: 'Explore', description: 'Inspect code',
+            prompt: 'look around', is_backgrounded: true,
+          })
+          scripted.push({
+            type: 'system', subtype: 'task_progress', uuid: 'task-progress',
+            session_id: 'claude-fixture', task_id: 'task-agent', tool_use_id: 'task-tool',
+            description: 'Inspect code', usage: { total_tokens: 42, tool_uses: 1, duration_ms: 800 },
+            summary: 'reading files',
+          })
+          scripted.push({
+            type: 'system', subtype: 'task_notification', uuid: 'task-notify',
+            session_id: 'claude-fixture', task_id: 'task-agent', tool_use_id: 'task-tool',
+            status: 'completed', summary: 'Found 2 files',
+            output_file: '/tmp/agent.log',
+            usage: { total_tokens: 77, tool_uses: 2, duration_ms: 1200 },
+          })
+          scripted.push(assistant('Done'))
+          scripted.push(result())
+          continue
+        }
+        if (text.includes('wake')) {
+          scripted.push({
+            type: 'system', subtype: 'task_started', uuid: 'wake-start', session_id: 'claude-fixture',
+            task_id: 'task-wake', tool_use_id: 'tool-wake', task_type: 'local_bash',
+            description: 'Build', is_backgrounded: true,
+          })
+          scripted.push(assistant('started', [
+            { type: 'tool_use', id: 'tool-wake', name: 'Bash', input: { command: 'npm run build' } },
+          ]))
+          scripted.push({
+            type: 'user', uuid: 'wake-result', session_id: 'claude-fixture',
+            message: { role: 'user', content: [{
+              type: 'tool_result', tool_use_id: 'tool-wake', content: 'running in background',
+              is_error: false,
+            }] },
+          })
+          scripted.push(result())
+          // The notification arrives after the main turn ended and wakes the model.
+          scripted.push({
+            type: 'system', subtype: 'task_notification', uuid: 'wake-notify', session_id: 'claude-fixture',
+            task_id: 'task-wake', tool_use_id: 'tool-wake', status: 'completed', summary: 'build done',
+          })
+          scripted.push({
+            type: 'assistant', uuid: 'wake-assistant', session_id: 'claude-fixture',
+            message: { role: 'assistant', content: [{ type: 'text', text: 'Build finished' }] },
+          })
+          scripted.push(result())
+          continue
+        }
+        if (text.includes('roster')) {
+          scripted.push({
+            type: 'system', subtype: 'background_tasks_changed', uuid: 'roster-start',
+            session_id: 'claude-fixture',
+            tasks: [
+              {
+                task_id: 'task-one', task_type: 'local_bash', description: 'Serve',
+                status: 'running', is_backgrounded: true,
+              },
+              {
+                task_id: 'task-ambient', task_type: 'local_bash', description: 'Ambient',
+                status: 'running', is_backgrounded: true, ambient: true,
+              },
+            ],
+          })
+          scripted.push(assistant('ok'))
+          scripted.push(result())
+          continue
+        }
+        if (text.includes('background')) {
+          scripted.push({
+            type: 'system', subtype: 'task_started', uuid: 'bg-start', session_id: 'claude-fixture',
+            task_id: 'task-bg', tool_use_id: 'tool-bash', task_type: 'local_bash',
+            description: 'Run server', is_backgrounded: true,
+          })
+          scripted.push(assistant('started', [
+            { type: 'tool_use', id: 'tool-bash', name: 'Bash', input: { command: 'node server.js' } },
+          ]))
+          scripted.push({
+            type: 'user', uuid: 'bg-result', session_id: 'claude-fixture',
+            message: { role: 'user', content: [{
+              type: 'tool_result', tool_use_id: 'tool-bash', content: 'running in background',
+              is_error: false,
+            }] },
+          })
+          scripted.push({
+            type: 'system', subtype: 'task_progress', uuid: 'bg-progress',
+            session_id: 'claude-fixture', task_id: 'task-bg',
+            usage: { total_tokens: 120, tool_uses: 1, duration_ms: 500 },
+            summary: 'listening',
+          })
+          scripted.push(result())
+          scripted.push({
+            type: 'system', subtype: 'task_notification', uuid: 'bg-notify',
+            session_id: 'claude-fixture', task_id: 'task-bg',
+            status: 'completed', summary: 'server done', output_file: '/tmp/server.log',
+            usage: { total_tokens: 150, tool_uses: 2, duration_ms: 1000 },
+          })
           continue
         }
         scripted.push({
@@ -426,5 +565,157 @@ describe('claude adapter contract', () => {
       mode: 'full-access',
     })).resolves.toEqual({ mode: 'auto', applied: false })
     sdk.state.permissionModeAnswer = null
+  })
+
+  it('enables subagent forwarding and background task controls', async () => {
+    const host = await createHost()
+    await host.create('claude-work-options')
+    expect(sdk.state.options).toMatchObject({
+      forwardSubagentText: true,
+      perTaskStopAffordance: true,
+    })
+  })
+
+  it('publishes background tasks across turn completion and stops tasks through the sdk', async () => {
+    const host = await createHost()
+    await host.create('claude-bg')
+    await host.prompt('claude-bg', 'run background work')
+    const done = await host.waitForEvent(
+      (event) => event.sessionId === 'claude-bg'
+        && event.type === 'background_task.updated'
+        && event.data?.state === 'done',
+    )
+    expect(done.data).toMatchObject({
+      taskId: 'task-bg',
+      kind: 'command',
+      label: 'Run server',
+      state: 'done',
+      outputFile: '/tmp/server.log',
+      totalTokens: 150,
+      backgrounded: false,
+    })
+    const states = host.eventsFor('claude-bg')
+      .filter((event) => event.type === 'background_task.updated')
+      .map((event) => event.data?.state)
+    expect(states).toContain('working')
+    expect(states).toContain('done')
+
+    sdk.state.hold = true
+    const held = await host.prompt('claude-bg', 'hold') as { turnId: string }
+    sdk.state.query?.push({
+      type: 'system', subtype: 'task_started', uuid: 'bg-live', session_id: 'claude-fixture',
+      task_id: 'task-live', task_type: 'local_bash', description: 'Live shell',
+      is_backgrounded: true,
+    })
+    await host.waitForEvent(
+      (event) => event.sessionId === 'claude-bg'
+        && event.type === 'background_task.updated'
+        && event.data?.taskId === 'task-live',
+    )
+    await host.call('session.stopBackgroundTask', { sessionId: 'claude-bg', taskId: 'task-live' })
+    expect(sdk.state.query?.stopTask).toHaveBeenCalledWith('task-live')
+    await host.cancel('claude-bg', held.turnId)
+    await host.waitForEventType('turn.cancelled', 'claude-bg')
+    sdk.state.hold = false
+  })
+
+  it('routes subagent frames out of the main transcript and settles task state', async () => {
+    const host = await createHost()
+    await host.create('claude-agent')
+    await host.prompt('claude-agent', 'use a subagent')
+    await host.waitForEventType('turn.completed', 'claude-agent')
+    await host.waitForEvent(
+      (event) => event.sessionId === 'claude-agent'
+        && event.type === 'subagent.updated'
+        && event.data?.id === 'task-tool'
+        && event.data?.state === 'completed',
+    )
+    const events = host.eventsFor('claude-agent')
+    const updates = events
+      .filter((event) => event.type === 'subagent.updated' && event.data?.id === 'task-tool')
+      .map((event) => event.data)
+    expect(updates.some((data) => data?.state === 'working' && data?.label === 'Inspect code')).toBe(true)
+    expect(updates.some((data) => data?.totalTokens === 42 && data?.lastMessage === 'reading files')).toBe(true)
+    expect(updates.at(-1)).toMatchObject({
+      id: 'task-tool', groupId: 'turn_1', agentType: 'Explore', model: 'claude-haiku',
+      state: 'completed', taskId: 'task-agent', totalTokens: 77, lastMessage: 'Found 2 files',
+    })
+    const childMessage = events.find((event) => event.type === 'message.completed'
+      && event.data?.agentId === 'task-tool')
+    expect(childMessage?.data).toMatchObject({ text: 'child working', agentId: 'task-tool' })
+    const childDelta = events.find((event) => event.type === 'message.delta'
+      && event.data?.agentId === 'task-tool')
+    expect(childDelta?.data).toMatchObject({ text: 'child ', agentId: 'task-tool' })
+    const childTool = events.find((event) => event.type === 'tool.started'
+      && event.data?.agentId === 'task-tool')
+    expect(childTool?.data).toMatchObject({ toolCallId: 'child-tool-1', name: 'Read', agentId: 'task-tool' })
+    const mainMessages = events
+      .filter((event) => event.type === 'message.completed' && event.data?.agentId === undefined)
+      .map((event) => event.data?.text)
+    expect(mainMessages).not.toContain('child working')
+    const taskEvents = events.filter((event) => event.type === 'background_task.updated'
+      && event.data?.kind === 'agent')
+    expect(taskEvents.some((event) => event.data?.state === 'done' && event.data?.agentId === 'task-tool')).toBe(true)
+  })
+
+  it('opens an automatic turn when a background notification wakes the model', async () => {
+    const host = await createHost()
+    await host.create('claude-wake')
+    await host.prompt('claude-wake', 'wake up')
+    const autoStart = await host.waitForEvent(
+      (event) => event.sessionId === 'claude-wake'
+        && event.type === 'turn.started'
+        && event.data?.auto === true,
+    )
+    expect(autoStart.turnId).toMatch(/^auto_/)
+    const wakeMessage = await host.waitForEvent(
+      (event) => event.sessionId === 'claude-wake'
+        && event.type === 'message.completed'
+        && event.turnId === autoStart.turnId,
+    )
+    expect(wakeMessage.data).toMatchObject({ text: 'Build finished' })
+    await host.waitForEvent(
+      (event) => event.sessionId === 'claude-wake'
+        && event.type === 'turn.completed'
+        && event.turnId === autoStart.turnId,
+    )
+    const taskEvents = host.eventsFor('claude-wake')
+      .filter((event) => event.type === 'background_task.updated' && event.data?.taskId === 'task-wake')
+      .map((event) => event.data?.state)
+    expect(taskEvents).toContain('done')
+  })
+
+  it('reconciles the task roster, skips ambient tasks, and stops all live tasks', async () => {
+    const host = await createHost()
+    await host.create('claude-roster')
+    await host.prompt('claude-roster', 'roster work')
+    await host.waitForEvent(
+      (event) => event.sessionId === 'claude-roster'
+        && event.type === 'background_task.updated'
+        && event.data?.taskId === 'task-one'
+        && event.data?.state === 'working',
+    )
+    await host.waitForEventType('turn.completed', 'claude-roster')
+    const events = host.eventsFor('claude-roster')
+    expect(events.some((event) => event.data?.taskId === 'task-ambient')).toBe(false)
+    expect(events.some((event) => event.type === 'background_task.updated'
+      && event.data?.taskId === 'task-one'
+      && event.data?.kind === 'command'
+      && event.data?.label === 'Serve')).toBe(true)
+
+    await host.call('session.stopBackgroundTask', { sessionId: 'claude-roster' })
+    expect(sdk.state.query?.stopTask).toHaveBeenCalledWith('task-one')
+
+    sdk.state.query?.push({
+      type: 'system', subtype: 'background_tasks_changed', uuid: 'roster-empty',
+      session_id: 'claude-fixture', tasks: [],
+    })
+    const settled = await host.waitForEvent(
+      (event) => event.sessionId === 'claude-roster'
+        && event.type === 'background_task.updated'
+        && event.data?.taskId === 'task-one'
+        && event.data?.state === 'idle',
+    )
+    expect(settled.data).toMatchObject({ state: 'idle', backgrounded: false })
   })
 })

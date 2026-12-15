@@ -137,14 +137,16 @@ WHERE session_id = ? AND incarnation_id = ? AND turn_id = ?`,
 func (s ChatStore) AppendItem(ctx context.Context, item ChatItem) (int64, error) {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO chat_items (
-  session_id, incarnation_id, turn_id, bridge_seq, item_key, kind, payload, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  session_id, incarnation_id, turn_id, bridge_seq, item_key, kind, payload, agent_id,
+  created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(incarnation_id, item_key) DO UPDATE SET
   bridge_seq = excluded.bridge_seq,
   payload = excluded.payload,
+  agent_id = excluded.agent_id,
   updated_at = excluded.updated_at`,
 		item.SessionID, item.IncarnationID, item.TurnID, item.BridgeSeq, item.ItemKey,
-		item.Kind, item.Payload, epochMillis(item.CreatedAt), epochMillis(item.UpdatedAt))
+		item.Kind, item.Payload, item.AgentID, epochMillis(item.CreatedAt), epochMillis(item.UpdatedAt))
 	if err != nil {
 		return 0, mapSQLError(err)
 	}
@@ -270,14 +272,24 @@ WHERE state IN ('pending','streaming','waiting_input')`, reason, epochMillis(now
 // Items returns transcript items ordered ascending. before is exclusive; zero
 // starts from the newest item. hasMore reports an older page.
 func (s ChatStore) Items(ctx context.Context, sessionID string, before int64, limit int) ([]ChatItem, bool, error) {
+	return s.scopedItems(ctx, sessionID, "", before, limit)
+}
+
+// SubagentItems returns one subagent's transcript in ordinal order. Main
+// history pages exclude these rows so child output cannot crowd them.
+func (s ChatStore) SubagentItems(ctx context.Context, sessionID, agentID string, before int64, limit int) ([]ChatItem, bool, error) {
+	return s.scopedItems(ctx, sessionID, agentID, before, limit)
+}
+
+func (s ChatStore) scopedItems(ctx context.Context, sessionID, agentID string, before int64, limit int) ([]ChatItem, bool, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	query := `
 SELECT ordinal, session_id, incarnation_id, turn_id, bridge_seq, item_key, kind,
-       payload, created_at, updated_at
-FROM chat_items WHERE session_id = ?`
-	args := []any{sessionID}
+       payload, agent_id, created_at, updated_at
+FROM chat_items WHERE session_id = ? AND agent_id = ?`
+	args := []any{sessionID, agentID}
 	if before > 0 {
 		query += ` AND ordinal < ?`
 		args = append(args, before)
@@ -308,6 +320,138 @@ FROM chat_items WHERE session_id = ?`
 		out[left], out[right] = out[right], out[left]
 	}
 	return out, hasMore, nil
+}
+
+// EnsureTurn inserts a turn if it does not exist. It returns true when the
+// row was created. Automatic provider turns use an empty prompt.
+func (s ChatStore) EnsureTurn(ctx context.Context, turn ChatTurn) (bool, error) {
+	result, err := s.q.ExecContext(ctx, `
+INSERT OR IGNORE INTO chat_turns (
+  turn_id, session_id, incarnation_id, state, prompt, attachments_json, stop_reason,
+  error_code, error_message, usage_json, started_at, ended_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		turn.TurnID, turn.SessionID, turn.IncarnationID, turn.State, turn.Prompt,
+		rawAttachmentsJSON(turn.AttachmentsJSON), nullString(turn.StopReason),
+		nullString(turn.ErrorCode), nullString(turn.ErrorMessage), nullString(turn.UsageJSON),
+		epochMillis(turn.StartedAt), nullTime(turn.EndedAt))
+	if err != nil {
+		return false, mapSQLError(err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, mapSQLError(err)
+	}
+	return affected > 0, nil
+}
+
+// SettleIncarnationWork marks live task/subagent rows from a finished chat
+// incarnation terminal, returning the updated rows so callers can publish
+// them to open clients.
+func (s ChatStore) SettleIncarnationWork(
+	ctx context.Context,
+	sessionID, incarnationID, taskState, subagentState string,
+	now time.Time,
+) ([]ChatItem, error) {
+	rows, err := s.q.QueryContext(ctx, `
+SELECT ordinal, session_id, incarnation_id, turn_id, bridge_seq, item_key, kind,
+       payload, agent_id, created_at, updated_at
+FROM chat_items
+WHERE session_id = ? AND incarnation_id = ? AND kind IN ('background_task.updated', 'subagent.updated')`,
+		sessionID, incarnationID)
+	if err != nil {
+		return nil, mapSQLError(err)
+	}
+	items, err := scanChatItems(rows)
+	if err != nil {
+		return nil, mapSQLError(err)
+	}
+	return s.settleWorkItems(ctx, items, taskState, subagentState, now)
+}
+
+// SettleOpenWork settles active task/subagent rows left behind by an earlier
+// host process. A resumed or recovered chat must not show stale work as live.
+func (s ChatStore) SettleOpenWork(
+	ctx context.Context,
+	taskState, subagentState string,
+	now time.Time,
+) ([]ChatItem, error) {
+	rows, err := s.q.QueryContext(ctx, `
+SELECT ordinal, session_id, incarnation_id, turn_id, bridge_seq, item_key, kind,
+       payload, agent_id, created_at, updated_at
+FROM chat_items
+WHERE kind IN ('background_task.updated', 'subagent.updated')`)
+	if err != nil {
+		return nil, mapSQLError(err)
+	}
+	items, err := scanChatItems(rows)
+	if err != nil {
+		return nil, mapSQLError(err)
+	}
+	return s.settleWorkItems(ctx, items, taskState, subagentState, now)
+}
+
+func scanChatItems(rows *sql.Rows) ([]ChatItem, error) {
+	defer rows.Close()
+	var items []ChatItem
+	for rows.Next() {
+		item, err := scanChatItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (s ChatStore) settleWorkItems(
+	ctx context.Context,
+	items []ChatItem,
+	taskState, subagentState string,
+	now time.Time,
+) ([]ChatItem, error) {
+	var updated []ChatItem
+	for _, item := range items {
+		var payload map[string]any
+		if json.Unmarshal([]byte(item.Payload), &payload) != nil {
+			continue
+		}
+		state, _ := payload["state"].(string)
+		if !chatWorkStateActive(state) {
+			continue
+		}
+		if item.Kind == "subagent.updated" {
+			payload["state"] = subagentState
+		} else {
+			payload["state"] = taskState
+			payload["backgrounded"] = false
+		}
+		payload["settledAt"] = now.UnixMilli()
+		data, err := json.Marshal(payload)
+		if err != nil {
+			continue
+		}
+		if _, err := s.q.ExecContext(ctx, `
+UPDATE chat_items SET payload = ?, updated_at = ? WHERE ordinal = ?`,
+			string(data), epochMillis(now), item.Ordinal); err != nil {
+			return nil, mapSQLError(err)
+		}
+		item.Payload = string(data)
+		item.UpdatedAt = now
+		updated = append(updated, item)
+	}
+	return updated, nil
+}
+
+func chatWorkStateActive(state string) bool {
+	switch state {
+	case "working", "monitoring", "waiting":
+		return true
+	default:
+		return false
+	}
 }
 
 // Turns returns a session's turns ordered oldest first.
@@ -404,7 +548,8 @@ func scanChatItem(row rowScanner) (ChatItem, error) {
 		createdAt, updatedAt int64
 	)
 	if err := row.Scan(&item.Ordinal, &item.SessionID, &item.IncarnationID, &item.TurnID,
-		&item.BridgeSeq, &item.ItemKey, &item.Kind, &item.Payload, &createdAt, &updatedAt); err != nil {
+		&item.BridgeSeq, &item.ItemKey, &item.Kind, &item.Payload, &item.AgentID,
+		&createdAt, &updatedAt); err != nil {
 		return ChatItem{}, err
 	}
 	item.CreatedAt = timeFromMillis(createdAt)

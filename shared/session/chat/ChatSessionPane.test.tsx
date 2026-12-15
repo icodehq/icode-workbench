@@ -23,6 +23,8 @@ const chatApi = vi.hoisted(() => ({
   uploadChatAttachment: vi.fn(),
   stageChatFile: vi.fn(),
   deleteChatAttachment: vi.fn(),
+  getSubagentChatHistory: vi.fn(),
+  stopBackgroundTask: vi.fn(),
   chatAttachmentPreviewPath: vi.fn(
     (hostId: string, sessionId: string, attachmentId: string) =>
       `/v1/hosts/${hostId}/sessions/${sessionId}/attachments/${attachmentId}/preview`,
@@ -147,6 +149,8 @@ beforeEach(() => {
   chatApi.listChatCommands.mockResolvedValue({ commands: [] })
   chatApi.deleteChatAttachment.mockResolvedValue({ ok: true })
   chatApi.stageChatFile.mockResolvedValue({ path: '.icode/drops/file', name: 'file', size: 4 })
+  chatApi.getSubagentChatHistory.mockResolvedValue({ items: [], hasMore: false })
+  chatApi.stopBackgroundTask.mockResolvedValue({ ok: true })
   sessionApi.getSession.mockResolvedValue({ session })
   sessionApi.updateSession.mockResolvedValue({ session })
   filesApi.getFileIndex.mockResolvedValue({
@@ -1414,5 +1418,325 @@ describe('ChatSessionPane', () => {
     expect(container?.textContent).toContain('network down')
   })
 
+  it('shows a background task dock and stops one task or all tasks', async () => {
+    const startedAt = Date.now() - 5_000
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_work', state: 'completed', prompt: 'Run the suite',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_work', kind: 'message.completed',
+          payload: { messageId: 'm1', text: 'Running checks' },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 2, turnId: 'trn_work', kind: 'background_task.updated',
+          payload: {
+            id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+            state: 'working', startedAt, backgrounded: true, summary: 'Listening on 3000',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      requests: [],
+      hasMore: false,
+      supportsTaskStop: true,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const dock = container?.querySelector('.chat-task-dock')
+    expect(dock?.textContent).toContain('Background tasks')
+    expect(dock?.textContent).toContain('1 running')
+    expect(dock?.textContent).toContain('pnpm dev')
+    expect(dock?.textContent).toContain('Listening on 3000')
+
+    await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
+    expect(container?.querySelector('.chat-task-dock-list')).toBeNull()
+    await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
+    expect(container?.querySelector('.chat-task-dock-list')).not.toBeNull()
+
+    const stop = [...(dock?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Stop')
+    expect(stop).toBeDefined()
+    await act(async () => { click(stop) })
+    await flush()
+    expect(chatApi.stopBackgroundTask).toHaveBeenCalledWith('hst_1', 'ses_chat', 'task_shell')
+    expect(dock?.textContent).toContain('Stopping…')
+
+    await act(async () => {
+      dispatchChatEvents('hst_1', [{
+        sessionId: 'ses_chat', turnId: 'trn_work', ordinal: 2, type: 'background_task.updated',
+        data: {
+          id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+          state: 'done', startedAt, settledAt: startedAt + 4_000, summary: 'Listening on 3000',
+        },
+      }])
+    })
+    await flush()
+    expect(dock?.textContent).toContain('1 finished')
+    expect(dock?.textContent).not.toContain('Stopping…')
+
+    await act(async () => {
+      dispatchChatEvents('hst_1', [{
+        sessionId: 'ses_chat', turnId: 'trn_work', ordinal: 3, type: 'background_task.updated',
+        data: {
+          id: 'task_watch', taskId: 'task_watch', kind: 'monitor', label: 'watch files',
+          state: 'monitoring', startedAt,
+        },
+      }])
+    })
+    await flush()
+    const stopAll = [...(dock?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Stop all')
+    expect(stopAll).toBeDefined()
+    await act(async () => { click(stopAll) })
+    await flush()
+    expect(chatApi.stopBackgroundTask).toHaveBeenLastCalledWith('hst_1', 'ses_chat', undefined)
+    expect(dock?.textContent).toContain('watch files')
+  })
+
+  it('opens a subagent transcript with breadcrumbs, switcher, live output, stop and back', async () => {
+    const startedAt = Date.now() - 3_000
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_work', state: 'completed', prompt: 'Delegate',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_work', kind: 'message.completed',
+          payload: { messageId: 'm1', text: 'Delegating work' },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 2, turnId: 'trn_work', kind: 'subagent.updated',
+          payload: {
+            id: 'agent_1', groupId: 'trn_work', label: 'Audit', state: 'working',
+            prompt: 'Inspect auth', startedAt, taskId: 'task_agent',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 3, turnId: 'trn_work', kind: 'subagent.updated',
+          payload: {
+            id: 'agent_2', groupId: 'trn_work', label: 'Audit', state: 'completed',
+            startedAt, settledAt: startedAt + 1_000,
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 4, turnId: 'trn_work', kind: 'subagent.updated',
+          payload: {
+            id: 'agent_3', groupId: 'trn_work', parentId: 'agent_1', label: 'Verify',
+            state: 'working', startedAt, taskId: 'task_verify',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 5, turnId: 'trn_work', kind: 'background_task.updated',
+          payload: {
+            id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+            state: 'working', startedAt, backgrounded: true,
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 6, turnId: 'trn_work', kind: 'background_task.updated',
+          payload: {
+            id: 'task_agent', taskId: 'task_agent', kind: 'agent', label: 'Audit',
+            state: 'working', startedAt, backgrounded: true, agentId: 'agent_1',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      requests: [],
+      hasMore: false,
+      supportsTaskStop: true,
+    })
+    chatApi.getSubagentChatHistory.mockImplementation(async (_hostId, _sessionId, agentId) => {
+      if (agentId === 'agent_1') {
+        return {
+          hasMore: false,
+          items: [{
+            ordinal: 10, turnId: 'trn_work', kind: 'message.completed', agentId: 'agent_1',
+            payload: { messageId: 'cm1', text: 'Found the auth bug' },
+            createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+          }],
+        }
+      }
+      return {
+        hasMore: false,
+        items: [{
+          ordinal: 11, turnId: 'trn_work', kind: 'message.completed', agentId,
+          payload: { messageId: 'cm_' + agentId, text: 'Verified by ' + agentId },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      }
+    })
+    await mountPane()
+    const dock = container?.querySelector('.chat-task-dock')
+    expect(dock?.textContent).toContain('pnpm dev')
+    expect(dock?.textContent).not.toContain('Audit')
+
+    const rootGroup = container?.querySelector('.chat-subagent-group-summary')
+    expect(rootGroup?.textContent).toContain('Kicked off 2 subagents')
+    expect(rootGroup?.textContent).toContain('1 working')
+    await act(async () => { click(rootGroup) })
+    await flush()
+    const openAudit = container?.querySelector(
+      '.chat-subagent-row[data-chat-subagent-id="agent_1"] .chat-subagent-open',
+    )
+    expect(openAudit).not.toBeNull()
+    await act(async () => { click(openAudit) })
+    await flush()
+    await flush()
+
+    expect(chatApi.getSubagentChatHistory).toHaveBeenCalledWith(
+      'hst_1', 'ses_chat', 'agent_1', { limit: 200 },
+    )
+    const mainPane = container?.querySelector<HTMLElement>('.chat-main-pane')
+    expect(mainPane?.hidden).toBe(true)
+    expect(mainPane?.textContent).toContain('Delegating work')
+    expect(container?.querySelector('textarea')).toBeNull()
+    expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('Inspect auth')
+    expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('Found the auth bug')
+    const bar = container?.querySelector<HTMLElement>('.chat-subagent-bar')
+    expect(bar?.getAttribute('data-chat-subagent-bar')).toBe('agent_1')
+    expect(bar?.textContent).toContain('Main agent')
+    expect(bar?.textContent).toContain('Audit')
+    expect(bar?.textContent).toContain('Working')
+    const switcher = container?.querySelector<HTMLSelectElement>('.chat-subagent-switcher')
+    expect(switcher?.value).toBe('agent_1')
+    expect([...(switcher?.options ?? [])].map((option) => option.textContent))
+      .toEqual(expect.arrayContaining(['Main agent', 'Audit', 'Audit 2', 'Verify']))
+
+    await act(async () => {
+      dispatchChatEvents('hst_1', [{
+        sessionId: 'ses_chat', turnId: 'trn_work', ordinal: 12, type: 'message.completed',
+        data: { messageId: 'cm2', text: 'Second finding', agentId: 'agent_1' },
+      }])
+    })
+    await flush()
+    expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('Second finding')
+
+    let resolveStop: (value: { ok: boolean }) => void = () => undefined
+    chatApi.stopBackgroundTask.mockReturnValueOnce(new Promise((resolve) => {
+      resolveStop = resolve
+    }))
+    const stopAgent = container?.querySelector<HTMLButtonElement>('.chat-subagent-stop')
+    expect(stopAgent).not.toBeNull()
+    await act(async () => { click(stopAgent) })
+    await flush()
+    expect(chatApi.stopBackgroundTask).toHaveBeenLastCalledWith('hst_1', 'ses_chat', 'task_agent')
+    expect(stopAgent?.textContent).toContain('Stopping…')
+    await act(async () => {
+      dispatchChatEvents('hst_1', [
+        {
+          sessionId: 'ses_chat', turnId: 'trn_work', ordinal: 6, type: 'background_task.updated',
+          data: {
+            id: 'task_agent', taskId: 'task_agent', kind: 'agent', label: 'Audit',
+            state: 'done', startedAt, settledAt: Date.now(), agentId: 'agent_1',
+          },
+        },
+        {
+          sessionId: 'ses_chat', turnId: 'trn_work', ordinal: 2, type: 'subagent.updated',
+          data: {
+            id: 'agent_1', groupId: 'trn_work', label: 'Audit', state: 'completed',
+            prompt: 'Inspect auth', startedAt, settledAt: Date.now(), taskId: 'task_agent',
+          },
+        },
+      ])
+    })
+    await act(async () => { resolveStop({ ok: true }) })
+    await flush()
+    expect(container?.querySelector<HTMLElement>('.chat-subagent-bar')?.textContent)
+      .toContain('Completed')
+    expect(container?.querySelector('.chat-subagent-stop')).toBeNull()
+
+    const select = container?.querySelector<HTMLSelectElement>('.chat-subagent-switcher')
+    await act(async () => {
+      if (select !== null && select !== undefined) {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, 'agent_3')
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    })
+    await flush()
+    await flush()
+    const childBar = container?.querySelector<HTMLElement>('.chat-subagent-bar')
+    expect(childBar?.getAttribute('data-chat-subagent-bar')).toBe('agent_3')
+    expect(childBar?.textContent).toContain('Verify')
+    expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('Verified by agent_3')
+
+    await act(async () => { click(container?.querySelector('.chat-subagent-back')) })
+    await flush()
+    expect(container?.querySelector<HTMLElement>('.chat-subagent-bar')?.getAttribute('data-chat-subagent-bar'))
+      .toBe('agent_1')
+    await act(async () => { click(container?.querySelector('.chat-subagent-back')) })
+    await flush()
+    expect(container?.querySelector('.chat-subagent-view')).toBeNull()
+    expect(mainPane?.hidden).toBe(false)
+    expect(container?.querySelector('textarea')).not.toBeNull()
+
+    // Escape walks back through the breadcrumb, then returns to the main transcript.
+    await act(async () => {
+      click(container?.querySelector(
+        '.chat-subagent-row[data-chat-subagent-id="agent_3"] .chat-subagent-open',
+      ))
+    })
+    await flush()
+    expect(container?.querySelector<HTMLElement>('.chat-subagent-bar')?.getAttribute('data-chat-subagent-bar'))
+      .toBe('agent_3')
+    await act(async () => { keydown(document.body, { key: 'Escape' }) })
+    await flush()
+    expect(container?.querySelector<HTMLElement>('.chat-subagent-bar')?.getAttribute('data-chat-subagent-bar'))
+      .toBe('agent_1')
+    await act(async () => { keydown(document.body, { key: 'Escape' }) })
+    await flush()
+    expect(container?.querySelector('.chat-subagent-view')).toBeNull()
+  })
+
+  it('shows a load error for a subagent transcript and retries on demand', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_single', state: 'completed', prompt: 'Delegate',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_single', kind: 'subagent.updated',
+        payload: { id: 'agent_one', groupId: 'trn_single', label: 'Audit', state: 'completed' },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    chatApi.getSubagentChatHistory.mockRejectedValueOnce(new Error('transcript missing'))
+    await mountPane()
+    await act(async () => { click(container?.querySelector('.chat-subagent-open')) })
+    await flush()
+    await flush()
+    expect(container?.querySelector('.chat-subagent-view')?.textContent)
+      .toContain("The subagent transcript couldn't be loaded.")
+    expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('transcript missing')
+    chatApi.getSubagentChatHistory.mockResolvedValueOnce({
+      hasMore: false,
+      items: [{
+        ordinal: 2, turnId: 'trn_single', kind: 'message.completed', agentId: 'agent_one',
+        payload: { messageId: 'cm', text: 'Recovered transcript' },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    })
+    const retry = [...(container?.querySelectorAll('.chat-subagent-view button') ?? [])]
+      .find((button) => button.textContent === 'Retry')
+    expect(retry).toBeDefined()
+    await act(async () => { click(retry) })
+    await flush()
+    await flush()
+    expect(container?.querySelector('.chat-subagent-view')?.textContent).toContain('Recovered transcript')
+  })
 
 })

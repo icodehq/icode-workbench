@@ -101,6 +101,10 @@ export class SessionManager {
     return this.get(sessionId).setPermissionMode(mode)
   }
 
+  async stopBackgroundTask(sessionId: string, taskId?: string): Promise<void> {
+    await this.get(sessionId).stopBackgroundTask(taskId)
+  }
+
   async close(sessionId: string): Promise<void> {
     const session = this.sessions.get(sessionId)
     if (session === undefined) return

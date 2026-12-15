@@ -139,6 +139,8 @@ func TestChatRouteErrorMapping(t *testing.T) {
 					return nil, protocol.Errorf(protocol.ErrUnsupportedPermissionMode, "unsupported")
 				case protocol.MethodSessionRespondPermission:
 					return nil, protocol.Errorf(protocol.ErrChatRequestResolved, "resolved")
+				case protocol.MethodSessionStopBackgroundTask:
+					return nil, protocol.Errorf(protocol.ErrChatBackgroundTaskUnsupported, "unsupported")
 				default:
 					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
 				}
@@ -167,6 +169,11 @@ func TestChatRouteErrorMapping(t *testing.T) {
 	if status != http.StatusConflict {
 		t.Fatalf("resolved request: %d %s", status, body)
 	}
+	status, body = adminDo(t, server, http.MethodPost,
+		"/v1/hosts/"+hostID+"/sessions/ses_chat/background-tasks/stop", map[string]string{})
+	if status != http.StatusBadRequest {
+		t.Fatalf("unsupported task stop: %d %s", status, body)
+	}
 }
 
 func TestChatPromptAndHistoryRoutes(t *testing.T) {
@@ -176,6 +183,8 @@ func TestChatPromptAndHistoryRoutes(t *testing.T) {
 	cancelled := make(chan string, 1)
 	answered := make(chan []string, 1)
 	historyQuery := make(chan protocol.SessionChatHistoryParams, 1)
+	subagentQuery := make(chan protocol.SessionChatSubagentHistoryParams, 1)
+	stopTask := make(chan protocol.SessionStopBackgroundTaskParams, 2)
 	uploaded := make(chan protocol.SessionAttachmentUploadParams, 1)
 	deleted := make(chan string, 1)
 	previewed := make(chan protocol.SessionAttachmentPreviewParams, 1)
@@ -261,6 +270,26 @@ func TestChatPromptAndHistoryRoutes(t *testing.T) {
 					}
 					historyQuery <- request
 					return protocol.SessionChatHistoryResult{HasMore: false}, nil
+				case protocol.MethodSessionChatSubagentHistory:
+					var request protocol.SessionChatSubagentHistoryParams
+					if err := protocol.Decode(params, &request); err != nil {
+						return nil, err
+					}
+					subagentQuery <- request
+					return protocol.SessionChatSubagentHistoryResult{
+						HasMore: true,
+						Items: []protocol.ChatItemSnapshot{{
+							Ordinal: 9, TurnID: "trn_1", Kind: "message.completed", AgentID: "agent_1",
+							Payload: json.RawMessage(`{"messageId":"cm1","text":"child"}`),
+						}},
+					}, nil
+				case protocol.MethodSessionStopBackgroundTask:
+					var request protocol.SessionStopBackgroundTaskParams
+					if err := protocol.Decode(params, &request); err != nil {
+						return nil, err
+					}
+					stopTask <- request
+					return map[string]any{"ok": true}, nil
 				default:
 					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
 				}
@@ -308,6 +337,57 @@ func TestChatPromptAndHistoryRoutes(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("history was not forwarded")
+	}
+
+	status, body = adminDo(t, server, http.MethodGet,
+		"/v1/hosts/"+hostID+"/sessions/ses_1/chat/subagents/agent_1/history?before=3&limit=7", nil)
+	if status != http.StatusOK {
+		t.Fatalf("subagent history: %d %s", status, body)
+	}
+	select {
+	case query := <-subagentQuery:
+		if query.SessionID != "ses_1" || query.AgentID != "agent_1" ||
+			query.BeforeOrdinal != 3 || query.Limit != 7 {
+			t.Fatalf("subagent query = %+v", query)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("subagent history was not forwarded")
+	}
+	var subagentResult protocol.SessionChatSubagentHistoryResult
+	if err := json.Unmarshal(body, &subagentResult); err != nil {
+		t.Fatal(err)
+	}
+	if !subagentResult.HasMore || len(subagentResult.Items) != 1 ||
+		subagentResult.Items[0].AgentID != "agent_1" {
+		t.Fatalf("subagent result = %+v", subagentResult)
+	}
+
+	status, body = adminDo(t, server, http.MethodPost,
+		"/v1/hosts/"+hostID+"/sessions/ses_1/background-tasks/stop",
+		map[string]string{"taskId": "task_1"})
+	if status != http.StatusOK {
+		t.Fatalf("stop task: %d %s", status, body)
+	}
+	select {
+	case request := <-stopTask:
+		if request.SessionID != "ses_1" || request.TaskID != "task_1" {
+			t.Fatalf("stop task params = %+v", request)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stop task was not forwarded")
+	}
+	status, body = adminDo(t, server, http.MethodPost,
+		"/v1/hosts/"+hostID+"/sessions/ses_1/background-tasks/stop", map[string]string{})
+	if status != http.StatusOK {
+		t.Fatalf("stop all: %d %s", status, body)
+	}
+	select {
+	case request := <-stopTask:
+		if request.SessionID != "ses_1" || request.TaskID != "" {
+			t.Fatalf("stop all params = %+v", request)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stop all was not forwarded")
 	}
 
 	status, body = adminDo(t, server, http.MethodGet,

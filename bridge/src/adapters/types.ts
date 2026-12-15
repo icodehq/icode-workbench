@@ -46,6 +46,7 @@ export interface AgentSession {
   compact?(): Promise<void>
   setPermissionMode?(mode: PermissionMode): Promise<PermissionModeResult>
   listCommands?(): Promise<CommandInfo[]>
+  stopBackgroundTask?(taskId?: string): Promise<void>
   close(): Promise<void>
 }
 

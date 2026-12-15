@@ -58,6 +58,9 @@ function freshState() {
     queuePause: null,
     holdTurns: false,
     failHistory: 0,
+    supportsTaskStop: true,
+    subagentTranscripts: {},
+    stoppedTaskIds: [],
   }
 }
 
@@ -187,7 +190,7 @@ const server = createServer(async (request, response) => {
     json(response, 200, {
       session: state.session, sessions: state.sessions, turns: state.turns,
       items: state.items, requests: state.requests, queue: state.queue,
-      attachments: state.attachments, seq,
+      attachments: state.attachments, stoppedTaskIds: state.stoppedTaskIds, seq,
     })
     return
   }
@@ -267,7 +270,23 @@ const server = createServer(async (request, response) => {
       json(response, 200, {
         turns: state.turns, items: state.items, requests: state.requests,
         streaming: null, hasMore: Boolean(state.hasMore),
+        supportsTaskStop: state.supportsTaskStop !== false,
       })
+      return
+    }
+    const subagentHistoryMatch = tail.match(/^\/chat\/subagents\/([^/]+)\/history$/)
+    if (subagentHistoryMatch !== null && method === 'GET') {
+      const agentId = decodeURIComponent(subagentHistoryMatch[1])
+      json(response, 200, {
+        items: state.subagentTranscripts?.[agentId] ?? [],
+        hasMore: false,
+      })
+      return
+    }
+    if (tail === '/background-tasks/stop' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      state.stoppedTaskIds.push(typeof body.taskId === 'string' ? body.taskId : '')
+      json(response, 200, { ok: true })
       return
     }
     if (tail === '/queue' && method === 'GET') {

@@ -3,6 +3,7 @@ import {
   deleteChatAttachment,
   deleteQueuedChatPrompt,
   getChatHistory,
+  getSubagentChatHistory,
   listChatAttachments,
   listChatQueue,
   promptSession,
@@ -12,6 +13,7 @@ import {
   sendQueuedChatPrompt,
   steerChat,
   steerQueuedChatPrompt,
+  stopBackgroundTask as stopBackgroundTaskRequest,
   updateQueuedChatPrompt,
   uploadChatAttachment,
 } from '@shared/client/api/chat'
@@ -23,6 +25,7 @@ import {
   itemIdFor,
   parsePayload,
   type ChatItemView,
+  type ChatSubagentTranscript,
   type ChatTranscriptState,
 } from './types'
 
@@ -102,7 +105,12 @@ export class ChatSessionStore {
         })),
         listChatAttachments(this.hostId, this.sessionId).catch(() => ({ attachments: [] as ChatAttachment[] })),
       ])
-      const items = history.items.map(chatItemViewFrom).sort((a, b) => a.ordinal - b.ordinal)
+      const ordered = history.items.map(chatItemViewFrom).sort((a, b) => a.ordinal - b.ordinal)
+      // A resumed incarnation can append a fresh row for the same logical task
+      // or subagent; keep the latest snapshot so transcript rows stay unique.
+      const byId = new Map<string, ChatItemView>()
+      for (const item of ordered) byId.set(item.id, item)
+      const items = [...byId.values()].sort((a, b) => a.ordinal - b.ordinal)
       this.lastOrdinal = items.reduce((max, item) => Math.max(max, item.ordinal), 0)
       const streaming: Record<string, string> = {}
       if (history.streaming?.text) {
@@ -121,6 +129,10 @@ export class ChatSessionStore {
         queuePause: queueResult.pause ?? null,
         attachments: attachmentResult.attachments,
         hasMore: history.hasMore,
+        supportsTaskStop: history.supportsTaskStop === true,
+        subagentTranscripts: {},
+        subagentStreaming: {},
+        subagentReasoning: {},
       }
       this.emit()
     } catch (cause) {
@@ -144,6 +156,10 @@ export class ChatSessionStore {
   private applyEvent(state: ChatTranscriptState, event: ChatEvent): ChatTranscriptState {
     const data = parsePayload(event.data) ?? {}
     const turnId = event.turnId ?? data.turnId ?? ''
+    const scopedAgentId = chatScopedAgentId(event.type, data)
+    if (scopedAgentId !== '') {
+      return applySubagentEvent(state, scopedAgentId, event, data, turnId)
+    }
     if (event.ordinal > 0) {
       if (event.ordinal <= this.lastOrdinal && !state.items.some((item) => item.ordinal === event.ordinal)) {
         // The snapshot already covers this mutation.
@@ -180,6 +196,8 @@ export class ChatSessionStore {
       case 'plan.updated':
       case 'log':
       case 'auth.required':
+      case 'subagent.updated':
+      case 'background_task.updated':
         return upsertItem(state, event, turnId)
       case 'command.output': {
         const id = itemIdFor('tool.started', data, turnId, event.ordinal)
@@ -358,6 +376,67 @@ export class ChatSessionStore {
     return older.length
   }
 
+  /** Load one subagent's own transcript, optionally its next older page. */
+  async loadSubagentHistory(
+    agentId: string,
+    options: { before?: number } = {},
+  ): Promise<number> {
+    const current = subagentTranscriptOf(this.state, agentId)
+    if (options.before === undefined && current.loaded && current.error === null) return 0
+    if (current.loading) return 0
+    this.state = {
+      ...this.state,
+      subagentTranscripts: {
+        ...this.state.subagentTranscripts,
+        [agentId]: { ...current, loading: true, error: null },
+      },
+    }
+    this.emit()
+    try {
+      const history = await getSubagentChatHistory(this.hostId, this.sessionId, agentId, {
+        limit: 200,
+        ...(options.before === undefined ? {} : { before: options.before }),
+      })
+      const fetched = history.items.map(chatItemViewFrom)
+      const latest = subagentTranscriptOf(this.state, agentId)
+      const items = mergeItemViews(latest.items, fetched)
+      this.state = {
+        ...this.state,
+        subagentTranscripts: {
+          ...this.state.subagentTranscripts,
+          [agentId]: {
+            items,
+            hasMore: history.hasMore,
+            loaded: true,
+            loading: false,
+            error: null,
+          },
+        },
+      }
+      this.emit()
+      return fetched.length
+    } catch (cause) {
+      this.state = {
+        ...this.state,
+        subagentTranscripts: {
+          ...this.state.subagentTranscripts,
+          [agentId]: {
+            ...subagentTranscriptOf(this.state, agentId),
+            loading: false,
+            error: cause instanceof Error ? cause.message : 'The subagent transcript could not be loaded.',
+          },
+        },
+      }
+      this.emit()
+      return 0
+    }
+  }
+
+  /** Stop one background task, or every live task when taskId is omitted. */
+  async stopBackgroundTask(taskId?: string): Promise<void> {
+    await stopBackgroundTaskRequest(this.hostId, this.sessionId, taskId)
+  }
+
   async reloadQueue(): Promise<void> {
     try {
       const result = await listChatQueue(this.hostId, this.sessionId)
@@ -428,19 +507,29 @@ function isTransientMutation(type: string): boolean {
   return type === 'tool.updated' || type === 'command.output' || type === 'message.delta' || type === 'reasoning.delta'
 }
 
-function upsertItem(state: ChatTranscriptState, event: ChatEvent, turnId: string): ChatTranscriptState {
-  const data = parsePayload(event.data) ?? {}
-  const id = itemIdFor(event.type === 'auth.required' ? 'log' : event.type, data, turnId, event.ordinal)
-  const existing = state.items.find((item) => item.id === id)
-  const payload = existing === undefined
+function chatScopedAgentId(kind: string, data: any): string {
+  if (kind === 'subagent.updated' || kind === 'background_task.updated') return ''
+  return typeof data?.agentId === 'string' ? data.agentId : ''
+}
+
+function itemFromEvent(
+  existing: ChatItemView | undefined,
+  event: ChatEvent,
+  data: any,
+  turnId: string,
+): ChatItemView {
+  const kind = event.type
+  const id = itemIdFor(kind === 'auth.required' ? 'log' : kind, data, turnId, event.ordinal)
+  const replacePayload = kind === 'subagent.updated' || kind === 'background_task.updated'
+  const payload = existing === undefined || replacePayload
     ? { ...data }
     : { ...existing.payload, ...data }
-  const item: ChatItemView = {
+  return {
     id,
     ordinal: existing?.ordinal ?? event.ordinal,
     turnId: existing?.turnId ?? turnId,
-    kind: event.type === 'tool.updated' && existing !== undefined ? existing.kind : event.type,
-    payload: event.type === 'auth.required'
+    kind: kind === 'tool.updated' && existing !== undefined ? existing.kind : kind,
+    payload: kind === 'auth.required'
       ? {
           level: 'warning',
           code: 'auth_required',
@@ -448,13 +537,148 @@ function upsertItem(state: ChatTranscriptState, event: ChatEvent, turnId: string
           message: String(data.message ?? 'The agent needs you to sign in.'),
         }
       : payload,
-    status: event.status ?? (event.type === 'tool.completed' ? 'completed' : event.type === 'tool.started' ? 'running' : existing?.status),
+    status: event.status ?? (kind === 'tool.completed' ? 'completed' : kind === 'tool.started' ? 'running' : existing?.status),
     updatedAt: Date.now(),
   }
+}
+
+function upsertItems(items: ChatItemView[], event: ChatEvent, data: any, turnId: string): ChatItemView[] {
+  const id = itemIdFor(event.type === 'auth.required' ? 'log' : event.type, data, turnId, event.ordinal)
+  const existing = items.find((item) => item.id === id)
+  const item = itemFromEvent(existing, event, data, turnId)
+  if (existing === undefined) {
+    return [...items, item].sort((a, b) => a.ordinal - b.ordinal || a.id.localeCompare(b.id))
+  }
+  return items.map((entry) => entry.id === item.id ? item : entry)
+}
+
+function upsertItem(state: ChatTranscriptState, event: ChatEvent, turnId: string): ChatTranscriptState {
+  const data = parsePayload(event.data) ?? {}
+  const id = itemIdFor(event.type === 'auth.required' ? 'log' : event.type, data, turnId, event.ordinal)
+  const existing = state.items.find((item) => item.id === id)
+  const item = itemFromEvent(existing, event, data, turnId)
   if (existing === undefined) {
     return { ...state, items: [...state.items, item].sort((a, b) => a.ordinal - b.ordinal) }
   }
   return replaceItem(state, item)
+}
+
+function subagentTranscriptOf(state: ChatTranscriptState, agentId: string): ChatSubagentTranscript {
+  return state.subagentTranscripts[agentId] ?? {
+    items: [],
+    hasMore: false,
+    loaded: false,
+    loading: false,
+    error: null,
+  }
+}
+
+function updateSubagentTranscript(
+  state: ChatTranscriptState,
+  agentId: string,
+  update: (transcript: ChatSubagentTranscript) => ChatSubagentTranscript,
+): ChatTranscriptState {
+  const transcript = update(subagentTranscriptOf(state, agentId))
+  return {
+    ...state,
+    subagentTranscripts: { ...state.subagentTranscripts, [agentId]: transcript },
+  }
+}
+
+function applySubagentEvent(
+  state: ChatTranscriptState,
+  agentId: string,
+  event: ChatEvent,
+  data: any,
+  turnId: string,
+): ChatTranscriptState {
+  switch (event.type) {
+    case 'message.delta':
+      return {
+        ...state,
+        subagentStreaming: {
+          ...state.subagentStreaming,
+          [agentId]: (state.subagentStreaming[agentId] ?? '') + String(data.text ?? ''),
+        },
+      }
+    case 'reasoning.delta':
+      return {
+        ...state,
+        subagentReasoning: {
+          ...state.subagentReasoning,
+          [agentId]: (state.subagentReasoning[agentId] ?? '') + String(data.text ?? ''),
+        },
+      }
+    case 'message.completed': {
+      const streaming = { ...state.subagentStreaming }
+      delete streaming[agentId]
+      return {
+        ...updateSubagentTranscript(state, agentId, (transcript) => ({
+          ...transcript,
+          items: upsertItems(transcript.items, event, data, turnId),
+        })),
+        subagentStreaming: streaming,
+      }
+    }
+    case 'reasoning.completed': {
+      const reasoning = { ...state.subagentReasoning }
+      delete reasoning[agentId]
+      return {
+        ...updateSubagentTranscript(state, agentId, (transcript) => ({
+          ...transcript,
+          items: upsertItems(transcript.items, event, data, turnId),
+        })),
+        subagentReasoning: reasoning,
+      }
+    }
+    case 'tool.started':
+    case 'tool.updated':
+    case 'tool.completed':
+    case 'file.changed':
+    case 'plan.updated':
+    case 'log':
+    case 'auth.required':
+      return updateSubagentTranscript(state, agentId, (transcript) => ({
+        ...transcript,
+        items: upsertItems(transcript.items, event, data, turnId),
+      }))
+    case 'command.output': {
+      const id = itemIdFor('tool.started', data, turnId, event.ordinal)
+      return updateSubagentTranscript(state, agentId, (transcript) => ({
+        ...transcript,
+        items: transcript.items.map((item) => {
+          if (item.id !== id) return item
+          return {
+            ...item,
+            payload: {
+              ...item.payload,
+              output: String(item.payload?.output ?? '') + String(data.text ?? data.data ?? ''),
+            },
+            updatedAt: Date.now(),
+          }
+        }),
+      }))
+    }
+    default:
+      if (event.ordinal > 0) {
+        return updateSubagentTranscript(state, agentId, (transcript) => ({
+          ...transcript,
+          items: upsertItems(transcript.items, event, data, turnId),
+        }))
+      }
+      return state
+  }
+}
+
+function mergeItemViews(current: readonly ChatItemView[], fetched: readonly ChatItemView[]): ChatItemView[] {
+  const byId = new Map(current.map((item) => [item.id, item] as const))
+  for (const item of fetched) {
+    const existing = byId.get(item.id)
+    if (existing === undefined || item.updatedAt >= existing.updatedAt) {
+      byId.set(item.id, item)
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.ordinal - b.ordinal || a.id.localeCompare(b.id))
 }
 
 function replaceItem(state: ChatTranscriptState, item: ChatItemView): ChatTranscriptState {

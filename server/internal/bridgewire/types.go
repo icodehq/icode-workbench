@@ -136,6 +136,11 @@ type SessionCloseParams struct {
 	SessionID string `json:"sessionId"`
 }
 
+type SessionStopBackgroundTaskParams struct {
+	SessionID string `json:"sessionId"`
+	TaskID    string `json:"taskId,omitempty"`
+}
+
 type SetPermissionModeParams struct {
 	SessionID string         `json:"sessionId"`
 	Mode      PermissionMode `json:"mode"`

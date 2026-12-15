@@ -1,4 +1,10 @@
-import type { ChatRequest, ChatTurn } from '@shared/client/types/chat'
+import type {
+  ChatBackgroundTask,
+  ChatRequest,
+  ChatSubagent,
+  ChatTurn,
+} from '@shared/client/types/chat'
+import { disambiguateSubagentLabels, normalizeSubagentState } from './subagents'
 import type { ChatItemView, ChatTranscriptState, ChatUserAttachment } from './types'
 
 export interface ChatToolRow {
@@ -45,12 +51,28 @@ export interface ChatWorkRowData {
 
 export type ChatFoldableRow = ChatReasoningRowData | ChatToolsRowData | ChatWorkRowData
 
+export interface ChatBackgroundTaskRowData {
+  kind: 'background-task'
+  id: string
+  task: ChatBackgroundTask
+}
+
+export interface ChatSubagentGroupRowData {
+  kind: 'subagent-group'
+  id: string
+  groupId: string
+  parentId?: string
+  agents: ChatSubagent[]
+}
+
 export type ChatRow =
   | { kind: 'user'; id: string; text: string; attachments?: ChatUserAttachment[]; pending?: boolean }
   | { kind: 'assistant'; id: string; text: string; paceKey?: string; streaming?: boolean }
   | ChatReasoningRowData
   | ChatToolsRowData
   | ChatWorkRowData
+  | ChatSubagentGroupRowData
+  | ChatBackgroundTaskRowData
   | { kind: 'turn-fold'; id: string; rows: ChatFoldableRow[]; durationMs?: number }
   | { kind: 'file'; id: string; path: string; diff: string; additions: number; deletions: number }
   | { kind: 'plan'; id: string; text: string; steps: string[] }
@@ -68,6 +90,11 @@ export interface ChatProjection {
   rows: ChatRow[]
   liveLine: ChatLiveLine | null
   pendingRequests: ChatRequest[]
+}
+
+export interface ChatScopedProjection {
+  rows: ChatRow[]
+  liveLine: ChatLiveLine | null
 }
 
 function textOf(value: unknown): string {
@@ -177,6 +204,65 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   const rows: ChatRow[] = []
   let liveLine: ChatLiveLine | null = null
   const turns = state.turns.slice().sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+  const subagentIds = new Set<string>()
+  const subagentBuckets = new Map<string, {
+    groupId: string
+    parentId?: string
+    entries: Array<{ agent: ChatSubagent; ordinal: number }>
+  }>()
+  for (const item of state.items) {
+    if (item.agentId !== undefined && item.agentId !== '') continue
+    if (item.kind !== 'subagent.updated') continue
+    const agent = item.payload as ChatSubagent
+    if (agent === null || typeof agent !== 'object' || typeof agent.id !== 'string' || agent.id === '') continue
+    subagentIds.add(agent.id)
+    const groupId = typeof agent.groupId === 'string' && agent.groupId !== ''
+      ? agent.groupId
+      : (item.turnId || 'turn')
+    const parentId = typeof agent.parentId === 'string' && agent.parentId !== ''
+      ? agent.parentId
+      : undefined
+    const key = `${groupId}\u0000${parentId ?? ''}`
+    let bucket = subagentBuckets.get(key)
+    if (bucket === undefined) {
+      bucket = { groupId, ...(parentId === undefined ? {} : { parentId }), entries: [] }
+      subagentBuckets.set(key, bucket)
+    }
+    bucket.entries.push({ agent, ordinal: item.ordinal })
+  }
+  const subagentGroupAtOrdinal = new Map<number, ChatSubagentGroupRowData>()
+  const unplacedWorkRows: Array<{ ordinal: number; row: ChatRow }> = []
+  const placedWorkRows = new Set<string>()
+  for (const [key, bucket] of subagentBuckets) {
+    bucket.entries.sort((a, b) => a.ordinal - b.ordinal || a.agent.id.localeCompare(b.agent.id))
+    const agents = disambiguateSubagentLabels(bucket.entries.map((entry) => entry.agent))
+    const row: ChatSubagentGroupRowData = {
+      kind: 'subagent-group',
+      id: 'subagent-group:' + key.replace('\u0000', ':'),
+      groupId: bucket.groupId,
+      ...(bucket.parentId === undefined ? {} : { parentId: bucket.parentId }),
+      agents,
+    }
+    const firstOrdinal = bucket.entries[0]!.ordinal
+    subagentGroupAtOrdinal.set(firstOrdinal, row)
+    unplacedWorkRows.push({ ordinal: firstOrdinal, row })
+  }
+  const backgroundTaskAtOrdinal = new Map<number, ChatBackgroundTaskRowData>()
+  for (const item of state.items) {
+    if (item.agentId !== undefined && item.agentId !== '') continue
+    if (item.kind !== 'background_task.updated') continue
+    const task = item.payload as ChatBackgroundTask
+    if (task === null || typeof task !== 'object' || typeof task.id !== 'string' || task.id === '') continue
+    if (task.ambient === true || task.skipTranscript === true) continue
+    if (task.kind === 'agent' && task.agentId !== undefined && subagentIds.has(task.agentId)) continue
+    const row: ChatBackgroundTaskRowData = {
+      kind: 'background-task',
+      id: 'task:' + task.id,
+      task,
+    }
+    backgroundTaskAtOrdinal.set(item.ordinal, row)
+    unplacedWorkRows.push({ ordinal: item.ordinal, row })
+  }
   for (const turn of turns) {
     const turnRows: ChatRow[] = []
     const attachments = turnAttachments(turn)
@@ -184,9 +270,11 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       turnRows.push({ kind: 'user', id: 'user:' + turn.turnId, text: turn.prompt, attachments })
     }
     const items = state.items
-      .filter((item) => item.turnId === turn.turnId)
+      .filter((item) => item.turnId === turn.turnId && (item.agentId === undefined || item.agentId === ''))
       .sort((a, b) => a.ordinal - b.ordinal)
-    const tools = toolRows(turn, items)
+    // A Task/Agent call is represented by its subagent group row instead of a
+    // duplicate tool row.
+    const tools = toolRows(turn, items).filter((tool) => !subagentIds.has(tool.id))
     const toolsById = new Map(tools.map((tool) => [tool.id, tool]))
     const seenTools = new Set<string>()
     let workEntries: ChatWorkEntry[] = []
@@ -234,6 +322,17 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       })
     }
     for (const item of items) {
+      if (item.kind === 'subagent.updated' || item.kind === 'background_task.updated') {
+        const durable = item.kind === 'subagent.updated'
+          ? subagentGroupAtOrdinal.get(item.ordinal)
+          : backgroundTaskAtOrdinal.get(item.ordinal)
+        if (durable !== undefined && !placedWorkRows.has(durable.id)) {
+          flushWork()
+          turnRows.push(durable)
+          placedWorkRows.add(durable.id)
+        }
+        continue
+      }
       if (item.kind.startsWith('tool.')) {
         const toolId = toolIdOf(item)
         if (!seenTools.has(toolId)) {
@@ -380,6 +479,9 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       rows.push(...turnRows)
     }
   }
+  for (const entry of unplacedWorkRows.sort((a, b) => a.ordinal - b.ordinal)) {
+    if (!placedWorkRows.has(entry.row.id)) rows.push(entry.row)
+  }
   for (const request of state.requests) {
     if (request.state === 'pending' || request.turnId !== undefined) continue
     rows.push(receiptFor(request))
@@ -397,4 +499,153 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
     liveLine,
     pendingRequests: state.requests.filter((request) => request.state === 'pending'),
   }
+}
+
+
+/** Project one subagent's own transcript (no turn fold; work runs stay expandable). */
+export function projectSubagentChat(state: ChatTranscriptState, agentId: string): ChatScopedProjection {
+  const transcript = state.subagentTranscripts[agentId]
+  const items = (transcript?.items ?? []).slice().sort((a, b) => a.ordinal - b.ordinal)
+  const agentItem = state.items.find((item) => item.kind === 'subagent.updated'
+    && item.payload?.id === agentId)
+  const agentPayload = agentItem?.payload as ChatSubagent | undefined
+  const agentState = agentItem === undefined ? 'completed' : normalizeSubagentState(String(agentItem.payload?.state ?? ''))
+  const working = agentState === 'working'
+  const turn: ChatTurn = {
+    turnId: 'subagent:' + agentId,
+    state: working ? 'streaming' : 'completed',
+    prompt: '',
+    startedAt: new Date(items[0]?.updatedAt ?? Date.now()).toISOString(),
+  }
+  const tools = toolRows(turn, items)
+  const toolsById = new Map(tools.map((tool) => [tool.id, tool]))
+  const seenTools = new Set<string>()
+  const rows: ChatRow[] = []
+  if (typeof agentPayload?.prompt === 'string' && agentPayload.prompt !== '') {
+    rows.push({ kind: 'user', id: 'subagent-prompt:' + agentId, text: agentPayload.prompt })
+  }
+  let workEntries: ChatWorkEntry[] = []
+  let sawReasoning = false
+  const flushWork = (): void => {
+    if (workEntries.length === 0) return
+    const entries = workEntries
+    workEntries = []
+    const toolEntries = entries.filter(
+      (entry): entry is Extract<ChatWorkEntry, { kind: 'tool' }> => entry.kind === 'tool',
+    )
+    const thoughtEntries = entries.filter(
+      (entry): entry is Extract<ChatWorkEntry, { kind: 'thought' }> => entry.kind === 'thought',
+    )
+    if (toolEntries.length === 0 && thoughtEntries.length === 1) {
+      const thought = thoughtEntries[0]!.thought
+      rows.push({
+        kind: 'reasoning',
+        id: thought.id,
+        ...(thought.durationMs !== undefined ? { durationMs: thought.durationMs } : {}),
+        text: thought.text,
+        ...(sawReasoning ? {} : { reasoningKey: 'reasoning:' + turn.turnId }),
+      })
+      sawReasoning = true
+      return
+    }
+    if (thoughtEntries.length === 0 && toolEntries.length > 0) {
+      const first = toolEntries[0]!.tool
+      rows.push({
+        kind: 'tools',
+        id: `tools:${turn.turnId}:${first.id}`,
+        items: toolEntries.map((entry) => entry.tool),
+      })
+      return
+    }
+    if (thoughtEntries.length > 0) sawReasoning = true
+    const first = entries[0]!
+    const firstId = first.kind === 'thought' ? first.thought.id : first.tool.id
+    rows.push({
+      kind: 'work',
+      id: `work:${turn.turnId}:${first.kind}:${firstId}`,
+      entries,
+    })
+  }
+  for (const item of items) {
+    if (item.kind.startsWith('tool.')) {
+      const toolId = toolIdOf(item)
+      if (!seenTools.has(toolId)) {
+        seenTools.add(toolId)
+        const tool = toolsById.get(toolId)
+        if (tool !== undefined) workEntries.push({ kind: 'tool', tool })
+      }
+      continue
+    }
+    const payload = item.payload ?? {}
+    if (item.kind === 'reasoning.completed' && textOf(payload.text) !== '') {
+      const durationMs = durationOf(payload)
+      workEntries.push({
+        kind: 'thought',
+        thought: {
+          id: item.id,
+          text: textOf(payload.text),
+          ...(durationMs !== undefined ? { durationMs } : {}),
+        },
+      })
+    } else if (item.kind === 'message.completed' && textOf(payload.text) !== '') {
+      flushWork()
+      rows.push({ kind: 'assistant', id: item.id, text: textOf(payload.text) })
+    } else if (item.kind === 'file.changed') {
+      flushWork()
+      rows.push({
+        kind: 'file',
+        id: item.id,
+        path: textOf(payload.path) || textOf(payload.filePath) || 'Changed file',
+        diff: textOf(payload.diff),
+        additions: Number(payload.additions ?? 0),
+        deletions: Number(payload.deletions ?? 0),
+      })
+    } else if (item.kind === 'plan.updated') {
+      flushWork()
+      const steps = Array.isArray(payload.steps) ? payload.steps.map((step: any) => String(step.text ?? step)) : []
+      rows.push({ kind: 'plan', id: item.id, text: textOf(payload.text), steps })
+    } else if (item.kind === 'auth.required') {
+      flushWork()
+      rows.push({
+        kind: 'notice',
+        id: item.id,
+        level: 'warning',
+        title: textOf(payload.title) || 'Sign in to continue',
+        message: textOf(payload.message),
+      })
+    } else if (item.kind === 'log') {
+      const value = textOf(payload.text)
+      if (value === '' || value.includes('Model metadata')) continue
+      flushWork()
+      rows.push({
+        kind: 'notice',
+        id: item.id,
+        level: 'info',
+        title: textOf(payload.stream) ? 'Agent log · ' + textOf(payload.stream) : 'Agent log',
+        message: value.slice(0, 800),
+      })
+    }
+  }
+  flushWork()
+  const liveReasoning = state.subagentReasoning[agentId] ?? ''
+  const liveText = state.subagentStreaming[agentId] ?? ''
+  if (liveText !== '') {
+    rows.push({
+      kind: 'assistant',
+      id: 'stream:subagent:' + agentId,
+      text: liveText,
+      paceKey: 'stream:subagent:' + agentId,
+      streaming: true,
+    })
+  }
+  const liveLine: ChatLiveLine | null = working
+    ? {
+        turnId: 'subagent:' + agentId,
+        label: liveReasoning !== '' ? 'thinking' : 'working',
+        reasoning: liveReasoning !== ''
+          ? { text: liveReasoning, key: 'subagent-reasoning:' + agentId }
+          : null,
+      }
+    : null
+  return { rows, liveLine }
 }

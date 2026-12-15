@@ -207,6 +207,7 @@ type ChatItem struct {
 	ItemKey       string
 	Kind          string
 	Payload       string
+	AgentID       string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }

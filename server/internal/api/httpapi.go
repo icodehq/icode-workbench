@@ -143,6 +143,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/permissions", s.user(s.handleSessionRespondPermission))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/questions", s.user(s.handleSessionRespondQuestion))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/chat/history", s.user(s.handleSessionChatHistory))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/chat/subagents/{agentId}/history", s.user(s.handleSessionChatSubagentHistory))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/background-tasks/stop", s.user(s.handleSessionStopBackgroundTask))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/handoff/terminal", s.user(s.handleSessionHandoffTerminal))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/commands", s.user(s.handleSessionCommands))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/attachments", s.user(s.handleSessionAttachmentsList))
@@ -2252,6 +2254,50 @@ func (s *Server) handleSessionChatHistory(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (s *Server) handleSessionChatSubagentHistory(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	params := protocol.SessionChatSubagentHistoryParams{
+		SessionID:     r.PathValue("sessionId"),
+		AgentID:       r.PathValue("agentId"),
+		BeforeOrdinal: before,
+		Limit:         limit,
+	}
+	var result protocol.SessionChatSubagentHistoryResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionChatSubagentHistory, params, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSessionStopBackgroundTask(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		TaskID string `json:"taskId"`
+	}
+	if err := decodeJSON(r, &body); err != nil && err.Error() != "EOF" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	params := protocol.SessionStopBackgroundTaskParams{
+		SessionID: r.PathValue("sessionId"),
+		TaskID:    body.TaskID,
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodSessionStopBackgroundTask, params, nil, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleSessionRead(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
@@ -2632,7 +2678,7 @@ func statusForCode(code string) int {
 		protocol.ErrCloneInvalidName, protocol.ErrInvalidQuery,
 		protocol.ErrNotChatSession, protocol.ErrUnsupportedPermissionMode,
 		protocol.ErrChatAttachmentInvalid, protocol.ErrChatAttachmentUnsupported,
-		protocol.ErrChatCommandsUnsupported:
+		protocol.ErrChatCommandsUnsupported, protocol.ErrChatBackgroundTaskUnsupported:
 		return http.StatusBadRequest
 	case protocol.ErrLaunchFailed, protocol.ErrWorktreeRemoveFailed, protocol.ErrTrustFailed,
 		protocol.ErrGitInitFailed, protocol.ErrGitCommitFailed,

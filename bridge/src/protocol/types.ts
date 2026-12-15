@@ -111,6 +111,12 @@ export interface TurnCancelParams {
   turnId: string
 }
 
+export interface SessionStopBackgroundTaskParams {
+  sessionId: string
+  /** Omit to stop every live background task in the session. */
+  taskId?: string
+}
+
 export interface SetPermissionModeParams {
   sessionId: string
   mode: PermissionMode
@@ -203,6 +209,7 @@ export type EventType =
   | 'subagent.started'
   | 'subagent.updated'
   | 'subagent.completed'
+  | 'background_task.updated'
   | 'log'
 
 export interface BridgeEvent {

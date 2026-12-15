@@ -136,6 +136,8 @@ type Backend interface {
 	RespondChatPermission(ctx context.Context, sessionID, requestID, decision string) error
 	RespondChatQuestion(ctx context.Context, sessionID, requestID string, answers []string) error
 	ChatHistory(ctx context.Context, sessionID string, before int64, limit int) (session.ChatHistoryPage, error)
+	ChatSubagentHistory(ctx context.Context, sessionID, agentID string, before int64, limit int) (session.ChatSubagentHistoryPage, error)
+	StopBackgroundTask(ctx context.Context, sessionID, taskID string) error
 	ChatCommands(ctx context.Context, sessionID string) ([]session.ChatCommand, error)
 	HandoffChatToTerminal(ctx context.Context, sessionID string) (session.LaunchResult, error)
 	UploadChatAttachment(ctx context.Context, sessionID, name, mime string, data []byte) (session.ChatAttachment, error)
@@ -573,6 +575,14 @@ func (b serviceBackend) RespondChatQuestion(ctx context.Context, sessionID, requ
 
 func (b serviceBackend) ChatHistory(ctx context.Context, sessionID string, before int64, limit int) (session.ChatHistoryPage, error) {
 	return b.service.ChatHistory(ctx, sessionID, before, limit)
+}
+
+func (b serviceBackend) ChatSubagentHistory(ctx context.Context, sessionID, agentID string, before int64, limit int) (session.ChatSubagentHistoryPage, error) {
+	return b.service.ChatSubagentHistory(ctx, sessionID, agentID, before, limit)
+}
+
+func (b serviceBackend) StopBackgroundTask(ctx context.Context, sessionID, taskID string) error {
+	return b.service.StopBackgroundTask(ctx, sessionID, taskID)
 }
 
 func (b serviceBackend) ChatCommands(ctx context.Context, sessionID string) ([]session.ChatCommand, error) {

@@ -72,6 +72,8 @@ type fakeChatSession struct {
 	modes      []ChatPermissionMode
 	cancelled  []string
 	steered    []string
+	stopped    []string
+	stopErr    error
 	prompts    []ChatTurn
 	streaming  ChatStreaming
 }
@@ -137,6 +139,20 @@ func (s *fakeChatSession) cancelledTurns() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.cancelled...)
+}
+func (s *fakeChatSession) StopBackgroundTask(_ context.Context, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopErr != nil {
+		return s.stopErr
+	}
+	s.stopped = append(s.stopped, taskID)
+	return nil
+}
+func (s *fakeChatSession) stoppedTasks() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.stopped...)
 }
 func (s *fakeChatSession) setStreaming(value ChatStreaming) {
 	s.mu.Lock()
@@ -885,14 +901,22 @@ func TestChatRecoveryAfterHostRestart(t *testing.T) {
 	fake.emit(ChatEvent{Type: "turn.started", TurnID: turnID, Seq: 1})
 	fake.emit(ChatEvent{Type: "permission.requested", TurnID: turnID, Seq: 2,
 		Data: json.RawMessage(`{"requestId":"perm-1","title":"Allow?"}`)})
+	fake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: turnID, Seq: 3,
+		Data: json.RawMessage(`{"id":"task_shell","taskId":"task_shell","kind":"command","label":"dev","state":"working","startedAt":1700000000000,"backgrounded":true}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "subagent.updated", TurnID: turnID, Seq: 4,
+		Data: json.RawMessage(`{"id":"agent_1","groupId":"` + turnID + `","label":"Audit","state":"working","startedAt":1700000000000}`),
+	})
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		page, err := service.ChatHistory(context.Background(), sessionID, 0, 50)
-		if err == nil && len(page.Requests) == 1 {
+		if err == nil && len(page.Requests) == 1 && len(page.Items) == 2 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("pending request was not persisted")
+			t.Fatal("pending request or work items were not persisted")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -918,6 +942,12 @@ func TestChatRecoveryAfterHostRestart(t *testing.T) {
 	}
 	if len(page.Requests) != 1 || page.Requests[0].State != "expired" {
 		t.Fatalf("recovered requests = %+v", page.Requests)
+	}
+	for _, item := range page.Items {
+		expected := "unverifiable"
+		if chatPayloadState(item) != expected || !strings.Contains(item.Payload, `"settledAt"`) {
+			t.Fatalf("recovered work item was not settled: %+v", item)
+		}
 	}
 
 	if _, err := recovered.Resume(context.Background(), sessionID); err != nil {
@@ -1697,4 +1727,312 @@ func TestChatQueueCarriesAttachments(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+
+func waitForCondition(t *testing.T, description string, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if check() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("%s", description)
+}
+
+func chatPayloadState(item hostdata.ChatItem) string {
+	var payload map[string]any
+	if json.Unmarshal([]byte(item.Payload), &payload) != nil {
+		return ""
+	}
+	state, _ := payload["state"].(string)
+	return state
+}
+
+func waitMainItemState(t *testing.T, service *Service, sessionID, kind, state string) hostdata.ChatItem {
+	t.Helper()
+	var found hostdata.ChatItem
+	waitForCondition(t, kind+" did not reach "+state, func() bool {
+		page, err := service.ChatHistory(context.Background(), sessionID, 0, 100)
+		if err != nil {
+			return false
+		}
+		for _, item := range page.Items {
+			if item.Kind == kind && chatPayloadState(item) == state {
+				found = item
+				return true
+			}
+		}
+		return false
+	})
+	return found
+}
+
+func TestChatWorkEventsScopeHistoryAndStop(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	turnID, err := service.PromptChat(context.Background(), sessionID, "run things")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: turnID, Seq: 1})
+	fake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: turnID, Seq: 2,
+		Data: json.RawMessage(`{"id":"task_shell","taskId":"task_shell","kind":"command","label":"pnpm dev","state":"working","startedAt":1700000000000,"backgrounded":true}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "subagent.updated", TurnID: turnID, Seq: 3,
+		Data: json.RawMessage(`{"id":"agent_1","groupId":"` + turnID + `","label":"Audit","state":"working","startedAt":1700000000000,"taskId":"task_agent"}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "message.completed", TurnID: turnID, Seq: 4,
+		Data: json.RawMessage(`{"messageId":"child_m1","text":"subagent reply","agentId":"agent_1"}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "tool.started", TurnID: turnID, Seq: 5,
+		Data: json.RawMessage(`{"toolCallId":"ct1","name":"Read","input":{"file_path":"main.go"},"agentId":"agent_1"}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "tool.completed", TurnID: turnID, Seq: 6,
+		Data: json.RawMessage(`{"toolCallId":"ct1","result":"package main","agentId":"agent_1"}`),
+	})
+
+	page := waitChatItems(t, service, sessionID, 2)
+	if !page.SupportsTaskStop {
+		t.Fatal("live stopper was not advertised")
+	}
+	if len(page.Items) != 2 {
+		t.Fatalf("main history includes scoped child rows: %+v", page.Items)
+	}
+	kinds := map[string]bool{}
+	for _, item := range page.Items {
+		if item.AgentID != "" {
+			t.Fatalf("main item has agent scope: %+v", item)
+		}
+		kinds[item.Kind] = true
+	}
+	if !kinds["background_task.updated"] || !kinds["subagent.updated"] {
+		t.Fatalf("main work kinds = %+v", kinds)
+	}
+
+	// tool.started and tool.completed upsert the same row, like the main journal.
+	waitForCondition(t, "subagent history incomplete", func() bool {
+		sub, err := service.ChatSubagentHistory(context.Background(), sessionID, "agent_1", 0, 50)
+		return err == nil && len(sub.Items) == 2
+	})
+	sub, err := service.ChatSubagentHistory(context.Background(), sessionID, "agent_1", 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.HasMore || len(sub.Items) != 2 {
+		t.Fatalf("subagent history = %+v", sub)
+	}
+	for _, item := range sub.Items {
+		if item.AgentID != "agent_1" {
+			t.Fatalf("subagent item scope = %+v", item)
+		}
+	}
+	if sub.Items[0].Kind != "message.completed" || sub.Items[1].Kind != "tool.started" {
+		t.Fatalf("subagent item order = %+v", sub.Items)
+	}
+	if !strings.Contains(sub.Items[1].Payload, `"result":"package main"`) {
+		t.Fatalf("subagent tool payload = %s", sub.Items[1].Payload)
+	}
+	newest, err := service.ChatSubagentHistory(context.Background(), sessionID, "agent_1", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !newest.HasMore || len(newest.Items) != 1 || newest.Items[0].Kind != "tool.started" {
+		t.Fatalf("newest subagent page = %+v", newest)
+	}
+	older, err := service.ChatSubagentHistory(context.Background(), sessionID, "agent_1", newest.Items[0].Ordinal, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if older.HasMore || len(older.Items) != 1 || older.Items[0].Kind != "message.completed" {
+		t.Fatalf("older subagent page = %+v", older)
+	}
+	if other, err := service.ChatSubagentHistory(context.Background(), sessionID, "agent_missing", 0, 50); err != nil || len(other.Items) != 0 {
+		t.Fatalf("missing subagent history = %+v, %v", other, err)
+	}
+
+	if err := service.StopBackgroundTask(context.Background(), sessionID, "task_shell"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.StopBackgroundTask(context.Background(), sessionID, ""); err != nil {
+		t.Fatal(err)
+	}
+	stopped := fake.stoppedTasks()
+	if len(stopped) != 2 || stopped[0] != "task_shell" || stopped[1] != "" {
+		t.Fatalf("stopped tasks = %+v", stopped)
+	}
+
+	fake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: turnID, Seq: 7,
+		Data: json.RawMessage(`{"id":"task_shell","taskId":"task_shell","kind":"command","label":"pnpm dev","state":"done","startedAt":1700000000000,"settledAt":1700000005000}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "subagent.updated", TurnID: turnID, Seq: 8,
+		Data: json.RawMessage(`{"id":"agent_1","groupId":"` + turnID + `","label":"Audit","state":"completed","startedAt":1700000000000,"settledAt":1700000005000}`),
+	})
+	waitMainItemState(t, service, sessionID, "background_task.updated", "done")
+	waitMainItemState(t, service, sessionID, "subagent.updated", "completed")
+}
+
+func TestChatBackgroundWorkHoldsActivityAndWakeTurn(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	turnID, err := service.PromptChat(context.Background(), sessionID, "start dev server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: turnID, Seq: 1})
+	fake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: turnID, Seq: 2,
+		Data: json.RawMessage(`{"id":"task_shell","taskId":"task_shell","kind":"command","label":"pnpm dev","state":"working","startedAt":1700000000000,"backgrounded":true}`),
+	})
+	waitChatItems(t, service, sessionID, 1)
+	fake.emit(ChatEvent{Type: "turn.completed", TurnID: turnID, Seq: 3,
+		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	waitChatTurn(t, service, sessionID, turnID, "completed")
+	waitForCondition(t, "shell background task did not hold monitoring", func() bool {
+		snapshot, err := service.Get(context.Background(), sessionID)
+		return err == nil && snapshot.Activity.State == activity.StateWorking &&
+			snapshot.Activity.WorkingMode == activity.WorkingModeMonitoring
+	})
+
+	// A task notification wake turn is accepted without a user prompt.
+	const autoTurn = "auto_ses_1"
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: autoTurn, Seq: 4, Data: json.RawMessage(`{"auto":true}`)})
+	waitChatTurn(t, service, sessionID, autoTurn, "streaming")
+	fake.emit(ChatEvent{Type: "message.completed", TurnID: autoTurn, Seq: 5,
+		Data: json.RawMessage(`{"messageId":"wake_m1","text":"build finished"}`)})
+	fake.emit(ChatEvent{Type: "turn.completed", TurnID: autoTurn, Seq: 6,
+		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	waitChatTurn(t, service, sessionID, autoTurn, "completed")
+	page, err := service.ChatHistory(context.Background(), sessionID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAuto := false
+	for _, turn := range page.Turns {
+		if turn.TurnID == autoTurn {
+			foundAuto = true
+			if turn.Prompt != "" {
+				t.Fatalf("auto turn prompt = %q", turn.Prompt)
+			}
+		}
+	}
+	if !foundAuto {
+		t.Fatalf("auto turn missing from %+v", page.Turns)
+	}
+	waitForCondition(t, "background task finished but activity stayed working", func() bool {
+		snapshot, err := service.Get(context.Background(), sessionID)
+		return err == nil && snapshot.Activity.State == activity.StateWorking &&
+			snapshot.Activity.WorkingMode == activity.WorkingModeMonitoring
+	})
+
+	fake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: turnID, Seq: 7,
+		Data: json.RawMessage(`{"id":"task_shell","taskId":"task_shell","kind":"command","label":"pnpm dev","state":"done","startedAt":1700000000000,"settledAt":1700000005000}`),
+	})
+	waitForCondition(t, "finished background task did not release activity", func() bool {
+		snapshot, err := service.Get(context.Background(), sessionID)
+		return err == nil && snapshot.Activity.State == activity.StateIdle &&
+			snapshot.Activity.WorkingMode == ""
+	})
+
+	// Running background agents count as ordinary working, not monitoring.
+	agentResult, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentSessionID := agentResult.Session.ID
+	agentTurn, err := service.PromptChat(context.Background(), agentSessionID, "delegate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentFake := chat.sessions[1]
+	agentFake.emit(ChatEvent{Type: "turn.started", TurnID: agentTurn, Seq: 1})
+	agentFake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: agentTurn, Seq: 2,
+		Data: json.RawMessage(`{"id":"task_agent","taskId":"task_agent","kind":"agent","label":"Audit","state":"working","startedAt":1700000000000,"backgrounded":true,"agentId":"agent_1"}`),
+	})
+	agentFake.emit(ChatEvent{
+		Type: "subagent.updated", TurnID: agentTurn, Seq: 3,
+		Data: json.RawMessage(`{"id":"agent_1","groupId":"` + agentTurn + `","label":"Audit","state":"working","startedAt":1700000000000,"taskId":"task_agent"}`),
+	})
+	waitChatItems(t, service, agentSessionID, 2)
+	agentFake.emit(ChatEvent{Type: "turn.completed", TurnID: agentTurn, Seq: 4,
+		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	waitChatTurn(t, service, agentSessionID, agentTurn, "completed")
+	waitForCondition(t, "background agent did not hold working", func() bool {
+		snapshot, err := service.Get(context.Background(), agentSessionID)
+		return err == nil && snapshot.Activity.State == activity.StateWorking &&
+			snapshot.Activity.WorkingMode == ""
+	})
+	agentFake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: agentTurn, Seq: 5,
+		Data: json.RawMessage(`{"id":"task_agent","taskId":"task_agent","kind":"agent","label":"Audit","state":"done","startedAt":1700000000000,"settledAt":1700000005000}`),
+	})
+	agentFake.emit(ChatEvent{
+		Type: "subagent.updated", TurnID: agentTurn, Seq: 6,
+		Data: json.RawMessage(`{"id":"agent_1","groupId":"` + agentTurn + `","label":"Audit","state":"completed","startedAt":1700000000000,"settledAt":1700000005000}`),
+	})
+	waitForCondition(t, "settled agent did not release activity", func() bool {
+		snapshot, err := service.Get(context.Background(), agentSessionID)
+		return err == nil && snapshot.Activity.State == activity.StateIdle
+	})
+}
+
+func TestChatStopSettlesIncarnationWork(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	turnID, err := service.PromptChat(context.Background(), sessionID, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: turnID, Seq: 1})
+	fake.emit(ChatEvent{
+		Type: "background_task.updated", TurnID: turnID, Seq: 2,
+		Data: json.RawMessage(`{"id":"task_shell","taskId":"task_shell","kind":"command","label":"dev","state":"working","startedAt":1700000000000,"backgrounded":true}`),
+	})
+	fake.emit(ChatEvent{
+		Type: "subagent.updated", TurnID: turnID, Seq: 3,
+		Data: json.RawMessage(`{"id":"agent_1","groupId":"` + turnID + `","label":"Audit","state":"working","startedAt":1700000000000}`),
+	})
+	waitChatItems(t, service, sessionID, 2)
+	if _, err := service.Stop(context.Background(), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	waitMainItemState(t, service, sessionID, "background_task.updated", "idle")
+	waitMainItemState(t, service, sessionID, "subagent.updated", "stopped")
 }

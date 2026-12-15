@@ -32,7 +32,11 @@ const labels: SessionStatusLabels = {
   hostOffline: 'Host offline',
 }
 
-const translate: SessionTranslate = (key: string) => key
+const translate: SessionTranslate = (key: string, vars?: Record<string, string | number>) => {
+  if (vars === undefined) return key
+  return key.replace(/\{(\w+)\}/g, (match, name: string) =>
+    vars[name] === undefined ? match : String(vars[name]))
+}
 
 function Harness() {
   const [visible, setVisible] = useState(params.get('visible') !== '0')

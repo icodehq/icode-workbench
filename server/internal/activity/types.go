@@ -149,16 +149,18 @@ type Transition struct {
 
 // ChatUpdate is one structured-chat activity transition.
 type ChatUpdate struct {
-	SessionID     string
-	IncarnationID string
-	Harness       string
-	State         TerminalState
-	Kind          *ProgramKind
-	ToolName      *string
-	Prompt        *string
-	Message       *string
-	Unread        bool
-	Outcome       *Outcome
+	SessionID           string
+	IncarnationID       string
+	Harness             string
+	State               TerminalState
+	Kind                *ProgramKind
+	ToolName            *string
+	Prompt              *string
+	Message             *string
+	Unread              bool
+	Outcome             *Outcome
+	BackgroundAgents    int
+	BackgroundNonAgents int
 }
 
 // Snapshot is one session's current summary.
