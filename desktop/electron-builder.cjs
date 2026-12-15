@@ -32,6 +32,7 @@ module.exports = {
   files: [
     'main.cjs',
     'preload.cjs',
+    'clipboard-files.cjs',
     'package.json',
     'renderer/dist/**/*',
     '!runtime/**/*',

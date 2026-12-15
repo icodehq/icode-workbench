@@ -25,6 +25,13 @@ import {
 import { PERMISSION_MODE_LABELS } from './permission-modes'
 import type { ChatAttachmentUpload } from './ChatAttachmentStrip'
 import {
+  copiedClipboardFileError,
+  copiedClipboardFileToFile,
+  copiedFilesLabelOnly,
+  shellCopiedFilesReader,
+  type ShellCopiedClipboardFile,
+} from './clipboard-files'
+import {
   deriveComposerPicker,
   formatMentionPath,
   readDraft,
@@ -527,11 +534,45 @@ export function useChatComposer({
 
   const onPaste = useCallback((event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.files)
-    if (files.length > 0) {
-      event.preventDefault()
-      void attachFiles(files)
+    const readCopiedFiles = shellCopiedFilesReader()
+    if (readCopiedFiles === null) {
+      if (files.length > 0) {
+        event.preventDefault()
+        void attachFiles(files)
+      }
+      return
     }
-  }, [attachFiles])
+    event.preventDefault()
+    const text = event.clipboardData.getData('text/plain')
+    void (async () => {
+      let copied: ShellCopiedClipboardFile[] = []
+      try {
+        copied = await readCopiedFiles()
+      } catch {
+        copied = []
+      }
+      if (
+        copied.length > 0
+        && copiedFilesLabelOnly(text, copied.map((entry) => entry.name))
+      ) {
+        const nextFiles: File[] = []
+        const localErrors: string[] = []
+        for (const entry of copied) {
+          const file = copiedClipboardFileToFile(entry)
+          if (file !== null) nextFiles.push(file)
+          else localErrors.push(copiedClipboardFileError(entry))
+        }
+        if (nextFiles.length > 0) await attachFiles(nextFiles)
+        if (localErrors.length > 0) setAttachmentError(localErrors.join(' '))
+        return
+      }
+      if (files.length > 0) {
+        await attachFiles(files)
+        return
+      }
+      if (text !== '') insertDraftText(text.replace(/\r\n|\r/gu, '\n'))
+    })()
+  }, [attachFiles, insertDraftText])
 
   const disabled = session === null || needsYou || terminal || session.state === 'starting'
   const hasDraft = draft.trim() !== '' || attachments.length > 0

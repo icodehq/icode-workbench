@@ -56,6 +56,13 @@ declare global {
       clipboard: {
         readText: () => Promise<string>
         writeText: (text: string) => Promise<boolean>
+        readCopiedFiles: () => Promise<Array<{
+          name: string
+          mime: string
+          size: number
+          dataBase64?: string
+          error?: 'too-large' | 'unreadable'
+        }>>
       }
       files: {
         openExternal: (request: {
