@@ -45,6 +45,14 @@
   History für den aktiven Worktree. Diffs öffnen sich als zentrale Tabs neben dem
   Terminal; Staging, Unstaging, Verwerfen, Committen, Amend, Pull, Push, Publish und
   Konfliktlösung ohne Verlassen der Workbench.
+- **Dateien und Vorschauen.** Das Files-Panel filtert beim Tippen, sortiert nach
+  Name, Typ oder Änderungszeit, grenzt auf Ordner ein, blendet ignorierte oder
+  versteckte Dateien ein und aus, beobachtet Änderungen live und nimmt per
+  Drag-and-drop Dateien oder Ordner vom System für gechunkte Uploads an (Abbrechen,
+  Erneut versuchen, Rückgängig); das Ordner-Menü öffnet einen normalen Terminal-Tab.
+  HTML, Markdown, CSV/TSV, Office, PDF, Bilder sowie Audio und Video werden in der
+  Workbench angezeigt; HTML bietet Design Mode zum Kommentieren von Elementen.
+
 - **Aufmerksamkeit ohne Screen-Scraping.** Claude-Code-Hooks, das verwaltete TUI-Plugin
   von OpenCode und der native OSC-7501-Status von Codex und Pi speisen die
   Sitzungszeile und die Attention-Liste: arbeitet, braucht dich, braucht Berechtigung,

@@ -45,6 +45,14 @@
   Files e History; los diffs se abren en pestañas centrales junto a la terminal,
   y puedes preparar, quitar de preparación, descartar, hacer commit, enmendar,
   hacer pull, push, publicar y resolver conflictos sin salir del workbench.
+- **Archivos y vistas previas.** El panel Files filtra mientras escribes, ordena por
+  nombre, tipo o fecha de modificación, delimita por carpeta, oculta archivos
+  ignorados u ocultos, sigue los cambios en vivo y permite arrastrar archivos o
+  carpetas desde el sistema para subirlos por partes (con cancelar, reintentar y
+  deshacer); el menú de una carpeta abre una pestaña de terminal normal. HTML,
+  Markdown, CSV/TSV, Office, PDF, imágenes, audio y vídeo se previsualizan en el
+  workbench, y HTML incluye Design Mode para anotar elementos.
+
 - **Estado sin scraping.** Los hooks de Claude Code, el plugin TUI gestionado de
   OpenCode y el estado nativo OSC 7501 de Codex y Pi alimentan la actividad:
   trabajando, te necesita, necesita permiso, terminado, detenido o fallido. La

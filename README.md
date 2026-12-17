@@ -231,13 +231,19 @@ The persistent inspector is scoped to the active worktree:
   a commit composer with amend, and operations for fetch, pull, push, publish,
   merge, and conflicted merges. Checkout state is reported as it is, including
   in-progress operations.
-- **Files** — the worktree tree with create, rename, duplicate, move, trash,
-  restore, and undo.
+- **Files** — a live worktree tree with inline filtering, name/type/modified
+  sorting, folder scope breadcrumbs, ignored and dotfile toggles, paged folders,
+  and remembered tree state. Create, rename, duplicate, move, trash, restore,
+  reveal in OS, and undo; drag files or folders from the OS to upload them in
+  chunks without overwriting existing names, with progress, Cancel, Retry, and
+  one-step Undo; open a folder in a plain terminal tab from its context menu.
 - **History** — paginated commits and per-file history.
 
-Diffs open in center tabs beside the terminal. Stage or unstage by file, folder,
-or hunk; discard by file or folder. Open a file's quick diff against HEAD,
-inspect inline blame, or jump to its history without leaving the editor.
+The inspector is resizable, switches tabs with the mouse or arrow keys, and
+keeps Changes and Files in sync through one shared Git status. Diffs open in
+center tabs beside the terminal. Stage or unstage by file, folder, or hunk;
+discard by file or folder. Open a file's quick diff against HEAD, inspect inline
+blame, or jump to its history without leaving the editor.
 
 ### A real editor in the same checkout
 
@@ -247,13 +253,24 @@ file history, save, and external-change reload. Search results and quick open
 (`Ctrl/Cmd+P`) open in the center. Unsaved buffers survive an ordinary restart
 through hot exit.
 
-Tabs also render what they can instead of showing bytes. Markdown opens as a
-GitHub-style preview with GFM tables, task lists, footnotes, KaTeX math, Mermaid
-diagrams, and copyable code, with a Source toggle for editing. Images preview in
-place (SVG keeps an editable source view), and PDFs open in a read-only viewer
-with continuous scroll, text selection, find, zoom, fit width, and page
-navigation. PDF pages stream from the host in bounded ranges, so a large
-document opens without copying the whole file; forms render read-only.
+Tabs also render what they can instead of showing bytes. HTML and HTM files open
+in a sandboxed preview with a Source toggle; relative assets load only through
+per-preview grants scoped to the page's folder, external network requests are
+blocked, and saved edits reload the frame automatically. Design Mode picks an
+element in the page, lets you annotate a change request or question, and copies
+the notes as Markdown or inserts them into a chat composer. On desktop the
+preview runs in an isolated Electron webview on its own persistent origin.
+
+Markdown opens as a GitHub-style preview with GFM tables, task lists, footnotes,
+KaTeX math, Mermaid diagrams, and copyable code, with a Source toggle for
+editing. CSV and TSV files open as virtualized tables with sticky headers,
+delimiter detection, inline cell editing, keyboard navigation, cell copy, and a
+Source toggle; edits rewrite only the changed record and preserve untouched
+quoting and line endings. Images preview in place (SVG keeps an editable source
+view), and PDFs open in a read-only viewer with continuous scroll, text
+selection, find, zoom, fit width, and page navigation. PDF pages stream from the
+host in bounded ranges, so a large document opens without copying the whole
+file; forms render read-only.
 
 Word, Excel, and PowerPoint files open in read-only previews: page layout, zoom
 and find for DOCX; sheet tabs and a virtualized grid for XLSX/XLSM/XLSB/XLS/ODS;

@@ -45,6 +45,14 @@
   History; os diffs abrem em abas centrais ao lado do terminal, e é possível fazer
   stage, unstage, descartar, commit, amend, pull, push, publicar e resolver conflitos
   sem sair do workbench.
+- **Arquivos e pré-visualizações.** O painel Files filtra enquanto você digita,
+  ordena por nome, tipo ou data de modificação, delimita por pasta, oculta arquivos
+  ignorados ou ocultos, acompanha mudanças em tempo real e aceita arrastar arquivos
+  ou pastas do sistema para enviar em partes (com cancelar, tentar novamente e
+  desfazer); o menu de uma pasta abre uma aba de terminal comum. HTML, Markdown,
+  CSV/TSV, Office, PDF, imagens, áudio e vídeo abrem em pré-visualização no
+  workbench, e HTML tem Design Mode para anotar elementos.
+
 - **Status sem scraping de tela.** Hooks do Claude Code, o plugin TUI gerenciado do
   OpenCode e o status nativo OSC 7501 de Codex e Pi alimentam o estado de atividade:
   trabalhando, precisa de você, precisa de permissão, concluída, parada ou falhou. A

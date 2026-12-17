@@ -45,6 +45,15 @@
   History ; les diffs s’ouvrent dans des onglets centraux à côté du terminal, et vous
   pouvez indexer, désindexer, abandonner, committer, amender, tirer, pousser, publier et
   résoudre les conflits sans quitter le workbench.
+- **Fichiers et aperçus.** Le panneau Files filtre pendant la saisie, trie par nom,
+  type ou date de modification, limite la vue à un dossier, masque les fichiers
+  ignorés ou cachés, suit les changements en direct et accepte le glisser-déposer
+  de fichiers ou dossiers depuis le système pour des envois par morceaux (annuler,
+  réessayer, annuler l’opération) ; le menu d’un dossier ouvre un onglet de
+  terminal classique. HTML, Markdown, CSV/TSV, Office, PDF, images, audio et vidéo
+  s’affichent dans le workbench, et HTML propose Design Mode pour annoter les
+  éléments.
+
 - **Un état sans scraping d’écran.** Les hooks Claude Code, le plugin TUI géré
   d’OpenCode et l’OSC 7501 natif de Codex/Pi fournissent l’activité : en cours, besoin de
   vous, besoin de permission, terminé, arrêté ou échoué. Les lignes de session affichent
