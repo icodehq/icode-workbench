@@ -157,6 +157,16 @@ export function RefreshIcon({ className = 'h-3 w-3' }: { className?: string }) {
   )
 }
 
+export function SparklesIcon({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.5 3.5 12 8l4.5 1.5L12 11l-1.5 4.5L9 11 4.5 9.5 9 8l1.5-4.5Z" />
+      <path d="m18 14 .8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8L18 14Z" />
+      <path d="M5.5 16.5 6 18l1.5.5L6 19l-.5 1.5L5 19l-1.5-.5L5 18l.5-1.5Z" />
+    </svg>
+  )
+}
+
 export function MoreIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

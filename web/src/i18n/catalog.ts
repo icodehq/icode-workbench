@@ -417,6 +417,8 @@ export const zhCN: Record<string, string> = {
   'Showing first {loaded} of {total}': '仅显示前 {loaded} 项，共 {total} 项',
   'Some files are not indexed.': '部分文件未建立索引。',
   'Showing first {shown} of {total} matches': '仅显示前 {shown} 个匹配，共 {total} 个匹配',
+  'Generate commit message': '生成提交信息',
+  'Resize commit message area': '调整提交信息区域高度',
   'New file': '新建文件',
   'New folder': '新建文件夹',
   'Collapse all': '全部折叠',

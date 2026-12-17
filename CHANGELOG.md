@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Changes commit composer has a sparkle button that drafts a conventional
+  commit message from the entries that will be committed: staged changes, all
+  working changes when Commit all is checked, or all working changes (opting
+  into Commit all) when nothing is staged. The suggestion infers a type and
+  scope, keeps a typed draft as the subject, and adds a file-summary body for
+  multi-file changes. Generation is local and deterministic.
+- The Changes commit composer is taller by default and resizable from its top
+  edge: drag the handle or use the arrow keys, double-click to reset, and the
+  chosen height is remembered per client.
+
 ## [0.74.0] - 2026-12-18
 
 ### Changed

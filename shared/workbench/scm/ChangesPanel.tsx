@@ -33,9 +33,10 @@ import type {
   GitRemote,
 } from '@shared/client/types/scm'
 import { Alert, Button, Checkbox, Dialog, Input, Menu, Select, Textarea } from '@shared/ui'
-import { BranchIcon, MoreIcon } from '@shared/workbench/icons'
+import { BranchIcon, MoreIcon, SparklesIcon } from '@shared/workbench/icons'
 import type { OpenDiffInput, WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 import { shortRevision } from '@shared/workbench/files/git-revisions'
+import { suggestCommitMessage } from '@shared/workbench/scm/commit-message'
 import { translate as tr, useT } from '@shared/i18n'
 
 interface ChangesPanelProps {
@@ -55,6 +56,33 @@ type DiscardRequest = {
 }
 
 const DRAFT_PREFIX = 'icode.web.scm.message.'
+const COMPOSER_HEIGHT_KEY = 'icode.web.scm.composerHeight'
+const COMPOSER_MIN_HEIGHT = 112
+const COMPOSER_DEFAULT_HEIGHT = 148
+const COMPOSER_MAX_HEIGHT = 420
+
+function maxComposerHeight(): number {
+  if (typeof window === 'undefined') return COMPOSER_MAX_HEIGHT
+  return Math.max(
+    COMPOSER_MIN_HEIGHT,
+    Math.min(COMPOSER_MAX_HEIGHT, Math.max(240, Math.round(window.innerHeight * 0.5))),
+  )
+}
+
+function clampComposerHeight(value: number): number {
+  return Math.min(maxComposerHeight(), Math.max(COMPOSER_MIN_HEIGHT, Math.round(value)))
+}
+
+function readComposerHeight(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(COMPOSER_HEIGHT_KEY))
+    if (Number.isFinite(stored) && stored > 0) return clampComposerHeight(stored)
+  } catch {
+    // Per-browser layout preference only.
+  }
+  return COMPOSER_DEFAULT_HEIGHT
+}
+
 const STATUS_LABEL: Record<string, string> = {
   added: 'A',
   modified: 'M',
@@ -161,6 +189,9 @@ export function ChangesPanel({
   const [message, setMessage] = useState(() => readDraft(identity))
   const [amend, setAmend] = useState(false)
   const [commitAll, setCommitAll] = useState(false)
+  const [composerHeight, setComposerHeight] = useState(readComposerHeight)
+  const [composerResizing, setComposerResizing] = useState(false)
+  const composerDrag = useRef<{ startY: number; startHeight: number } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; element: HTMLElement } | null>(null)
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; element: HTMLElement; entry: GitStatusEntry } | null>(null)
   const [discardRequest, setDiscardRequest] = useState<DiscardRequest | null>(null)
@@ -265,6 +296,19 @@ export function ChangesPanel({
     [unstaged, untracked],
   )
   const stagedTargets = useMemo(() => staged.map((entry) => targetFor(entry)), [staged])
+  const commitEntries = useMemo(
+    () => [...staged, ...unstaged, ...untracked].filter((entry) => entry.area !== 'conflicted'),
+    [staged, unstaged, untracked],
+  )
+  const messageEntries = amend
+    ? staged
+    : commitAll
+      ? commitEntries
+      : staged.length > 0
+        ? staged
+        : commitEntries
+  const canGenerateMessage =
+    busy === null && conflicted.length === 0 && messageEntries.length > 0
   const totalChanges = unstaged.length + untracked.length + staged.length + conflicted.length
   const canCommit =
     status !== null &&
@@ -360,6 +404,22 @@ export function ChangesPanel({
     } finally {
       setBusy(null)
     }
+  }
+
+  function commitComposerHeight(next: number): void {
+    const clamped = clampComposerHeight(next)
+    setComposerHeight(clamped)
+    try {
+      window.localStorage.setItem(COMPOSER_HEIGHT_KEY, String(clamped))
+    } catch {
+      // Per-browser layout preference only.
+    }
+  }
+
+  function generateMessage(): void {
+    if (!canGenerateMessage) return
+    if (!amend && staged.length === 0 && !commitAll) setCommitAll(true)
+    setMessage(suggestCommitMessage({ entries: messageEntries, draft: message }))
   }
 
   async function commit(): Promise<void> {
@@ -843,7 +903,71 @@ export function ChangesPanel({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-line bg-panel/90 px-2.5 py-2 backdrop-blur-md">
+      <div
+        className="scm-composer relative flex shrink-0 flex-col border-t border-line bg-panel/90 px-2.5 pb-2 pt-2 backdrop-blur-md"
+        data-resizing={composerResizing ? 'true' : undefined}
+        style={{ height: `${String(composerHeight)}px` }}
+      >
+        <div
+          role="separator"
+          aria-label={t('Resize commit message area')}
+          aria-orientation="horizontal"
+          aria-valuemin={COMPOSER_MIN_HEIGHT}
+          aria-valuemax={maxComposerHeight()}
+          aria-valuenow={composerHeight}
+          aria-valuetext={`${String(composerHeight)}px`}
+          tabIndex={0}
+          title={t('Drag to resize')}
+          className="group absolute inset-x-0 -top-1 z-10 flex h-2 touch-none cursor-row-resize items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
+            composerDrag.current = { startY: event.clientY, startHeight: composerHeight }
+            setComposerResizing(true)
+          }}
+          onPointerMove={(event) => {
+            const current = composerDrag.current
+            if (current === null) return
+            setComposerHeight(clampComposerHeight(current.startHeight + current.startY - event.clientY))
+          }}
+          onPointerUp={(event) => {
+            const current = composerDrag.current
+            if (current === null) return
+            composerDrag.current = null
+            setComposerResizing(false)
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            commitComposerHeight(current.startHeight + current.startY - event.clientY)
+          }}
+          onPointerCancel={() => {
+            if (composerDrag.current === null) return
+            composerDrag.current = null
+            setComposerResizing(false)
+            commitComposerHeight(composerHeight)
+          }}
+          onLostPointerCapture={() => {
+            if (composerDrag.current === null) return
+            composerDrag.current = null
+            setComposerResizing(false)
+          }}
+          onDoubleClick={() => commitComposerHeight(COMPOSER_DEFAULT_HEIGHT)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+            event.preventDefault()
+            commitComposerHeight(composerHeight + (event.key === 'ArrowUp' ? 16 : -16))
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className={`rounded-full transition-[height,width,background-color] duration-200 ease-out ${
+              composerResizing
+                ? 'h-1 w-12 bg-accent'
+                : 'h-0.5 w-8 bg-line group-hover:bg-accent/70 group-focus-visible:bg-accent'
+            }`}
+          />
+        </div>
         <Textarea
           value={message}
           onChange={(event) => setMessage(event.target.value)}
@@ -857,9 +981,9 @@ export function ChangesPanel({
           rows={2}
           spellCheck={false}
           aria-label={t('Commit message')}
-          className="px-2.5 py-2 text-[12px] leading-relaxed focus:border-accent/60"
+          className="min-h-0 flex-1 px-2.5 py-2 text-[12px] leading-relaxed focus:border-accent/60"
         />
-        <div className="mt-1.5 flex items-center gap-1">
+        <div className="mt-1.5 flex shrink-0 items-center gap-1">
           <button
             type="button"
             aria-pressed={amend}
@@ -870,6 +994,16 @@ export function ChangesPanel({
             }`}
           >
             {t('Amend')}
+          </button>
+          <button
+            type="button"
+            aria-label={t('Generate commit message')}
+            title={t('Generate commit message')}
+            disabled={!canGenerateMessage}
+            onClick={generateMessage}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-accent/80 transition-[color,background-color,transform] duration-150 ease-out hover:bg-accent/10 hover:text-accent active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:text-muted disabled:opacity-35 disabled:hover:bg-transparent disabled:active:scale-100"
+          >
+            <SparklesIcon className="h-4 w-4" />
           </button>
           {!amend ? (
             <Checkbox

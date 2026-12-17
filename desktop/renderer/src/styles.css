@@ -214,6 +214,18 @@ html[data-motion='reduced'] .inspector-check {
   animation: none;
 }
 
+/* The commit composer grows upward from the bottom edge; dragging tracks 1:1
+   while keyboard and double-click resets settle smoothly. */
+.scm-composer {
+  transition: height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.scm-composer[data-resizing="true"] {
+  transition: none;
+}
+html[data-motion='reduced'] .scm-composer {
+  transition: none;
+}
+
 .inspector-backdrop {
   background: rgb(0 0 0 / 0.32);
   -webkit-backdrop-filter: blur(2px);

@@ -140,6 +140,42 @@ describe('ChangesPanel', () => {
     expect(commitCall?.body.message).toBe('web commit')
   })
 
+  it('generates a shaped commit message and opts into commit all', async () => {
+    await render()
+    const message = document.querySelector('textarea[aria-label="Commit message"]') as HTMLTextAreaElement
+    expect(message.value).toBe('')
+    const magic = button('Generate commit message')
+    expect(magic?.disabled).toBe(false)
+    await act(async () => {
+      magic?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(message.value).toBe('docs: update README')
+    const commitAll = document.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(commitAll.checked).toBe(true)
+  })
+
+  it('resizes the commit composer and resets with double-click', async () => {
+    localStorage.removeItem('icode.web.scm.composerHeight')
+    await render()
+    const separator = document.querySelector<HTMLElement>(
+      '[role="separator"][aria-label="Resize commit message area"]',
+    )
+    expect(separator).not.toBeNull()
+    expect(separator?.getAttribute('aria-valuenow')).toBe('148')
+    await act(async () => {
+      separator?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    expect(separator?.getAttribute('aria-valuenow')).toBe('164')
+    expect(localStorage.getItem('icode.web.scm.composerHeight')).toBe('164')
+    await act(async () => {
+      separator?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    })
+    expect(separator?.getAttribute('aria-valuenow')).toBe('148')
+    expect(localStorage.getItem('icode.web.scm.composerHeight')).toBe('148')
+    localStorage.removeItem('icode.web.scm.composerHeight')
+  })
+
   it('paints the cached snapshot immediately while refreshing on remount', async () => {
     await render()
     expect(document.body.textContent).toContain('README.md')
