@@ -1,4 +1,5 @@
-import { createElement } from 'react'
+import { act, createElement, useState } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Host } from '@shared/client/types/host'
@@ -6,7 +7,7 @@ import type { Provider } from '@shared/client/types/provider'
 import type { Repo } from '@shared/client/types/repo'
 import type { Session } from '@shared/client/types/session'
 import type { Worktree } from '@shared/client/types/worktree'
-import { InspectorPane } from '@shared/workbench/InspectorPane'
+import { InspectorPane, type InspectorMode } from '@shared/workbench/InspectorPane'
 
 const host: Host = {
   id: 'hst_1',
@@ -125,6 +126,35 @@ describe('InspectorPane', () => {
     expect(html).toContain('Worktree')
     expect(html).toContain('feature/x')
     expect(html).toContain('abcdef123456')
+  })
+
+  it('moves the inspector tabs with arrow keys and marks the active pane', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    function Harness() {
+      const [mode, setMode] = useState<InspectorMode>('changes')
+      return createElement(InspectorPane, {
+        selection: null,
+        providers,
+        mode,
+        onModeChange: setMode,
+        onOpenFile: noop,
+        onClose: noop,
+      })
+    }
+    await act(async () => { root.render(createElement(Harness)) })
+    const tabs = [...container.querySelectorAll<HTMLButtonElement>('[data-inspector-tab]')]
+    expect(tabs.map((tab) => tab.getAttribute('data-inspector-tab'))).toEqual(['changes', 'files', 'history'])
+    expect(tabs[0]?.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => {
+      tabs[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    expect(container.querySelector('[data-inspector-tab="files"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('.inspector-pane[data-active="true"]')).not.toBeNull()
+    await act(async () => { root.unmount() })
+    container.remove()
   })
 
   it('keeps session controls out of the review panel', () => {

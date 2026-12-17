@@ -33,7 +33,7 @@ import type {
   GitRemote,
 } from '@shared/client/types/scm'
 import { Alert, Button, Checkbox, Dialog, Input, Menu, Select, Textarea } from '@shared/ui'
-import { MoreIcon } from '@shared/workbench/icons'
+import { BranchIcon, MoreIcon } from '@shared/workbench/icons'
 import type { OpenDiffInput, WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 import { shortRevision } from '@shared/workbench/files/git-revisions'
 import { translate as tr, useT } from '@shared/i18n'
@@ -619,11 +619,11 @@ export function ChangesPanel({
           <h3 className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
             {title}
           </h3>
-          <span className="font-mono text-[9px] tabular-nums text-muted">{entries.length}</span>
+          <span className="rounded-full bg-panel-raised px-1.5 py-px font-mono text-[9px] leading-4 tabular-nums text-muted">{entries.length}</span>
           {actions !== null ? (
             <button
               type="button"
-              className="ml-auto rounded px-1 py-0.5 text-[9.5px] text-muted transition-colors hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+              className="ml-auto rounded-md px-1.5 py-0.5 text-[9.5px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
               disabled={actions.disabled === true}
               onClick={actions.onClick}
             >
@@ -636,11 +636,11 @@ export function ChangesPanel({
             const conflictedEntry = entry.area === 'conflicted'
             const stagedEntry = entry.area === 'staged'
             return (
-              <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors hover:bg-panel-raised/60 active:bg-panel-raised/80">
+              <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors duration-100 ease-out hover:bg-panel-raised/60 active:bg-panel-raised/80">
                 <button
                   type="button"
                   data-scm-row={entry.path}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left transition-opacity duration-100 ease-out active:opacity-70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                   onClick={() => openRow(entry)}
                 >
                   <span className={`w-2.5 shrink-0 text-center font-mono text-[10px] ${statusTone(entry)}`}>
@@ -667,7 +667,7 @@ export function ChangesPanel({
                       aria-label={t('Mark {path} resolved', { path: entry.path })}
                       title={t('Mark resolved (stage the file)')}
                       disabled={busy !== null}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] text-success transition-colors hover:bg-panel-raised disabled:opacity-40"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] text-success transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
                       onClick={() => void resolve(entry)}
                     >
                       ✓
@@ -678,7 +678,7 @@ export function ChangesPanel({
                       aria-label={stagedEntry ? t('Unstage {path}', { path: entry.path }) : t('Stage {path}', { path: entry.path })}
                       title={stagedEntry ? 'Unstage' : 'Stage'}
                       disabled={busy !== null}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[11px] text-muted transition-colors hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[11px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
                       onClick={() => {
                         if (stagedEntry) unstage([targetFor(entry)])
                         else stage([targetFor(entry)])
@@ -690,7 +690,7 @@ export function ChangesPanel({
                   <button
                     type="button"
                     aria-label={t('Actions for {path}', { path: entry.path })}
-                    className="inline-flex h-5 w-5 items-center justify-center rounded text-muted opacity-60 transition-[opacity,background-color,color] hover:bg-panel-raised hover:text-ink focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded text-muted opacity-60 transition-[opacity,background-color,color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent sm:opacity-0 sm:group-hover:opacity-100"
                     onClick={(event) => openRowMenu(event, entry)}
                   >
                     <MoreIcon />
@@ -708,6 +708,7 @@ export function ChangesPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-line px-3 py-2">
         <div className="flex items-center gap-2">
+          <span className="shrink-0 text-muted"><BranchIcon /></span>
           <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" title={status?.branch ?? ''}>
             {status?.branch !== undefined && status.branch !== ''
               ? status.branch
@@ -733,7 +734,7 @@ export function ChangesPanel({
             aria-label={t('Source control actions')}
             title={t('Source control actions')}
             disabled={busy !== null}
-            className="ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+            className="ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect()
               setMenu({ x: rect.left, y: rect.bottom + 4, element: event.currentTarget })
@@ -750,7 +751,7 @@ export function ChangesPanel({
             <span className="min-w-0 flex-1">{t('{operation} in progress', { operation: operationLabel(operation) })}</span>
             <button
               type="button"
-              className="rounded border border-warning/40 px-1.5 py-0.5 hover:bg-warning/10 disabled:opacity-40"
+              className="rounded-md border border-warning/40 px-1.5 py-0.5 transition-[background-color,transform] duration-150 ease-out hover:bg-warning/10 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-warning disabled:opacity-40 disabled:active:scale-100"
               disabled={busy !== null || conflicted.length > 0}
               title={conflicted.length > 0 ? 'Resolve conflicts first' : 'Continue the operation'}
               onClick={() => void continueOperation()}
@@ -759,7 +760,7 @@ export function ChangesPanel({
             </button>
             <button
               type="button"
-              className="rounded border border-line px-1.5 py-0.5 text-muted hover:bg-panel-raised hover:text-ink disabled:opacity-40"
+              className="rounded-md border border-line px-1.5 py-0.5 text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
               disabled={busy !== null}
               onClick={() => setAbortOpen(true)}
             >
@@ -799,6 +800,22 @@ export function ChangesPanel({
           </div>
         ) : totalChanges === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-5 py-10 text-center">
+            <span
+              aria-hidden="true"
+              className="inspector-check mb-2.5 grid h-9 w-9 place-items-center rounded-full bg-success/10 text-success"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m5 12.5 4.2 4.2L19 7" />
+              </svg>
+            </span>
             <p className="text-[11.5px] font-medium text-ink">{t('Working tree clean')}</p>
             <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
               {t('There are no staged, unstaged, or untracked changes.')}
@@ -826,7 +843,7 @@ export function ChangesPanel({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-line bg-panel/95 px-2.5 py-2 backdrop-blur-sm">
+      <div className="shrink-0 border-t border-line bg-panel/90 px-2.5 py-2 backdrop-blur-md">
         <Textarea
           value={message}
           onChange={(event) => setMessage(event.target.value)}
@@ -848,7 +865,7 @@ export function ChangesPanel({
             aria-pressed={amend}
             disabled={busy !== null}
             onClick={() => void toggleAmend()}
-            className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors disabled:opacity-40 ${
+            className={`rounded-md px-1.5 py-0.5 text-[10.5px] transition-[color,background-color,transform] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
               amend ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
             }`}
           >

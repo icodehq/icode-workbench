@@ -1078,7 +1078,7 @@ export function DesktopWorkbench() {
                     className="inspector-backdrop fixed inset-0 z-30 xl:hidden"
                     onClick={closeInspector}
                   />
-                  <div className="contents min-h-0 xl:block xl:w-[320px] xl:shrink-0 xl:overflow-hidden xl:rounded-md xl:border xl:border-line xl:bg-panel ">
+                  <div className="contents min-h-0 xl:block xl:shrink-0 xl:overflow-hidden xl:rounded-md xl:border xl:border-line xl:bg-panel">
                     <InspectorPane
                       selection={activeSelection}
                       providers={providers}

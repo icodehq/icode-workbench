@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The right inspector now animates one tab underline between Changes, Files,
+  and History, settles switched panes into place, uses larger press-responsive
+  toolbar controls, and gives empty states and a clean working tree clearer
+  visual feedback. Arrow keys move between inspector tabs. The resize handle
+  highlights while dragging and eases keyboard and double-click width changes.
+
+### Fixed
+
+- Resizing the desktop right inspector now resizes the column instead of only
+  updating the stored width.
+
 ## [0.73.0] - 2026-12-17
 
 ### Added

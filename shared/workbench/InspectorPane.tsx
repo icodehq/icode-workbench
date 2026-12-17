@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { Provider } from '@shared/client/types/provider'
 import { Badge } from '@shared/ui'
 import { CopyIcon, FilesIcon, SessionIcon } from '@shared/workbench/icons'
@@ -63,6 +63,11 @@ const HARNESS_LABELS: Record<string, string> = {
   pi: 'Pi',
   shell: 'Shell',
 }
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
+const INSPECTOR_TABS = ['changes', 'files', 'history'] as const
+type InspectorTab = (typeof INSPECTOR_TABS)[number]
 
 const INSPECTOR_MIN_WIDTH = 300
 const INSPECTOR_MAX_WIDTH = 460
@@ -194,6 +199,34 @@ function Header({
       <div className="mt-1 flex items-start justify-between gap-2">
         <h2 className="min-w-0 break-words text-[14px] font-medium leading-snug text-ink">{title}</h2>
         {badge}
+      </div>
+    </div>
+  )
+}
+
+function InspectorEmptyState({
+  icon,
+  title,
+  body,
+}: {
+  icon: ReactNode
+  title: string
+  body: string
+}) {
+  return (
+    <div
+      className="inspector-pane flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-14 text-center"
+      data-active="true"
+    >
+      <span
+        aria-hidden="true"
+        className="flex h-10 w-10 items-center justify-center rounded-xl border border-line/60 bg-panel-raised/60 text-muted"
+      >
+        {icon}
+      </span>
+      <div>
+        <p className="text-[12px] font-medium text-ink">{title}</p>
+        <p className="mt-1 max-w-[26ch] text-[11px] leading-relaxed text-muted">{body}</p>
       </div>
     </div>
   )
@@ -348,15 +381,73 @@ export function InspectorPane({
     : undefined
   const filesIdentity = identity ?? activeFileIdentity
   const [width, setWidth] = useState(readInspectorWidth)
+  const [resizing, setResizing] = useState(false)
   const [searchScope, setSearchScope] = useState<string | null>(null)
+  const [tabIndicator, setTabIndicator] = useState<{ left: number; width: number } | null>(null)
   const drag = useRef<{ startX: number; startWidth: number } | null>(null)
   const asideRef = useRef<HTMLElement>(null)
+  const tabsRef = useRef<HTMLDivElement>(null)
   const swipeSession = useRef<SwipeSession | null>(null)
   const [swipe, setSwipe] = useState<SwipeState | null>(null)
 
   useEffect(() => {
     setSearchScope(null)
   }, [filesIdentity?.hostId, filesIdentity?.repoId, filesIdentity?.worktreeId])
+
+  const activeTab: InspectorTab | null =
+    mode === 'search' ? 'files' : mode === 'changes' || mode === 'files' || mode === 'history' ? mode : null
+
+  useIsomorphicLayoutEffect(() => {
+    const container = tabsRef.current
+    if (container === null || activeTab === null) {
+      setTabIndicator(null)
+      return
+    }
+    const measure = (): void => {
+      const target = container.querySelector<HTMLElement>('[data-inspector-tab][aria-pressed="true"]')
+      if (target === null) {
+        setTabIndicator(null)
+        return
+      }
+      const left = target.offsetLeft
+      const nextWidth = target.offsetWidth
+      setTabIndicator((current) =>
+        current !== null && current.left === left && current.width === nextWidth
+          ? current
+          : { left, width: nextWidth })
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(container)
+    window.addEventListener('resize', measure)
+    if (typeof document !== 'undefined' && document.fonts?.ready !== undefined) {
+      void document.fonts.ready.then(measure).catch(() => undefined)
+    }
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [activeTab, t])
+
+  function selectInspectorTab(tab: InspectorTab): void {
+    setSearchScope(null)
+    onModeChange(tab)
+  }
+
+  function moveTabFocus(event: ReactKeyboardEvent<HTMLButtonElement>, tab: InspectorTab): void {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const index = INSPECTOR_TABS.indexOf(tab)
+    const next = event.key === 'Home'
+      ? INSPECTOR_TABS[0]
+      : event.key === 'End'
+        ? INSPECTOR_TABS[INSPECTOR_TABS.length - 1]
+        : INSPECTOR_TABS[(index + (event.key === 'ArrowRight' ? 1 : -1) + INSPECTOR_TABS.length) % INSPECTOR_TABS.length]
+    if (next === undefined) return
+    selectInspectorTab(next)
+    const target = tabsRef.current?.querySelector<HTMLElement>(`[data-inspector-tab="${next}"]`)
+    target?.focus()
+  }
 
   function drawerWidth(): number {
     return asideRef.current?.getBoundingClientRect().width ?? Math.min(320, window.innerWidth * 0.85)
@@ -477,6 +568,7 @@ export function InspectorPane({
       aria-label={t('Inspector')}
       data-state={drawerState}
       data-swipe={swipe === null ? undefined : swipe.phase}
+      data-resizing={resizing ? 'true' : undefined}
       style={{
         '--inspector-width': `${String(width)}px`,
         ...(swipe === null
@@ -513,6 +605,7 @@ export function InspectorPane({
         aria-valuemin={INSPECTOR_MIN_WIDTH}
         aria-valuemax={INSPECTOR_MAX_WIDTH}
         aria-valuenow={width}
+        aria-valuetext={`${String(width)}px`}
         tabIndex={0}
         title={t('Drag to resize; double-click to reset')}
         className="group absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize items-center justify-center focus-visible:outline-none xl:flex"
@@ -521,6 +614,7 @@ export function InspectorPane({
           event.preventDefault()
           event.currentTarget.setPointerCapture(event.pointerId)
           drag.current = { startX: event.clientX, startWidth: width }
+          setResizing(true)
         }}
         onPointerMove={(event) => {
           const current = drag.current
@@ -531,6 +625,7 @@ export function InspectorPane({
           const current = drag.current
           if (current === null) return
           drag.current = null
+          setResizing(false)
           if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId)
           }
@@ -539,7 +634,13 @@ export function InspectorPane({
         onPointerCancel={() => {
           if (drag.current === null) return
           drag.current = null
+          setResizing(false)
           commitWidth(width)
+        }}
+        onLostPointerCapture={() => {
+          if (drag.current === null) return
+          drag.current = null
+          setResizing(false)
         }}
         onDoubleClick={() => commitWidth(INSPECTOR_MIN_WIDTH)}
         onKeyDown={(event) => {
@@ -551,11 +652,15 @@ export function InspectorPane({
       >
         <span
           aria-hidden="true"
-          className="h-8 w-0.5 rounded-full bg-line transition-colors group-hover:bg-accent/70 group-focus-visible:bg-accent"
+          className={`rounded-full transition-[height,width,background-color] duration-200 ease-out ${
+            resizing
+              ? 'h-12 w-1 bg-accent'
+              : 'h-8 w-0.5 bg-line group-hover:bg-accent/70 group-focus-visible:bg-accent'
+          }`}
         />
       </div>
       <div
-        className="shrink-0 px-4 pt-3"
+        className="shrink-0 px-4 pt-2"
         style={{ touchAction: 'pan-y' }}
         onPointerDown={startDrawerSwipe}
         onPointerMove={moveDrawerSwipe}
@@ -563,12 +668,13 @@ export function InspectorPane({
         onPointerCancel={cancelDrawerSwipe}
       >
         <div
+          ref={tabsRef}
           role="group"
           aria-label={t('Inspector')}
-          className="flex items-center gap-5"
+          className="relative flex h-9 items-center gap-5"
         >
-          {(['changes', 'files', 'history'] as const).map((entry) => {
-            const active = entry === (mode === 'search' ? 'files' : mode)
+          {INSPECTOR_TABS.map((entry) => {
+            const active = entry === activeTab
             const label = entry === 'files'
               ? t('Files')
               : entry === 'changes'
@@ -578,26 +684,36 @@ export function InspectorPane({
               <button
                 key={entry}
                 type="button"
+                data-inspector-tab={entry}
                 aria-pressed={active}
-                onClick={() => {
-                  setSearchScope(null)
-                  onModeChange(entry)
-                }}
-                className={`inspector-segment border-b-2 px-0 pb-2 text-[12.5px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                  active
-                    ? 'border-ink text-ink'
-                    : 'border-transparent text-muted hover:text-ink'
+                onClick={() => selectInspectorTab(entry)}
+                onKeyDown={(event) => moveTabFocus(event, entry)}
+                className={`inspector-segment inline-flex h-9 items-center rounded-sm px-0.5 text-[12.5px] font-medium transition-[color,opacity] duration-150 ease-out active:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                  active ? 'text-ink' : 'text-muted hover:text-ink'
                 }`}
               >
                 {label}
               </button>
             )
           })}
+          {tabIndicator !== null && activeTab !== null ? (
+            <span
+              aria-hidden="true"
+              className="inspector-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2px] rounded-full bg-ink"
+              style={{
+                width: `${String(tabIndicator.width)}px`,
+                transform: `translateX(${String(tabIndicator.left)}px)`,
+              }}
+            />
+          ) : null}
         </div>
       </div>
 
       {filesIdentity !== null ? (
-        <div className={mode === 'files' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        <div
+          className={mode === 'files' ? 'inspector-pane flex min-h-0 flex-1 flex-col' : 'hidden'}
+          data-active={mode === 'files' ? 'true' : undefined}
+        >
           <FileTree
             key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
             hostId={filesIdentity.hostId}
@@ -634,29 +750,21 @@ export function InspectorPane({
 
       {mode === 'files' ? (
         filesIdentity === null ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
-              <FilesIcon className="h-5 w-5" />
-            </span>
-            <p className="text-[12px] font-medium text-ink">{t('Select a worktree')}</p>
-            <p className="max-w-[26ch] text-[11px] leading-relaxed text-muted">
-              {t('Choose a worktree or session to browse its files.')}
-            </p>
-          </div>
+          <InspectorEmptyState
+            icon={<FilesIcon className="h-4 w-4" />}
+            title={t('Select a worktree')}
+            body={t('Choose a worktree or session to browse its files.')}
+          />
         ) : null
       ) : mode === 'search' ? (
         filesIdentity === null ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
-              <FilesIcon className="h-5 w-5" />
-            </span>
-            <p className="text-[12px] font-medium text-ink">{t('Select a worktree')}</p>
-            <p className="max-w-[26ch] text-[11px] leading-relaxed text-muted">
-              {t('Choose a worktree or session to search its files.')}
-            </p>
-          </div>
+          <InspectorEmptyState
+            icon={<FilesIcon className="h-4 w-4" />}
+            title={t('Select a worktree')}
+            body={t('Choose a worktree or session to search its files.')}
+          />
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
             <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-2 text-[10.5px]">
               <button
                 type="button"
@@ -678,72 +786,67 @@ export function InspectorPane({
         )
       ) : mode === 'changes' ? (
         filesIdentity === null ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
-              <SessionIcon className="h-5 w-5" />
-            </span>
-            <p className="text-[12px] font-medium text-ink">{t('Select a worktree')}</p>
-            <p className="max-w-[26ch] text-[11px] leading-relaxed text-muted">
-              {t('Choose a worktree or session to review its changes.')}
-            </p>
-          </div>
-        ) : onOpenDiff !== undefined ? (
-          <ChangesPanel
-            key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-            identity={filesIdentity}
-            branch={
-              selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
-                ? selection.worktree.branch
-                : ''
-            }
-            onOpenDiff={onOpenDiff}
-            onOpenFile={(identity, path) => onOpenFile(identity, path, { preview: false })}
-            onOpenHistory={() => onModeChange('history')}
-            onGitChanged={onFilesChanged}
+          <InspectorEmptyState
+            icon={<SessionIcon className="h-4 w-4" />}
+            title={t('Select a worktree')}
+            body={t('Choose a worktree or session to review its changes.')}
           />
+        ) : onOpenDiff !== undefined ? (
+          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
+            <ChangesPanel
+              key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
+              identity={filesIdentity}
+              branch={
+                selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+                  ? selection.worktree.branch
+                  : ''
+              }
+              onOpenDiff={onOpenDiff}
+              onOpenFile={(identity, path) => onOpenFile(identity, path, { preview: false })}
+              onOpenHistory={() => onModeChange('history')}
+              onGitChanged={onFilesChanged}
+            />
+          </div>
         ) : null
       ) : mode === 'history' ? (
         filesIdentity === null ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
-              <SessionIcon className="h-5 w-5" />
-            </span>
-            <p className="text-[12px] font-medium text-ink">{t('Select a worktree')}</p>
-            <p className="max-w-[26ch] text-[11px] leading-relaxed text-muted">
-              {t('Choose a worktree or session to read its commit history.')}
-            </p>
-          </div>
-        ) : onOpenDiff !== undefined ? (
-          <HistoryPanel
-            key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-            identity={filesIdentity}
-            baseOid={
-              selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
-                ? selection.worktree.baseOid || null
-                : null
-            }
-            baseRef={
-              selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
-                ? selection.worktree.baseRef || null
-                : null
-            }
-            focus={historyFocus}
-            onOpenDiff={onOpenDiff}
-            onGitChanged={onFilesChanged}
+          <InspectorEmptyState
+            icon={<SessionIcon className="h-4 w-4" />}
+            title={t('Select a worktree')}
+            body={t('Choose a worktree or session to read its commit history.')}
           />
+        ) : onOpenDiff !== undefined ? (
+          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
+            <HistoryPanel
+              key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
+              identity={filesIdentity}
+              baseOid={
+                selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+                  ? selection.worktree.baseOid || null
+                  : null
+              }
+              baseRef={
+                selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+                  ? selection.worktree.baseRef || null
+                  : null
+              }
+              focus={historyFocus}
+              onOpenDiff={onOpenDiff}
+              onGitChanged={onFilesChanged}
+            />
+          </div>
         ) : null
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          className={`${selection === null ? '' : 'inspector-pane '}min-h-0 flex-1 overflow-y-auto`}
+          data-active={selection === null ? undefined : 'true'}
+        >
           {selection === null ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-panel-raised text-muted">
-              <SessionIcon className="h-5 w-5" />
-            </span>
-            <p className="text-[12px] font-medium text-ink">{t('Nothing selected')}</p>
-            <p className="max-w-[26ch] text-[11px] leading-relaxed text-muted">
-              {t('Select a host, repository, worktree, or session to inspect it.')}
-            </p>
-          </div>
+          <InspectorEmptyState
+            icon={<SessionIcon className="h-4 w-4" />}
+            title={t('Nothing selected')}
+            body={t('Select a host, repository, worktree, or session to inspect it.')}
+          />
         ) : selection.kind === 'session' ? (
           <SessionBody selection={selection} providers={providers} />
         ) : selection.kind === 'worktree' ? (

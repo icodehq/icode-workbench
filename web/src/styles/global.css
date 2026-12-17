@@ -291,6 +291,59 @@ button:disabled {
   box-shadow: none;
 }
 
+/* One underline for the three inspector tabs: it starts from its live
+   position when retargeted, so quick tab changes stay continuous. */
+.inspector-tab-indicator {
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, width;
+}
+
+@keyframes inspector-pane-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes inspector-pane-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.inspector-pane[data-active="true"] {
+  animation: inspector-pane-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes inspector-check-in {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.inspector-check {
+  animation: inspector-check-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 1280px) {
+  .inspector-drawer {
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .inspector-drawer[data-resizing="true"] {
+    transition: none;
+  }
+}
+
+/* The in-app Reduce motion setting drops the travel and keeps a short fade. */
+html[data-motion='reduced'] .inspector-tab-indicator,
+html[data-motion='reduced'] .inspector-drawer {
+  transition: none;
+}
+html[data-motion='reduced'] .inspector-pane[data-active="true"] {
+  animation: inspector-pane-fade 120ms linear both;
+}
+html[data-motion='reduced'] .inspector-check {
+  animation: none;
+}
+
 .inspector-backdrop {
   background: rgb(0 0 0 / 0.32);
   -webkit-backdrop-filter: blur(2px);

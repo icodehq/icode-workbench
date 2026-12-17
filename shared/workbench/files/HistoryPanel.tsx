@@ -285,7 +285,7 @@ export function HistoryPanel({
           <button
             type="button"
             onClick={() => setSelected(null)}
-            className="rounded px-1.5 py-0.5 text-[10.5px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+            className="rounded-md px-1.5 py-0.5 text-[10.5px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
           >
             {t('← History')}
           </button>
@@ -295,7 +295,7 @@ export function HistoryPanel({
           <button
             type="button"
             aria-label={t('Close commit detail')}
-            className="inline-flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             onClick={() => setSelected(null)}
           >
             <CloseIcon className="h-2.5 w-2.5" />
@@ -323,7 +323,7 @@ export function HistoryPanel({
                     type="button"
                     aria-pressed={parentChoice === parent}
                     onClick={() => setParentChoice(parent)}
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] transition-colors ${
+                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                       parentChoice === parent
                         ? 'border-accent/60 bg-accent/10 text-ink'
                         : 'border-line text-muted hover:text-ink'
@@ -345,21 +345,21 @@ export function HistoryPanel({
             <div className="mt-2 flex flex-wrap items-center gap-1">
               <button
                 type="button"
-                className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+                className="rounded-md border border-line px-1.5 py-0.5 text-[10px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                 onClick={() => { setActionError(null); setAction('cherry-pick') }}
               >
                 Cherry-pick
               </button>
               <button
                 type="button"
-                className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+                className="rounded-md border border-line px-1.5 py-0.5 text-[10px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                 onClick={() => { setActionError(null); setAction('revert') }}
               >
                 Revert
               </button>
               <button
                 type="button"
-                className="rounded border border-danger/40 px-1.5 py-0.5 text-[10px] text-danger transition-colors hover:bg-danger/10"
+                className="rounded-md border border-danger/40 px-1.5 py-0.5 text-[10px] text-danger transition-[color,background-color,transform] duration-150 ease-out hover:bg-danger/10 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                 onClick={() => { setActionError(null); setResetMode('mixed'); setAction('reset') }}
               >
                 {t('Reset…')}
@@ -386,7 +386,7 @@ export function HistoryPanel({
                 <li key={`${file.status}:${file.oldPath ?? ''}:${file.path}`}>
                   <button
                     type="button"
-                    className="flex w-full items-center gap-2 border-b border-line/60 px-3 py-1.5 text-left transition-colors hover:bg-panel-raised/50"
+                    className="flex w-full items-center gap-2 border-b border-line/60 px-3 py-1.5 text-left transition-colors duration-100 ease-out hover:bg-panel-raised/50 active:bg-panel-raised/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
                     onClick={() => openFileDiff(file)}
                     title={t('Open diff for {path}', { path: file.path })}
                   >
@@ -479,7 +479,7 @@ export function HistoryPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-2 border-b border-line px-3 py-2">
         <div className="flex items-center gap-1">
-          <div className="flex items-center gap-0.5 rounded bg-canvas/70 p-0.5">
+          <div className="flex items-center gap-0.5 rounded-md border border-line/60 bg-canvas/70 p-0.5">
             {(['all', 'base'] as const).map((entry) => (
               <button
                 key={entry}
@@ -488,8 +488,8 @@ export function HistoryPanel({
                 disabled={entry === 'base' && (baseOid === null || baseOid === '')}
                 title={entry === 'base' ? baseRef ?? 'Base commit' : 'All reachable commits'}
                 onClick={() => setScope(entry)}
-                className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-40 ${
-                  scope === entry ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'
+                className={`rounded-[5px] px-1.5 py-0.5 text-[10px] font-medium transition-[color,background-color,transform] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
+                  scope === entry ? 'bg-panel-raised text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : 'text-muted hover:text-ink'
                 }`}
               >
                 {entry === 'all' ? t('All') : t('Session')}
@@ -505,7 +505,7 @@ export function HistoryPanel({
             type="button"
             aria-label={t('Refresh history')}
             title={t('Refresh history')}
-            className="shrink-0 rounded px-1 py-0.5 text-[10px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             onClick={() => setRefreshTick((current) => current + 1)}
           >
             ↻
@@ -533,7 +533,7 @@ export function HistoryPanel({
             <button
               type="button"
               aria-label={t('Clear path filter')}
-              className="shrink-0 rounded px-1 py-0.5 text-[10px] text-muted hover:text-ink"
+              className="shrink-0 rounded-md px-1 py-0.5 text-[10px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
               onClick={() => {
                 setPathInput('')
                 setPathFilter('')
@@ -579,7 +579,7 @@ export function HistoryPanel({
                   <button
                     type="button"
                     data-history-commit={commit.shortOid}
-                    className="flex w-full gap-2 px-3 py-2 text-left transition-colors hover:bg-panel-raised/60"
+                    className="flex w-full gap-2 px-3 py-2 text-left transition-colors duration-100 ease-out hover:bg-panel-raised/60 active:bg-panel-raised/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
                     onClick={() => selectCommit(commit)}
                   >
                     <span aria-hidden="true" className="relative w-3 shrink-0">

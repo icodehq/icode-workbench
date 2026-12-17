@@ -2380,7 +2380,7 @@ export function FileTree({
               <button
                 type="button"
                 onClick={() => changeScope('')}
-                className="max-w-[88px] shrink-0 truncate rounded px-0.5 hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                className="max-w-[88px] shrink-0 truncate rounded-md px-0.5 py-0.5 transition-colors duration-150 hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
               >
                 {rootLabel ?? t('Worktree root')}
               </button>
@@ -2396,7 +2396,7 @@ export function FileTree({
                       <button
                         type="button"
                         onClick={() => changeScope(prefix)}
-                        className="max-w-[80px] shrink-0 truncate rounded px-0.5 hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        className="max-w-[80px] shrink-0 truncate rounded-md px-0.5 py-0.5 transition-colors duration-150 hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                       >
                         {segment}
                       </button>
@@ -2414,7 +2414,7 @@ export function FileTree({
               aria-label={t('New file')}
               title={t('New file')}
               onClick={() => startCreate('create-file', selection.selected.size > 0 ? targetDirectory(selection.focused) : scopeRoot)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             >
               <NewFileIcon className="h-3.5 w-3.5" />
             </button>
@@ -2423,7 +2423,7 @@ export function FileTree({
               aria-label={t('New folder')}
               title={t('New folder')}
               onClick={() => startCreate('create-directory', selection.selected.size > 0 ? targetDirectory(selection.focused) : scopeRoot)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             >
               <NewFolderIcon className="h-3.5 w-3.5" />
             </button>
@@ -2433,7 +2433,7 @@ export function FileTree({
               title={t('Collapse all')}
               disabled={!canCollapseAll}
               onClick={collapseAll}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted disabled:active:scale-100"
             >
               <CollapseAllIcon className="h-3.5 w-3.5" />
             </button>
@@ -2442,7 +2442,7 @@ export function FileTree({
               aria-label={t('Refresh')}
               title={t('Refresh')}
               onClick={manualRefresh}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             >
               <RefreshIcon className="h-3.5 w-3.5" />
             </button>
@@ -2452,7 +2452,7 @@ export function FileTree({
                 aria-label={t('Search files')}
                 title={t('Search files')}
                 onClick={() => onSearch(scopeRoot === '' ? undefined : scopeRoot)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
               >
                 <SearchIcon className="h-3.5 w-3.5" />
               </button>
@@ -2469,7 +2469,7 @@ export function FileTree({
             const rect = event.currentTarget.getBoundingClientRect()
             setToolbarMenu({ x: rect.left, y: rect.bottom + 4, element: event.currentTarget })
           }}
-          className={`inline-flex h-6 w-6 items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-[color,background-color,transform] duration-150 ease-out active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
             trashOpen ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
           }`}
         >
@@ -2809,7 +2809,7 @@ export function FileTree({
                             >
                               <span
                                 aria-hidden="true"
-                                className={`inline-block transition-transform duration-150 ease-out motion-reduce:transition-none ${isOpen ? 'rotate-90' : ''}`}
+                                className={`inline-block transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${isOpen ? 'rotate-90' : ''}`}
                               >
                                 ▸
                               </span>
