@@ -631,6 +631,7 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			IncludeDotfiles: !request.HideDotfiles,
 			Sort:            request.Sort,
 			Direction:       request.Direction,
+			Revision:        request.Revision,
 		})
 		if err != nil {
 			return nil, hostRPCError(err)
@@ -641,15 +642,21 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
 			return nil, protocol.InvalidParamsError("invalid file index request")
 		}
-		index, err := a.backend.FileIndex(ctx, request.WorktreeID, fsx.ListOptions{
+		index, err := a.backend.FileIndex(ctx, request.WorktreeID, workspace.FileIndexRequest{
 			IncludeIgnored:  !request.HideIgnored,
 			IncludeDotfiles: !request.HideDotfiles,
+			Query:           request.Query,
+			Scope:           request.Scope,
+			Limit:           request.Limit,
+			Force:           request.Force,
 		})
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
 		return protocol.FileIndexResult{
-			Paths: index.Paths, Truncated: index.Truncated, BuiltAt: index.BuiltAt,
+			Paths: index.Paths, Total: index.Total, Truncated: index.Truncated,
+			IndexTruncated: index.IndexTruncated, Filtered: index.Filtered,
+			Revision: index.Revision, BuiltAt: index.BuiltAt,
 		}, nil
 	case protocol.MethodFileRead:
 		var request protocol.FileReadParams

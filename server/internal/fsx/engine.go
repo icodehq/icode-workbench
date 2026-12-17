@@ -23,12 +23,13 @@ type Engine struct {
 
 // sharedWorkspace is the refcounted state behind one canonical root.
 type sharedWorkspace struct {
-	root   *os.Root
-	path   string
-	key    string
-	info   os.FileInfo
-	ignore *ignoreMatcher
-	etags  *etagCache
+	root     *os.Root
+	path     string
+	key      string
+	info     os.FileInfo
+	ignore   *ignoreMatcher
+	etags    *etagCache
+	listings *listCache
 
 	mu        sync.Mutex
 	refs      int
@@ -104,13 +105,14 @@ func (e *Engine) Open(root string) (*Workspace, error) {
 		return &Workspace{engine: e, shared: shared, subs: make(map[*Subscription]struct{})}, nil
 	}
 	shared := &sharedWorkspace{
-		root:   rootHandle,
-		path:   canonical,
-		key:    key,
-		info:   info,
-		ignore: newIgnoreMatcher(rootHandle, e.opts.Ignore),
-		etags:  newETagCache(e.opts.ETagCacheEntries),
-		refs:   1,
+		root:     rootHandle,
+		path:     canonical,
+		key:      key,
+		info:     info,
+		ignore:   newIgnoreMatcher(rootHandle, e.opts.Ignore),
+		etags:    newETagCache(e.opts.ETagCacheEntries),
+		listings: newListCache(e.opts.ListCacheTTL, e.opts.ListCacheEntries),
+		refs:     1,
 	}
 	e.workspaces[key] = shared
 	e.mu.Unlock()

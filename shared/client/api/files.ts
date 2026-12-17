@@ -162,6 +162,7 @@ export interface ListFilesOptions {
   direction?: 'asc' | 'desc'
   offset?: number
   limit?: number
+  revision?: string
   signal?: AbortSignal
 }
 
@@ -178,6 +179,7 @@ export function listFiles(
   if (options.direction !== undefined) extra.set('direction', options.direction)
   if (options.offset !== undefined && options.offset > 0) extra.set('offset', String(options.offset))
   if (options.limit !== undefined && options.limit > 0) extra.set('limit', String(options.limit))
+  if (options.revision !== undefined && options.revision !== '') extra.set('revision', options.revision)
   return request<FileListing>(filesPath(hostId, worktreeId, 'files', path, extra), {
     signal: options.signal,
   })
@@ -187,12 +189,26 @@ export interface FileIndexResult {
   paths: string[]
   truncated: boolean
   builtAt: number
+  /** Total matches before Limit when the host filtered the query. */
+  total?: number
+  /** True when the recursive index hit its crawl budget. */
+  indexTruncated?: boolean
+  /** True when the host already applied query/scope filtering. */
+  filtered?: boolean
+  /** Opaque snapshot token; absent from older hosts. */
+  revision?: string
 }
 
-/** One bounded recursive file index for a worktree, shared by quick open and @. */
+/** One bounded recursive file index for a worktree, shared by quick open, @, and the Files filter. */
 export interface FileIndexOptions {
   hideIgnored?: boolean
   hideDotfiles?: boolean
+  /** Host-side filter query; returns only matching paths. */
+  query?: string
+  scope?: string
+  limit?: number
+  /** Revalidate the index from disk (manual refresh). */
+  force?: boolean
   signal?: AbortSignal
 }
 
@@ -204,6 +220,10 @@ export function getFileIndex(
   const query = new URLSearchParams()
   if (options.hideIgnored === true) query.set('hideIgnored', 'true')
   if (options.hideDotfiles === true) query.set('hideDotfiles', 'true')
+  if (options.query !== undefined && options.query.trim() !== '') query.set('q', options.query.trim())
+  if (options.scope !== undefined && options.scope !== '') query.set('scope', options.scope)
+  if (options.limit !== undefined && options.limit > 0) query.set('limit', String(options.limit))
+  if (options.force === true) query.set('force', 'true')
   const suffix = query.toString()
   return request<FileIndexResult>(
     `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file-index${suffix ? `?${suffix}` : ''}`,

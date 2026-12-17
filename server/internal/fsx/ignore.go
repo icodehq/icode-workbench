@@ -139,6 +139,12 @@ func (m *ignoreMatcher) invalidate(rel string) {
 	m.mu.Unlock()
 }
 
+func (m *ignoreMatcher) resetSources() {
+	m.mu.Lock()
+	m.sources = make(map[string]*ignoreSource)
+	m.mu.Unlock()
+}
+
 func (m *ignoreMatcher) prefetch(rel string) {
 	for _, dir := range sourceDirs(joinRel(rel, "x")) {
 		m.source(dir)

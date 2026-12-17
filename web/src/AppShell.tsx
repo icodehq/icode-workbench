@@ -32,8 +32,10 @@ import {
   fileBuffers,
   isBufferDirty,
 } from '@shared/workbench/files/file-buffers'
+import { invalidateFileIndex } from '@shared/files/quick-open'
 import { FilesWatchController, type FilesWatchBatch } from '@shared/workbench/files/files-watch-controller'
 import type { FileTreeSync } from '@shared/workbench/files/file-tree-sync'
+import { getWorktreeStatusStore } from '@shared/workbench/worktree-status-store'
 import { FileImportController } from '@shared/workbench/files/file-import-controller'
 import { parentPathOf } from '@shared/workbench/files/file-paths'
 import { LanguageToggle } from './components/LanguageToggle'
@@ -79,7 +81,7 @@ export function AppShell() {
   const [treeRoots, setTreeRoots] = useState<string[]>([])
   const [quickOpen, setQuickOpen] = useState(false)
   const [globalSaveNotice, setGlobalSaveNotice] = useState<string | null>(null)
-  const [scmRevision, setScmRevision] = useState(0)
+  const [diffRevision, setDiffRevision] = useState(0)
   const watchRef = useRef<FilesWatchController | null>(null)
   const treeSyncRef = useRef<FileTreeSync | null>(null)
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
@@ -137,15 +139,31 @@ export function AppShell() {
     if (watchHostId === '') return
     void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
     treeSyncRef.current?.refreshAll()
-    setScmRevision((current) => current + 1)
+    invalidateFileIndex(watchHostId, watchWorktreeId)
+    setDiffRevision((current) => current + 1)
   }, [watchHostId, watchRepoId, watchWorktreeId])
+
+  const invalidateWatchStatus = useCallback((immediate = false): void => {
+    if (watchHostId === '') return
+    getWorktreeStatusStore().invalidate(
+      { hostId: watchHostId, worktreeId: watchWorktreeId },
+      { immediate },
+    )
+  }, [watchHostId, watchWorktreeId])
 
   const handleWatchBatch = useCallback((batch: FilesWatchBatch): void => {
     if (watchHostId === '') return
     void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
     treeSyncRef.current?.applyWatchBatch(batch)
-    setScmRevision((current) => current + 1)
-  }, [watchHostId, watchRepoId, watchWorktreeId])
+    invalidateFileIndex(watchHostId, watchWorktreeId)
+    setDiffRevision((current) => current + 1)
+    invalidateWatchStatus()
+  }, [invalidateWatchStatus, watchHostId, watchRepoId, watchWorktreeId])
+
+  const handleWatchSync = useCallback((): void => {
+    syncFiles()
+    invalidateWatchStatus(true)
+  }, [invalidateWatchStatus, syncFiles])
 
   useEffect(() => {
     if (watchHostId === '' || view === 'settings') {
@@ -155,7 +173,7 @@ export function AppShell() {
       hostId: watchHostId,
       worktreeId: watchWorktreeId,
       onEvent: handleWatchBatch,
-      onSync: syncFiles,
+      onSync: handleWatchSync,
     })
     watchRef.current = controller
     controller.start()
@@ -163,7 +181,7 @@ export function AppShell() {
       controller.stop()
       watchRef.current = null
     }
-  }, [handleWatchBatch, syncFiles, view, watchHostId, watchWorktreeId])
+  }, [handleWatchBatch, handleWatchSync, view, watchHostId, watchWorktreeId])
 
   useEffect(() => {
     watchRef.current?.setRoots(watchRoots)
@@ -709,7 +727,7 @@ export function AppShell() {
             pendingSessionId={sessionActionPending?.sessionId ?? null}
             pendingAction={sessionActionPending?.action ?? null}
             statusIllustration={<SessionIcon className="h-5 w-5" />}
-            scmRefreshKey={scmRevision}
+            scmRefreshKey={diffRevision}
             onShowHistory={showHistory}
             onOpenFile={(identity, path) => openFile(identity, path, { preview: true })}
             onBrowseFiles={(identity) => openFilesBrowser(
@@ -768,7 +786,6 @@ export function AppShell() {
               importController={importController}
               onOpenTerminal={handleOpenTerminal}
               onFilesChanged={syncFiles}
-              scmRefreshKey={scmRevision}
               activeFilePath={activeFilePath}
               activeFileIdentity={activeFileIdentity}
               drawerState={inspectorClosing ? 'closing' : 'open'}

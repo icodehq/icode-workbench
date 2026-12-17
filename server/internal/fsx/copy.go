@@ -55,6 +55,7 @@ func (w *Workspace) Copy(ctx context.Context, from, to string, opts CopyOptions)
 		return err
 	}
 	w.etags().invalidatePrefix(target)
+	w.invalidateListingForPath(target)
 	return nil
 }
 

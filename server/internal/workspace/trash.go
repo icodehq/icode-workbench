@@ -171,6 +171,9 @@ func (s *Service) TrashFiles(
 			})
 		}
 	}
+	for _, entry := range entries {
+		handle.Invalidate(entry.Path)
+	}
 	s.invalidateFileIndex(worktreeID)
 	return TrashResult{
 		OperationID:           operation.ID,

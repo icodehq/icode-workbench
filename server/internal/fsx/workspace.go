@@ -51,6 +51,7 @@ func (w *Workspace) Close() error {
 func (w *Workspace) Invalidate(paths ...string) {
 	for _, path := range paths {
 		w.etags().invalidate(path)
+		w.invalidateListingForPath(path)
 	}
 }
 
@@ -92,5 +93,7 @@ func (w *Workspace) root() *os.Root { return w.shared.root }
 func (w *Workspace) ignore() *ignoreMatcher { return w.shared.ignore }
 
 func (w *Workspace) etags() *etagCache { return w.shared.etags }
+
+func (w *Workspace) listings() *listCache { return w.shared.listings }
 
 func (w *Workspace) watchManager() *watchManager { return w.engine.watchManager() }

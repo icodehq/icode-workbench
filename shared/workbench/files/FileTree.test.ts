@@ -29,6 +29,7 @@ import { FileTree, isWithinScope, normalizeScopePath, pruneExpandedPath } from '
 import { FileImportController } from './file-import-controller'
 import type { FileTreeSync } from './file-tree-sync'
 import { updateWorkbenchPreferences } from '../preferences'
+import { resetWorktreeStatusStore } from '@shared/workbench/worktree-status-store'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -175,6 +176,7 @@ function setInputValue(input: HTMLInputElement, value: string): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetWorktreeStatusStore()
   updateWorkbenchPreferences({
     showDotfiles: true,
     showIgnoredFiles: false,
@@ -209,10 +211,10 @@ afterEach(async () => {
 describe('FileTree', () => {
   it('loads the root with ignored entries hidden and dotfiles visible', async () => {
     const tree = await renderTree()
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', {
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', expect.objectContaining({
       hideIgnored: true,
       hideDotfiles: false,
-    })
+    }))
     expect(tree.textContent).toContain('src')
     expect(tree.textContent).toContain('README.md')
   })
@@ -226,10 +228,10 @@ describe('FileTree', () => {
       total: 2,
     })
     const tree = await renderTree()
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', {
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', expect.objectContaining({
       hideIgnored: false,
       hideDotfiles: false,
-    })
+    }))
     const ignored = tree.querySelector('[data-file-row="ignored.log"]')
     expect(ignored?.getAttribute('data-ignored')).toBe('true')
     expect(ignored?.className).toContain('opacity-55')
@@ -335,13 +337,114 @@ describe('FileTree', () => {
     expect(loadMore).toBeDefined()
     await act(async () => { loadMore?.click() })
     await flush()
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', {
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', expect.objectContaining({
       hideIgnored: true,
       hideDotfiles: false,
       offset: 2,
-    })
+    }))
     expect(tree.textContent).toContain('c.txt')
     expect(tree.textContent).not.toContain('Load more')
+  })
+
+  it('sends the listing revision on load more and replaces rows on a stale snapshot', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+      options: { offset?: number; revision?: string } = {},
+    ) => {
+      if (path !== '') return { path, entries: [], truncated: false, total: 0 }
+      if ((options.offset ?? 0) > 0) {
+        return {
+          path: '',
+          entries: [file('a.txt'), file('d.txt')],
+          truncated: false,
+          total: 2,
+          revision: 'r2',
+          stale: true,
+        }
+      }
+      return {
+        path: '',
+        entries: [file('a.txt'), file('b.txt')],
+        truncated: true,
+        total: 3,
+        revision: 'r1',
+      }
+    })
+    const tree = await renderTree()
+    const loadMore = Array.from(tree.querySelectorAll('button'))
+      .find((button) => button.textContent === 'Load more')
+    expect(loadMore).toBeDefined()
+    await act(async () => { loadMore?.click() })
+    await flush()
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', expect.objectContaining({
+      offset: 2,
+      revision: 'r1',
+    }))
+    expect(tree.textContent).toContain('d.txt')
+    expect(tree.textContent).not.toContain('b.txt')
+    expect(tree.textContent).not.toContain('Load more')
+  })
+
+  it('cancels a superseded directory request and ignores its result', async () => {
+    type Listing = {
+      path: string
+      entries: Array<ReturnType<typeof file>>
+      truncated: boolean
+      total: number
+    }
+    let resolveFirst: ((listing: Listing) => void) | null = null
+    const signals: AbortSignal[] = []
+    filesApi.listFiles.mockImplementation((
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+      options: { signal?: AbortSignal } = {},
+    ): Promise<Listing> => {
+      if (path !== '') return Promise.resolve({ path, entries: [], truncated: false, total: 0 })
+      if (options.signal !== undefined) signals.push(options.signal)
+      if (signals.length === 1) {
+        return new Promise<Listing>((resolve) => { resolveFirst = resolve })
+      }
+      return Promise.resolve({
+        path: '',
+        entries: [file('fresh.txt')],
+        truncated: false,
+        total: 1,
+      })
+    })
+    const tree = await renderTree()
+    expect(signals).toHaveLength(1)
+    await act(async () => {
+      tree.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')?.click()
+    })
+    await flush()
+    expect(signals[0]?.aborted).toBe(true)
+    expect(tree.textContent).toContain('fresh.txt')
+    if (resolveFirst !== null) {
+      await act(async () => {
+        resolveFirst?.({
+          path: '',
+          entries: [file('stale.txt')],
+          truncated: false,
+          total: 1,
+        })
+      })
+    }
+    await flush()
+    expect(tree.textContent).toContain('fresh.txt')
+    expect(tree.textContent).not.toContain('stale.txt')
+  })
+
+  it('refreshes shared git status when manually refreshing the tree', async () => {
+    const tree = await renderTree()
+    await waitUntil(() => gitApi.gitStatus.mock.calls.length === 1)
+    await act(async () => {
+      tree.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')?.click()
+    })
+    await flush()
+    await waitUntil(() => gitApi.gitStatus.mock.calls.length >= 2)
   })
 
   it('applies watch batches to only the affected loaded directory', async () => {
@@ -359,11 +462,11 @@ describe('FileTree', () => {
     })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)) })
     expect(filesApi.listFiles).toHaveBeenCalledTimes(1)
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', 'src', {
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', 'src', expect.objectContaining({
       hideIgnored: true,
       hideDotfiles: false,
-    })
-    expect(gitApi.gitStatus).toHaveBeenCalled()
+    }))
+    await waitUntil(() => gitApi.gitStatus.mock.calls.length > 0)
 
     filesApi.listFiles.mockClear()
     await act(async () => {
@@ -392,12 +495,12 @@ describe('FileTree', () => {
   it('passes the configured sort order to list requests', async () => {
     updateWorkbenchPreferences({ fileSortOrder: 'modified', fileSortDirection: 'desc' })
     await renderTree()
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', {
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', '', expect.objectContaining({
       hideIgnored: true,
       hideDotfiles: false,
       sort: 'modified',
       direction: 'desc',
-    })
+    }))
   })
 
   it('opens a saved folder scope, exposes the breadcrumb, and reports scoped watch roots', async () => {
@@ -412,10 +515,10 @@ describe('FileTree', () => {
     }))
     const onRootsChange = vi.fn()
     const tree = await renderTree({ onRootsChange })
-    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', 'src', {
+    expect(filesApi.listFiles).toHaveBeenCalledWith('hst_1', 'wt_1', 'src', expect.objectContaining({
       hideIgnored: true,
       hideDotfiles: false,
-    })
+    }))
     expect(tree.querySelector('[data-file-row="src/main.ts"]')).not.toBeNull()
     expect(tree.querySelector('nav[aria-label="Folder scope"]')?.textContent).toContain('src')
     expect(onRootsChange).toHaveBeenCalledWith(expect.arrayContaining(['src']))
@@ -468,10 +571,10 @@ describe('FileTree', () => {
       setInputValue(input as HTMLInputElement, 'button')
     })
     await flush()
-    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1', {
+    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1', expect.objectContaining({
       hideIgnored: true,
       hideDotfiles: false,
-    })
+    }))
     expect(tree.textContent).toContain('Button.tsx')
     expect(tree.textContent).not.toContain('README.md')
 
@@ -480,6 +583,155 @@ describe('FileTree', () => {
     })
     await flush()
     expect(tree.textContent).toContain('README.md')
+  })
+
+  it('uses host-side filtering when the host returns filtered results', async () => {
+    filesApi.getFileIndex.mockResolvedValue({
+      paths: ['src/components/Button.tsx'],
+      total: 3,
+      truncated: true,
+      indexTruncated: false,
+      filtered: true,
+      builtAt: 1,
+    })
+    const tree = await renderTree()
+    const input = tree.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'button')
+    })
+    await flush()
+    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1', expect.objectContaining({
+      hideIgnored: true,
+      hideDotfiles: false,
+      query: 'button',
+      scope: '',
+      limit: 500,
+    }))
+    expect(tree.textContent).toContain('Button.tsx')
+    expect(tree.textContent).toContain('Showing first 1 of 3 matches')
+    expect(tree.textContent).not.toContain('Some files are not indexed.')
+  })
+
+  it('reports index truncation separately from a capped match list', async () => {
+    filesApi.getFileIndex.mockResolvedValue({
+      paths: ['src/components/Button.tsx'],
+      total: 1,
+      truncated: true,
+      indexTruncated: true,
+      filtered: true,
+      builtAt: 1,
+    })
+    const tree = await renderTree()
+    const input = tree.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'button')
+    })
+    await flush()
+    expect(tree.textContent).toContain('Some files are not indexed.')
+    expect(tree.textContent).not.toContain('Showing first')
+  })
+
+  it('passes the folder scope and reuses a legacy full index locally', async () => {
+    localStorage.setItem('icode.web.files.scope.wt_1', 'src')
+    filesApi.getFileIndex.mockResolvedValue({
+      paths: ['src/components/Button.tsx', 'src/main.ts'],
+      truncated: false,
+      builtAt: 1,
+    })
+    const tree = await renderTree()
+    const input = tree.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'button')
+    })
+    await flush()
+    expect(filesApi.getFileIndex).toHaveBeenCalledWith('hst_1', 'wt_1', expect.objectContaining({
+      query: 'button',
+      scope: 'src',
+      limit: 500,
+    }))
+    expect(tree.textContent).toContain('Button.tsx')
+
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'main')
+    })
+    await flush()
+    expect(filesApi.getFileIndex).toHaveBeenCalledTimes(1)
+    expect(tree.textContent).toContain('main.ts')
+    expect(tree.textContent).not.toContain('Button.tsx')
+  })
+
+  it('aborts a superseded filter query and ignores its late result', async () => {
+    type IndexResult = {
+      paths: string[]
+      total?: number
+      truncated: boolean
+      indexTruncated?: boolean
+      filtered?: boolean
+      builtAt: number
+    }
+    let resolveSlow: ((value: IndexResult) => void) | null = null
+    const signals = new Map<string, AbortSignal | undefined>()
+    filesApi.getFileIndex.mockImplementation((
+      _hostId: string,
+      _worktreeId: string,
+      options: { query?: string; signal?: AbortSignal } = {},
+    ): Promise<IndexResult> => {
+      const query = options.query ?? ''
+      signals.set(query, options.signal)
+      if (query === 'in') {
+        return new Promise<IndexResult>((resolve) => { resolveSlow = resolve })
+      }
+      if (query === 'main') {
+        return Promise.resolve({
+          paths: ['src/main.ts'],
+          total: 1,
+          truncated: false,
+          indexTruncated: false,
+          filtered: true,
+          builtAt: 1,
+        })
+      }
+      return Promise.resolve({
+        paths: ['src/components/Button.tsx'],
+        total: 1,
+        truncated: false,
+        indexTruncated: false,
+        filtered: true,
+        builtAt: 1,
+      })
+    })
+    const tree = await renderTree()
+    const input = tree.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'button')
+    })
+    await flush()
+    expect(tree.textContent).toContain('Button.tsx')
+
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'in')
+    })
+    await waitUntil(() => signals.has('in'))
+    await act(async () => {
+      setInputValue(input as HTMLInputElement, 'main')
+    })
+    await waitUntil(() => tree.textContent?.includes('main.ts') === true)
+    expect(signals.get('in')?.aborted).toBe(true)
+    if (resolveSlow !== null) {
+      await act(async () => {
+        resolveSlow?.({
+          paths: ['src/components/Button.tsx'],
+          total: 1,
+          truncated: false,
+          indexTruncated: false,
+          filtered: true,
+          builtAt: 1,
+        })
+      })
+    }
+    await flush()
+    expect(tree.textContent).toContain('main.ts')
+    expect(tree.textContent).not.toContain('Button.tsx')
   })
 })
 

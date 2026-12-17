@@ -97,11 +97,12 @@ describe('file api', () => {
       hideDotfiles: true,
       offset: 10,
       limit: 5,
+      revision: 'rev-1',
     })
 
     const [listPath] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(listPath).toBe(
-      '/v1/hosts/hst_1/worktrees/wt_1/files?path=src&hideIgnored=true&hideDotfiles=true&offset=10&limit=5',
+      '/v1/hosts/hst_1/worktrees/wt_1/files?path=src&hideIgnored=true&hideDotfiles=true&offset=10&limit=5&revision=rev-1',
     )
   })
 
@@ -111,6 +112,32 @@ describe('file api', () => {
     const [listPath] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(listPath).toBe(
       '/v1/hosts/hst_1/worktrees/wt_1/files?path=src&sort=modified&direction=desc',
+    )
+  })
+
+  it('passes host-side file index filters through the query string', async () => {
+    const index = {
+      paths: ['src/components/Button.tsx'],
+      truncated: false,
+      total: 1,
+      filtered: true,
+      builtAt: 1,
+    }
+    fetchMock.mockResolvedValue(jsonResponse(200, index))
+
+    const result = await getFileIndex('hst_1', 'wt_1', {
+      hideIgnored: true,
+      hideDotfiles: false,
+      query: ' button ',
+      scope: 'src',
+      limit: 500,
+      force: true,
+    })
+
+    expect(result).toEqual(index)
+    const [indexPath] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(indexPath).toBe(
+      '/v1/hosts/hst_1/worktrees/wt_1/file-index?hideIgnored=true&q=button&scope=src&limit=500&force=true',
     )
   })
 

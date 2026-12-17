@@ -48,6 +48,12 @@ type ListOptions struct {
 	Sort string
 	// Direction selects "asc" (default) or "desc".
 	Direction string
+	// Revision is the snapshot token returned by a previous page. When set and
+	// the snapshot changed, ListPage returns the first page with Stale=true.
+	Revision string
+	// OmitMetadata skips page metadata (size, modified time) for callers such
+	// as the recursive file index that only need names and kinds.
+	OmitMetadata bool
 }
 
 // Listing is one directory read. Total is the number of entries that matched
@@ -58,6 +64,12 @@ type Listing struct {
 	Entries   []Entry
 	Truncated bool
 	Total     int
+	// Revision identifies the directory snapshot this page came from. Pass it
+	// back with Offset to keep pagination consistent.
+	Revision string
+	// Stale is true when a requested Revision no longer matches and Entries is
+	// the replacement first page.
+	Stale bool
 }
 
 // Content is one file read. Data is empty for binary and too-large files.

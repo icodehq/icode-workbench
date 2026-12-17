@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import { listBranches, type BranchInfo } from '@shared/client/api/branches'
-import { gitCommitDetail, gitLog, gitStatus } from '@shared/client/api/git'
+import { gitCommitDetail, gitLog } from '@shared/client/api/git'
+import {
+  getWorktreeStatusStore,
+  resetWorktreeStatusStore,
+  useWorktreeStatus,
+} from '@shared/workbench/worktree-status-store'
 import {
   abortGitOperation,
   amendCommit,
@@ -20,7 +25,7 @@ import {
   stagePaths,
   unstagePaths,
 } from '@shared/client/api/scm'
-import type { GitStatus, GitStatusEntry } from '@shared/client/types/git'
+import type { GitStatusEntry } from '@shared/client/types/git'
 import type {
   GitBatchResult,
   GitOperationKind,
@@ -37,8 +42,6 @@ interface ChangesPanelProps {
   identity: WorktreeTabIdentity
   /** Known branch name, shown while the first status read is in flight. */
   branch?: string
-  /** Bumped by file-watch events and by the workspace after SCM mutations. */
-  refreshKey?: number
   onOpenDiff: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
   onOpenFile: (identity: WorktreeTabIdentity, path: string) => void
   onOpenHistory: () => void
@@ -83,22 +86,9 @@ function readDraft(identity: WorktreeTabIdentity): string {
   }
 }
 
-interface CachedStatus {
-  status: GitStatus
-  operation: GitOperationKind
-}
-
-// Tab switches remount the panel. Keeping the last snapshot gives instant
-// paint and a quiet refresh instead of the loading skeleton on every visit.
-const statusCache = new Map<string, CachedStatus>()
-
-function statusCacheKey(identity: WorktreeTabIdentity): string {
-  return `${identity.hostId}\u0000${identity.worktreeId}`
-}
-
-/** Clears the in-memory status cache (used by tests). */
+/** Clears the shared worktree status cache (used by tests). */
 export function clearChangesPanelStatusCache(): void {
-  statusCache.clear()
+  resetWorktreeStatusStore()
 }
 
 function errorText(cause: unknown, fallback: string): string {
@@ -152,19 +142,20 @@ function operationLabel(operation: GitOperationKind): string {
 export function ChangesPanel({
   identity,
   branch = '',
-  refreshKey = 0,
   onOpenDiff,
   onOpenFile,
   onOpenHistory,
   onGitChanged,
 }: ChangesPanelProps) {
   const t = useT()
-  const cacheKey = statusCacheKey(identity)
-  const [status, setStatus] = useState<GitStatus | null>(() => statusCache.get(cacheKey)?.status ?? null)
-  const [operation, setOperation] = useState<GitOperationKind>(() => statusCache.get(cacheKey)?.operation ?? '')
+  const statusSnapshot = useWorktreeStatus(identity, { includeStats: true, refreshOnMount: true })
+  const status = statusSnapshot.status
+  const [operation, setOperation] = useState<GitOperationKind>('')
+  const [operationLoading, setOperationLoading] = useState(true)
   const [remotes, setRemotes] = useState<GitRemote[]>([])
-  const [loading, setLoading] = useState(() => !statusCache.has(cacheKey))
-  const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const error = actionError ?? statusSnapshot.error
+  const loading = status === null && (statusSnapshot.loading || operationLoading)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState(() => readDraft(identity))
@@ -201,45 +192,46 @@ export function ChangesPanel({
     }
     inFlight.current = true
     const request = ++sequence.current
-    if (!quiet) setLoading(true)
+    if (!quiet) setOperationLoading(true)
     try {
-      const [nextStatus, nextOperation] = await Promise.all([
-        gitStatus(identity.hostId, identity.worktreeId, true),
+      const [nextOperation] = await Promise.all([
         gitOperationState(identity.hostId, identity.worktreeId),
+        getWorktreeStatusStore().refresh(identity, { includeStats: true }),
       ])
       if (request !== sequence.current || !mounted.current) return
-      statusCache.set(cacheKey, { status: nextStatus, operation: nextOperation })
-      setStatus(nextStatus)
       setOperation(nextOperation)
-      setError(null)
+      setActionError(null)
     } catch (cause) {
       if (request !== sequence.current || !mounted.current) return
-      setError(errorText(cause, t('Unable to read Git status.')))
+      setActionError(errorText(cause, t('Unable to read Git status.')))
     } finally {
       inFlight.current = false
-      if (mounted.current && request === sequence.current) setLoading(false)
+      if (mounted.current && request === sequence.current) setOperationLoading(false)
       if (mounted.current && queued.current) {
         queued.current = false
         void loadRef.current(true)
       }
     }
-  }, [cacheKey, identity.hostId, identity.worktreeId])
+  }, [identity, t])
 
   loadRef.current = load
 
-  const loadedKey = useRef<string | null>(null)
   useEffect(() => {
-    if (loadedKey.current !== cacheKey) {
-      loadedKey.current = cacheKey
-      void load(statusCache.has(cacheKey))
-      return
+    let cancelled = false
+    setOperationLoading(true)
+    void gitOperationState(identity.hostId, identity.worktreeId)
+      .then((nextOperation) => {
+        if (cancelled) return
+        setOperation(nextOperation)
+        setOperationLoading(false)
+      })
+      .catch(() => {
+        if (!cancelled) setOperationLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
-    // Coalesce file-watch bursts; an initial read is immediate above.
-    const timer = window.setTimeout(() => {
-      void load(true)
-    }, 180)
-    return () => window.clearTimeout(timer)
-  }, [cacheKey, load, refreshKey])
+  }, [identity.hostId, identity.worktreeId])
 
   useEffect(() => {
     let cancelled = false
@@ -283,25 +275,25 @@ export function ChangesPanel({
   function announceBatch(result: GitBatchResult, action: string): void {
     const failed = result.outcomes.filter((outcome) => outcome.outcome === 'failed')
     if (failed.length > 0) {
-      setError(failed.map((outcome) => `${outcome.path}: ${outcome.reason ?? 'failed'}`).join(' · '))
+      setActionError(failed.map((outcome) => `${outcome.path}: ${outcome.reason ?? 'failed'}`).join(' · '))
       setNotice(null)
       return
     }
     if (result.applied > 0) setNotice(`${action} ${String(result.applied)}.`)
-    setError(null)
+    setActionError(null)
   }
 
   async function runBatch(action: string, work: () => Promise<GitBatchResult>): Promise<void> {
     if (busy !== null) return
     setBusy(action)
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       announceBatch(await work(), action)
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, t('The Git operation failed.')))
+      setActionError(errorText(cause, t('The Git operation failed.')))
     } finally {
       setBusy(null)
     }
@@ -320,7 +312,7 @@ export function ChangesPanel({
   async function resolve(entry: GitStatusEntry): Promise<void> {
     if (busy !== null) return
     setBusy(`resolve:${entry.path}`)
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       await resolveConflict(identity.hostId, identity.worktreeId, entry.path)
@@ -328,7 +320,7 @@ export function ChangesPanel({
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, t('Unable to mark the conflict resolved.')))
+      setActionError(errorText(cause, t('Unable to mark the conflict resolved.')))
     } finally {
       setBusy(null)
     }
@@ -355,7 +347,7 @@ export function ChangesPanel({
     }
     if (busy !== null) return
     setBusy('amend-load')
-    setError(null)
+    setActionError(null)
     try {
       const page = await gitLog(identity.hostId, identity.worktreeId, { limit: 1 })
       const head = page.commits[0]
@@ -364,7 +356,7 @@ export function ChangesPanel({
       setMessage((detail.body ?? detail.subject).trim())
       setAmend(true)
     } catch (cause) {
-      setError(errorText(cause, t('Unable to load the last commit.')))
+      setActionError(errorText(cause, t('Unable to load the last commit.')))
     } finally {
       setBusy(null)
     }
@@ -373,7 +365,7 @@ export function ChangesPanel({
   async function commit(): Promise<void> {
     if (!canCommit || busy !== null) return
     setBusy('commit')
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       if (commitAll && !amend && changeTargets.length > 0) {
@@ -394,7 +386,7 @@ export function ChangesPanel({
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, t('Unable to commit.')))
+      setActionError(errorText(cause, t('Unable to commit.')))
     } finally {
       setBusy(null)
     }
@@ -403,7 +395,7 @@ export function ChangesPanel({
   async function networkAction(label: string, work: () => Promise<unknown>): Promise<void> {
     if (busy !== null) return
     setBusy(label)
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       await work()
@@ -411,7 +403,7 @@ export function ChangesPanel({
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, `${label} failed.`))
+      setActionError(errorText(cause, `${label} failed.`))
     } finally {
       setBusy(null)
     }
@@ -420,7 +412,7 @@ export function ChangesPanel({
   function fetchDefault(): void {
     const remote = remotes.find((entry) => entry.name === 'origin') ?? remotes[0]
     if (remote === undefined) {
-      setError(t('No remote is configured for this repository.'))
+      setActionError(t('No remote is configured for this repository.'))
       return
     }
     void networkAction(`Fetch ${remote.name}`, () =>
@@ -444,14 +436,14 @@ export function ChangesPanel({
   async function openMerge(): Promise<void> {
     setMergeOpen(true)
     setMergeLoading(true)
-    setError(null)
+    setActionError(null)
     try {
       const result = await listBranches(identity.hostId, identity.repoId)
       const candidates = result.filter((branch) => !branch.head && branch.name !== status?.branch)
       setBranches(candidates)
       setMergeBranch(candidates[0]?.name ?? '')
     } catch (cause) {
-      setError(errorText(cause, t('Unable to list branches.')))
+      setActionError(errorText(cause, t('Unable to list branches.')))
       setMergeOpen(false)
     } finally {
       setMergeLoading(false)
@@ -462,7 +454,7 @@ export function ChangesPanel({
     if (mergeBranch === '' || busy !== null) return
     setMergeOpen(false)
     setBusy('merge')
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       const result = await mergeRef(identity.hostId, identity.worktreeId, mergeBranch)
@@ -474,7 +466,7 @@ export function ChangesPanel({
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, t('Unable to merge.')))
+      setActionError(errorText(cause, t('Unable to merge.')))
     } finally {
       setBusy(null)
     }
@@ -483,19 +475,19 @@ export function ChangesPanel({
   async function continueOperation(): Promise<void> {
     if (busy !== null) return
     setBusy('continue')
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       const result = await continueGitOperation(identity.hostId, identity.worktreeId)
       if (result.conflict) {
-        setError(`${operationLabel(operation)}: ${t('Resolve conflicts first')}`)
+        setActionError(`${operationLabel(operation)}: ${t('Resolve conflicts first')}`)
       } else {
         setNotice(`${operationLabel(operation)} ${t('Continue')}.`)
       }
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, t('Unable to continue the operation.')))
+      setActionError(errorText(cause, t('Unable to continue the operation.')))
     } finally {
       setBusy(null)
     }
@@ -505,7 +497,7 @@ export function ChangesPanel({
     setAbortOpen(false)
     if (busy !== null) return
     setBusy('abort')
-    setError(null)
+    setActionError(null)
     setNotice(null)
     try {
       await abortGitOperation(identity.hostId, identity.worktreeId)
@@ -513,7 +505,7 @@ export function ChangesPanel({
       await load(true)
       onGitChanged?.()
     } catch (cause) {
-      setError(errorText(cause, t('Unable to abort the operation.')))
+      setActionError(errorText(cause, t('Unable to abort the operation.')))
     } finally {
       setBusy(null)
     }
@@ -779,7 +771,7 @@ export function ChangesPanel({
 
       {error !== null ? (
         <div className="shrink-0 px-3 py-2">
-          <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} />
+          <Alert type="error" showIcon message={error} closable onClose={() => setActionError(null)} />
         </div>
       ) : null}
       {notice !== null ? (

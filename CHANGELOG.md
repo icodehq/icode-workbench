@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The host now keeps an incrementally updated worktree file index and can
+  filter it in memory. The Files filter sends the query, current folder scope,
+  and visibility flags to the host and downloads only matching paths, with a
+  match count when capped and an explicit note when the index budget is
+  reached. Older hosts keep filtering locally with the full index. Quick Open
+  shares the same incremental index and clears its client cache on file watch
+  and sync events.
+
+### Changed
+
+- Files decoration and the Changes panel now share one worktree Git status
+  snapshot, so a file change or panel switch no longer triggers duplicate
+  `git status` requests. Watch bursts are coalesced, stats are loaded only when
+  a subscriber needs them, and manual refresh or SCM actions refresh the shared
+  snapshot.
+- Directory listings reuse cached host snapshots and carry a revision token for
+  consistent Load more pagination. The Files tree memoizes display rows, uses
+  the correct compact row height in its virtual window, coalesces scroll
+  updates with `requestAnimationFrame`, cancels superseded directory and index
+  requests, and bounds directory loading concurrency.
+
 ## [0.72.1] - 2026-12-17
 
 ### Added

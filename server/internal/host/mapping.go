@@ -77,7 +77,10 @@ func toWireFileListing(value fsx.Listing) protocol.FileListing {
 			Ignored: entry.Ignored,
 		})
 	}
-	return protocol.FileListing{Path: value.Path, Entries: entries, Truncated: value.Truncated, Total: value.Total}
+	return protocol.FileListing{
+		Path: value.Path, Entries: entries, Truncated: value.Truncated, Total: value.Total,
+		Revision: value.Revision, Stale: value.Stale,
+	}
 }
 
 func toWireFileContent(value fsx.Content) protocol.FileContent {

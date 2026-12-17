@@ -15,6 +15,7 @@ type FileListParams struct {
 	HideDotfiles bool   `json:"hideDotfiles,omitempty"`
 	Sort         string `json:"sort,omitempty"`
 	Direction    string `json:"direction,omitempty"`
+	Revision     string `json:"revision,omitempty"`
 }
 
 // FileEntry is one directory entry. Size is nil for directories and when the
@@ -35,21 +36,35 @@ type FileListing struct {
 	Entries   []FileEntry `json:"entries"`
 	Truncated bool        `json:"truncated"`
 	Total     int         `json:"total,omitempty"`
+	Revision  string      `json:"revision,omitempty"`
+	Stale     bool        `json:"stale,omitempty"`
 }
 
 // FileIndexParams asks the host for one worktree's bounded recursive index.
+// Query, Scope, and Limit ask the host to filter in memory and return only
+// matching paths; an empty Query preserves the legacy full-index response.
 type FileIndexParams struct {
 	WorktreeID   string `json:"worktreeId"`
 	HideIgnored  bool   `json:"hideIgnored,omitempty"`
 	HideDotfiles bool   `json:"hideDotfiles,omitempty"`
+	Query        string `json:"query,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Force        bool   `json:"force,omitempty"`
 }
 
 // FileIndexResult is the host's cached recursive file listing. BuiltAt is
 // epoch milliseconds so clients can share the host's freshness window.
+// Filtered marks a host-filtered Query response; Total counts matches before
+// Limit; IndexTruncated reports that the index hit its crawl budget.
 type FileIndexResult struct {
-	Paths     []string `json:"paths"`
-	Truncated bool     `json:"truncated"`
-	BuiltAt   int64    `json:"builtAt"`
+	Paths          []string `json:"paths"`
+	Total          int      `json:"total,omitempty"`
+	Truncated      bool     `json:"truncated"`
+	IndexTruncated bool     `json:"indexTruncated,omitempty"`
+	Filtered       bool     `json:"filtered,omitempty"`
+	Revision       string   `json:"revision,omitempty"`
+	BuiltAt        int64    `json:"builtAt"`
 }
 
 // FileReadParams reads one worktree-relative file.

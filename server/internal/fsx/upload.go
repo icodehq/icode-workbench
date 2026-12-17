@@ -589,6 +589,7 @@ func (w *Workspace) finalizeUpload(ctx context.Context, s *uploadSession) (Uploa
 			_ = w.root().Remove(rootName(tempRel))
 			_ = os.Remove(s.staging)
 			w.etags().invalidate(rel)
+			w.invalidateListingForPath(rel)
 			return UploadResult{Path: rel, Renamed: suffix > 1, Size: s.size}, nil
 		}
 		if errors.Is(classifyError(linkErr), ErrAlreadyExists) {
@@ -602,6 +603,7 @@ func (w *Workspace) finalizeUpload(ctx context.Context, s *uploadSession) (Uploa
 			release()
 			_ = os.Remove(s.staging)
 			w.etags().invalidate(rel)
+			w.invalidateListingForPath(rel)
 			return UploadResult{Path: rel, Renamed: suffix > 1, Size: s.size}, nil
 		}
 		if errors.Is(classifyError(renameErr), ErrAlreadyExists) {

@@ -188,11 +188,7 @@ func (s *Service) WriteFile(
 		return fsx.WriteResult{}, err
 	}
 	defer handle.Close()
-	result, err := handle.Write(ctx, path, data, opts)
-	if err == nil {
-		s.invalidateFileIndex(worktreeID)
-	}
-	return result, err
+	return handle.Write(ctx, path, data, opts)
 }
 
 // StatFile returns metadata without reading the file body.
@@ -220,11 +216,7 @@ func (s *Service) CreateFile(ctx context.Context, worktreeID, path string, kind 
 		return fsx.Stat{}, err
 	}
 	defer handle.Close()
-	result, err := handle.Create(ctx, path, kind)
-	if err == nil {
-		s.invalidateFileIndex(worktreeID)
-	}
-	return result, err
+	return handle.Create(ctx, path, kind)
 }
 
 // BeginFileUpload starts a chunked upload into an existing worktree-relative
@@ -280,11 +272,7 @@ func (s *Service) CompleteFileUpload(
 		return fsx.UploadResult{}, err
 	}
 	defer handle.Close()
-	result, err := handle.CompleteUpload(ctx, uploadID)
-	if err == nil {
-		s.invalidateFileIndex(worktreeID)
-	}
-	return result, err
+	return handle.CompleteUpload(ctx, uploadID)
 }
 
 // AbortFileUpload discards a pending upload and its staged bytes.
@@ -312,11 +300,7 @@ func (s *Service) RenameFile(ctx context.Context, worktreeID, from, to string) e
 		return err
 	}
 	defer handle.Close()
-	if err := handle.Rename(ctx, from, to); err != nil {
-		return err
-	}
-	s.invalidateFileIndex(worktreeID)
-	return nil
+	return handle.Rename(ctx, from, to)
 }
 
 // MoveFiles renames or moves pairs of paths, returning per-item outcomes.
@@ -367,7 +351,6 @@ func (s *Service) transferFiles(
 			break
 		}
 	}
-	s.invalidateFileIndex(worktreeID)
 	return results, nil
 }
 
@@ -407,7 +390,6 @@ func (s *Service) RemoveFiles(
 			break
 		}
 	}
-	s.invalidateFileIndex(worktreeID)
 	return results, nil
 }
 

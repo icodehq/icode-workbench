@@ -42,6 +42,7 @@ func (w *Workspace) Create(ctx context.Context, path string, kind Kind) (Stat, e
 		}
 	}
 	w.etags().invalidate(rel)
+	w.invalidateListingForPath(rel)
 	return w.Stat(ctx, rel)
 }
 
@@ -91,6 +92,8 @@ func (w *Workspace) Rename(ctx context.Context, from, to string) error {
 	}
 	w.etags().invalidatePrefix(source)
 	w.etags().invalidate(target)
+	w.invalidateListingForPath(source)
+	w.invalidateListingForPath(target)
 	return nil
 }
 
@@ -133,5 +136,6 @@ func (w *Workspace) Remove(ctx context.Context, path string, opts RemoveOptions)
 		return pathErr("remove", rel, removeErr)
 	}
 	w.etags().invalidatePrefix(rel)
+	w.invalidateListingForPath(rel)
 	return nil
 }

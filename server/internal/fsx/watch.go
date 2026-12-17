@@ -585,6 +585,7 @@ func (s *Subscription) flush() (*ChangeBatch, bool) {
 		s.rescan = false
 		s.pending = make(map[string]struct{})
 		s.mu.Unlock()
+		s.ws.clearListingCache()
 		return &ChangeBatch{Rescan: true}, true
 	}
 	if len(s.pending) == 0 {
@@ -601,6 +602,7 @@ func (s *Subscription) flush() (*ChangeBatch, bool) {
 	ignoreChanged := false
 	for _, path := range pending {
 		s.ws.etags().invalidate(path)
+		s.ws.invalidateListingForPath(path)
 		if baseRel(path) == ".gitignore" {
 			s.ws.ignore().invalidate(path)
 			ignoreChanged = true

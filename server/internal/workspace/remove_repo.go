@@ -22,6 +22,7 @@ func (s *Service) RemoveRepository(ctx context.Context, repoID string) error {
 	if repo.Preparation != nil && repo.Preparation.State == hostdata.PreparationPreparing {
 		return fmt.Errorf("%w: preparation is running", ErrRepoNotReady)
 	}
+	var removedWorktrees []string
 	err = s.store.WithTx(ctx, func(tx *hostdata.Tx) error {
 		worktrees, err := tx.Worktrees().ListByRepo(ctx, repoID)
 		if err != nil {
@@ -41,11 +42,15 @@ func (s *Service) RemoveRepository(ctx context.Context, repoID string) error {
 			if err := tx.Worktrees().Delete(ctx, worktree.ID); err != nil {
 				return err
 			}
+			removedWorktrees = append(removedWorktrees, worktree.ID)
 		}
 		return tx.Repositories().Delete(ctx, repoID)
 	})
 	if err != nil {
 		return err
+	}
+	for _, worktreeID := range removedWorktrees {
+		s.invalidateFileIndex(worktreeID)
 	}
 	s.publishRepoRemoved(repoID)
 	return nil

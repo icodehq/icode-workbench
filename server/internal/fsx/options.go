@@ -26,6 +26,9 @@ const (
 	defaultMaxUploadBytes        = int64(4) << 30
 	defaultUploadSessionTTL      = 10 * time.Minute
 	defaultMaxUploadSessions     = 64
+	defaultListCacheTTL          = time.Second
+	defaultListCacheEntries      = 64
+	maxListCacheItems            = 20000
 
 	minDebounce     = 50 * time.Millisecond
 	maxDebounce     = 2 * time.Second
@@ -83,6 +86,12 @@ type Options struct {
 	UploadSessionTTL time.Duration
 	// MaxUploadSessions bounds concurrent upload sessions (default 64).
 	MaxUploadSessions int
+
+	// ListCacheTTL bounds how long one directory page snapshot is reused.
+	// Zero uses the default (1s); mutations and watch events invalidate early.
+	ListCacheTTL time.Duration
+	// ListCacheEntries bounds cached directory snapshots (default 64).
+	ListCacheEntries int
 }
 
 // IgnoreConfig configures the shared ignore matcher.
@@ -145,6 +154,12 @@ func normalizeOptions(opts Options) (Options, error) {
 	}
 	if opts.MaxUploadSessions == 0 {
 		opts.MaxUploadSessions = defaultMaxUploadSessions
+	}
+	if opts.ListCacheTTL == 0 {
+		opts.ListCacheTTL = defaultListCacheTTL
+	}
+	if opts.ListCacheEntries == 0 {
+		opts.ListCacheEntries = defaultListCacheEntries
 	}
 	if opts.UploadDir != "" {
 		opts.UploadDir = filepath.Clean(opts.UploadDir)

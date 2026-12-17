@@ -380,7 +380,7 @@ func (b *fakeBackend) ReadChatAttachment(context.Context, string, string) (sessi
 func (b *fakeBackend) StageChatFile(context.Context, string, string, []byte) (session.StagedFile, error) {
 	return session.StagedFile{Path: ".icode/drops/notes.txt", Name: "notes.txt", Size: 4}, nil
 }
-func (b *fakeBackend) FileIndex(context.Context, string, fsx.ListOptions) (workspace.FileIndex, error) {
+func (b *fakeBackend) FileIndex(context.Context, string, workspace.FileIndexRequest) (workspace.FileIndex, error) {
 	return workspace.FileIndex{Paths: []string{"README.md", "src/main.ts"}, BuiltAt: 1}, nil
 }
 func (b *fakeBackend) DeleteChatAttachment(context.Context, string, string) error { return nil }

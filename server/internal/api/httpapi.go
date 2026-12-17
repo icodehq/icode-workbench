@@ -667,6 +667,7 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 		}
 		*target = value
 	}
+	params.Revision = query.Get("revision")
 	switch sort := query.Get("sort"); sort {
 	case "", "name", "type", "modified":
 		params.Sort = sort
@@ -709,12 +710,18 @@ func (s *Server) handleFileIndex(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	params := protocol.FileIndexParams{WorktreeID: r.PathValue("worktreeId")}
+	query := r.URL.Query()
+	params := protocol.FileIndexParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		Query:      query.Get("q"),
+		Scope:      query.Get("scope"),
+	}
 	for name, target := range map[string]*bool{
 		"hideIgnored":  &params.HideIgnored,
 		"hideDotfiles": &params.HideDotfiles,
+		"force":        &params.Force,
 	} {
-		raw := r.URL.Query().Get(name)
+		raw := query.Get(name)
 		if raw == "" {
 			continue
 		}
@@ -724,6 +731,14 @@ func (s *Server) handleFileIndex(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		*target = value
+	}
+	if raw := query.Get("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 0 {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid limit")
+			return
+		}
+		params.Limit = limit
 	}
 	var result protocol.FileIndexResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodFileIndex, params, &result, 30*time.Second); err != nil {

@@ -16,6 +16,10 @@ export interface FileListing {
   truncated: boolean
   /** Matching entries before pagination; absent from older hosts. */
   total?: number
+  /** Opaque directory snapshot token for consistent Load more. */
+  revision?: string
+  /** True when the requested revision changed; entries is the new first page. */
+  stale?: boolean
 }
 
 /** A short-lived read-only capability URL for one HTML preview document. */

@@ -41,7 +41,6 @@ interface InspectorPaneProps {
   onOpenDiff?: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
   onShowHistory?: (path: string) => void
   historyFocus?: HistoryFocus | null
-  scmRefreshKey?: number
   onPathRenamed?: (identity: WorktreeTabIdentity, from: string, to: string) => void
   onPathsRemoved?: (identity: WorktreeTabIdentity, paths: string[]) => void
   onRootsChange?: (roots: string[]) => void
@@ -318,7 +317,6 @@ export function InspectorPane({
   onOpenDiff,
   onShowHistory,
   historyFocus = null,
-  scmRefreshKey = 0,
   onPathRenamed,
   onPathsRemoved,
   onRootsChange,
@@ -698,7 +696,6 @@ export function InspectorPane({
                 ? selection.worktree.branch
                 : ''
             }
-            refreshKey={scmRefreshKey}
             onOpenDiff={onOpenDiff}
             onOpenFile={(identity, path) => onOpenFile(identity, path, { preview: false })}
             onOpenHistory={() => onModeChange('history')}

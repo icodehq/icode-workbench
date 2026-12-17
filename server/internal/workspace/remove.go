@@ -173,6 +173,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, worktreeID string, deleteB
 	if err := s.store.Worktrees().Delete(ctx, record.ID); err != nil {
 		return RemoveWorktreeResult{}, fmt.Errorf("%w: delete worktree row: %v", ErrWorktreeRemove, err)
 	}
+	s.invalidateFileIndex(record.ID)
 	s.publishWorktreeRemoved(record.ID)
 	return result, nil
 }

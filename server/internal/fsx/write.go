@@ -138,6 +138,7 @@ func (w *Workspace) directWrite(ctx context.Context, rel string, data []byte, mo
 }
 
 func (w *Workspace) finishWrite(rel string, data []byte, written int64) (WriteResult, error) {
+	w.invalidateListingForPath(rel)
 	etag := sha256ETag(data)
 	if info, err := w.root().Stat(rootName(rel)); err == nil {
 		w.etags().put(rel, info.Size(), info.ModTime().UnixNano(), etag)

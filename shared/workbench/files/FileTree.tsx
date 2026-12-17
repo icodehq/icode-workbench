@@ -14,11 +14,9 @@ import {
   restoreTrash,
   trashFiles,
 } from '@shared/client/api/files'
-import { gitStatus } from '@shared/client/api/git'
 import type { FileEntry, FilePair, FileTrashOperation, FileTrashResult } from '@shared/client/types/files'
 import type { FilesWatchBatch } from '@shared/workbench/files/files-watch-controller'
 import type { FileTreeSync } from '@shared/workbench/files/file-tree-sync'
-import type { GitStatus } from '@shared/client/types/git'
 import type { WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 import { Alert, Button, Dialog, Input, Menu, type MenuItem } from '@shared/ui'
 import { CollapseAllIcon, FilesIcon, MoreIcon, NewFileIcon, NewFolderIcon, RefreshIcon, SearchIcon } from '@shared/workbench/icons'
@@ -47,8 +45,13 @@ import {
 } from '@shared/workbench/files/tree-selection'
 import { buildFilteredFileTree } from '@shared/workbench/files/file-filter'
 import { dragEdgeScrollSpeed } from '@shared/workbench/files/drag-scroll'
+import { mapLimit } from '@shared/workbench/files/async-pool'
 import { planWatchRefresh } from '@shared/workbench/files/watch-refresh'
 import { FileTypeIcon } from '@shared/workbench/files/FileTypeIcon'
+import {
+  getWorktreeStatusStore,
+  useWorktreeStatus,
+} from '@shared/workbench/worktree-status-store'
 import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_FILES,
@@ -108,6 +111,7 @@ type ListingPage = {
   loaded: number
   total?: number
   truncated: boolean
+  revision?: string
 }
 
 type DisplayRow =
@@ -119,6 +123,9 @@ type DisplayRow =
 
 const EMPTY_TREE_ROWS: TreeRow[] = []
 const EMPTY_PATH_SET: ReadonlySet<string> = new Set()
+const FILTER_QUERY_DEBOUNCE_MS = 60
+const FILTER_QUERY_LIMIT = 500
+
 const WATCH_REFRESH_DEBOUNCE_MS = 120
 
 function expandedStorageKey(worktreeId: string): string {
@@ -396,7 +403,6 @@ export function FileTree({
   const [loading, setLoading] = useState<Set<string>>(new Set())
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION)
-  const [status, setStatus] = useState<GitStatus | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -419,9 +425,12 @@ export function FileTree({
   const [filterQuery, setFilterQuery] = useState('')
   const [filterCollapsed, setFilterCollapsed] = useState<Set<string>>(new Set())
   const [fileIndex, setFileIndex] = useState<FileIndexResult | null>(null)
+  const [fileIndexKey, setFileIndexKey] = useState<string | null>(null)
+  const [legacyIndexKey, setLegacyIndexKey] = useState<string | null>(null)
   const [fileIndexLoading, setFileIndexLoading] = useState(false)
   const [fileIndexError, setFileIndexError] = useState<string | null>(null)
   const [fileIndexRequest, setFileIndexRequest] = useState(0)
+  const forceFileIndexRef = useRef(false)
   const treeRef = useRef<HTMLDivElement | null>(null)
   const editInput = useRef<HTMLInputElement | null>(null)
   const typeahead = useRef<{ text: string; at: number } | null>(null)
@@ -429,6 +438,12 @@ export function FileTree({
   const osDragRef = useRef(false)
   const dragExpandRef = useRef<{ path: string; timer: number } | null>(null)
   const dragScrollRef = useRef<{ frame: number | null; speed: number }>({ frame: null, speed: 0 })
+  const directoryRequestsRef = useRef<Map<string, {
+    controller: AbortController
+    quiet: boolean
+    append: boolean
+  }>>(new Map())
+  const scrollFrameRef = useRef<number | null>(null)
   const refreshRef = useRef<(() => Promise<void>) | null>(null)
   const applyWatchRef = useRef<(batch: FilesWatchBatch) => void>(() => {})
   const flushWatchRef = useRef<() => Promise<void>>(async () => {})
@@ -449,9 +464,13 @@ export function FileTree({
     showDotfiles: preferences.showDotfiles,
     showIgnoredFiles: preferences.showIgnoredFiles,
   })
+  const statusSnapshot = useWorktreeStatus(
+    { hostId, worktreeId },
+    { includeStats: false, enabled: preferences.showDecorations },
+  )
   const decorations = useMemo<FileDecorations>(
-    () => buildFileDecorations(status),
-    [status],
+    () => buildFileDecorations(preferences.showDecorations ? statusSnapshot.status : null),
+    [preferences.showDecorations, statusSnapshot.status],
   )
   const fallbackImportController = useRef<FileImportController | null>(null)
   if (fallbackImportController.current === null) {
@@ -470,6 +489,13 @@ export function FileTree({
   const handledImportsRef = useRef<Set<string>>(new Set())
 
   const filterActive = filterQuery.trim() !== ''
+  const filterVisibilityKey = `${preferences.showIgnoredFiles ? '1' : '0'}\u0000${preferences.showDotfiles ? '1' : '0'}`
+  const filterRequestKey = filterActive
+    ? `${filterQuery.trim()}\u0000${scopeRoot}\u0000${filterVisibilityKey}`
+    : ''
+  const filterIndexCurrent = filterActive && fileIndex !== null && fileIndexKey === filterRequestKey
+    ? fileIndex
+    : null
   const filteredTree = useMemo(
     () => filterActive && fileIndex !== null
       ? buildFilteredFileTree(
@@ -521,16 +547,16 @@ export function FileTree({
       direction: preferences.fileSortDirection,
     }
     generation.current += 1
+    abortDirectoryRequests()
     const paths = new Set([scopeRoot, ...expanded])
-    void Promise.all(
-      [...paths].map((path) => loadDirectory(path, { quiet: true })),
-    )
+    void mapLimit([...paths], 4, (path) => loadDirectory(path, { quiet: true }))
     // loadDirectory reads the current sort preferences from this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferences.fileSortDirection, preferences.fileSortOrder])
 
   useEffect(() => {
     generation.current += 1
+    abortDirectoryRequests()
     if (watchTimerRef.current !== null) {
       window.clearTimeout(watchTimerRef.current)
       watchTimerRef.current = null
@@ -552,7 +578,6 @@ export function FileTree({
     setFilterCollapsed(new Set())
     wasFiltering.current = false
     setSelection(EMPTY_SELECTION)
-    setStatus(null)
     setNotice(null)
     setTrashOpen(false)
     setTrashOperations([])
@@ -566,7 +591,6 @@ export function FileTree({
     osDragRef.current = false
     handledImportsRef.current = new Set()
     void loadDirectory(initialScope)
-    void refreshStatus()
     // The component is keyed by worktree; the IDs identify the root.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostId, worktreeId])
@@ -616,27 +640,64 @@ export function FileTree({
   }, [filterActive])
 
   useEffect(() => {
-    if (!filterActive || fileIndex !== null || fileIndexError !== null) return
+    if (!filterActive) return
+    if (fileIndex !== null && fileIndexKey === filterRequestKey && fileIndexError === null) return
+    if (fileIndex !== null && fileIndex.filtered !== true && legacyIndexKey === filterVisibilityKey) {
+      // An older host returned its full index; keep filtering locally without
+      // re-downloading it for every keystroke or scope change.
+      setFileIndexKey(filterRequestKey)
+      return
+    }
     let cancelled = false
-    setFileIndexLoading(true)
-    void getFileIndex(hostId, worktreeId, {
-      hideIgnored: !preferences.showIgnoredFiles,
-      hideDotfiles: !preferences.showDotfiles,
-    })
-      .then((result) => {
-        if (!cancelled) setFileIndex(result)
+    const controller = new AbortController()
+    let timer: number | null = null
+    setFileIndexError(null)
+    const run = (): void => {
+      timer = null
+      if (cancelled) return
+      const force = forceFileIndexRef.current
+      forceFileIndexRef.current = false
+      setFileIndexLoading(true)
+      void getFileIndex(hostId, worktreeId, {
+        hideIgnored: !preferences.showIgnoredFiles,
+        hideDotfiles: !preferences.showDotfiles,
+        query: filterQuery.trim(),
+        scope: scopeRoot,
+        limit: FILTER_QUERY_LIMIT,
+        force,
+        signal: controller.signal,
       })
-      .catch((cause) => {
-        if (!cancelled) setFileIndexError(errorText(cause, t('Could not load files.')))
-      })
-      .finally(() => {
-        if (!cancelled) setFileIndexLoading(false)
-      })
+        .then((result) => {
+          if (cancelled) return
+          setFileIndex(result)
+          setFileIndexKey(filterRequestKey)
+          setLegacyIndexKey(result.filtered === true ? null : filterVisibilityKey)
+          setFileIndexError(null)
+        })
+        .catch((cause) => {
+          if (!cancelled && !controller.signal.aborted) {
+            setFileIndexError(errorText(cause, t('Could not load files.')))
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setFileIndexLoading(false)
+        })
+    }
+    if (fileIndex !== null) {
+      setFileIndexLoading(true)
+      timer = window.setTimeout(run, FILTER_QUERY_DEBOUNCE_MS)
+    } else {
+      run()
+    }
     return () => {
       cancelled = true
+      if (timer !== null) window.clearTimeout(timer)
+      controller.abort()
       setFileIndexLoading(false)
     }
-  }, [fileIndex, fileIndexError, fileIndexRequest, filterActive, hostId, preferences.showDotfiles, preferences.showIgnoredFiles, t, worktreeId])
+    // The request key captures query, scope, and visibility flags.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterActive, filterRequestKey, fileIndexRequest, hostId, worktreeId, t, fileIndex === null])
 
   useEffect(() => {
     const previous = fileVisibilityRef.current
@@ -649,6 +710,7 @@ export function FileTree({
       showIgnoredFiles: preferences.showIgnoredFiles,
     }
     generation.current += 1
+    abortDirectoryRequests()
     childrenRef.current = {}
     setChildren({})
     setPages({})
@@ -658,9 +720,7 @@ export function FileTree({
     setFileIndexError(null)
     setFilterCollapsed(new Set())
     const paths = new Set([scopeRoot, ...expanded])
-    void Promise.all(
-      [...paths].map((path) => loadDirectory(path, { quiet: path !== scopeRoot })),
-    )
+    void mapLimit([...paths], 4, (path) => loadDirectory(path, { quiet: path !== scopeRoot }))
     // loadDirectory reads the current preferences from this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferences.showDotfiles, preferences.showIgnoredFiles])
@@ -695,6 +755,11 @@ export function FileTree({
     if (dragScrollRef.current.frame !== null) {
       cancelAnimationFrame(dragScrollRef.current.frame)
       dragScrollRef.current = { frame: null, speed: 0 }
+    }
+    abortDirectoryRequests()
+    if (scrollFrameRef.current !== null) {
+      cancelAnimationFrame(scrollFrameRef.current)
+      scrollFrameRef.current = null
     }
   }, [])
 
@@ -747,13 +812,21 @@ export function FileTree({
     element.setSelectionRange(start, end)
   }, [children, edit])
 
+  function abortDirectoryRequests(): void {
+    for (const request of directoryRequestsRef.current.values()) request.controller.abort()
+    directoryRequestsRef.current.clear()
+  }
+
   async function loadDirectory(
     path: string,
-    options: { quiet?: boolean; append?: boolean } = {},
+    options: { quiet?: boolean; append?: boolean; revision?: string } = {},
   ): Promise<void> {
     const quiet = options.quiet === true
     const append = options.append === true
     const requestGeneration = generation.current
+    directoryRequestsRef.current.get(path)?.controller.abort()
+    const controller = new AbortController()
+    directoryRequestsRef.current.set(path, { controller, quiet, append })
     if (append) {
       setLoadingMore((current) => new Set(current).add(path))
     } else if (!quiet) {
@@ -773,10 +846,14 @@ export function FileTree({
         hideDotfiles: !preferences.showDotfiles,
         ...sortOptions,
         ...(offset > 0 ? { offset } : {}),
+        ...(append && options.revision !== undefined && options.revision !== ''
+          ? { revision: options.revision }
+          : {}),
+        signal: controller.signal,
       })
-      if (requestGeneration !== generation.current) return
+      if (controller.signal.aborted || requestGeneration !== generation.current) return
       const incoming = listing.entries
-      if (append) {
+      if (append && listing.stale !== true) {
         const existing = childrenRef.current[path] ?? []
         const seen = new Set(existing.map((entry) => entry.path))
         const merged = [...existing, ...incoming.filter((entry) => !seen.has(entry.path))]
@@ -792,6 +869,7 @@ export function FileTree({
             truncated: added > 0
               ? (listing.truncated || (total !== undefined && merged.length < total))
               : false,
+            ...(listing.revision !== undefined ? { revision: listing.revision } : {}),
           },
         }))
       } else {
@@ -853,6 +931,7 @@ export function FileTree({
             loaded: incoming.length,
             ...(total !== undefined ? { total: Math.max(total, incoming.length) } : {}),
             truncated: listing.truncated || (total !== undefined && incoming.length < total),
+            ...(listing.revision !== undefined ? { revision: listing.revision } : {}),
           },
         }))
       }
@@ -863,7 +942,7 @@ export function FileTree({
         return next
       })
     } catch (cause) {
-      if (requestGeneration !== generation.current) return
+      if (controller.signal.aborted || requestGeneration !== generation.current) return
       if (append) {
         setNotice(errorText(cause, t('Unable to load more files.')))
         return
@@ -918,6 +997,9 @@ export function FileTree({
         [path]: errorText(cause, 'Unable to read this folder.'),
       }))
     } finally {
+      const active = directoryRequestsRef.current.get(path)
+      const isCurrent = active?.controller === controller
+      if (isCurrent) directoryRequestsRef.current.delete(path)
       if (append) {
         setLoadingMore((current) => {
           const next = new Set(current)
@@ -925,18 +1007,28 @@ export function FileTree({
           return next
         })
       } else if (!quiet) {
-        setLoading((current) => {
-          const next = new Set(current)
-          next.delete(path)
-          return next
-        })
+        // A superseding non-quiet request owns the loading indicator; a quiet
+        // refresh or aborted load does not, so clear ours in those cases.
+        const replacedByLoading = !isCurrent && active !== undefined &&
+          !active.quiet && !active.append
+        if (!replacedByLoading) {
+          setLoading((current) => {
+            const next = new Set(current)
+            next.delete(path)
+            return next
+          })
+        }
       }
     }
   }
 
   async function loadMore(path: string): Promise<void> {
     if (loadingMore.has(path) || busy) return
-    await loadDirectory(path, { quiet: true, append: true })
+    await loadDirectory(path, {
+      quiet: true,
+      append: true,
+      revision: pages[path]?.revision,
+    })
   }
 
   async function revealPath(target: string, scope = scopeRoot): Promise<void> {
@@ -945,7 +1037,7 @@ export function FileTree({
     const chain = scope === '' ? ['', ...parents] : [scope, ...parents]
     const missing = chain.filter((dir) => childrenRef.current[dir] === undefined)
     if (missing.length > 0) {
-      await Promise.all(missing.map((dir) => loadDirectory(dir, { quiet: true })))
+      await mapLimit(missing, 4, (dir) => loadDirectory(dir, { quiet: dir !== scope }))
     }
     if (requestGeneration !== generation.current) return
     setExpanded((current) => {
@@ -973,7 +1065,7 @@ export function FileTree({
     const missing = chain.filter((dir) =>
       dir !== job.destination && childrenRef.current[dir] === undefined)
     if (missing.length > 0) {
-      await Promise.all(missing.map((dir) => loadDirectory(dir, { quiet: true })))
+      await mapLimit(missing, 4, (dir) => loadDirectory(dir, { quiet: true }))
     }
     if (requestGeneration !== generation.current) return
     await loadDirectory(job.destination, { quiet: job.destination !== scopeRoot })
@@ -989,7 +1081,7 @@ export function FileTree({
     setExpanded(nextExpanded)
     setFileIndex(null)
     setFileIndexError(null)
-    await refreshStatus()
+    getWorktreeStatusStore().invalidate({ hostId, worktreeId }, { immediate: true })
     if (requestGeneration !== generation.current) return
     const nextRows = flattenVisibleRows(childrenRef.current, nextExpanded, scopeRoot)
     const imported = new Set(job.importedTopLevel)
@@ -1031,18 +1123,11 @@ export function FileTree({
     setFileIndexRequest((current) => current + 1)
   }
 
-  async function refreshStatus(): Promise<void> {
-    try {
-      setStatus(await gitStatus(hostId, worktreeId))
-    } catch {
-      setStatus(null)
-    }
-  }
-
   function changeScope(next: string, options: { revealPath?: string } = {}): void {
     const normalized = normalizeScopePath(next)
     if (normalized === scopeRoot) return
     generation.current += 1
+    abortDirectoryRequests()
     if (watchTimerRef.current !== null) {
       window.clearTimeout(watchTimerRef.current)
       watchTimerRef.current = null
@@ -1069,11 +1154,8 @@ export function FileTree({
     setFileIndex(null)
     setFileIndexError(null)
     const directories = [...nextExpanded].filter((directory) => directory !== normalized)
-    void Promise.all([
-      loadDirectory(normalized),
-      ...directories.map((directory) => loadDirectory(directory, { quiet: true })),
-    ])
-    void refreshStatus()
+    void mapLimit([normalized, ...directories], 4, (directory) =>
+      loadDirectory(directory, { quiet: directory !== normalized }))
     if (options.revealPath !== undefined) {
       void revealPath(options.revealPath, normalized)
     }
@@ -1081,15 +1163,20 @@ export function FileTree({
 
   async function refreshAll(options: { clearIndex?: boolean } = {}): Promise<void> {
     const paths = new Set([scopeRoot, ...expanded])
-    await Promise.all([...paths].map((path) => loadDirectory(path, { quiet: true })))
+    await mapLimit([...paths], 4, (path) => loadDirectory(path, { quiet: true }))
     if (options.clearIndex === true) {
       setFileIndex(null)
       setFileIndexError(null)
     }
-    await refreshStatus()
   }
   refreshRef.current = async () => {
     await refreshAll({ clearIndex: true })
+  }
+
+  function manualRefresh(): void {
+    getWorktreeStatusStore().invalidate({ hostId, worktreeId }, { immediate: true })
+    forceFileIndexRef.current = true
+    void refreshAll({ clearIndex: true })
   }
 
   function scheduleWatchFlush(): void {
@@ -1103,6 +1190,7 @@ export function FileTree({
   function applyWatchBatch(batch: FilesWatchBatch): void {
     if (batch.rescan) watchBufferRef.current.rescan = true
     for (const path of batch.paths) watchBufferRef.current.paths.add(path)
+    getWorktreeStatusStore().invalidate({ hostId, worktreeId })
     scheduleWatchFlush()
   }
 
@@ -1131,14 +1219,11 @@ export function FileTree({
       }
       const requestGeneration = generation.current
       if (plan.directories.length > 0) {
-        await Promise.all(
-          plan.directories.map((dir) => loadDirectory(dir, { quiet: true })),
-        )
+        await mapLimit(plan.directories, 4, (dir) => loadDirectory(dir, { quiet: true }))
       }
       if (requestGeneration !== generation.current) return
       setFileIndex(null)
       setFileIndexError(null)
-      await refreshStatus()
     } finally {
       watchFlushingRef.current = false
       if (watchBufferRef.current.rescan || watchBufferRef.current.paths.size > 0) {
@@ -1203,15 +1288,21 @@ export function FileTree({
   }
 
   function focusPath(path: string): void {
-    const index = rows.findIndex((row) => row.entry.path === path)
+    const displayIndex = displayRows.findIndex(
+      (item) => item.kind === 'entry' && item.row.entry.path === path,
+    )
+    const index = displayIndex !== -1
+      ? displayIndex
+      : rows.findIndex((row) => row.entry.path === path)
     if (index === -1) return
     const element = treeRef.current
     if (element !== null) {
       element.scrollTop = scrollTopForRow({
         index,
-        rowCount: rows.length,
+        rowCount: Math.max(displayRows.length, rows.length),
         scrollTop: element.scrollTop,
         viewportHeight: element.clientHeight,
+        rowHeight: preferences.compactTree ? 24 : 28,
       })
       setViewport({ scrollTop: element.scrollTop, height: element.clientHeight })
     }
@@ -2033,7 +2124,7 @@ export function FileTree({
         onSelect: () => void paste(),
       })
     }
-    items.push({ key: 'refresh', label: t('Refresh'), separatorBefore: true, onSelect: () => void refreshAll({ clearIndex: true }) })
+    items.push({ key: 'refresh', label: t('Refresh'), separatorBefore: true, onSelect: manualRefresh })
     return items
   }
 
@@ -2128,40 +2219,42 @@ export function FileTree({
     ]
   }
 
-  const displayRows: DisplayRow[] = []
-  if (filterActive) {
-    for (const row of rows) {
-      if (edit?.kind === 'rename' && edit.path === row.entry.path) {
-        displayRows.push({ kind: 'edit', depth: row.depth })
-      } else {
-        displayRows.push({ kind: 'entry', row })
-      }
-    }
-    if (edit !== null && edit.kind !== 'rename') {
-      let insertIndex = 0
-      let depth = 0
-      if (edit.parent !== scopeRoot && edit.parent !== '') {
-        const parentIndex = rows.findIndex((row) => row.entry.path === edit.parent)
-        if (parentIndex !== -1) {
-          insertIndex = parentIndex + 1
-          depth = (rows[parentIndex]?.depth ?? -1) + 1
+  const displayRows = useMemo<DisplayRow[]>(() => {
+    const out: DisplayRow[] = []
+    if (filterActive) {
+      for (const row of rows) {
+        if (edit?.kind === 'rename' && edit.path === row.entry.path) {
+          out.push({ kind: 'edit', depth: row.depth })
         } else {
-          insertIndex = displayRows.length
+          out.push({ kind: 'entry', row })
         }
       }
-      displayRows.splice(insertIndex, 0, { kind: 'edit', depth })
+      if (edit !== null && edit.kind !== 'rename') {
+        let insertIndex = 0
+        let depth = 0
+        if (edit.parent !== scopeRoot && edit.parent !== '') {
+          const parentIndex = rows.findIndex((row) => row.entry.path === edit.parent)
+          if (parentIndex !== -1) {
+            insertIndex = parentIndex + 1
+            depth = (rows[parentIndex]?.depth ?? -1) + 1
+          } else {
+            insertIndex = out.length
+          }
+        }
+        out.splice(insertIndex, 0, { kind: 'edit', depth })
+      }
+      return out
     }
-  } else {
     const walk = (directory: string, depth: number): void => {
       if (edit !== null && edit.kind !== 'rename' && edit.parent === directory) {
-        displayRows.push({ kind: 'edit', depth })
+        out.push({ kind: 'edit', depth })
       }
       for (const entry of children[directory] ?? []) {
         if (entry.path.split('/').includes('.git')) continue
         if (edit?.kind === 'rename' && edit.path === entry.path) {
-          displayRows.push({ kind: 'edit', depth })
+          out.push({ kind: 'edit', depth })
         } else {
-          displayRows.push({
+          out.push({
             kind: 'entry',
             row: { entry, depth, parentPath: directory, displayName: entry.name },
           })
@@ -2172,7 +2265,7 @@ export function FileTree({
       }
       const directoryError = errors[directory]
       if (directory !== scopeRoot && directoryError !== undefined) {
-        displayRows.push({
+        out.push({
           kind: 'error',
           path: directory,
           depth,
@@ -2184,7 +2277,7 @@ export function FileTree({
       const entries = children[directory]
       const editingHere = edit !== null && edit.parent === directory
       if (entries !== undefined && entries.length === 0 && !editingHere) {
-        displayRows.push({
+        out.push({
           kind: 'empty',
           key: `empty:${directory}`,
           depth,
@@ -2193,7 +2286,7 @@ export function FileTree({
       }
       const page = pages[directory]
       if (page?.truncated) {
-        displayRows.push({
+        out.push({
           kind: 'more',
           directory,
           depth,
@@ -2203,21 +2296,36 @@ export function FileTree({
       }
     }
     walk(scopeRoot, 0)
-  }
-
-  const virtual = computeVirtualWindow({
+    return out
+  }, [
+    children,
+    edit,
+    errors,
+    expanded,
+    filterActive,
+    loadingMore,
+    pages,
+    rows,
+    scopeRoot,
+  ])
+  const rowHeight = preferences.compactTree ? 24 : 28
+  const virtual = useMemo(() => computeVirtualWindow({
     rowCount: displayRows.length,
     scrollTop: viewport.scrollTop,
     viewportHeight: viewport.height,
-  })
-  const visibleRows = displayRows.slice(virtual.start, virtual.end)
+    rowHeight,
+  }), [displayRows.length, rowHeight, viewport.height, viewport.scrollTop])
+  const visibleRows = useMemo(
+    () => displayRows.slice(virtual.start, virtual.end),
+    [displayRows, virtual.end, virtual.start],
+  )
   const dirtyCount = lastTrash?.entries.filter((entry) => entry.restorable).length ?? 0
 
   function renderEditRow(depth: number) {
     if (edit === null) return null
     return (
       <div
-        className="relative flex h-7 items-center gap-1 rounded bg-accent/10 px-1.5 text-[11.5px]"
+        className={`relative flex ${preferences.compactTree ? 'h-6' : 'h-7'} items-center gap-1 rounded bg-accent/10 px-1.5 text-[11.5px]`}
         style={{ paddingLeft: `${String(depth * 12 + 4)}px` }}
       >
         <span className="w-3 shrink-0 text-[9px] text-muted">
@@ -2333,7 +2441,7 @@ export function FileTree({
               type="button"
               aria-label={t('Refresh')}
               title={t('Refresh')}
-              onClick={() => void refreshAll({ clearIndex: true })}
+              onClick={manualRefresh}
               className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
             >
               <RefreshIcon className="h-3.5 w-3.5" />
@@ -2482,9 +2590,14 @@ export function FileTree({
           }`}
           onKeyDown={onTreeKeyDown}
           onScroll={(event) => {
-            setViewport({
-              scrollTop: event.currentTarget.scrollTop,
-              height: event.currentTarget.clientHeight,
+            if (scrollFrameRef.current !== null) return
+            const element = event.currentTarget
+            scrollFrameRef.current = requestAnimationFrame(() => {
+              scrollFrameRef.current = null
+              setViewport({
+                scrollTop: element.scrollTop,
+                height: element.clientHeight,
+              })
             })
           }}
           onContextMenu={(event) => {
@@ -2521,7 +2634,7 @@ export function FileTree({
                 <div key={row} className="h-7 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none" />
               ))}
             </div>
-          ) : filterActive && fileIndexError !== null && fileIndex === null ? (
+          ) : filterActive && fileIndexError !== null ? (
             <div className="p-2">
               <Alert
                 type="error"
@@ -2562,7 +2675,7 @@ export function FileTree({
                       return (
                         <div
                           key={item.key}
-                          className="flex h-7 items-center px-1.5 text-[11px] text-muted"
+                          className={`flex ${preferences.compactTree ? 'h-6' : 'h-7'} items-center px-1.5 text-[11px] text-muted`}
                           style={{ paddingLeft: `${String(item.depth * 12 + 4)}px` }}
                         >
                           {t('This folder is empty.')}
@@ -2574,7 +2687,7 @@ export function FileTree({
                         <div
                           key={`error-${item.path}`}
                           role="alert"
-                          className="flex min-h-7 items-center gap-2 rounded px-1.5 py-0.5 text-[10.5px] text-danger"
+                          className={`flex ${preferences.compactTree ? 'min-h-6' : 'min-h-7'} items-center gap-2 rounded px-1.5 py-0.5 text-[10.5px] text-danger`}
                           style={{ paddingLeft: `${String(item.depth * 12 + 4)}px` }}
                         >
                           <span className="min-w-0 flex-1 truncate" title={item.message}>
@@ -2600,7 +2713,7 @@ export function FileTree({
                       return (
                         <div
                           key={`more-${item.directory || 'root'}`}
-                          className="flex h-7 items-center gap-2 rounded px-1.5 text-[10px] text-muted"
+                          className={`flex ${preferences.compactTree ? 'h-6' : 'h-7'} items-center gap-2 rounded px-1.5 text-[10px] text-muted`}
                           style={{ paddingLeft: `${String(item.depth * 12 + 4)}px` }}
                         >
                           <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -2726,8 +2839,22 @@ export function FileTree({
                   })}
                 </div>
               )}
-              {filterActive && fileIndex?.truncated === true ? (
-                <p className="px-2 py-1 text-[10px] text-muted">{t('Some files are not indexed.')}</p>
+              {filterActive && filterIndexCurrent !== null ? (
+                <>
+                  {filterIndexCurrent.total !== undefined &&
+                  filterIndexCurrent.paths.length < filterIndexCurrent.total ? (
+                    <p className="px-2 py-1 text-[10px] text-muted">
+                      {t('Showing first {shown} of {total} matches', {
+                        shown: filterIndexCurrent.paths.length.toLocaleString(),
+                        total: filterIndexCurrent.total.toLocaleString(),
+                      })}
+                    </p>
+                  ) : null}
+                  {filterIndexCurrent.indexTruncated === true ||
+                  (filterIndexCurrent.filtered !== true && filterIndexCurrent.truncated) ? (
+                    <p className="px-2 py-1 text-[10px] text-muted">{t('Some files are not indexed.')}</p>
+                  ) : null}
+                </>
               ) : null}
               {!filterActive && loading.has(scopeRoot) && children[scopeRoot] === undefined ? (
                 <div className="space-y-1 p-1" aria-hidden="true">

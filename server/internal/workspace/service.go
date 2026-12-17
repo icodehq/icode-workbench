@@ -51,8 +51,9 @@ type Service struct {
 	prepLast   map[string]PreparationProgress
 	prepSeq    uint64
 
-	fileIndexMu sync.Mutex
-	fileIndexes map[fileIndexKey]fileIndexEntry
+	fileIndexMu  sync.Mutex
+	fileIndexes  map[fileIndexKey]*fileIndexEntry
+	fileIndexSeq uint64
 }
 
 // New validates options and constructs the service.
@@ -132,6 +133,7 @@ func (s *Service) Close() error {
 		if s.events != nil {
 			s.events.close()
 		}
+		s.closeFileIndexes()
 		if s.files != nil {
 			_ = s.files.Close()
 		}

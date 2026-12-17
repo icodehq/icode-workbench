@@ -423,6 +423,7 @@ export const zhCN: Record<string, string> = {
   'Reveal active file': '定位当前文件',
   'Showing first {loaded} of {total}': '仅显示前 {loaded} 项，共 {total} 项',
   'Some files are not indexed.': '部分文件未建立索引。',
+  'Showing first {shown} of {total} matches': '仅显示前 {shown} 个匹配，共 {total} 个匹配',
   'New file': '新建文件',
   'New folder': '新建文件夹',
   'Collapse all': '全部折叠',
