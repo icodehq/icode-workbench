@@ -21,7 +21,7 @@ func TestResolveDirectory(t *testing.T) {
 		t.Fatalf("root resolve = %+v, %v", rootDir, err)
 	}
 	nested, err := workspace.ResolveDirectory(ctx, "src/ui")
-	if err != nil || nested.Path != "src/ui" || nested.Absolute != filepath.Join(root, "src", "ui") {
+	if err != nil || nested.Path != "src/ui" || nested.Absolute != filepath.Join(workspace.Root(), "src", "ui") {
 		t.Fatalf("nested resolve = %+v, %v", nested, err)
 	}
 	if _, err := workspace.ResolveDirectory(ctx, "README.md"); !errors.Is(err, ErrNotDir) {
@@ -57,7 +57,7 @@ func TestResolveDirectorySymlinks(t *testing.T) {
 	}
 	if err := os.Symlink(filepath.Join("real", "sub"), filepath.Join(root, "inside")); err == nil {
 		resolved, err := workspace.ResolveDirectory(ctx, "inside")
-		if err != nil || resolved.Path != "real/sub" || resolved.Absolute != filepath.Join(root, "real", "sub") {
+		if err != nil || resolved.Path != "real/sub" || resolved.Absolute != filepath.Join(workspace.Root(), "real", "sub") {
 			t.Fatalf("contained symlink = %+v, %v", resolved, err)
 		}
 	} else {

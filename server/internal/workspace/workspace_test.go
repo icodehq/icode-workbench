@@ -322,12 +322,22 @@ func TestResolveSessionDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	root, err := service.ResolveSessionDirectory(ctx, worktreeID, "")
-	if err != nil || root.WorktreeID != worktreeID || root.Relative != "" || root.Path != repoPath {
+	if err != nil || root.WorktreeID != worktreeID || root.Relative != "" {
 		t.Fatalf("root directory = %+v, %v", root, err)
 	}
+	rootInfo, rootErr := os.Stat(root.Path)
+	repoInfo, repoErr := os.Stat(repoPath)
+	if rootErr != nil || repoErr != nil || !os.SameFile(rootInfo, repoInfo) {
+		t.Fatalf("root directory path = %q, want %q (%v, %v)", root.Path, repoPath, rootErr, repoErr)
+	}
 	dir, err := service.ResolveSessionDirectory(ctx, worktreeID, "src/ui")
-	if err != nil || dir.WorktreeID != worktreeID || dir.Relative != "src/ui" || dir.Path != nested {
+	if err != nil || dir.WorktreeID != worktreeID || dir.Relative != "src/ui" {
 		t.Fatalf("nested directory = %+v, %v", dir, err)
+	}
+	dirInfo, dirErr := os.Stat(dir.Path)
+	nestedInfo, nestedErr := os.Stat(nested)
+	if dirErr != nil || nestedErr != nil || !os.SameFile(dirInfo, nestedInfo) {
+		t.Fatalf("nested directory path = %q, want %q (%v, %v)", dir.Path, nested, dirErr, nestedErr)
 	}
 	if _, err := service.ResolveSessionDirectory(ctx, worktreeID, "src/ui/../../outside"); err == nil {
 		t.Fatal("traversal directory was accepted")
