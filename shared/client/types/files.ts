@@ -6,12 +6,16 @@ export interface FileEntry {
   kind: FileEntryKind
   size?: number
   modifiedAtMillis?: number
+  /** True when Git ignore rules hide this entry from the default tree. */
+  ignored?: boolean
 }
 
 export interface FileListing {
   path: string
   entries: FileEntry[]
   truncated: boolean
+  /** Matching entries before pagination; absent from older hosts. */
+  total?: number
 }
 
 /** A short-lived read-only capability URL for one HTML preview document. */
@@ -141,4 +145,17 @@ export interface FileReplaceResult {
   replacements: number
   results: FileReplaceEntry[]
   truncated?: boolean
+}
+
+/** One chunked upload session started by beginFileUpload. */
+export interface FileUploadBegin {
+  uploadId: string
+  chunkSize: number
+}
+
+/** Final location of a completed upload. Renamed means a numeric suffix was added. */
+export interface FileUploadComplete {
+  path: string
+  renamed: boolean
+  size: number
 }

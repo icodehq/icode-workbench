@@ -1,6 +1,6 @@
 import { forwardRef, useState, type ChangeEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 
-export type InputSize = 'large' | 'middle' | 'small'
+export type InputSize = 'large' | 'middle' | 'small' | 'compact'
 export type InputStatus = 'error' | 'warning'
 
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size' | 'prefix'> {
@@ -12,6 +12,7 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 }
 
 const sizes: Record<InputSize, string> = {
+  compact: 'h-7 text-[11px]',
   small: 'h-9 text-[12px]',
   middle: 'h-11 text-[16px] sm:h-[38px] sm:text-[12px]',
   large: 'h-12 text-[16px] sm:h-11 sm:text-[13px]',

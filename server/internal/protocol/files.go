@@ -3,11 +3,18 @@ package protocol
 // MaxFileTextBytes is the largest UTF-8 text body the file APIs read or write.
 const MaxFileTextBytes = 2 << 20
 
-// FileListParams lists one directory inside a worktree. Path is relative to
-// the worktree root and empty for the root itself.
+// FileListParams lists one page of a directory inside a worktree. Path is
+// relative to the worktree root and empty for the root itself. The Hide flags
+// keep the zero value backward-compatible: old clients see every entry.
 type FileListParams struct {
-	WorktreeID string `json:"worktreeId"`
-	Path       string `json:"path,omitempty"`
+	WorktreeID   string `json:"worktreeId"`
+	Path         string `json:"path,omitempty"`
+	Offset       int    `json:"offset,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	HideIgnored  bool   `json:"hideIgnored,omitempty"`
+	HideDotfiles bool   `json:"hideDotfiles,omitempty"`
+	Sort         string `json:"sort,omitempty"`
+	Direction    string `json:"direction,omitempty"`
 }
 
 // FileEntry is one directory entry. Size is nil for directories and when the
@@ -18,18 +25,23 @@ type FileEntry struct {
 	Kind             string `json:"kind"`
 	Size             *int64 `json:"size,omitempty"`
 	ModifiedAtMillis *int64 `json:"modifiedAtMillis,omitempty"`
+	Ignored          bool   `json:"ignored,omitempty"`
 }
 
-// FileListing is one directory read, capped by the host.
+// FileListing is one directory read page. Total counts matching entries before
+// pagination; Truncated means another page follows.
 type FileListing struct {
 	Path      string      `json:"path"`
 	Entries   []FileEntry `json:"entries"`
 	Truncated bool        `json:"truncated"`
+	Total     int         `json:"total,omitempty"`
 }
 
 // FileIndexParams asks the host for one worktree's bounded recursive index.
 type FileIndexParams struct {
-	WorktreeID string `json:"worktreeId"`
+	WorktreeID   string `json:"worktreeId"`
+	HideIgnored  bool   `json:"hideIgnored,omitempty"`
+	HideDotfiles bool   `json:"hideDotfiles,omitempty"`
 }
 
 // FileIndexResult is the host's cached recursive file listing. BuiltAt is
@@ -566,4 +578,60 @@ type GitRevisionDiffParams struct {
 	To         string `json:"to"`
 	Path       string `json:"path"`
 	OldPath    string `json:"oldPath,omitempty"`
+}
+
+// MaxUploadChunkBytes bounds one raw upload chunk. Base64 expands 1 MiB to
+// ~1.33 MiB, safely under MaxControlBytes.
+const MaxUploadChunkBytes = 1 << 20
+
+// MaxFileUploadBytes bounds one chunked upload file.
+const MaxFileUploadBytes = int64(4) << 30
+
+// FileUploadBeginParams starts a chunked upload into an existing directory.
+// Directory is worktree-relative and empty for the worktree root.
+type FileUploadBeginParams struct {
+	WorktreeID string `json:"worktreeId"`
+	Directory  string `json:"directory"`
+	Name       string `json:"name"`
+	Size       int64  `json:"size"`
+}
+
+// FileUploadBeginResult identifies a new upload session.
+type FileUploadBeginResult struct {
+	UploadID  string `json:"uploadId"`
+	ChunkSize int    `json:"chunkSize"`
+}
+
+// FileUploadChunkParams appends one raw chunk carried as base64.
+type FileUploadChunkParams struct {
+	WorktreeID string `json:"worktreeId"`
+	UploadID   string `json:"uploadId"`
+	Offset     int64  `json:"offset"`
+	Data       string `json:"data"`
+}
+
+// FileUploadChunkResult confirms how many bytes are durably received.
+type FileUploadChunkResult struct {
+	Received int64 `json:"received"`
+}
+
+// FileUploadCompleteParams finishes one upload and moves it into place under a
+// non-conflicting name.
+type FileUploadCompleteParams struct {
+	WorktreeID string `json:"worktreeId"`
+	UploadID   string `json:"uploadId"`
+}
+
+// FileUploadCompleteResult is the final worktree-relative path. Renamed is true
+// when a sibling with the requested name already existed.
+type FileUploadCompleteResult struct {
+	Path    string `json:"path"`
+	Renamed bool   `json:"renamed"`
+	Size    int64  `json:"size"`
+}
+
+// FileUploadAbortParams discards an upload and its staged bytes.
+type FileUploadAbortParams struct {
+	WorktreeID string `json:"worktreeId"`
+	UploadID   string `json:"uploadId"`
 }

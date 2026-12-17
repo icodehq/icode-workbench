@@ -37,7 +37,7 @@ func TestFileIndexWalksAndSkipsHeavyDirs(t *testing.T) {
 		}
 	}
 
-	index, err := service.FileIndex(context.Background(), worktreeID)
+	index, err := service.FileIndex(context.Background(), worktreeID, fsx.ListOptions{IncludeIgnored: true, IncludeDotfiles: true})
 	if err != nil {
 		t.Fatalf("FileIndex: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestFileIndexWalksAndSkipsHeavyDirs(t *testing.T) {
 	if _, err := service.WriteFile(context.Background(), worktreeID, "new.txt", []byte("x"), fsx.WriteOptions{}); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	index, err = service.FileIndex(context.Background(), worktreeID)
+	index, err = service.FileIndex(context.Background(), worktreeID, fsx.ListOptions{IncludeIgnored: true, IncludeDotfiles: true})
 	if err != nil {
 		t.Fatalf("FileIndex after write: %v", err)
 	}
@@ -72,5 +72,32 @@ func TestFileIndexWalksAndSkipsHeavyDirs(t *testing.T) {
 	}
 	if !found["new.txt"] {
 		t.Fatalf("new.txt missing after invalidation: %+v", index.Paths)
+	}
+
+	if err := os.WriteFile(filepath.Join(repoPath, ".gitignore"), []byte("*.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".hidden.txt", "ignored.log"} {
+		if err := os.WriteFile(filepath.Join(repoPath, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filtered, err := service.FileIndex(context.Background(), worktreeID, fsx.ListOptions{
+		IncludeIgnored: false, IncludeDotfiles: false,
+	})
+	if err != nil {
+		t.Fatalf("FileIndex filtered: %v", err)
+	}
+	found = make(map[string]bool, len(filtered.Paths))
+	for _, path := range filtered.Paths {
+		found[path] = true
+	}
+	if !found["src/main.go"] {
+		t.Fatalf("visible file missing from filtered index: %+v", filtered.Paths)
+	}
+	for _, unwanted := range []string{".hidden.txt", ".gitignore", "ignored.log"} {
+		if found[unwanted] {
+			t.Fatalf("%s should be hidden from filtered index: %+v", unwanted, filtered.Paths)
+		}
 	}
 }

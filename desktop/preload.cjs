@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld(
     files: Object.freeze({
       openExternal: (request) => ipcRenderer.invoke('files:open-external', request),
       saveCopy: (request) => ipcRenderer.invoke('files:save-copy', request),
+      revealInOs: (absolutePath) => ipcRenderer.invoke('files:reveal-in-os', absolutePath),
     }),
     preview: Object.freeze({
       enabled: previewConfig.enabled === true,

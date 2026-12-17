@@ -26,6 +26,11 @@ var (
 	ErrPermission         = errors.New("fsx: permission denied")
 	ErrWatchUnsupported   = errors.New("fsx: watch unsupported")
 	ErrWatchLimit         = errors.New("fsx: watch limit reached")
+	ErrTooLarge           = errors.New("fsx: file is too large")
+	ErrUploadNotFound     = errors.New("fsx: upload not found")
+	ErrUploadOffset       = errors.New("fsx: upload offset mismatch")
+	ErrUploadIncomplete   = errors.New("fsx: upload incomplete")
+	ErrUploadLimit        = errors.New("fsx: upload limit reached")
 )
 
 // PathError reports a failed operation. Path is always the workspace-relative

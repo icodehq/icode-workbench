@@ -170,7 +170,7 @@ func (b *fakeBackend) Worktrees(context.Context, string) ([]workspace.Worktree, 
 func (b *fakeBackend) Worktree(context.Context, string) (workspace.Worktree, error) {
 	return workspace.Worktree{}, workspace.ErrWorktreeNotFound
 }
-func (b *fakeBackend) ListFiles(context.Context, string, string) (fsx.Listing, error) {
+func (b *fakeBackend) ListFiles(context.Context, string, string, fsx.ListOptions) (fsx.Listing, error) {
 	return fsx.Listing{}, fsx.ErrNotFound
 }
 func (b *fakeBackend) ReadFile(context.Context, string, string) (fsx.Content, error) {
@@ -190,6 +190,18 @@ func (b *fakeBackend) StatFile(context.Context, string, string) (fsx.Stat, error
 }
 func (b *fakeBackend) CreateFile(context.Context, string, string, fsx.Kind) (fsx.Stat, error) {
 	return fsx.Stat{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) BeginFileUpload(context.Context, string, string, string, int64) (fsx.UploadBegin, error) {
+	return fsx.UploadBegin{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) WriteFileUploadChunk(context.Context, string, string, int64, []byte) (int64, error) {
+	return 0, fsx.ErrNotFound
+}
+func (b *fakeBackend) CompleteFileUpload(context.Context, string, string) (fsx.UploadResult, error) {
+	return fsx.UploadResult{}, fsx.ErrNotFound
+}
+func (b *fakeBackend) AbortFileUpload(context.Context, string, string) error {
+	return fsx.ErrNotFound
 }
 func (b *fakeBackend) RenameFile(context.Context, string, string, string) error {
 	return fsx.ErrNotFound
@@ -368,7 +380,7 @@ func (b *fakeBackend) ReadChatAttachment(context.Context, string, string) (sessi
 func (b *fakeBackend) StageChatFile(context.Context, string, string, []byte) (session.StagedFile, error) {
 	return session.StagedFile{Path: ".icode/drops/notes.txt", Name: "notes.txt", Size: 4}, nil
 }
-func (b *fakeBackend) FileIndex(context.Context, string) (workspace.FileIndex, error) {
+func (b *fakeBackend) FileIndex(context.Context, string, fsx.ListOptions) (workspace.FileIndex, error) {
 	return workspace.FileIndex{Paths: []string{"README.md", "src/main.ts"}, BuiltAt: 1}, nil
 }
 func (b *fakeBackend) DeleteChatAttachment(context.Context, string, string) error { return nil }

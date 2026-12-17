@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Check } from '../icons'
 
 export interface MenuItem {
   key: string
@@ -16,6 +17,8 @@ export interface MenuItem {
   shortcut?: string
   danger?: boolean
   disabled?: boolean
+  /** Renders a menuitemcheckbox with a leading check state. */
+  checked?: boolean
   separatorBefore?: boolean
   onSelect: () => void
 }
@@ -208,7 +211,8 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
               else itemRefs.current.delete(item.key)
             }}
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={item.checked}
             tabIndex={-1}
             disabled={item.disabled}
             aria-disabled={item.disabled || undefined}
@@ -223,7 +227,11 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
             onFocus={() => setActiveKey(item.key)}
             onClick={() => select(item)}
           >
-            {item.icon ? (
+            {item.checked !== undefined ? (
+              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-current">
+                {item.checked ? <Check className="h-3 w-3" /> : null}
+              </span>
+            ) : item.icon ? (
               <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-current">
                 {item.icon}
               </span>

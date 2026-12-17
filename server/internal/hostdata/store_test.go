@@ -171,6 +171,33 @@ func TestAcknowledgeTerminalSkipsLiveSessions(t *testing.T) {
 	}
 }
 
+func TestSessionCwdRoundTrip(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	_, primary := seedRepoAndPrimary(t, store)
+	session := testSession("ses_cwd", primary.ID, SessionStateLive)
+	session.Cwd = "src/ui"
+	if err := store.Sessions().Insert(ctx, session); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+	got, err := store.Sessions().Get(ctx, session.ID)
+	if err != nil || got.Cwd != "src/ui" {
+		t.Fatalf("Get = %+v, %v", got, err)
+	}
+	listed, err := store.Sessions().ListByWorktree(ctx, primary.ID)
+	if err != nil || len(listed) != 1 || listed[0].Cwd != "src/ui" {
+		t.Fatalf("ListByWorktree = %+v, %v", listed, err)
+	}
+	root := testSession("ses_root", primary.ID, SessionStateLive)
+	if err := store.Sessions().Insert(ctx, root); err != nil {
+		t.Fatalf("Insert root: %v", err)
+	}
+	gotRoot, err := store.Sessions().Get(ctx, root.ID)
+	if err != nil || gotRoot.Cwd != "" {
+		t.Fatalf("root cwd = %+v, %v", gotRoot, err)
+	}
+}
+
 func TestMigrateV3MakesProviderOptional(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "host.db")
 	db, err := sql.Open("sqlite", path)
@@ -212,6 +239,9 @@ VALUES ('ses_legacy','wt_primary','Legacy','claude','','exited',?,?)`, now, now)
 	}
 	if legacy.ProviderID != "" {
 		t.Fatalf("migrated provider = %q, want machine configuration", legacy.ProviderID)
+	}
+	if legacy.Cwd != "" {
+		t.Fatalf("migrated cwd = %q, want worktree root", legacy.Cwd)
 	}
 	var raw sql.NullString
 	if err := store.db.QueryRow(`SELECT provider_id FROM sessions WHERE id = 'ses_legacy'`).Scan(&raw); err != nil {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import {
   cancelFileSearch,
@@ -9,11 +9,15 @@ import {
 import type { FileReplaceResult, FileSearchMatch, FileSearchResult } from '@shared/client/types/files'
 import type { WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 import { Alert, Button, Dialog, Input } from '@shared/ui'
-import { SearchIcon } from '@shared/workbench/icons'
+import { CloseIcon, SearchIcon } from '@shared/workbench/icons'
+import { folderIncludePattern } from './search-scope'
 import { useT } from '@shared/i18n'
 
 interface SearchPanelProps {
   identity: WorktreeTabIdentity
+  /** Folder scope opened from the Files tree; pre-fills and labels include. */
+  scopePath?: string | null
+  onClearScope?: () => void
   onOpenFile: (identity: WorktreeTabIdentity, path: string, line: number) => void
   onFilesChanged?: () => void
 }
@@ -38,13 +42,20 @@ function searchID(): string {
 }
 
 /** Inspector search mode with literal/regex search and literal replace. */
-export function SearchPanel({ identity, onOpenFile, onFilesChanged }: SearchPanelProps) {
+export function SearchPanel({
+  identity,
+  scopePath = null,
+  onClearScope,
+  onOpenFile,
+  onFilesChanged,
+}: SearchPanelProps) {
   const t = useT()
   const [query, setQuery] = useState('')
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [wholeWord, setWholeWord] = useState(false)
   const [regex, setRegex] = useState(false)
-  const [include, setInclude] = useState('')
+  const [include, setInclude] = useState(() =>
+    scopePath === null ? '' : folderIncludePattern(scopePath))
   const [exclude, setExclude] = useState('')
   const [result, setResult] = useState<FileSearchResult | null>(null)
   const [loading, setLoading] = useState(false)
@@ -55,6 +66,18 @@ export function SearchPanel({ identity, onOpenFile, onFilesChanged }: SearchPane
   const [replacing, setReplacing] = useState(false)
   const searchIDRef = useRef<string | null>(null)
   const sequence = useRef(0)
+
+  useEffect(() => {
+    if (scopePath === null) return
+    setInclude(folderIncludePattern(scopePath))
+  }, [scopePath])
+
+  function clearScope(): void {
+    if (scopePath !== null && include.trim() === folderIncludePattern(scopePath)) {
+      setInclude('')
+    }
+    onClearScope?.()
+  }
 
   const groups = useMemo<MatchGroup[]>(() => {
     if (result === null) return []
@@ -166,6 +189,22 @@ export function SearchPanel({ identity, onOpenFile, onFilesChanged }: SearchPane
   return (
     <section aria-label={t('Search files')} className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-1.5 border-b border-line px-2 py-2">
+        {scopePath !== null ? (
+          <div className="flex items-center gap-1.5 rounded border border-line bg-panel-raised/50 px-2 py-1 text-[10.5px] text-muted">
+            <span className="min-w-0 flex-1 truncate" title={scopePath}>
+              {t('Searching in {path}', { path: scopePath })}
+            </span>
+            <button
+              type="button"
+              aria-label={t('Clear search scope')}
+              title={t('Clear search scope')}
+              onClick={clearScope}
+              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <CloseIcon className="h-3 w-3" />
+            </button>
+          </div>
+        ) : null}
         <div className="flex items-center gap-1">
           <span className="shrink-0 text-muted"><SearchIcon className="h-3.5 w-3.5" /></span>
           <Input

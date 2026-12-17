@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +52,7 @@ type Service struct {
 	prepSeq    uint64
 
 	fileIndexMu sync.Mutex
-	fileIndexes map[string]fileIndexEntry
+	fileIndexes map[fileIndexKey]fileIndexEntry
 }
 
 // New validates options and constructs the service.
@@ -94,7 +95,13 @@ func New(opts Options) (*Service, error) {
 		}
 	}
 	cloneauth.Sweep(dataDir)
-	files, err := fsx.New(fsx.Options{})
+	files, err := fsx.New(fsx.Options{
+		Ignore: fsx.IgnoreConfig{
+			RespectGitignore: true,
+			CaseInsensitive:  runtime.GOOS == "windows" || runtime.GOOS == "darwin",
+		},
+		UploadDir: filepath.Join(dataDir, "uploads"),
+	})
 	if err != nil {
 		return nil, err
 	}

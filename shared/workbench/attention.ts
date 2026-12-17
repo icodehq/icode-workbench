@@ -52,6 +52,9 @@ function exitedAt(session: Session): number {
  * process, not agent failures. Neither raises attention.
  */
 export function attentionReason(session: Session): AttentionReason | null {
+  // Plain shell terminals are steered by the person typing in them; exits are
+  // not agent outcomes and never need attention.
+  if (session.harness === 'shell') return null
   if (session.state === 'failed') {
     if (session.attentionAcked === true) return null
     return {

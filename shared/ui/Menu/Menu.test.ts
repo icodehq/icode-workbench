@@ -64,6 +64,19 @@ describe('Menu', () => {
     expect(menu.querySelector('[role="menuitem"].text-danger')).not.toBeNull()
   })
 
+  it('renders checkbox items with their checked state', async () => {
+    await renderMenu({
+      items: [
+        item('dotfiles', 'Show dotfiles', { checked: true }),
+        item('ignored', 'Show ignored files', { checked: false }),
+      ],
+    })
+    const checks = menuElement().querySelectorAll('[role="menuitemcheckbox"]')
+    expect(checks).toHaveLength(2)
+    expect(checks[0]?.getAttribute('aria-checked')).toBe('true')
+    expect(checks[1]?.getAttribute('aria-checked')).toBe('false')
+  })
+
   it('moves through enabled items with arrows and selects with Enter', async () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()

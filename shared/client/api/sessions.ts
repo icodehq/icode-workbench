@@ -46,6 +46,8 @@ export function createSession(
     providerId?: string
     approvalMode?: 'default' | 'unattended'
     permissionMode?: 'ask' | 'accept-edits' | 'auto' | 'full-access'
+    /** Worktree-relative starting folder for shell terminals. */
+    cwd?: string
     cols?: number
     rows?: number
   },

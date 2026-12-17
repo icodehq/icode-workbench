@@ -63,14 +63,18 @@ type Backend interface {
 
 	Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error)
 	Worktree(ctx context.Context, id string) (workspace.Worktree, error)
-	ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error)
-	FileIndex(ctx context.Context, worktreeID string) (workspace.FileIndex, error)
+	ListFiles(ctx context.Context, worktreeID, dir string, opts fsx.ListOptions) (fsx.Listing, error)
+	FileIndex(ctx context.Context, worktreeID string, opts fsx.ListOptions) (workspace.FileIndex, error)
 	ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error)
 	ReadFilePreview(ctx context.Context, worktreeID, path string) (workspace.ImagePreview, error)
 	ReadFileRange(ctx context.Context, worktreeID, path string, offset, length int64) (fsx.FileRange, error)
 	WriteFile(ctx context.Context, worktreeID, path string, data []byte, opts fsx.WriteOptions) (fsx.WriteResult, error)
 	StatFile(ctx context.Context, worktreeID, path string) (fsx.Stat, error)
 	CreateFile(ctx context.Context, worktreeID, path string, kind fsx.Kind) (fsx.Stat, error)
+	BeginFileUpload(ctx context.Context, worktreeID, dir, name string, size int64) (fsx.UploadBegin, error)
+	WriteFileUploadChunk(ctx context.Context, worktreeID, uploadID string, offset int64, data []byte) (int64, error)
+	CompleteFileUpload(ctx context.Context, worktreeID, uploadID string) (fsx.UploadResult, error)
+	AbortFileUpload(ctx context.Context, worktreeID, uploadID string) error
 	RenameFile(ctx context.Context, worktreeID, from, to string) error
 	MoveFiles(ctx context.Context, worktreeID string, pairs [][2]string) ([]workspace.FileOpResult, error)
 	CopyFiles(ctx context.Context, worktreeID string, pairs [][2]string) ([]workspace.FileOpResult, error)
@@ -240,12 +244,12 @@ func (b serviceBackend) Worktree(ctx context.Context, id string) (workspace.Work
 	return b.workspace.GetWorktree(ctx, id)
 }
 
-func (b serviceBackend) ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error) {
-	return b.workspace.ListFiles(ctx, worktreeID, dir)
+func (b serviceBackend) ListFiles(ctx context.Context, worktreeID, dir string, opts fsx.ListOptions) (fsx.Listing, error) {
+	return b.workspace.ListFiles(ctx, worktreeID, dir, opts)
 }
 
-func (b serviceBackend) FileIndex(ctx context.Context, worktreeID string) (workspace.FileIndex, error) {
-	return b.workspace.FileIndex(ctx, worktreeID)
+func (b serviceBackend) FileIndex(ctx context.Context, worktreeID string, opts fsx.ListOptions) (workspace.FileIndex, error) {
+	return b.workspace.FileIndex(ctx, worktreeID, opts)
 }
 
 func (b serviceBackend) ReadFile(ctx context.Context, worktreeID, path string) (fsx.Content, error) {
@@ -270,6 +274,22 @@ func (b serviceBackend) StatFile(ctx context.Context, worktreeID, path string) (
 
 func (b serviceBackend) CreateFile(ctx context.Context, worktreeID, path string, kind fsx.Kind) (fsx.Stat, error) {
 	return b.workspace.CreateFile(ctx, worktreeID, path, kind)
+}
+
+func (b serviceBackend) BeginFileUpload(ctx context.Context, worktreeID, dir, name string, size int64) (fsx.UploadBegin, error) {
+	return b.workspace.BeginFileUpload(ctx, worktreeID, dir, name, size)
+}
+
+func (b serviceBackend) WriteFileUploadChunk(ctx context.Context, worktreeID, uploadID string, offset int64, data []byte) (int64, error) {
+	return b.workspace.WriteFileUploadChunk(ctx, worktreeID, uploadID, offset, data)
+}
+
+func (b serviceBackend) CompleteFileUpload(ctx context.Context, worktreeID, uploadID string) (fsx.UploadResult, error) {
+	return b.workspace.CompleteFileUpload(ctx, worktreeID, uploadID)
+}
+
+func (b serviceBackend) AbortFileUpload(ctx context.Context, worktreeID, uploadID string) error {
+	return b.workspace.AbortFileUpload(ctx, worktreeID, uploadID)
 }
 
 func (b serviceBackend) RenameFile(ctx context.Context, worktreeID, from, to string) error {

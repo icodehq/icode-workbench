@@ -30,7 +30,9 @@ import {
   fileBuffers,
   isBufferDirty,
 } from '@shared/workbench/files/file-buffers'
-import { FilesWatchController } from '@shared/workbench/files/files-watch-controller'
+import { FilesWatchController, type FilesWatchBatch } from '@shared/workbench/files/files-watch-controller'
+import type { FileTreeSync } from '@shared/workbench/files/file-tree-sync'
+import { FileImportController } from '@shared/workbench/files/file-import-controller'
 import { parentPathOf } from '@shared/workbench/files/file-paths'
 import { useT } from './i18n'
 import { QuickOpenDialog } from '@shared/workbench/files/QuickOpenDialog'
@@ -46,6 +48,7 @@ import { ProvidersDialog } from './ProvidersDialog'
 import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
 import { useUpdates } from './use-updates'
+import { useRuntimeInfo } from './useRuntimeInfo'
 
 const RAIL_MIN_WIDTH = 220
 const RAIL_MAX_WIDTH = 420
@@ -69,6 +72,7 @@ function readRailWidth(): number {
 export function DesktopWorkbench() {
   const t = useT()
   const updates = useUpdates()
+  const runtimeInfo = useRuntimeInfo()
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [providersOpen, setProvidersOpen] = useState(false)
@@ -103,7 +107,11 @@ export function DesktopWorkbench() {
   const [globalSaveNotice, setGlobalSaveNotice] = useState<string | null>(null)
   const [scmRevision, setScmRevision] = useState(0)
   const watchRef = useRef<FilesWatchController | null>(null)
-  const treeSyncRef = useRef<(() => void) | null>(null)
+  const treeSyncRef = useRef<FileTreeSync | null>(null)
+  const importControllerRef = useRef<FileImportController | null>(null)
+  if (importControllerRef.current === null) importControllerRef.current = new FileImportController()
+  const importController = importControllerRef.current
+  useEffect(() => () => { importController.dispose() }, [importController])
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
   const attentionActionsRef = useRef<AttentionActions | null>(null)
   const railDrag = useRef<{ startX: number; startWidth: number } | null>(null)
@@ -165,12 +173,19 @@ export function DesktopWorkbench() {
           tab.worktreeId === watchIdentity.worktreeId
             ? [parentPathOf(tab.path)]
             : []))
-  const watchRoots = [...new Set(['', ...treeRoots, ...openFileParents])]
+  const watchRoots = [...new Set([...treeRoots, ...openFileParents])]
   const watchRootsKey = watchRoots.join('\u0000')
   const syncFiles = useCallback((): void => {
     if (watchHostId === '') return
     void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
-    treeSyncRef.current?.()
+    treeSyncRef.current?.refreshAll()
+    setScmRevision((current) => current + 1)
+  }, [watchHostId, watchRepoId, watchWorktreeId])
+
+  const handleWatchBatch = useCallback((batch: FilesWatchBatch): void => {
+    if (watchHostId === '') return
+    void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
+    treeSyncRef.current?.applyWatchBatch(batch)
     setScmRevision((current) => current + 1)
   }, [watchHostId, watchRepoId, watchWorktreeId])
 
@@ -181,7 +196,7 @@ export function DesktopWorkbench() {
     const controller = new FilesWatchController({
       hostId: watchHostId,
       worktreeId: watchWorktreeId,
-      onEvent: syncFiles,
+      onEvent: handleWatchBatch,
       onSync: syncFiles,
     })
     watchRef.current = controller
@@ -190,7 +205,7 @@ export function DesktopWorkbench() {
       controller.stop()
       watchRef.current = null
     }
-  }, [syncFiles, watchHostId, watchWorktreeId])
+  }, [handleWatchBatch, syncFiles, watchHostId, watchWorktreeId])
 
   useEffect(() => {
     watchRef.current?.setRoots(watchRoots)
@@ -198,9 +213,42 @@ export function DesktopWorkbench() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchRootsKey])
 
-  const handleTreeSyncReady = useCallback((sync: (() => void) | null): void => {
+  const handleTreeSyncReady = useCallback((sync: FileTreeSync | null): void => {
     treeSyncRef.current = sync
   }, [])
+
+  const handleOpenTerminal = useCallback((identity: {
+    hostId: string
+    repoId: string
+    worktreeId: string
+  }, cwd: string): void => {
+    const open = hostTreeApiRef.current?.openTerminal
+    if (open === undefined) {
+      setSessionFeedback({ tone: 'error', message: t('The terminal could not be opened.') })
+      return
+    }
+    setSessionFeedback(null)
+    void open(identity, cwd).catch((cause: unknown) => {
+      setSessionFeedback({
+        tone: 'error',
+        message: cause instanceof ApiError
+          ? cause.message
+          : cause instanceof Error && cause.message !== ''
+            ? cause.message
+            : t('The terminal could not be opened.'),
+      })
+    })
+  }, [t])
+
+  const handleRevealInOs = useCallback((absolutePath: string): void => {
+    void window.icodeShell?.files.revealInOs(absolutePath).then((result) => {
+      if (result?.ok === false) {
+        setSessionFeedback({ tone: 'error', message: t('Could not reveal this item in the system file manager.') })
+      }
+    }).catch(() => {
+      setSessionFeedback({ tone: 'error', message: t('Could not reveal this item in the system file manager.') })
+    })
+  }, [t])
 
   const handleHotExitRestore = useCallback((snapshot: RestorableFileTabs): void => {
     workspace.restoreFileTabs(snapshot)
@@ -1029,6 +1077,10 @@ export function DesktopWorkbench() {
                       onPathsRemoved={handleFilesRemoved}
                       onRootsChange={setTreeRoots}
                       onSyncReady={handleTreeSyncReady}
+                      importController={importController}
+                      onOpenTerminal={handleOpenTerminal}
+                      localHostId={runtimeInfo?.localHostId ?? null}
+                      onRevealInOs={handleRevealInOs}
                       onFilesChanged={syncFiles}
                       scmRefreshKey={scmRevision}
                       activeFilePath={activeFilePath}

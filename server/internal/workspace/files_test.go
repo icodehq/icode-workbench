@@ -31,7 +31,7 @@ func TestListAndReadFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	listing, err := service.ListFiles(context.Background(), worktreeID, "")
+	listing, err := service.ListFiles(context.Background(), worktreeID, "", fsx.ListOptions{})
 	if err != nil {
 		t.Fatalf("ListFiles: %v", err)
 	}

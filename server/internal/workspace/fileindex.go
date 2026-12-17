@@ -34,21 +34,33 @@ type FileIndex struct {
 	BuiltAt   int64
 }
 
+type fileIndexKey struct {
+	worktreeID      string
+	includeIgnored  bool
+	includeDotfiles bool
+}
+
 type fileIndexEntry struct {
 	index    FileIndex
 	cachedAt time.Time
 }
 
-// FileIndex walks the worktree once and caches the result per worktree.
-func (s *Service) FileIndex(ctx context.Context, worktreeID string) (FileIndex, error) {
+// FileIndex walks the worktree once and caches the result per worktree and
+// visibility filter.
+func (s *Service) FileIndex(ctx context.Context, worktreeID string, opts fsx.ListOptions) (FileIndex, error) {
 	if ctx == nil {
 		return FileIndex{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
 	if s.files == nil {
 		return FileIndex{}, fmt.Errorf("%w: file service is unavailable", ErrInvalidRequest)
 	}
+	key := fileIndexKey{
+		worktreeID:      worktreeID,
+		includeIgnored:  opts.IncludeIgnored,
+		includeDotfiles: opts.IncludeDotfiles,
+	}
 	s.fileIndexMu.Lock()
-	if entry, ok := s.fileIndexes[worktreeID]; ok && time.Since(entry.cachedAt) < fileIndexTTL {
+	if entry, ok := s.fileIndexes[key]; ok && time.Since(entry.cachedAt) < fileIndexTTL {
 		index := entry.index
 		s.fileIndexMu.Unlock()
 		return index, nil
@@ -65,27 +77,31 @@ func (s *Service) FileIndex(ctx context.Context, worktreeID string) (FileIndex, 
 	}
 	defer handle.Close()
 
-	paths, truncated, err := walkFileIndex(ctx, handle)
+	paths, truncated, err := walkFileIndex(ctx, handle, opts)
 	if err != nil {
 		return FileIndex{}, err
 	}
 	index := FileIndex{Paths: paths, Truncated: truncated, BuiltAt: time.Now().UnixMilli()}
 	s.fileIndexMu.Lock()
 	if s.fileIndexes == nil {
-		s.fileIndexes = make(map[string]fileIndexEntry)
+		s.fileIndexes = make(map[fileIndexKey]fileIndexEntry)
 	}
-	s.fileIndexes[worktreeID] = fileIndexEntry{index: index, cachedAt: time.Now()}
+	s.fileIndexes[key] = fileIndexEntry{index: index, cachedAt: time.Now()}
 	s.fileIndexMu.Unlock()
 	return index, nil
 }
 
 func (s *Service) invalidateFileIndex(worktreeID string) {
 	s.fileIndexMu.Lock()
-	delete(s.fileIndexes, worktreeID)
+	for key := range s.fileIndexes {
+		if key.worktreeID == worktreeID {
+			delete(s.fileIndexes, key)
+		}
+	}
 	s.fileIndexMu.Unlock()
 }
 
-func walkFileIndex(ctx context.Context, handle *fsx.Workspace) ([]string, bool, error) {
+func walkFileIndex(ctx context.Context, handle *fsx.Workspace, opts fsx.ListOptions) ([]string, bool, error) {
 	paths := make([]string, 0, 512)
 	visited := map[string]bool{"": true}
 	queue := []string{""}
@@ -104,7 +120,7 @@ func walkFileIndex(ctx context.Context, handle *fsx.Workspace) ([]string, bool, 
 			wg.Add(1)
 			go func(index int, dir string) {
 				defer wg.Done()
-				listings[index], errs[index] = handle.List(ctx, dir)
+				listings[index], errs[index] = handle.ListPage(ctx, dir, opts)
 			}(index, dir)
 		}
 		wg.Wait()

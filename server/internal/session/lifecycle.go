@@ -208,6 +208,9 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	if rt := s.runtimeFor(id); rt != nil && rt.pty != nil && rt.pty.State() == ptyx.StateRunning {
 		return LaunchResult{}, ErrStopIncomplete
 	}
+	if rec.Harness == ShellHarness {
+		return s.relaunchShell(ctx, rec, resume)
+	}
 	target, err := s.resolveWorktree(ctx, rec)
 	if err != nil {
 		return LaunchResult{}, err
@@ -389,6 +392,7 @@ func (s *Service) finalizeExit(sessionID, incarnationID string, status ptyx.Exit
 	}
 	rt := s.runtimeFor(sessionID)
 	requested := status.Requested || s.stopWasRequested(rt)
+	isShell := rt != nil && rt.harness == ShellHarness
 	state := StateExited
 	var serr *SessionError
 	if status.Err != nil {
@@ -398,7 +402,7 @@ func (s *Service) finalizeExit(sessionID, incarnationID string, status ptyx.Exit
 			code = "kill_timeout"
 		}
 		serr = &SessionError{Code: code, Message: status.Err.Error()}
-	} else if status.Requested || requested || status.Code == 0 {
+	} else if isShell || status.Requested || requested || status.Code == 0 {
 		state = StateExited
 	} else {
 		state = StateFailed

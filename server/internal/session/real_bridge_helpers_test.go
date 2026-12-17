@@ -24,6 +24,14 @@ func (w e2eWorktrees) ResolveForSession(context.Context, string) (hostdata.Workt
 	return w.target, nil
 }
 
+func (w e2eWorktrees) ResolveSessionDirectory(_ context.Context, worktreeID, cwd string) (hostdata.WorktreeDirectory, error) {
+	absolute := w.target.Path
+	if cwd != "" {
+		absolute = filepath.Join(absolute, filepath.FromSlash(cwd))
+	}
+	return hostdata.WorktreeDirectory{WorktreeID: worktreeID, Relative: cwd, Path: absolute}, nil
+}
+
 type e2eDetector struct {
 	id   string
 	argv []string

@@ -68,7 +68,7 @@ export function MobileFileBrowser({
     setError(null)
     setEntries(null)
     setTruncated(false)
-    void listFiles(hostId, worktreeId, path, controller.signal)
+    void listFiles(hostId, worktreeId, path, { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return
         const sorted = sortFileEntries(result.entries, DEFAULT_ENTRY_SORT)

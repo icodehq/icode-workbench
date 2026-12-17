@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileRangeAbortError, FileSourceChangedError } from '../file-range'
 import {
+  abortFileUpload,
   authorizeHtmlPreviewDirectory,
+  beginFileUpload,
+  completeFileUpload,
   copyFilePaths,
   createHtmlPreviewGrant,
   fileDownloadPath,
@@ -18,6 +21,7 @@ import {
   readWholeFile,
   removeFiles,
   revokeHtmlPreviewGrant,
+  uploadFileChunk,
   writeFile,
 } from './files'
 
@@ -85,6 +89,31 @@ describe('file api', () => {
     expect(readPath).toBe('/v1/hosts/hst_1/worktrees/wt_1/file?path=src%2Fmain.ts')
   })
 
+  it('passes list filters and pagination through the query string', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { ...listing, total: 12 }))
+
+    await listFiles('hst_1', 'wt_1', 'src', {
+      hideIgnored: true,
+      hideDotfiles: true,
+      offset: 10,
+      limit: 5,
+    })
+
+    const [listPath] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(listPath).toBe(
+      '/v1/hosts/hst_1/worktrees/wt_1/files?path=src&hideIgnored=true&hideDotfiles=true&offset=10&limit=5',
+    )
+  })
+
+  it('passes list sort options through the query string', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, listing))
+    await listFiles('hst_1', 'wt_1', 'src', { sort: 'modified', direction: 'desc' })
+    const [listPath] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(listPath).toBe(
+      '/v1/hosts/hst_1/worktrees/wt_1/files?path=src&sort=modified&direction=desc',
+    )
+  })
+
   it('loads the host file index route', async () => {
     const index = { paths: ['README.md', 'src/main.ts'], truncated: false, builtAt: 1 }
     fetchMock.mockResolvedValue(jsonResponse(200, index))
@@ -95,6 +124,18 @@ describe('file api', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/v1/hosts/hst_1/worktrees/wt_1/file-index',
       expect.objectContaining({ credentials: 'same-origin' }),
+    )
+  })
+
+  it('passes file index visibility flags through the query string', async () => {
+    const index = { paths: ['src/main.ts'], truncated: false, builtAt: 1 }
+    fetchMock.mockResolvedValue(jsonResponse(200, index))
+
+    await getFileIndex('hst_1', 'wt_1', { hideIgnored: true, hideDotfiles: true })
+
+    const [indexPath] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(indexPath).toBe(
+      '/v1/hosts/hst_1/worktrees/wt_1/file-index?hideIgnored=true&hideDotfiles=true',
     )
   })
 
@@ -385,5 +426,54 @@ describe('fileDownloadPath', () => {
     const path = fileDownloadPath('host/1', 'wt 2', 'docs/Quarter 1.xlsx')
     expect(path).toContain('/v1/hosts/host%2F1/worktrees/wt%202/file/download?')
     expect(path).toContain('path=docs%2FQuarter+1.xlsx')
+  })
+
+
+})
+
+describe('file upload api', () => {
+  const fetchMock = vi.fn()
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('starts, chunks, completes, and aborts a file upload', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { uploadId: 'up/1', chunkSize: 1048576 }))
+    const begun = await beginFileUpload('hst_1', 'wt_1', {
+      directory: 'src/ui',
+      name: 'a.txt',
+      size: 5,
+    })
+    expect(begun).toEqual({ uploadId: 'up/1', chunkSize: 1048576 })
+    let [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/hst_1/worktrees/wt_1/files/uploads')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({
+      directory: 'src/ui', name: 'a.txt', size: 5,
+    })
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { received: 3 }))
+    const chunk = new Blob(['abc'], { type: 'application/octet-stream' })
+    await uploadFileChunk('hst_1', 'wt_1', 'up/1', 0, chunk)
+    ;[path, init] = fetchMock.mock.calls[1] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/hst_1/worktrees/wt_1/files/uploads/up%2F1/chunks?offset=0')
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe(chunk)
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/octet-stream')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { path: 'src/ui/a.txt', renamed: false, size: 5 }))
+    const completed = await completeFileUpload('hst_1', 'wt_1', 'up/1')
+    expect(completed).toEqual({ path: 'src/ui/a.txt', renamed: false, size: 5 })
+    ;[path, init] = fetchMock.mock.calls[2] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/hst_1/worktrees/wt_1/files/uploads/up%2F1/complete')
+    expect(init.method).toBe('POST')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }))
+    await abortFileUpload('hst_1', 'wt_1', 'up/1')
+    ;[path, init] = fetchMock.mock.calls[3] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/hst_1/worktrees/wt_1/files/uploads/up%2F1')
+    expect(init.method).toBe('DELETE')
   })
 })

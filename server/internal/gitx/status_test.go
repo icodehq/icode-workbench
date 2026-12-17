@@ -313,3 +313,19 @@ func TestBatchStatusStatGroupsKeepsRenameTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusParserHidesWriterTempFiles(t *testing.T) {
+	parser := newStatusParser(100)
+	input := strings.Join([]string{
+		"? visible.txt",
+		"? .icode-write-upload-abc.part",
+		"? dir/.icode-write-123",
+	}, "\x00") + "\x00"
+	if err := parser.Write([]byte(input)); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	status := parser.finish()
+	if len(status.Entries) != 1 || status.Entries[0].Path != "visible.txt" {
+		t.Fatalf("entries = %+v", status.Entries)
+	}
+}

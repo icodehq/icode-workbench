@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 8
+const schemaVersion = 9
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -256,4 +256,10 @@ ALTER TABLE chat_items ADD COLUMN agent_id TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX chat_items_session_agent_ordinal_idx
   ON chat_items(session_id, agent_id, ordinal);
+`
+
+// schemaV9 records an optional worktree-relative starting directory for shell
+// sessions. Agent and legacy sessions default to the worktree root.
+const schemaV9 = `
+ALTER TABLE sessions ADD COLUMN cwd TEXT NOT NULL DEFAULT '';
 `

@@ -167,6 +167,13 @@ describe('session lifecycle api', () => {
     expect((init.headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
   })
 
+  it('sends a shell terminal cwd when provided', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(201, { session, warnings: null }))
+    await createSession('hst_1', 'wt_1', { harness: 'shell', cwd: 'src/ui' })
+    const [, init] = call()
+    expect(init.body).toBe(JSON.stringify({ harness: 'shell', cwd: 'src/ui' }))
+  })
+
   it('renames a session with PATCH', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { session }))
 

@@ -151,6 +151,28 @@ func (r fakeWorktreeResolver) ResolveForSession(_ context.Context, worktreeID st
 	return target, nil
 }
 
+func (r fakeWorktreeResolver) ResolveSessionDirectory(_ context.Context, worktreeID, cwd string) (hostdata.WorktreeDirectory, error) {
+	if r.err != nil {
+		return hostdata.WorktreeDirectory{}, r.err
+	}
+	target := r.target
+	if target.ID == "" {
+		target.ID = worktreeID
+	}
+	if cwd == "" {
+		return hostdata.WorktreeDirectory{WorktreeID: target.ID, Path: target.Path}, nil
+	}
+	absolute := filepath.Join(target.Path, filepath.FromSlash(cwd))
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return hostdata.WorktreeDirectory{}, err
+	}
+	if !info.IsDir() {
+		return hostdata.WorktreeDirectory{}, errors.New("not a directory")
+	}
+	return hostdata.WorktreeDirectory{WorktreeID: target.ID, Relative: cwd, Path: absolute}, nil
+}
+
 type testEnv struct {
 	service *Service
 	store   *hostdata.Store

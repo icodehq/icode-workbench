@@ -2,6 +2,7 @@ package fsx
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sort"
 	"strings"
@@ -10,11 +11,38 @@ import (
 // List reads one directory. Symlinks and irregular entries are skipped, `.git`
 // is hidden, entries are sorted by name, then capped at MaxListEntries.
 func (w *Workspace) List(ctx context.Context, dir string) (Listing, error) {
+	return w.ListPage(ctx, dir, ListOptions{
+		IncludeIgnored:  true,
+		IncludeDotfiles: true,
+	})
+}
+
+// ListPage reads one filtered page of a directory. Symlinks, irregular entries,
+// and .git are always skipped.
+func (w *Workspace) ListPage(ctx context.Context, dir string, opts ListOptions) (Listing, error) {
 	if err := w.check(); err != nil {
 		return Listing{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return Listing{}, err
+	}
+	if opts.Offset < 0 {
+		return Listing{}, fmt.Errorf("%w: list offset must not be negative", ErrInvalidArgument)
+	}
+	if opts.Limit < 0 {
+		return Listing{}, fmt.Errorf("%w: list limit must not be negative", ErrInvalidArgument)
+	}
+	if opts.Sort == "" {
+		opts.Sort = "name"
+	}
+	if opts.Sort != "name" && opts.Sort != "type" && opts.Sort != "modified" {
+		return Listing{}, fmt.Errorf("%w: unknown list sort %q", ErrInvalidArgument, opts.Sort)
+	}
+	if opts.Direction == "" {
+		opts.Direction = "asc"
+	}
+	if opts.Direction != "asc" && opts.Direction != "desc" {
+		return Listing{}, fmt.Errorf("%w: unknown list direction %q", ErrInvalidArgument, opts.Direction)
 	}
 	validated, err := validatePath(dir, true, w.opts().Platform, w.opts().MaxPathBytes)
 	if err != nil {
@@ -42,12 +70,15 @@ func (w *Workspace) List(ctx context.Context, dir string) (Listing, error) {
 		return Listing{}, pathErr("list", validated, err)
 	}
 
-	listing := Listing{Path: validated, Entries: make([]Entry, 0, len(entries))}
+	matched := make([]Entry, 0, len(entries))
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return Listing{}, err
 		}
 		if entry.Name() == ".git" || entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if strings.Contains(entry.Name(), ".icode-write-") {
 			continue
 		}
 		info, infoErr := entry.Info()
@@ -60,10 +91,19 @@ func (w *Workspace) List(ctx context.Context, dir string) (Listing, error) {
 		} else if entry.Type() != 0 && !entry.IsDir() {
 			continue
 		}
+		path := joinRel(validated, entry.Name())
+		if !opts.IncludeDotfiles && strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		ignored := w.ignore().Ignored(path, isDir)
+		if !opts.IncludeIgnored && ignored {
+			continue
+		}
 		item := Entry{
-			Name: entry.Name(),
-			Path: joinRel(validated, entry.Name()),
-			Kind: KindDirectory,
+			Name:    entry.Name(),
+			Path:    path,
+			Kind:    KindDirectory,
+			Ignored: ignored,
 		}
 		if !isDir {
 			item.Kind = KindFile
@@ -74,17 +114,36 @@ func (w *Workspace) List(ctx context.Context, dir string) (Listing, error) {
 			}
 			item.ModifiedAtMillis = modifiedMillis(info)
 		}
-		listing.Entries = append(listing.Entries, item)
+		matched = append(matched, item)
 	}
 
-	sort.Slice(listing.Entries, func(i, j int) bool {
-		return listing.Entries[i].Name < listing.Entries[j].Name
+	descending := opts.Direction == "desc"
+	sort.SliceStable(matched, func(i, j int) bool {
+		return compareListEntries(matched[i], matched[j], opts.Sort, descending)
 	})
-	if len(listing.Entries) > w.opts().MaxListEntries {
-		listing.Entries = listing.Entries[:w.opts().MaxListEntries]
-		listing.Truncated = true
+	total := len(matched)
+	limit := opts.Limit
+	if limit == 0 {
+		limit = w.opts().MaxListEntries
 	}
-	return listing, nil
+	if limit > w.opts().MaxListEntries {
+		limit = w.opts().MaxListEntries
+	}
+	offset := opts.Offset
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	page := matched[offset:end]
+	return Listing{
+		Path:      validated,
+		Entries:   page,
+		Truncated: end < total,
+		Total:     total,
+	}, nil
 }
 
 func hasGitSegment(rel string) bool {

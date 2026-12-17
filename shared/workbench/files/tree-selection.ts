@@ -35,6 +35,7 @@ const isGitMetadata = (path: string): boolean => path.split('/').includes('.git'
 export function flattenVisibleRows(
   children: Record<string, FileEntry[]>,
   expanded: ReadonlySet<string>,
+  root = '',
 ): TreeRow[] {
   const rows: TreeRow[] = []
   const walk = (path: string, depth: number): void => {
@@ -46,7 +47,7 @@ export function flattenVisibleRows(
       }
     }
   }
-  walk('', 0)
+  walk(root, 0)
   return rows
 }
 

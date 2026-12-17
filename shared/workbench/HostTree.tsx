@@ -5,6 +5,7 @@ import { listRepos } from '@shared/client/api/repos'
 import { getWorktree, listWorktrees } from '@shared/client/api/worktrees'
 import {
   acknowledgeSession,
+  createSession,
   listHostSessions,
   listSessions,
   markSessionRead,
@@ -16,6 +17,7 @@ import {
 import type { Host } from '@shared/client/types/host'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
+import type { WorktreeTabIdentity } from './workspace-tabs'
 import type { Session } from '@shared/client/types/session'
 import { describeSessionActionError as describeLifecycleError } from '@shared/session/session-lifecycle'
 import {
@@ -86,6 +88,8 @@ import { PlusIcon, ServerIcon } from '@shared/workbench/icons'
 export interface HostTreeApi {
   openAddProject: () => void
   refresh: () => void
+  /** Create a shell terminal tab rooted at a worktree-relative folder. */
+  openTerminal: (identity: WorktreeTabIdentity, cwd: string) => Promise<void>
 }
 
 interface HostTreeProps {
@@ -302,6 +306,9 @@ export function HostTree({
   const autoSelected = useRef(false)
   const eventsControllers = useRef<Map<string, HostEventsController>>(new Map())
   const dataRef = useRef<WorkbenchData | null>(null)
+  const openTerminalRef = useRef<(identity: WorktreeTabIdentity, cwd: string) => Promise<void>>(async () => {
+    throw new Error(tr('The terminal could not be opened.'))
+  })
   const onSelectionChangeRef = useRef(onSelectionChange)
   onSelectionChangeRef.current = onSelectionChange
   const callbacksRef = useRef({
@@ -364,6 +371,21 @@ export function HostTree({
     setProjectsMenu({ x: rect.left, y: rect.bottom + 4, element: anchor })
   }, [])
 
+  openTerminalRef.current = async (identity: WorktreeTabIdentity, cwd: string): Promise<void> => {
+    const host = hosts.find((entry) => entry.id === identity.hostId)
+    const repo = (reposByHost[identity.hostId] ?? []).find((entry) => entry.id === identity.repoId)
+    const worktree = (worktreesByRepo[repoKey(identity.hostId, identity.repoId)] ?? [])
+      .find((entry) => entry.id === identity.worktreeId)
+    if (host === undefined || repo === undefined || worktree === undefined) {
+      throw new Error(tr('The terminal could not be opened.'))
+    }
+    const result = await createSession(host.id, worktree.id, { harness: 'shell', cwd })
+    handleSessionCreated(
+      { kind: 'session', host, repo, worktree, session: result.session },
+      result.warnings,
+    )
+  }
+
   useEffect(() => {
     if (apiRef === undefined) return
     apiRef.current = {
@@ -371,6 +393,7 @@ export function HostTree({
       refresh: () => {
         void loadHosts(false, true)
       },
+      openTerminal: (identity, cwd) => openTerminalRef.current(identity, cwd),
     }
     return () => {
       apiRef.current = null

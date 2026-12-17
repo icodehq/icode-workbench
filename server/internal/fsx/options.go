@@ -1,6 +1,7 @@
 package fsx
 
 import (
+	"path/filepath"
 	"runtime"
 	"time"
 )
@@ -22,6 +23,9 @@ const (
 	defaultPollMaxEntriesPerRoot = 5000
 	defaultPollBudgetEntries     = 20000
 	defaultIgnoreCacheEntries    = 4096
+	defaultMaxUploadBytes        = int64(4) << 30
+	defaultUploadSessionTTL      = 10 * time.Minute
+	defaultMaxUploadSessions     = 64
 
 	minDebounce     = 50 * time.Millisecond
 	maxDebounce     = 2 * time.Second
@@ -69,6 +73,16 @@ type Options struct {
 	DisableDirectWriteFallback bool
 
 	Ignore IgnoreConfig
+
+	// UploadDir is the host-private directory for in-progress upload staging
+	// files. Empty uses a temporary directory owned by the Engine.
+	UploadDir string
+	// MaxUploadBytes bounds one uploaded file (default 4 GiB).
+	MaxUploadBytes int64
+	// UploadSessionTTL discards idle upload sessions (default 10 minutes).
+	UploadSessionTTL time.Duration
+	// MaxUploadSessions bounds concurrent upload sessions (default 64).
+	MaxUploadSessions int
 }
 
 // IgnoreConfig configures the shared ignore matcher.
@@ -88,7 +102,8 @@ func normalizeOptions(opts Options) (Options, error) {
 	if opts.MaxListEntries < 0 || opts.MaxReadBytes < 0 || opts.BinarySniffBytes < 0 ||
 		opts.MaxPathBytes < 0 || opts.MaxWatchRoots < 0 || opts.MaxBatchPaths < 0 ||
 		opts.MaxNativeWatches < 0 || opts.NativeEventQueue < 0 || opts.NativeBufferSize < 0 ||
-		opts.PollMaxEntriesPerRoot < 0 || opts.PollBudgetEntries < 0 {
+		opts.PollMaxEntriesPerRoot < 0 || opts.PollBudgetEntries < 0 ||
+		opts.MaxUploadBytes < 0 || opts.UploadSessionTTL < 0 || opts.MaxUploadSessions < 0 {
 		return Options{}, invalidConfig("Options", "limits must not be negative")
 	}
 	if opts.ETagCacheEntries < -1 {
@@ -121,6 +136,18 @@ func normalizeOptions(opts Options) (Options, error) {
 	}
 	if opts.MaxBatchPaths == 0 {
 		opts.MaxBatchPaths = defaultMaxBatchPaths
+	}
+	if opts.MaxUploadBytes == 0 {
+		opts.MaxUploadBytes = defaultMaxUploadBytes
+	}
+	if opts.UploadSessionTTL == 0 {
+		opts.UploadSessionTTL = defaultUploadSessionTTL
+	}
+	if opts.MaxUploadSessions == 0 {
+		opts.MaxUploadSessions = defaultMaxUploadSessions
+	}
+	if opts.UploadDir != "" {
+		opts.UploadDir = filepath.Clean(opts.UploadDir)
 	}
 	if opts.Debounce == 0 {
 		opts.Debounce = defaultDebounce

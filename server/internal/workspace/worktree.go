@@ -88,6 +88,41 @@ func (s *Service) ResolveForSession(ctx context.Context, worktreeID string) (hos
 	return hostdata.WorktreeTarget{ID: record.ID, Path: record.Path}, nil
 }
 
+// ResolveSessionDirectory validates one existing directory inside a ready
+// worktree and returns its canonical relative spelling plus absolute host path.
+func (s *Service) ResolveSessionDirectory(
+	ctx context.Context,
+	worktreeID, cwd string,
+) (hostdata.WorktreeDirectory, error) {
+	if ctx == nil {
+		return hostdata.WorktreeDirectory{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	target, err := s.ResolveForSession(ctx, worktreeID)
+	if err != nil {
+		return hostdata.WorktreeDirectory{}, err
+	}
+	if cwd == "" {
+		return hostdata.WorktreeDirectory{WorktreeID: target.ID, Path: target.Path}, nil
+	}
+	if s.files == nil {
+		return hostdata.WorktreeDirectory{}, fmt.Errorf("%w: file service is unavailable", ErrInvalidRequest)
+	}
+	handle, err := s.files.Open(target.Path)
+	if err != nil {
+		return hostdata.WorktreeDirectory{}, err
+	}
+	defer handle.Close()
+	resolved, err := handle.ResolveDirectory(ctx, cwd)
+	if err != nil {
+		return hostdata.WorktreeDirectory{}, err
+	}
+	return hostdata.WorktreeDirectory{
+		WorktreeID: target.ID,
+		Relative:   resolved.Path,
+		Path:       resolved.Absolute,
+	}, nil
+}
+
 func (s *Service) worktreeViews(ctx context.Context, records []hostdata.Worktree) []Worktree {
 	locked := make(map[string]bool)
 	seenRepos := make(map[string]bool)

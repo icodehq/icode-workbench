@@ -83,6 +83,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/html-preview/{grantId}/{path...}", s.handleHTMLPreviewFile)
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/write", s.user(s.handleFileWrite))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/stat", s.user(s.handleFileStat))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/uploads", s.user(s.handleFileUploadBegin))
+	s.mux.HandleFunc("PUT /v1/hosts/{hostId}/worktrees/{worktreeId}/files/uploads/{uploadId}/chunks", s.user(s.handleFileUploadChunk))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/uploads/{uploadId}/complete", s.user(s.handleFileUploadComplete))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}/files/uploads/{uploadId}", s.user(s.handleFileUploadAbort))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/create", s.user(s.handleFileCreate))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/rename", s.user(s.handleFileRename))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/files/move", s.user(s.handleFileMove))
@@ -643,9 +647,54 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	query := r.URL.Query()
 	params := protocol.FileListParams{
 		WorktreeID: r.PathValue("worktreeId"),
-		Path:       r.URL.Query().Get("path"),
+		Path:       query.Get("path"),
+	}
+	for name, target := range map[string]*bool{
+		"hideIgnored":  &params.HideIgnored,
+		"hideDotfiles": &params.HideDotfiles,
+	} {
+		raw := query.Get(name)
+		if raw == "" {
+			continue
+		}
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid "+name)
+			return
+		}
+		*target = value
+	}
+	switch sort := query.Get("sort"); sort {
+	case "", "name", "type", "modified":
+		params.Sort = sort
+	default:
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid sort")
+		return
+	}
+	switch direction := query.Get("direction"); direction {
+	case "", "asc", "desc":
+		params.Direction = direction
+	default:
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid direction")
+		return
+	}
+	for name, target := range map[string]*int{
+		"offset": &params.Offset,
+		"limit":  &params.Limit,
+	} {
+		raw := query.Get(name)
+		if raw == "" {
+			continue
+		}
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid "+name)
+			return
+		}
+		*target = value
 	}
 	var result protocol.FileListing
 	if err := s.callHost(r.Context(), conn, protocol.MethodFileList, params, &result, 15*time.Second); err != nil {
@@ -661,6 +710,21 @@ func (s *Server) handleFileIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params := protocol.FileIndexParams{WorktreeID: r.PathValue("worktreeId")}
+	for name, target := range map[string]*bool{
+		"hideIgnored":  &params.HideIgnored,
+		"hideDotfiles": &params.HideDotfiles,
+	} {
+		raw := r.URL.Query().Get(name)
+		if raw == "" {
+			continue
+		}
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid "+name)
+			return
+		}
+		*target = value
+	}
 	var result protocol.FileIndexResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodFileIndex, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
@@ -1001,6 +1065,123 @@ func (s *Server) handleFileStat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileUploadBegin(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Directory string `json:"directory"`
+		Name      string `json:"name"`
+		Size      int64  `json:"size"`
+	}
+	if !s.decodeFileRequest(w, r, &body) {
+		return
+	}
+	if body.Name == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "name is required")
+		return
+	}
+	if body.Size < 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "size must not be negative")
+		return
+	}
+	if body.Size > protocol.MaxFileUploadBytes {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrFileTooLarge, "file is too large")
+		return
+	}
+	params := protocol.FileUploadBeginParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		Directory:  body.Directory,
+		Name:       body.Name,
+		Size:       body.Size,
+	}
+	var result protocol.FileUploadBeginResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileUploadBegin, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileUploadChunk(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	rawOffset := r.URL.Query().Get("offset")
+	offset, err := strconv.ParseInt(rawOffset, 10, 64)
+	if rawOffset == "" || err != nil || offset < 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "offset must be a non-negative integer")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, protocol.MaxUploadChunkBytes))
+	if err != nil {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrFileTooLarge, "upload chunk is too large")
+		return
+	}
+	if len(body) == 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "upload chunk is empty")
+		return
+	}
+	params := protocol.FileUploadChunkParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		UploadID:   r.PathValue("uploadId"),
+		Offset:     offset,
+		Data:       protocol.EncodeBase64(body),
+	}
+	var result protocol.FileUploadChunkResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileUploadChunk, params, &result, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileUploadComplete(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileUploadCompleteParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		UploadID:   r.PathValue("uploadId"),
+	}
+	if params.UploadID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "uploadId is required")
+		return
+	}
+	var result protocol.FileUploadCompleteResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileUploadComplete, params, &result, 10*time.Minute); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleFileUploadAbort(w http.ResponseWriter, r *http.Request) {
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	params := protocol.FileUploadAbortParams{
+		WorktreeID: r.PathValue("worktreeId"),
+		UploadID:   r.PathValue("uploadId"),
+	}
+	if params.UploadID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "uploadId is required")
+		return
+	}
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := s.callHost(r.Context(), conn, protocol.MethodFileUploadAbort, params, &result, 20*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleFileCreate(w http.ResponseWriter, r *http.Request) {
@@ -1778,6 +1959,10 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if params.Kind != "terminal" && params.Kind != "chat" {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "unknown session kind")
+		return
+	}
+	if params.Cwd != "" && (params.Kind != "terminal" || params.Harness != "shell") {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "cwd is only supported for shell terminals")
 		return
 	}
 	if params.Kind == "chat" {
@@ -2646,21 +2831,21 @@ func statusForCode(code string) int {
 		return http.StatusGatewayTimeout
 	case protocol.ErrHostBusy, protocol.ErrAPIBusy, protocol.ErrHostCapacity:
 		return http.StatusServiceUnavailable
-	case protocol.ErrRateLimited:
+	case protocol.ErrRateLimited, protocol.ErrUploadLimit:
 		return http.StatusTooManyRequests
 	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
 		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
 		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound,
 		protocol.ErrTrashEntryMissing, protocol.ErrRevisionNotFound,
 		protocol.ErrChatRequestNotFound, protocol.ErrChatQueueNotFound,
-		protocol.ErrChatAttachmentNotFound:
+		protocol.ErrChatAttachmentNotFound, protocol.ErrUploadNotFound:
 		return http.StatusNotFound
 	case protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,
 		protocol.ErrNonFastForward, protocol.ErrNoGitOperation,
 		protocol.ErrChatRequestResolved, protocol.ErrChatTurnNotActive, protocol.ErrChatTurnActive,
-		protocol.ErrChatHandoffUnavailable:
+		protocol.ErrChatHandoffUnavailable, protocol.ErrUploadOffset, protocol.ErrUploadIncomplete:
 		return http.StatusConflict
 	case protocol.ErrFileTooLarge:
 		return http.StatusRequestEntityTooLarge

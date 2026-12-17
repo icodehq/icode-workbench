@@ -39,6 +39,12 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	approvalMode := approval.Normalize(req.ApprovalMode)
 	kind := normalizeChatKind(req.Kind)
 	permissionMode := normalizeChatPermission(req.PermissionMode)
+	if req.Harness == ShellHarness {
+		return s.createShell(ctx, req, kind, approvalMode)
+	}
+	if req.Cwd != "" {
+		return LaunchResult{}, fmt.Errorf("%w: cwd is only supported for shell sessions", ErrInvalidRequest)
+	}
 	if kind == KindChat {
 		if s.chat == nil {
 			return LaunchResult{}, ErrChatUnavailable

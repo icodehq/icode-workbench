@@ -515,6 +515,7 @@ func (s *Service) snapshot(rec hostdata.Session) Snapshot {
 		ProviderID:      rec.ProviderID,
 		ApprovalMode:    rec.ApprovalMode,
 		PermissionMode:  permissionMode,
+		Cwd:             rec.Cwd,
 		State:           rec.State,
 		IncarnationID:   rec.IncarnationID,
 		ExitCode:        cloneInt(rec.ExitCode),
@@ -551,6 +552,9 @@ func cloneTime(value *time.Time) *time.Time {
 }
 
 func (s *Service) resumeAvailable(rec hostdata.Session) bool {
+	if rec.Harness == ShellHarness {
+		return false
+	}
 	if normalizeChatKind(rec.Kind) == KindChat {
 		if rec.State.Active() || s.chat == nil {
 			return false

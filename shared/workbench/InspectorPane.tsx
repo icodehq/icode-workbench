@@ -19,6 +19,8 @@ import type { WorktreeTabIdentity } from './workspace-tabs'
 import type { OpenDiffInput } from './workspace-tabs'
 import { attentionReason, relativeAge } from './attention'
 import { FileTree } from './files/FileTree'
+import type { FileTreeSync } from './files/file-tree-sync'
+import type { FileImportController } from './files/file-import-controller'
 import { SearchPanel } from './files/SearchPanel'
 import { HistoryPanel, type HistoryFocus } from './files/HistoryPanel'
 import { ChangesPanel } from './scm/ChangesPanel'
@@ -43,8 +45,12 @@ interface InspectorPaneProps {
   onPathRenamed?: (identity: WorktreeTabIdentity, from: string, to: string) => void
   onPathsRemoved?: (identity: WorktreeTabIdentity, paths: string[]) => void
   onRootsChange?: (roots: string[]) => void
-  onSyncReady?: (sync: (() => void) | null) => void
+  onSyncReady?: (sync: FileTreeSync | null) => void
   onFilesChanged?: () => void
+  localHostId?: string | null
+  onRevealInOs?: (absolutePath: string) => void
+  importController?: FileImportController
+  onOpenTerminal?: (identity: WorktreeTabIdentity, cwd: string) => void
   activeFilePath?: string | null
   activeFileIdentity?: WorktreeTabIdentity | null
   drawerState?: 'open' | 'closing'
@@ -265,13 +271,18 @@ function SessionBody({
 
       <Section title={t('Context')}>
         <Detail label={t('Agent')}>{harnessLabel(session.harness)}</Detail>
-        <Detail label={t('Provider')} mono={provider === undefined}>
-          {provider === undefined
-            ? session.providerId === ''
-              ? t('Machine configuration')
-              : t('Unavailable provider')
-            : `${provider.name} · ${provider.model}`}
-        </Detail>
+        {session.harness === 'shell' ? null : (
+          <Detail label={t('Provider')} mono={provider === undefined}>
+            {provider === undefined
+              ? session.providerId === ''
+                ? t('Machine configuration')
+                : t('Unavailable provider')
+              : `${provider.name} · ${provider.model}`}
+          </Detail>
+        )}
+        {session.cwd !== undefined && session.cwd !== '' ? (
+          <Detail label={t('Folder')} mono>{session.cwd}</Detail>
+        ) : null}
         <Detail label={t('Worktree')}>{worktreeKindLabel(worktree)}</Detail>
         <Detail label={t('Branch')} mono>{worktree.branch || t('Detached')}</Detail>
         <Detail label={t('Path')} mono copyValue={worktree.path}>{worktree.path}</Detail>
@@ -313,6 +324,10 @@ export function InspectorPane({
   onRootsChange,
   onSyncReady,
   onFilesChanged,
+  localHostId = null,
+  onRevealInOs,
+  importController,
+  onOpenTerminal,
   activeFilePath = null,
   activeFileIdentity = null,
   drawerState = 'open',
@@ -330,12 +345,20 @@ export function InspectorPane({
   const rootLabel = selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
     ? worktreePrimaryLabel(selection.worktree)
     : undefined
+  const rootPath = selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+    ? selection.worktree.path
+    : undefined
   const filesIdentity = identity ?? activeFileIdentity
   const [width, setWidth] = useState(readInspectorWidth)
+  const [searchScope, setSearchScope] = useState<string | null>(null)
   const drag = useRef<{ startX: number; startWidth: number } | null>(null)
   const asideRef = useRef<HTMLElement>(null)
   const swipeSession = useRef<SwipeSession | null>(null)
   const [swipe, setSwipe] = useState<SwipeState | null>(null)
+
+  useEffect(() => {
+    setSearchScope(null)
+  }, [filesIdentity?.hostId, filesIdentity?.repoId, filesIdentity?.worktreeId])
 
   function drawerWidth(): number {
     return asideRef.current?.getBoundingClientRect().width ?? Math.min(320, window.innerWidth * 0.85)
@@ -558,7 +581,10 @@ export function InspectorPane({
                 key={entry}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onModeChange(entry)}
+                onClick={() => {
+                  setSearchScope(null)
+                  onModeChange(entry)
+                }}
                 className={`inspector-segment border-b-2 px-0 pb-2 text-[12.5px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                   active
                     ? 'border-ink text-ink'
@@ -572,6 +598,42 @@ export function InspectorPane({
         </div>
       </div>
 
+      {filesIdentity !== null ? (
+        <div className={mode === 'files' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <FileTree
+            key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
+            hostId={filesIdentity.hostId}
+            repoId={filesIdentity.repoId}
+            worktreeId={filesIdentity.worktreeId}
+            rootLabel={rootLabel}
+            rootPath={rootPath}
+            activePath={activeFilePath}
+            visible={mode === 'files'}
+            onOpenFile={(path, options) => onOpenFile(filesIdentity, path, options)}
+            onPathRenamed={onPathRenamed}
+            onPathsRemoved={onPathsRemoved}
+            onShowHistory={onShowHistory}
+            onSearch={(scopePath) => {
+              setSearchScope(scopePath ?? null)
+              onModeChange('search')
+            }}
+            onRootsChange={onRootsChange}
+            onSyncReady={onSyncReady}
+            onRevealInOs={
+              onRevealInOs !== undefined &&
+              localHostId !== null &&
+              filesIdentity.hostId === localHostId
+                ? onRevealInOs
+                : undefined
+            }
+            importController={importController}
+            onOpenTerminal={onOpenTerminal === undefined
+              ? undefined
+              : (cwd) => onOpenTerminal(filesIdentity, cwd)}
+          />
+        </div>
+      ) : null}
+
       {mode === 'files' ? (
         filesIdentity === null ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-14 text-center">
@@ -583,23 +645,7 @@ export function InspectorPane({
               {t('Choose a worktree or session to browse its files.')}
             </p>
           </div>
-        ) : (
-          <FileTree
-            key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-            hostId={filesIdentity.hostId}
-            repoId={filesIdentity.repoId}
-            worktreeId={filesIdentity.worktreeId}
-            rootLabel={rootLabel}
-            activePath={activeFilePath}
-            onOpenFile={(path, options) => onOpenFile(filesIdentity, path, options)}
-            onPathRenamed={onPathRenamed}
-            onPathsRemoved={onPathsRemoved}
-            onShowHistory={onShowHistory}
-            onSearch={() => onModeChange('search')}
-            onRootsChange={onRootsChange}
-            onSyncReady={onSyncReady}
-          />
-        )
+        ) : null
       ) : mode === 'search' ? (
         filesIdentity === null ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-14 text-center">
@@ -624,6 +670,8 @@ export function InspectorPane({
             </div>
             <SearchPanel
               identity={filesIdentity}
+              scopePath={searchScope}
+              onClearScope={() => setSearchScope(null)}
               onOpenFile={(identity, path, line) =>
                 onOpenFile(identity, path, { preview: false, line })}
               onFilesChanged={onFilesChanged}

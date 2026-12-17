@@ -42,6 +42,8 @@ type SessionSnapshot struct {
 	ProviderID     string `json:"providerId"`
 	ApprovalMode   string `json:"approvalMode,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
+	// Cwd is the worktree-relative starting folder for shell sessions.
+	Cwd string `json:"cwd,omitempty"`
 	// EffectivePermissionMode reports the mode the adapter actually applied
 	// when it differs from the persisted request (for example Claude refusing
 	// a live switch). It is only set on PATCH responses.
@@ -256,8 +258,10 @@ type SessionCreateParams struct {
 	ProviderID     string `json:"providerId,omitempty"`
 	ApprovalMode   string `json:"approvalMode,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
-	Cols           uint16 `json:"cols,omitempty"`
-	Rows           uint16 `json:"rows,omitempty"`
+	// Cwd is an optional worktree-relative folder for a shell terminal.
+	Cwd  string `json:"cwd,omitempty"`
+	Cols uint16 `json:"cols,omitempty"`
+	Rows uint16 `json:"rows,omitempty"`
 }
 
 type SessionUpdateParams struct {

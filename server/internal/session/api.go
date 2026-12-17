@@ -28,10 +28,11 @@ type SessionError = hostdata.SessionError
 // WorktreeTarget is the narrow reference the session runtime needs.
 type WorktreeTarget = hostdata.WorktreeTarget
 
-// WorktreeResolver validates a worktree and returns its checkout path. It is
-// implemented by workspace and injected by the host.
+// WorktreeResolver validates a worktree and resolves directories inside it.
+// It is implemented by workspace and injected by the host.
 type WorktreeResolver interface {
 	ResolveForSession(ctx context.Context, worktreeID string) (WorktreeTarget, error)
+	ResolveSessionDirectory(ctx context.Context, worktreeID, cwd string) (hostdata.WorktreeDirectory, error)
 }
 
 // TrustPreparer seeds the harness's per-folder trust record. It is injected by
@@ -50,6 +51,7 @@ type Snapshot struct {
 	ProviderID      string             `json:"providerId"`
 	ApprovalMode    string             `json:"approvalMode,omitempty"`
 	PermissionMode  ChatPermissionMode `json:"permissionMode,omitempty"`
+	Cwd             string             `json:"cwd,omitempty"`
 	State           State              `json:"state"`
 	IncarnationID   string             `json:"incarnationId,omitempty"`
 	ExitCode        *int               `json:"exitCode"`
@@ -76,8 +78,11 @@ type CreateRequest struct {
 	ProviderID     string
 	ApprovalMode   string
 	PermissionMode ChatPermissionMode
-	Cols           uint16
-	Rows           uint16
+	// Cwd is an optional worktree-relative starting directory. It is supported
+	// for shell terminal sessions; empty means the worktree root.
+	Cwd  string
+	Cols uint16
+	Rows uint16
 	// ResumeToken resumes an existing provider conversation instead of creating
 	// a new one. It is host-internal and never accepted from API clients.
 	ResumeToken string

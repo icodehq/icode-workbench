@@ -225,7 +225,7 @@ func (w *Workspace) resolveWatchRoots(roots []string) ([]resolvedRoot, RootUpdat
 			continue
 		}
 		seen[validated] = struct{}{}
-		if validated != "" && w.watchIgnored(validated, true) {
+		if validated != "" && w.ignore().watchSkip(validated) {
 			report.Dropped = append(report.Dropped, validated)
 			continue
 		}
@@ -487,6 +487,21 @@ func (s *Subscription) Stats() WatchStats {
 	return stats
 }
 
+// coversExplicitRoot reports whether path is inside a non-root directory the
+// caller explicitly expanded. Ignored files stay hidden under the worktree
+// root, but opening an ignored folder (Show Git Ignored Files) must keep that
+// folder live.
+func (s *Subscription) coversExplicitRoot(path string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for rel := range s.roots {
+		if rel != "" && (path == rel || strings.HasPrefix(path, rel+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Subscription) requestRescan() {
 	s.mu.Lock()
 	if s.closed {
@@ -599,7 +614,7 @@ func (s *Subscription) flush() (*ChangeBatch, bool) {
 	paths := make([]string, 0, len(pending))
 	for _, path := range pending {
 		isDir := s.ws.pathIsDir(path)
-		if s.ws.watchIgnored(path, isDir) {
+		if s.ws.watchIgnored(path, isDir) && !s.coversExplicitRoot(path) {
 			continue
 		}
 		paths = append(paths, path)

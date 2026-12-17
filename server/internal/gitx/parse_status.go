@@ -163,7 +163,7 @@ func (p *statusParser) consume(record string) {
 		p.consumeHeader(record)
 	case '?':
 		path := record[2:]
-		if path == "" {
+		if path == "" || internalTempPath(path) {
 			return
 		}
 		if p.beginPath(path) {

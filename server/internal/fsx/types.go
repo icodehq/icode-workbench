@@ -29,13 +29,35 @@ type Entry struct {
 	Kind             Kind
 	Size             *int64
 	ModifiedAtMillis *int64
+	// Ignored reports a user-pattern or .gitignore match. Hidden entries are
+	// omitted by ListPage unless IncludeIgnored is set.
+	Ignored bool
 }
 
-// Listing is one directory read. Truncated means MaxListEntries was reached.
+// ListOptions filters and pages one directory listing. The zero value lists
+// every non-.git entry up to MaxListEntries from the start.
+type ListOptions struct {
+	Offset int
+	// Limit caps this page; zero uses MaxListEntries and larger values clamp to it.
+	Limit int
+	// IncludeIgnored includes entries hidden by user patterns or .gitignore.
+	IncludeIgnored bool
+	// IncludeDotfiles includes entries whose name starts with a dot.
+	IncludeDotfiles bool
+	// Sort selects "name" (default), "type", or "modified".
+	Sort string
+	// Direction selects "asc" (default) or "desc".
+	Direction string
+}
+
+// Listing is one directory read. Total is the number of entries that matched
+// the list filters before pagination. Truncated means more matching entries
+// exist after this page.
 type Listing struct {
 	Path      string
 	Entries   []Entry
 	Truncated bool
+	Total     int
 }
 
 // Content is one file read. Data is empty for binary and too-large files.

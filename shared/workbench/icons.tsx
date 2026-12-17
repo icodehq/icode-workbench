@@ -167,6 +167,14 @@ export function MoreIcon({ className = 'h-3 w-3' }: { className?: string }) {
   )
 }
 
+export function CollapseAllIcon({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m8 11 4-4 4 4M8 18l4-4 4 4" />
+    </svg>
+  )
+}
+
 export function StopIcon() {
   return (
     <svg className="h-3 w-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

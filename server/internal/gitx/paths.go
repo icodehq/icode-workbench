@@ -45,6 +45,18 @@ func validateRelativePath(p string) error {
 	return nil
 }
 
+// internalTempPath reports whether a path contains an fsx writer staging
+// component. Such files exist only during a write or upload finalize and should
+// never surface as untracked changes.
+func internalTempPath(path string) bool {
+	for _, segment := range strings.Split(path, "/") {
+		if strings.Contains(segment, ".icode-write-") {
+			return true
+		}
+	}
+	return false
+}
+
 // validateRev rejects revisions that could be mistaken for options.
 func validateRev(rev string) error {
 	if rev == "" {

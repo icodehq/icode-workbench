@@ -44,6 +44,7 @@ declare global {
           embedded: boolean
           apiOrigin: string | null
           wsOrigin: string | null
+          localHostId?: string | null
         } | null>
       }
       dialog: {
@@ -77,6 +78,7 @@ declare global {
           path: string
           fileName?: string
         }) => Promise<{ ok: boolean; reason?: string }>
+        revealInOs: (absolutePath: string) => Promise<{ ok: boolean; reason?: string }>
       }
       preview: {
         enabled: boolean

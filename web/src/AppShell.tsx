@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from './state/AuthProvider'
 import { Button, Dialog, Tabs, Alert } from './components/ui'
 import { Brand } from './components/Brand'
-import { HostTree } from '@shared/workbench/HostTree'
+import { HostTree, type HostTreeApi } from '@shared/workbench/HostTree'
 import { InspectorPane, type InspectorMode } from '@shared/workbench/InspectorPane'
 import {
   hostKey,
@@ -32,7 +32,9 @@ import {
   fileBuffers,
   isBufferDirty,
 } from '@shared/workbench/files/file-buffers'
-import { FilesWatchController } from '@shared/workbench/files/files-watch-controller'
+import { FilesWatchController, type FilesWatchBatch } from '@shared/workbench/files/files-watch-controller'
+import type { FileTreeSync } from '@shared/workbench/files/file-tree-sync'
+import { FileImportController } from '@shared/workbench/files/file-import-controller'
 import { parentPathOf } from '@shared/workbench/files/file-paths'
 import { LanguageToggle } from './components/LanguageToggle'
 import { useT } from './i18n'
@@ -79,7 +81,12 @@ export function AppShell() {
   const [globalSaveNotice, setGlobalSaveNotice] = useState<string | null>(null)
   const [scmRevision, setScmRevision] = useState(0)
   const watchRef = useRef<FilesWatchController | null>(null)
-  const treeSyncRef = useRef<(() => void) | null>(null)
+  const treeSyncRef = useRef<FileTreeSync | null>(null)
+  const hostTreeApiRef = useRef<HostTreeApi | null>(null)
+  const importControllerRef = useRef<FileImportController | null>(null)
+  if (importControllerRef.current === null) importControllerRef.current = new FileImportController()
+  const importController = importControllerRef.current
+  useEffect(() => () => { importController.dispose() }, [importController])
   const workspace = useWorkspaceTabs()
   const [sessionActionPending, setSessionActionPending] = useState<{
     sessionId: string
@@ -124,12 +131,19 @@ export function AppShell() {
           tab.worktreeId === watchIdentity.worktreeId
             ? [parentPathOf(tab.path)]
             : []))
-  const watchRoots = [...new Set(['', ...treeRoots, ...openFileParents])]
+  const watchRoots = [...new Set([...treeRoots, ...openFileParents])]
   const watchRootsKey = watchRoots.join('\u0000')
   const syncFiles = useCallback((): void => {
     if (watchHostId === '') return
     void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
-    treeSyncRef.current?.()
+    treeSyncRef.current?.refreshAll()
+    setScmRevision((current) => current + 1)
+  }, [watchHostId, watchRepoId, watchWorktreeId])
+
+  const handleWatchBatch = useCallback((batch: FilesWatchBatch): void => {
+    if (watchHostId === '') return
+    void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
+    treeSyncRef.current?.applyWatchBatch(batch)
     setScmRevision((current) => current + 1)
   }, [watchHostId, watchRepoId, watchWorktreeId])
 
@@ -140,7 +154,7 @@ export function AppShell() {
     const controller = new FilesWatchController({
       hostId: watchHostId,
       worktreeId: watchWorktreeId,
-      onEvent: syncFiles,
+      onEvent: handleWatchBatch,
       onSync: syncFiles,
     })
     watchRef.current = controller
@@ -149,7 +163,7 @@ export function AppShell() {
       controller.stop()
       watchRef.current = null
     }
-  }, [syncFiles, view, watchHostId, watchWorktreeId])
+  }, [handleWatchBatch, syncFiles, view, watchHostId, watchWorktreeId])
 
   useEffect(() => {
     watchRef.current?.setRoots(watchRoots)
@@ -157,7 +171,7 @@ export function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchRootsKey])
 
-  const handleTreeSyncReady = useCallback((sync: (() => void) | null): void => {
+  const handleTreeSyncReady = useCallback((sync: FileTreeSync | null): void => {
     treeSyncRef.current = sync
   }, [])
 
@@ -374,6 +388,29 @@ export function AppShell() {
     }, 200)
   }
 
+  const handleOpenTerminal = useCallback((identity: {
+    hostId: string
+    repoId: string
+    worktreeId: string
+  }, cwd: string): void => {
+    const open = hostTreeApiRef.current?.openTerminal
+    if (open === undefined) {
+      setSessionFeedback({ tone: 'error', message: t('The terminal could not be opened.') })
+      return
+    }
+    setSessionFeedback(null)
+    void open(identity, cwd).catch((cause: unknown) => {
+      setSessionFeedback({
+        tone: 'error',
+        message: cause instanceof ApiError
+          ? cause.message
+          : cause instanceof Error && cause.message !== ''
+            ? cause.message
+            : t('The terminal could not be opened.'),
+      })
+    })
+  }, [t])
+
   function openFilesBrowser(hostId: string, repoId: string, worktreeId: string): void {
     setView('workbench')
     setSelectedKey(worktreeKey(hostId, repoId, worktreeId))
@@ -571,6 +608,7 @@ export function AppShell() {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <HostTree
+            apiRef={hostTreeApiRef}
             selectedKey={selectedKey}
             activeSessionId={activeSessionId}
             isAdmin={isAdmin}
@@ -727,6 +765,8 @@ export function AppShell() {
               onPathsRemoved={handleFilesRemoved}
               onRootsChange={setTreeRoots}
               onSyncReady={handleTreeSyncReady}
+              importController={importController}
+              onOpenTerminal={handleOpenTerminal}
               onFilesChanged={syncFiles}
               scmRefreshKey={scmRevision}
               activeFilePath={activeFilePath}

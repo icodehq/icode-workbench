@@ -120,7 +120,7 @@ func TestList(t *testing.T) {
 	for _, entry := range listing.Entries {
 		names = append(names, entry.Name)
 	}
-	want := []string{"B.txt", "a.txt", "dir"}
+	want := []string{"dir", "a.txt", "B.txt"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries = %v, want %v", names, want)
 	}
@@ -686,4 +686,143 @@ func containsName(names []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestListPagePagination(t *testing.T) {
+	workspace, root := newTestWorkspace(t, Options{})
+	for _, name := range []string{"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"} {
+		mustWrite(t, root, name, name)
+	}
+	first, err := workspace.ListPage(context.Background(), "", ListOptions{
+		Limit: 2, IncludeIgnored: true, IncludeDotfiles: true,
+	})
+	if err != nil {
+		t.Fatalf("ListPage first: %v", err)
+	}
+	if first.Total != 5 || len(first.Entries) != 2 || !first.Truncated ||
+		first.Entries[0].Name != "a.txt" || first.Entries[1].Name != "b.txt" {
+		t.Fatalf("first page = %+v", first)
+	}
+	second, err := workspace.ListPage(context.Background(), "", ListOptions{
+		Offset: 2, Limit: 2, IncludeIgnored: true, IncludeDotfiles: true,
+	})
+	if err != nil {
+		t.Fatalf("ListPage second: %v", err)
+	}
+	if second.Total != 5 || len(second.Entries) != 2 || !second.Truncated ||
+		second.Entries[0].Name != "c.txt" || second.Entries[1].Name != "d.txt" {
+		t.Fatalf("second page = %+v", second)
+	}
+	last, err := workspace.ListPage(context.Background(), "", ListOptions{
+		Offset: 4, Limit: 2, IncludeIgnored: true, IncludeDotfiles: true,
+	})
+	if err != nil {
+		t.Fatalf("ListPage last: %v", err)
+	}
+	if last.Total != 5 || len(last.Entries) != 1 || last.Truncated || last.Entries[0].Name != "e.txt" {
+		t.Fatalf("last page = %+v", last)
+	}
+	empty, err := workspace.ListPage(context.Background(), "", ListOptions{
+		Offset: 10, Limit: 2, IncludeIgnored: true, IncludeDotfiles: true,
+	})
+	if err != nil || empty.Total != 5 || len(empty.Entries) != 0 || empty.Truncated {
+		t.Fatalf("empty page = %+v, %v", empty, err)
+	}
+	for _, opts := range []ListOptions{{Offset: -1}, {Limit: -1}} {
+		if _, err := workspace.ListPage(context.Background(), "", opts); !errors.Is(err, ErrInvalidArgument) {
+			t.Fatalf("ListPage(%+v) error = %v, want ErrInvalidArgument", opts, err)
+		}
+	}
+}
+
+func TestListPageFiltersIgnoredAndDotfiles(t *testing.T) {
+	workspace, root := newTestWorkspace(t, Options{
+		Ignore: IgnoreConfig{RespectGitignore: true},
+	})
+	mustWrite(t, root, ".gitignore", "*.log\nnode_modules/\n")
+	mustWrite(t, root, ".env", "TOKEN=x")
+	mustWrite(t, root, "visible.txt", "visible")
+	mustWrite(t, root, "ignored.log", "ignored")
+	mustWrite(t, root, "node_modules/pkg.js", "module")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+
+	names := func(listing Listing) string {
+		out := make([]string, 0, len(listing.Entries))
+		for _, entry := range listing.Entries {
+			out = append(out, entry.Name)
+		}
+		return strings.Join(out, ",")
+	}
+
+	filtered, err := workspace.ListPage(context.Background(), "", ListOptions{
+		IncludeIgnored: false, IncludeDotfiles: true,
+	})
+	if err != nil {
+		t.Fatalf("ListPage filtered: %v", err)
+	}
+	if got := names(filtered); got != ".env,.gitignore,visible.txt" || filtered.Total != 3 || filtered.Truncated {
+		t.Fatalf("filtered entries = %q total=%d truncated=%v", got, filtered.Total, filtered.Truncated)
+	}
+	noDots, err := workspace.ListPage(context.Background(), "", ListOptions{
+		IncludeIgnored: false, IncludeDotfiles: false,
+	})
+	if err != nil || names(noDots) != "visible.txt" {
+		t.Fatalf("no-dot entries = %q, %v", names(noDots), err)
+	}
+	all, err := workspace.ListPage(context.Background(), "", ListOptions{
+		IncludeIgnored: true, IncludeDotfiles: true,
+	})
+	if err != nil {
+		t.Fatalf("ListPage all: %v", err)
+	}
+	if got := names(all); got != "node_modules,.env,.gitignore,ignored.log,visible.txt" {
+		t.Fatalf("all entries = %q", got)
+	}
+	for _, entry := range all.Entries {
+		wantIgnored := entry.Name == "ignored.log" || entry.Name == "node_modules"
+		if entry.Ignored != wantIgnored {
+			t.Fatalf("entry %q ignored = %v, want %v", entry.Name, entry.Ignored, wantIgnored)
+		}
+	}
+}
+
+func TestListPageSorting(t *testing.T) {
+	workspace, root := newTestWorkspace(t, Options{})
+	mustWrite(t, root, "b.go", "b")
+	mustWrite(t, root, "a.ts", "a")
+	mustWrite(t, root, "c.go", "c")
+	if err := os.MkdirAll(filepath.Join(root, "zdir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	page, err := workspace.ListPage(context.Background(), "", ListOptions{
+		IncludeIgnored: true, IncludeDotfiles: true, Sort: "type", Direction: "asc",
+	})
+	if err != nil {
+		t.Fatalf("ListPage type sort: %v", err)
+	}
+	names := make([]string, 0, len(page.Entries))
+	for _, entry := range page.Entries {
+		names = append(names, entry.Name)
+	}
+	if got := strings.Join(names, ","); got != "zdir,b.go,c.go,a.ts" {
+		t.Fatalf("type sort = %q", got)
+	}
+	page, err = workspace.ListPage(context.Background(), "", ListOptions{
+		IncludeIgnored: true, IncludeDotfiles: true, Sort: "name", Direction: "desc",
+	})
+	if err != nil {
+		t.Fatalf("ListPage name desc: %v", err)
+	}
+	names = names[:0]
+	for _, entry := range page.Entries {
+		names = append(names, entry.Name)
+	}
+	if got := strings.Join(names, ","); got != "zdir,c.go,b.go,a.ts" {
+		t.Fatalf("name desc = %q", got)
+	}
+	if _, err := workspace.ListPage(context.Background(), "", ListOptions{Sort: "size"}); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("invalid sort error = %v", err)
+	}
 }

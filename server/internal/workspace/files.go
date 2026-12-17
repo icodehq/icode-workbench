@@ -31,9 +31,9 @@ type FileOpResult struct {
 	Err     error
 }
 
-// ListFiles lists one worktree-relative directory. The path is empty for the
-// worktree root; .git and symlinks are skipped by fsx.
-func (s *Service) ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Listing, error) {
+// ListFiles lists one filtered page of a worktree-relative directory. The path
+// is empty for the worktree root; .git and symlinks are skipped by fsx.
+func (s *Service) ListFiles(ctx context.Context, worktreeID, dir string, opts fsx.ListOptions) (fsx.Listing, error) {
 	if ctx == nil {
 		return fsx.Listing{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
@@ -49,7 +49,7 @@ func (s *Service) ListFiles(ctx context.Context, worktreeID, dir string) (fsx.Li
 		return fsx.Listing{}, err
 	}
 	defer handle.Close()
-	return handle.List(ctx, dir)
+	return handle.ListPage(ctx, dir, opts)
 }
 
 // ReadFile reads one worktree-relative regular file. Binary and too-large files
@@ -225,6 +225,80 @@ func (s *Service) CreateFile(ctx context.Context, worktreeID, path string, kind 
 		s.invalidateFileIndex(worktreeID)
 	}
 	return result, err
+}
+
+// BeginFileUpload starts a chunked upload into an existing worktree-relative
+// directory. The destination path is resolved only when the upload completes.
+func (s *Service) BeginFileUpload(
+	ctx context.Context,
+	worktreeID, dir, name string,
+	size int64,
+) (fsx.UploadBegin, error) {
+	worktree, err := s.fileWorktree(ctx, worktreeID)
+	if err != nil {
+		return fsx.UploadBegin{}, err
+	}
+	handle, err := s.files.Open(worktree.Path)
+	if err != nil {
+		return fsx.UploadBegin{}, err
+	}
+	defer handle.Close()
+	return handle.BeginUpload(ctx, dir, name, size)
+}
+
+// WriteFileUploadChunk appends one contiguous chunk to an upload session.
+func (s *Service) WriteFileUploadChunk(
+	ctx context.Context,
+	worktreeID, uploadID string,
+	offset int64,
+	data []byte,
+) (int64, error) {
+	worktree, err := s.fileWorktree(ctx, worktreeID)
+	if err != nil {
+		return 0, err
+	}
+	handle, err := s.files.Open(worktree.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer handle.Close()
+	return handle.WriteUploadChunk(ctx, uploadID, offset, data)
+}
+
+// CompleteFileUpload places a fully received upload under a non-conflicting
+// name and invalidates the recursive file index.
+func (s *Service) CompleteFileUpload(
+	ctx context.Context,
+	worktreeID, uploadID string,
+) (fsx.UploadResult, error) {
+	worktree, err := s.fileWorktree(ctx, worktreeID)
+	if err != nil {
+		return fsx.UploadResult{}, err
+	}
+	handle, err := s.files.Open(worktree.Path)
+	if err != nil {
+		return fsx.UploadResult{}, err
+	}
+	defer handle.Close()
+	result, err := handle.CompleteUpload(ctx, uploadID)
+	if err == nil {
+		s.invalidateFileIndex(worktreeID)
+	}
+	return result, err
+}
+
+// AbortFileUpload discards a pending upload and its staged bytes.
+func (s *Service) AbortFileUpload(ctx context.Context, worktreeID, uploadID string) error {
+	worktree, err := s.fileWorktree(ctx, worktreeID)
+	if err != nil {
+		return err
+	}
+	handle, err := s.files.Open(worktree.Path)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	return handle.AbortUpload(ctx, uploadID)
 }
 
 // RenameFile renames or moves one path.

@@ -308,7 +308,7 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			Kind:    session.Kind(request.Kind),
 			Harness: request.Harness, ProviderID: request.ProviderID,
 			ApprovalMode: request.ApprovalMode, PermissionMode: session.ChatPermissionMode(request.PermissionMode),
-			Cols: request.Cols, Rows: request.Rows,
+			Cwd: request.Cwd, Cols: request.Cols, Rows: request.Rows,
 		})
 		if err != nil {
 			return nil, hostRPCError(err)
@@ -624,7 +624,14 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
 			return nil, protocol.InvalidParamsError("invalid file list request")
 		}
-		listing, err := a.backend.ListFiles(ctx, request.WorktreeID, request.Path)
+		listing, err := a.backend.ListFiles(ctx, request.WorktreeID, request.Path, fsx.ListOptions{
+			Offset:          request.Offset,
+			Limit:           request.Limit,
+			IncludeIgnored:  !request.HideIgnored,
+			IncludeDotfiles: !request.HideDotfiles,
+			Sort:            request.Sort,
+			Direction:       request.Direction,
+		})
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
@@ -634,7 +641,10 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
 			return nil, protocol.InvalidParamsError("invalid file index request")
 		}
-		index, err := a.backend.FileIndex(ctx, request.WorktreeID)
+		index, err := a.backend.FileIndex(ctx, request.WorktreeID, fsx.ListOptions{
+			IncludeIgnored:  !request.HideIgnored,
+			IncludeDotfiles: !request.HideDotfiles,
+		})
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
@@ -738,6 +748,52 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return protocol.FileCreateResult{Path: result.Path, Kind: result.Kind.String(), ETag: result.ETag}, nil
+	case protocol.MethodFileUploadBegin:
+		var request protocol.FileUploadBeginParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.Name == "" || request.Size < 0 {
+			return nil, protocol.InvalidParamsError("invalid upload begin request")
+		}
+		if request.Size > protocol.MaxFileUploadBytes {
+			return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
+		}
+		result, err := a.backend.BeginFileUpload(ctx, request.WorktreeID, request.Directory, request.Name, request.Size)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileUploadBeginResult{UploadID: result.UploadID, ChunkSize: result.ChunkSize}, nil
+	case protocol.MethodFileUploadChunk:
+		var request protocol.FileUploadChunkParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.UploadID == "" || request.Offset < 0 || request.Data == "" {
+			return nil, protocol.InvalidParamsError("invalid upload chunk request")
+		}
+		data, err := protocol.DecodeBase64(request.Data, protocol.MaxUploadChunkBytes)
+		if err != nil {
+			return nil, protocol.InvalidParamsError("invalid upload chunk data")
+		}
+		received, err := a.backend.WriteFileUploadChunk(ctx, request.WorktreeID, request.UploadID, request.Offset, data)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileUploadChunkResult{Received: received}, nil
+	case protocol.MethodFileUploadComplete:
+		var request protocol.FileUploadCompleteParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.UploadID == "" {
+			return nil, protocol.InvalidParamsError("invalid upload complete request")
+		}
+		result, err := a.backend.CompleteFileUpload(ctx, request.WorktreeID, request.UploadID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		return protocol.FileUploadCompleteResult{Path: result.Path, Renamed: result.Renamed, Size: result.Size}, nil
+	case protocol.MethodFileUploadAbort:
+		var request protocol.FileUploadAbortParams
+		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" || request.UploadID == "" {
+			return nil, protocol.InvalidParamsError("invalid upload abort request")
+		}
+		if err := a.backend.AbortFileUpload(ctx, request.WorktreeID, request.UploadID); err != nil {
+			return nil, hostRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
 	case protocol.MethodFileRename:
 		var request protocol.FileRenameParams
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" ||
@@ -1768,8 +1824,29 @@ func hostRPCError(err error) error {
 	case errors.Is(err, session.ErrWorktreeInconsistent):
 		return protocol.Errorf(protocol.ErrWorktreeInconsistent, "worktree is inconsistent")
 
-	case errors.Is(err, workspace.ErrFileTooLarge):
+	case errors.Is(err, workspace.ErrFileTooLarge), errors.Is(err, fsx.ErrTooLarge):
 		return protocol.Errorf(protocol.ErrFileTooLarge, "file is too large")
+	case errors.Is(err, fsx.ErrUploadNotFound):
+		return protocol.Errorf(protocol.ErrUploadNotFound, "upload not found")
+	case errors.Is(err, fsx.ErrUploadOffset):
+		var offsetErr *fsx.UploadOffsetError
+		if errors.As(err, &offsetErr) {
+			return protocol.ErrorfWithDetails(protocol.ErrUploadOffset, offsetErr.Error(), map[string]any{
+				"received": offsetErr.Received,
+			})
+		}
+		return protocol.Errorf(protocol.ErrUploadOffset, "upload offset mismatch")
+	case errors.Is(err, fsx.ErrUploadIncomplete):
+		var incomplete *fsx.UploadIncompleteError
+		if errors.As(err, &incomplete) {
+			return protocol.ErrorfWithDetails(protocol.ErrUploadIncomplete, incomplete.Error(), map[string]any{
+				"received": incomplete.Received,
+				"size":     incomplete.Size,
+			})
+		}
+		return protocol.Errorf(protocol.ErrUploadIncomplete, "upload is incomplete")
+	case errors.Is(err, fsx.ErrUploadLimit):
+		return protocol.Errorf(protocol.ErrUploadLimit, "too many active uploads")
 	case errors.Is(err, workspace.ErrUnsupportedImage):
 		return protocol.Errorf(protocol.ErrUnsupportedMedia, "unsupported image type")
 	case errors.Is(err, fsx.ErrAlreadyExists):

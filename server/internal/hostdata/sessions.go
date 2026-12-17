@@ -17,12 +17,12 @@ type SessionStore struct {
 func (s SessionStore) Insert(ctx context.Context, session Session) error {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO sessions (
-  id, worktree_id, title, kind, harness, provider_id, approval_mode, state, incarnation_id,
+  id, worktree_id, title, kind, harness, provider_id, approval_mode, cwd, state, incarnation_id,
   exit_code, exit_requested, error_code, error_message, resume_token, attention_acked_at,
   created_at, updated_at, started_at, exited_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		session.ID, session.WorktreeID, session.Title, kindOrDefault(session.Kind), session.Harness,
-		nullString(session.ProviderID), approvalModeOrDefault(session.ApprovalMode), string(session.State), nullString(session.IncarnationID),
+		nullString(session.ProviderID), approvalModeOrDefault(session.ApprovalMode), session.Cwd, string(session.State), nullString(session.IncarnationID),
 		nullInt(session.ExitCode), boolInt(session.ExitRequested),
 		errorCode(session.Error), errorMessage(session.Error),
 		nullString(session.ResumeToken), nullTime(session.AttentionAckedAt),
@@ -34,7 +34,7 @@ INSERT INTO sessions (
 // Get returns a session by ID.
 func (s SessionStore) Get(ctx context.Context, id string) (Session, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, worktree_id, title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, state, incarnation_id,
+SELECT id, worktree_id, title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions WHERE id = ?`, id)
@@ -48,7 +48,7 @@ FROM sessions WHERE id = ?`, id)
 // ListAll returns every session ordered by creation time.
 func (s SessionStore) ListAll(ctx context.Context) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, worktree_id, title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, state, incarnation_id,
+SELECT id, worktree_id, title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions ORDER BY created_at, id`)
@@ -57,7 +57,7 @@ FROM sessions ORDER BY created_at, id`)
 // ListByWorktree returns the sessions attached to a worktree.
 func (s SessionStore) ListByWorktree(ctx context.Context, worktreeID string) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, worktree_id, title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, state, incarnation_id,
+SELECT id, worktree_id, title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions WHERE worktree_id = ? ORDER BY created_at, id`, worktreeID)
@@ -240,7 +240,7 @@ func scanSession(row rowScanner) (Session, error) {
 		startedAt, exitedAt                  sql.NullInt64
 	)
 	if err := row.Scan(&session.ID, &session.WorktreeID, &session.Title, &kind,
-		&session.Harness, &session.ProviderID, &approvalMode, &state, &incarnation,
+		&session.Harness, &session.ProviderID, &approvalMode, &session.Cwd, &state, &incarnation,
 		&exitCode, &exitRequested, &errorCode, &errorMessage, &resumeToken,
 		&attentionAckedAt, &createdAt, &updatedAt, &startedAt, &exitedAt); err != nil {
 		return Session{}, err

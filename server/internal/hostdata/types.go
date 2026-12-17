@@ -141,6 +141,15 @@ type WorktreeTarget struct {
 	Path string
 }
 
+// WorktreeDirectory is one resolved directory inside a ready worktree.
+// Relative is the canonical worktree-relative slash path (empty for the root);
+// Path is the absolute host directory used as a process working directory.
+type WorktreeDirectory struct {
+	WorktreeID string
+	Relative   string
+	Path       string
+}
+
 // Session is one agent runtime attached to a worktree.
 type Session struct {
 	ID            string
@@ -150,6 +159,7 @@ type Session struct {
 	Harness       string
 	ProviderID    string
 	ApprovalMode  string
+	Cwd           string
 	State         SessionState
 	IncarnationID string
 	ExitCode      *int

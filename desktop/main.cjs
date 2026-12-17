@@ -133,7 +133,7 @@ let updateIntervalTimer = null;
 let updateState = { status: 'disabled', checkedAt: null };
 const UPDATE_PREFS_FILE = path.join(PROFILE_DIR, 'desktop-updates.json');
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const embeddedRuntime = { api: null, host: null, wsl: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '' };
+const embeddedRuntime = { api: null, host: null, wsl: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '', localHostId: '' };
 let hostBridgeEnv = process.env;
 let hostStopping = false;
 let hostRestartAttempt = 0;
@@ -326,6 +326,15 @@ function updateHostApiUrl(hostData, port) {
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.apiUrl = `https://127.0.0.1:${port}`;
   fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+}
+
+function readLocalHostId(hostData) {
+  try {
+    const config = JSON.parse(fs.readFileSync(path.join(hostData, 'host.json'), 'utf8'));
+    return typeof config.hostId === 'string' ? config.hostId : '';
+  } catch {
+    return '';
+  }
 }
 
 function apiRequest(pathname, { method = 'GET', headers = {}, body = null } = {}) {
@@ -551,6 +560,7 @@ async function startEmbeddedRuntime() {
       }
     : process.env;
   hostBridgeEnv = bridgeEnv;
+  embeddedRuntime.localHostId = readLocalHostId(hostData);
   startEmbeddedHost();
   await waitForHost();
   log('embedded runtime ready', {
@@ -589,6 +599,7 @@ function stopEmbeddedRuntime() {
   embeddedRuntime.caPath = '';
   embeddedRuntime.caPem = null;
   embeddedRuntime.certFingerprint = '';
+  embeddedRuntime.localHostId = '';
 }
 
 const MIME_TYPES = {
@@ -1255,6 +1266,25 @@ ipcMain.handle('files:open-external', async (event, request) => {
   }
 });
 
+ipcMain.handle('files:reveal-in-os', async (event, absolutePath) => {
+  if (!isShellSender(event)) return { ok: false, reason: 'forbidden' };
+  if (typeof absolutePath !== 'string' || absolutePath.length === 0 ||
+      absolutePath.length > 4096 || absolutePath.includes('\0') ||
+      !path.isAbsolute(absolutePath)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  try {
+    const info = fs.statSync(absolutePath);
+    if (info.isDirectory()) {
+      const failure = await shell.openPath(absolutePath);
+      return failure === '' ? { ok: true } : { ok: false, reason: 'open_failed' };
+    }
+    shell.showItemInFolder(absolutePath);
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'not_found' };
+  }
+});
 ipcMain.handle('files:save-copy', async (event, request) => {
   if (!isShellSender(event) || !win || win.isDestroyed()) return { ok: false, reason: 'forbidden' };
   let download = null;
@@ -1346,6 +1376,7 @@ ipcMain.handle('runtime:info', (event) => {
     embedded: EMBEDDED,
     apiOrigin: ready ? `https://127.0.0.1:${embeddedRuntime.port}` : null,
     wsOrigin: ready ? `wss://127.0.0.1:${embeddedRuntime.port}` : null,
+    localHostId: embeddedRuntime.localHostId || null,
   };
 });
 ipcMain.on('html-preview:config', (event) => {

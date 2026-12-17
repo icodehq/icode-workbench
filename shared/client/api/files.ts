@@ -16,13 +16,24 @@ import type {
   FileStat,
   FileTrashListResult,
   FileTrashResult,
+  FileUploadBegin,
+  FileUploadComplete,
   FileWriteResult,
   HtmlPreviewGrant,
 } from '../types/files'
 
-function filesPath(hostId: string, worktreeId: string, kind: 'files' | 'file', path: string): string {
+function filesPath(
+  hostId: string,
+  worktreeId: string,
+  kind: 'files' | 'file',
+  path: string,
+  extra?: URLSearchParams,
+): string {
   const query = new URLSearchParams()
   if (path.length > 0) query.set('path', path)
+  if (extra !== undefined) {
+    for (const [key, value] of extra) query.set(key, value)
+  }
   const suffix = query.toString()
   return `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/${kind}${suffix ? `?${suffix}` : ''}`
 }
@@ -142,13 +153,34 @@ export function mediaPreviewPath(
   )
 }
 
+export interface ListFilesOptions {
+  /** Hide entries matched by user patterns or .gitignore. */
+  hideIgnored?: boolean
+  /** Hide entries whose name starts with a dot. */
+  hideDotfiles?: boolean
+  sort?: 'name' | 'type' | 'modified'
+  direction?: 'asc' | 'desc'
+  offset?: number
+  limit?: number
+  signal?: AbortSignal
+}
+
 export function listFiles(
   hostId: string,
   worktreeId: string,
   path: string,
-  signal?: AbortSignal,
+  options: ListFilesOptions = {},
 ): Promise<FileListing> {
-  return request<FileListing>(filesPath(hostId, worktreeId, 'files', path), { signal })
+  const extra = new URLSearchParams()
+  if (options.hideIgnored === true) extra.set('hideIgnored', 'true')
+  if (options.hideDotfiles === true) extra.set('hideDotfiles', 'true')
+  if (options.sort !== undefined) extra.set('sort', options.sort)
+  if (options.direction !== undefined) extra.set('direction', options.direction)
+  if (options.offset !== undefined && options.offset > 0) extra.set('offset', String(options.offset))
+  if (options.limit !== undefined && options.limit > 0) extra.set('limit', String(options.limit))
+  return request<FileListing>(filesPath(hostId, worktreeId, 'files', path, extra), {
+    signal: options.signal,
+  })
 }
 
 export interface FileIndexResult {
@@ -158,14 +190,24 @@ export interface FileIndexResult {
 }
 
 /** One bounded recursive file index for a worktree, shared by quick open and @. */
+export interface FileIndexOptions {
+  hideIgnored?: boolean
+  hideDotfiles?: boolean
+  signal?: AbortSignal
+}
+
 export function getFileIndex(
   hostId: string,
   worktreeId: string,
-  signal?: AbortSignal,
+  options: FileIndexOptions = {},
 ): Promise<FileIndexResult> {
+  const query = new URLSearchParams()
+  if (options.hideIgnored === true) query.set('hideIgnored', 'true')
+  if (options.hideDotfiles === true) query.set('hideDotfiles', 'true')
+  const suffix = query.toString()
   return request<FileIndexResult>(
-    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file-index`,
-    { signal },
+    `/v1/hosts/${encodeURIComponent(hostId)}/worktrees/${encodeURIComponent(worktreeId)}/file-index${suffix ? `?${suffix}` : ''}`,
+    { signal: options.signal },
   )
 }
 
@@ -462,4 +504,74 @@ export function replaceFiles(
     body: input,
     signal,
   })
+}
+
+/** Start one chunked upload into an existing worktree-relative directory. */
+export function beginFileUpload(
+  hostId: string,
+  worktreeId: string,
+  input: { directory: string; name: string; size: number },
+  signal?: AbortSignal,
+): Promise<FileUploadBegin> {
+  return request<FileUploadBegin>(fileActionPath(hostId, worktreeId, 'uploads'), {
+    method: 'POST',
+    body: input,
+    signal,
+  })
+}
+
+function fileUploadPath(
+  hostId: string,
+  worktreeId: string,
+  uploadId: string,
+  action?: 'chunks' | 'complete',
+): string {
+  const base = `${fileActionPath(hostId, worktreeId, 'uploads')}/${encodeURIComponent(uploadId)}`
+  return action === undefined ? base : `${base}/${action}`
+}
+
+/** Upload one raw chunk at a byte offset. Retries are idempotent server-side. */
+export function uploadFileChunk(
+  hostId: string,
+  worktreeId: string,
+  uploadId: string,
+  offset: number,
+  chunk: Blob,
+  signal?: AbortSignal,
+): Promise<{ received: number }> {
+  return request<{ received: number }>(
+    `${fileUploadPath(hostId, worktreeId, uploadId, 'chunks')}?offset=${String(offset)}`,
+    {
+      method: 'PUT',
+      rawBody: chunk,
+      headers: { 'Content-Type': 'application/octet-stream' },
+      signal,
+    },
+  )
+}
+
+/** Finish one upload. The host picks a non-conflicting name and moves it in. */
+export function completeFileUpload(
+  hostId: string,
+  worktreeId: string,
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<FileUploadComplete> {
+  return request<FileUploadComplete>(
+    fileUploadPath(hostId, worktreeId, uploadId, 'complete'),
+    { method: 'POST', signal },
+  )
+}
+
+/** Discard one pending upload and its staged bytes. */
+export function abortFileUpload(
+  hostId: string,
+  worktreeId: string,
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    fileUploadPath(hostId, worktreeId, uploadId),
+    { method: 'DELETE', signal },
+  )
 }

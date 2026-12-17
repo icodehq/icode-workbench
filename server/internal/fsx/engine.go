@@ -18,6 +18,7 @@ type Engine struct {
 
 	watchOnce sync.Once
 	watch     *watchManager
+	uploads   *uploadManager
 }
 
 // sharedWorkspace is the refcounted state behind one canonical root.
@@ -45,6 +46,7 @@ func New(opts Options) (*Engine, error) {
 		opts:       normalized,
 		queue:      newKeyedQueue(),
 		workspaces: make(map[string]*sharedWorkspace),
+		uploads:    newUploadManager(normalized),
 	}, nil
 }
 
@@ -132,6 +134,9 @@ func (e *Engine) Close() error {
 	e.workspaces = make(map[string]*sharedWorkspace)
 	e.mu.Unlock()
 
+	if e.uploads != nil {
+		e.uploads.close()
+	}
 	e.watchOnce.Do(func() {
 		if e.watch == nil {
 			e.watch = newWatchManager(e.opts)

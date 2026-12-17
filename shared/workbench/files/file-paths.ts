@@ -24,3 +24,12 @@ export function ancestorsOf(path: string): string[] {
   }
   return result
 }
+
+/** Joins a host worktree root and a relative path with the root's separator. */
+export function absolutePathOf(root: string, relativePath: string): string {
+  const separator = root.includes('\\') ? '\\' : '/'
+  if (relativePath === '') return root
+  const relative = relativePath.replace(/[\\/]+/gu, separator)
+  if (root === '/' || root === '\\') return `${root}${relative}`
+  return `${root.replace(/[\\/]+$/u, '')}${separator}${relative}`
+}

@@ -50,6 +50,8 @@ export interface Session {
   approvalMode?: 'default' | 'unattended'
   /** Structured chat permission mode; absent for terminal sessions. */
   permissionMode?: ChatPermissionMode
+  /** Worktree-relative starting folder for shell sessions; absent at the root. */
+  cwd?: string
   /** Mode the adapter actually applied when it differs from the request. */
   effectivePermissionMode?: ChatPermissionMode
   state: SessionState

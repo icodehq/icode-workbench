@@ -13,7 +13,7 @@ func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 		ID: value.ID, WorktreeID: value.WorktreeID, Title: value.Title,
 		Kind: string(value.Kind), Harness: value.Harness, ProviderID: value.ProviderID,
 		ApprovalMode: value.ApprovalMode, PermissionMode: string(value.PermissionMode),
-		State: string(value.State), IncarnationID: value.IncarnationID,
+		Cwd: value.Cwd, State: string(value.State), IncarnationID: value.IncarnationID,
 		ExitCode: value.ExitCode, ExitRequested: value.ExitRequested,
 		Error: toWireError(value.Error), ResumeAvailable: value.ResumeAvailable,
 		ExitedAt: value.ExitedAt, AttentionAcked: value.AttentionAcked,
@@ -74,9 +74,10 @@ func toWireFileListing(value fsx.Listing) protocol.FileListing {
 		entries = append(entries, protocol.FileEntry{
 			Name: entry.Name, Path: entry.Path, Kind: entry.Kind.String(),
 			Size: entry.Size, ModifiedAtMillis: entry.ModifiedAtMillis,
+			Ignored: entry.Ignored,
 		})
 	}
-	return protocol.FileListing{Path: value.Path, Entries: entries, Truncated: value.Truncated}
+	return protocol.FileListing{Path: value.Path, Entries: entries, Truncated: value.Truncated, Total: value.Total}
 }
 
 func toWireFileContent(value fsx.Content) protocol.FileContent {

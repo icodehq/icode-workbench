@@ -128,7 +128,7 @@ func parseOthersZ(output string) []string {
 	fields := strings.Split(output, "\x00")
 	paths := make([]string, 0, len(fields))
 	for _, field := range fields {
-		if field != "" {
+		if field != "" && !internalTempPath(field) {
 			paths = append(paths, field)
 		}
 	}

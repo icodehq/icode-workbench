@@ -56,3 +56,25 @@ func TestFileRangeFitsControlBudget(t *testing.T) {
 		t.Fatal("DecodeBase64 accepted more than MaxFileRangeBytes")
 	}
 }
+
+func TestFileUploadChunkFitsControlBudget(t *testing.T) {
+	data := make([]byte, MaxUploadChunkBytes)
+	params := FileUploadChunkParams{
+		WorktreeID: "wt_1", UploadID: "up_0123456789abcdef",
+		Offset: 1 << 20, Data: EncodeBase64(data),
+	}
+	encoded, err := Encode(params)
+	if err != nil {
+		t.Fatalf("Encode upload chunk: %v", err)
+	}
+	if len(encoded) > MaxControlBytes {
+		t.Fatalf("encoded chunk = %d bytes, max control = %d", len(encoded), MaxControlBytes)
+	}
+	decoded, err := DecodeBase64(params.Data, MaxUploadChunkBytes)
+	if err != nil || len(decoded) != MaxUploadChunkBytes {
+		t.Fatalf("DecodeBase64 = %d bytes, %v", len(decoded), err)
+	}
+	if _, err := DecodeBase64(EncodeBase64(make([]byte, MaxUploadChunkBytes+1)), MaxUploadChunkBytes); err == nil {
+		t.Fatal("DecodeBase64 accepted more than MaxUploadChunkBytes")
+	}
+}

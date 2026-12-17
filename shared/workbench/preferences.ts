@@ -3,6 +3,10 @@ import { useSyncExternalStore } from 'react'
 export interface WorkbenchPreferences {
   compactTree: boolean
   showDecorations: boolean
+  showDotfiles: boolean
+  showIgnoredFiles: boolean
+  fileSortOrder: 'name' | 'type' | 'modified'
+  fileSortDirection: 'asc' | 'desc'
   autoReveal: boolean
   deleteToTrash: boolean
   editorFontSize: number
@@ -15,6 +19,10 @@ const STORAGE_KEY = 'icode.desktop.workbench'
 export const DEFAULT_WORKBENCH_PREFERENCES: WorkbenchPreferences = {
   compactTree: false,
   showDecorations: true,
+  showDotfiles: true,
+  showIgnoredFiles: false,
+  fileSortOrder: 'name',
+  fileSortDirection: 'asc',
   autoReveal: true,
   deleteToTrash: true,
   editorFontSize: 12,
@@ -30,6 +38,14 @@ function read(): WorkbenchPreferences {
     return {
       compactTree: typeof parsed.compactTree === 'boolean' ? parsed.compactTree : DEFAULT_WORKBENCH_PREFERENCES.compactTree,
       showDecorations: typeof parsed.showDecorations === 'boolean' ? parsed.showDecorations : DEFAULT_WORKBENCH_PREFERENCES.showDecorations,
+      showDotfiles: typeof parsed.showDotfiles === 'boolean' ? parsed.showDotfiles : DEFAULT_WORKBENCH_PREFERENCES.showDotfiles,
+      showIgnoredFiles: typeof parsed.showIgnoredFiles === 'boolean' ? parsed.showIgnoredFiles : DEFAULT_WORKBENCH_PREFERENCES.showIgnoredFiles,
+      fileSortOrder: parsed.fileSortOrder === 'name' || parsed.fileSortOrder === 'type' || parsed.fileSortOrder === 'modified'
+        ? parsed.fileSortOrder
+        : DEFAULT_WORKBENCH_PREFERENCES.fileSortOrder,
+      fileSortDirection: parsed.fileSortDirection === 'asc' || parsed.fileSortDirection === 'desc'
+        ? parsed.fileSortDirection
+        : DEFAULT_WORKBENCH_PREFERENCES.fileSortDirection,
       autoReveal: typeof parsed.autoReveal === 'boolean' ? parsed.autoReveal : DEFAULT_WORKBENCH_PREFERENCES.autoReveal,
       deleteToTrash: typeof parsed.deleteToTrash === 'boolean' ? parsed.deleteToTrash : DEFAULT_WORKBENCH_PREFERENCES.deleteToTrash,
       editorFontSize: typeof parsed.editorFontSize === 'number'

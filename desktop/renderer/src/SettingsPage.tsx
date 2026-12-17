@@ -565,6 +565,18 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
                   {t('Show Git status decorations')}
                 </Checkbox>
                 <Checkbox
+                  checked={workbench.showDotfiles}
+                  onChange={(event) => updateWorkbenchPreferences({ showDotfiles: event.target.checked })}
+                >
+                  {t('Show dotfiles')}
+                </Checkbox>
+                <Checkbox
+                  checked={workbench.showIgnoredFiles}
+                  onChange={(event) => updateWorkbenchPreferences({ showIgnoredFiles: event.target.checked })}
+                >
+                  {t('Show Git Ignored Files')}
+                </Checkbox>
+                <Checkbox
                   checked={workbench.autoReveal}
                   onChange={(event) => updateWorkbenchPreferences({ autoReveal: event.target.checked })}
                 >

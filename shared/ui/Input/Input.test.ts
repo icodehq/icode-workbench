@@ -12,6 +12,11 @@ describe('Input', () => {
     expect(html).toContain('aria-label="Clear"')
   })
 
+  it('supports the compact size', () => {
+    const html = renderToStaticMarkup(createElement(Input, { size: 'compact', prefix: 'P' }))
+    expect(html).toContain('h-7')
+  })
+
   it('renders the password variant with a visibility control', () => {
     const html = renderToStaticMarkup(createElement(Input.Password, { name: 'password' }))
     expect(html).toContain('type="password"')

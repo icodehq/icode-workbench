@@ -54,6 +54,17 @@ function session(patch: Partial<Session> = {}): Session {
 }
 
 describe('attention reasons', () => {
+  it('never raises attention for shell terminals', () => {
+    expect(attentionReason(session({ harness: 'shell', state: 'failed' }))).toBeNull()
+    expect(attentionReason(session({
+      harness: 'shell', state: 'exited', exitCode: 2,
+    }))).toBeNull()
+    expect(attentionReason(session({
+      harness: 'shell', state: 'live',
+      activity: activity({ state: 'waiting', unread: true }),
+    }))).toBeNull()
+  })
+
   it('labels a permission prompt', () => {
     expect(attentionReason(session({
       activity: activity({ state: 'waiting', attentionKind: 'permission' }),

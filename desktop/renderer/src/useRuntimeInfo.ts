@@ -4,9 +4,10 @@ export interface RuntimeInfo {
   embedded: boolean
   apiOrigin: string | null
   wsOrigin: string | null
+  localHostId: string | null
 }
 
-const BROWSER_RUNTIME: RuntimeInfo = { embedded: false, apiOrigin: null, wsOrigin: null }
+const BROWSER_RUNTIME: RuntimeInfo = { embedded: false, apiOrigin: null, wsOrigin: null, localHostId: null }
 
 /**
  * The shell reports the local API origin so the renderer can open ticket-only
@@ -25,7 +26,16 @@ export function useRuntimeInfo(): RuntimeInfo | null {
     bridge
       .info()
       .then((value) => {
-        if (alive) setInfo(value ?? BROWSER_RUNTIME)
+        if (alive) {
+          setInfo(value === null || value === undefined
+            ? BROWSER_RUNTIME
+            : {
+                embedded: value.embedded,
+                apiOrigin: value.apiOrigin,
+                wsOrigin: value.wsOrigin,
+                localHostId: typeof value.localHostId === 'string' ? value.localHostId : null,
+              })
+        }
       })
       .catch(() => {
         if (alive) setInfo(BROWSER_RUNTIME)

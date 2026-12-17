@@ -304,6 +304,42 @@ func TestResolveForSessionAndAvailability(t *testing.T) {
 	}
 }
 
+func TestResolveSessionDirectory(t *testing.T) {
+	service, _ := newTestService(t)
+	ctx := context.Background()
+	repoPath := initRepo(t)
+	view, err := service.AddRepository(ctx, AddRepositoryRequest{Path: repoPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worktrees, err := service.ListWorktrees(ctx, view.ID)
+	if err != nil || len(worktrees) != 1 {
+		t.Fatalf("worktrees = %+v, %v", worktrees, err)
+	}
+	worktreeID := worktrees[0].ID
+	nested := filepath.Join(repoPath, "src", "ui")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root, err := service.ResolveSessionDirectory(ctx, worktreeID, "")
+	if err != nil || root.WorktreeID != worktreeID || root.Relative != "" || root.Path != repoPath {
+		t.Fatalf("root directory = %+v, %v", root, err)
+	}
+	dir, err := service.ResolveSessionDirectory(ctx, worktreeID, "src/ui")
+	if err != nil || dir.WorktreeID != worktreeID || dir.Relative != "src/ui" || dir.Path != nested {
+		t.Fatalf("nested directory = %+v, %v", dir, err)
+	}
+	if _, err := service.ResolveSessionDirectory(ctx, worktreeID, "src/ui/../../outside"); err == nil {
+		t.Fatal("traversal directory was accepted")
+	}
+	if err := os.WriteFile(filepath.Join(repoPath, "file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveSessionDirectory(ctx, worktreeID, "file.txt"); err == nil {
+		t.Fatal("file directory was accepted")
+	}
+}
+
 func contains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

@@ -227,3 +227,49 @@ func TestWatchNative(t *testing.T) {
 	}
 	waitForPath(t, sub, "native.txt", 5*time.Second)
 }
+
+func TestWatchExplicitIgnoredRootStaysLive(t *testing.T) {
+	workspace, root := newTestWorkspace(t, Options{
+		WatchMode:    WatchPoll,
+		Debounce:     50 * time.Millisecond,
+		PollInterval: 100 * time.Millisecond,
+		Ignore:       IgnoreConfig{RespectGitignore: true},
+	})
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("coverage/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "coverage"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := workspace.Watch(WatchOptions{Mode: WatchPoll, Debounce: 50 * time.Millisecond, PollInterval: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	first := waitBatch(t, sub, 2*time.Second)
+	if !first.Rescan {
+		t.Fatalf("first batch = %+v, want Rescan", first)
+	}
+	// The default root still hides ignored paths.
+	mustWrite(t, root, "coverage/hidden.txt", "x")
+	select {
+	case batch := <-sub.Events():
+		if !batch.Rescan {
+			t.Fatalf("ignored path under root should be filtered: %+v", batch)
+		}
+	case <-time.After(600 * time.Millisecond):
+	}
+	// An explicitly expanded ignored directory must stay live.
+	update, err := sub.UpdateRoots([]string{"", "coverage"})
+	if err != nil {
+		t.Fatalf("UpdateRoots: %v", err)
+	}
+	if update.Bound != 2 || containsName(update.Dropped, "coverage") {
+		t.Fatalf("RootUpdate = %+v", update)
+	}
+	rescan := waitBatch(t, sub, 2*time.Second)
+	if !rescan.Rescan {
+		t.Fatalf("update batch = %+v, want Rescan", rescan)
+	}
+	mustWrite(t, root, "coverage/live.txt", "x")
+	waitForPath(t, sub, "coverage/live.txt", 3*time.Second)
+}

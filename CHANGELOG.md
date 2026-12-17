@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Folder context menus in Files now include Open in terminal, which starts a
+  plain shell session tab rooted at that worktree folder (or the current scope
+  root from blank tree space). The starting folder is stored and validated as a
+  worktree-relative path, preserved across Restart, and clear errors appear if
+  the folder disappears or no shell is available. Shell terminals are not
+  listed as agents, are not resumable conversations, and never enter the
+  attention queue.
+- Files can now be imported by dragging files or folders from the OS into the
+  Files tree. Uploads are chunked through the API and staged outside the
+  worktree, never overwrite existing names (conflicts get a numeric suffix),
+  merge with existing folders, show byte progress with Cancel and Retry, and
+  can be undone in one step. Dropping onto a folder targets that folder, onto a
+  file targets its folder, and onto blank space targets the current scope.
+
+### Changed
+
+- The Files panel now hides Git-ignored entries by default, with Show dotfiles
+  and Show Git Ignored Files toggles; ignored entries are dimmed when shown.
+  Files use type-specific icons, directories list beyond the first page with a
+  Load more footer, the panel filters indexed files inline, and tree state
+  survives switching between Changes, Files, and History. Collapse all and
+  Reveal active file are available from the toolbar and menu. Watch updates
+  refresh only the affected loaded folders (including explicitly expanded
+  ignored folders), empty and failed folders render inline, Undo/Redo covers
+  file-manager actions, drag-and-drop expands folders on hover and auto-scrolls,
+  and Find in folder scopes search to a directory. Local desktop hosts also
+  expose Reveal in OS for a file or folder. The Files panel can be scoped to a
+  subfolder with a clickable breadcrumb (applying the scope to filtering,
+  search, and live watching) and sorts by name, type, or modified time with
+  consistent server-side pagination.
+
 ## [0.71.0] - 2026-12-16
 
 ### Added
