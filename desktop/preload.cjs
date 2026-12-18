@@ -30,6 +30,19 @@ try {
   // Older shells do not expose webviews; the renderer keeps using iframes.
 }
 
+function cleanIpcError(error) {
+  const message = error && typeof error.message === 'string' ? error.message : String(error);
+  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+}
+
+async function invokeWsl(channel, ...args) {
+  try {
+    return await ipcRenderer.invoke(channel, ...args);
+  } catch (error) {
+    throw new Error(cleanIpcError(error));
+  }
+}
+
 const windowControls = Object.freeze({
   minimize: () => ipcRenderer.send('window:minimize'),
   toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
@@ -68,6 +81,19 @@ contextBridge.exposeInMainWorld(
     }),
     runtime: Object.freeze({
       info: () => ipcRenderer.invoke('runtime:info'),
+    }),
+    wsl: Object.freeze({
+      snapshot: () => invokeWsl('wsl:snapshot'),
+      refresh: () => invokeWsl('wsl:refresh'),
+      add: (distro) => invokeWsl('wsl:add', distro),
+      remove: (distro) => invokeWsl('wsl:remove', distro),
+      retry: (distro) => invokeWsl('wsl:retry', distro),
+      removeByHostId: (hostId) => invokeWsl('wsl:remove-by-host-id', hostId),
+      onChanged: (callback) => {
+        const listener = (_event, snapshot) => callback(snapshot);
+        ipcRenderer.on('wsl:changed', listener);
+        return () => ipcRenderer.removeListener('wsl:changed', listener);
+      },
     }),
     dialog: Object.freeze({
       pickDirectory: (options) => ipcRenderer.invoke('dialog:pick-directory', options),

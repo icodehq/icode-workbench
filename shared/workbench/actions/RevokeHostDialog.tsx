@@ -10,6 +10,8 @@ export interface RevokeHostDialogProps {
   host: Host
   onClose: () => void
   onRevoked: () => void
+  /** Overrides the default API revoke (for example to stop a managed WSL host first). */
+  revoke?: (host: Host) => Promise<void>
 }
 
 export function RevokeHostDialog({
@@ -17,6 +19,7 @@ export function RevokeHostDialog({
   host,
   onClose,
   onRevoked,
+  revoke,
 }: RevokeHostDialogProps) {
   const t = useT()
 
@@ -39,11 +42,15 @@ export function RevokeHostDialog({
     setRevoking(true)
     setError(null)
     try {
-      await revokeHost(host.id)
+      await (revoke ?? ((target: Host) => revokeHost(target.id)))(host)
       onRevoked()
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : t(t('The host could not be revoked.')))
+      setError(cause instanceof ApiError
+        ? cause.message
+        : cause instanceof Error && cause.message !== ''
+          ? cause.message
+          : t('The host could not be revoked.'))
     } finally {
       setRevoking(false)
     }

@@ -10,6 +10,7 @@ import type { Provider } from '@shared/client/types/provider'
 import type { StorageInfo } from '@shared/client/types/storage'
 import { Button, Checkbox, Select } from './components/ui'
 import { GearIcon } from './components/GearIcon'
+import { WslHostsCard } from './WslHostsCard'
 import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
 import type { UpdateState } from './shell'
 import { useUpdates } from './use-updates'
@@ -28,6 +29,9 @@ interface SettingsPageProps {
   hostId: string | null
   onOpenProviders: (options?: { harness?: string; startAdding?: boolean }) => void
   providersRefreshKey?: number
+  wslAddSignal?: number
+  onHostsChanged?: () => void
+  onHostRemoved?: (hostId: string) => void
 }
 
 const LANGUAGES: Array<{ value: Locale; label: string }> = [
@@ -128,7 +132,14 @@ function statusTone(status: Harness['status']): string {
   return 'bg-faint'
 }
 
-export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 }: SettingsPageProps) {
+export function SettingsPage({
+  hostId,
+  onOpenProviders,
+  providersRefreshKey = 0,
+  wslAddSignal,
+  onHostsChanged,
+  onHostRemoved,
+}: SettingsPageProps) {
   const t = useT()
   const locale = useLocale()
   const workbench = useWorkbenchPreferences()
@@ -144,6 +155,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
   const [runtime, setRuntime] = useState<{ embedded: boolean; apiOrigin: string | null } | null>(null)
   const [blame, setBlame] = useState(readBlamePreference)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [hostsRefresh, setHostsRefresh] = useState(0)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [storageLoading, setStorageLoading] = useState(false)
   const [storageError, setStorageError] = useState<string | null>(null)
@@ -304,7 +316,7 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
     return () => {
       cancelled = true
     }
-  }, [providersRefreshKey])
+  }, [providersRefreshKey, hostsRefresh])
 
   useEffect(() => {
     if (activeHost === null) {
@@ -628,6 +640,15 @@ export function SettingsPage({ hostId, onOpenProviders, providersRefreshKey = 0 
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
+            <WslHostsCard
+              openAddSignal={wslAddSignal}
+              onHostsChanged={() => {
+                setHostsRefresh((value) => value + 1)
+                onHostsChanged?.()
+              }}
+              onHostRemoved={onHostRemoved}
+            />
+
             <Card title={t('Host runtime')}>
               {activeHost === null ? (
                 <p className="text-[11px] text-muted">{t('No host is connected.')}</p>

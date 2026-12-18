@@ -29,6 +29,7 @@ const {
   isAllowedPreviewRequestUrl,
   sanitizePreviewWebviewPreferences,
 } = require('./preview-origin.cjs');
+const { createWSLManager, emptySnapshot: emptyWSLSnapshot } = require('./wsl-manager.cjs');
 
 const APP_NAME = 'iCode';
 const IS_MAC = process.platform === 'darwin';
@@ -133,7 +134,9 @@ let updateIntervalTimer = null;
 let updateState = { status: 'disabled', checkedAt: null };
 const UPDATE_PREFS_FILE = path.join(PROFILE_DIR, 'desktop-updates.json');
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const embeddedRuntime = { api: null, host: null, wsl: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '', localHostId: '' };
+const embeddedRuntime = { api: null, host: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '', localHostId: '' };
+let wslManager = null;
+let wslBroadcastSeq = 0;
 let hostBridgeEnv = process.env;
 let hostStopping = false;
 let hostRestartAttempt = 0;
@@ -414,8 +417,8 @@ function mintEnrollmentToken(apiData) {
   return token;
 }
 
-async function mintRuntimeEnrollmentToken(label) {
-  const body = Buffer.from(JSON.stringify({ label, ttlSeconds: 300 }));
+async function mintRuntimeEnrollmentToken(label, ttlSeconds = 300) {
+  const body = Buffer.from(JSON.stringify({ label, ttlSeconds }));
   const response = await apiRequest('/v1/enrollment-tokens', {
     method: 'POST',
     headers: {
@@ -435,41 +438,60 @@ async function mintRuntimeEnrollmentToken(label) {
   return payload.token;
 }
 
-async function startWSLBridge() {
-  if (process.platform !== 'win32' || process.env.ICODE_WSL === '0') return;
-  const guestDir = path.join(RUNTIME_DIR, 'wsl');
-  if (!fs.existsSync(guestDir)) {
-    log('wsl guest binaries are not packaged; skipping WSL bridge');
-    return;
-  }
+async function listRuntimeHosts() {
+  if (embeddedRuntime.port === 0 || !embeddedRuntime.caPem) return [];
   try {
-    const token = await mintRuntimeEnrollmentToken('wsl bridge');
-    const dataRoot = path.join(PROFILE_DIR, 'wsl-guest-hosts');
-    fs.mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
-    const args = [
-      'wsl-bridge',
-      '--api',
-      `https://127.0.0.1:${embeddedRuntime.port}`,
-      '--api-ca',
-      embeddedRuntime.caPath,
-      '--data-root',
-      dataRoot,
-      '--guest-dir',
-      guestDir,
-      '--profile-dir',
-      PROFILE_DIR,
-      '--scope',
-      WSL_SCOPE,
-    ];
-    const legacyDB = path.join(PROFILE_DIR, 'icode.sqlite');
-    if (fs.existsSync(legacyDB)) args.push('--legacy-db', legacyDB);
-    embeddedRuntime.wsl = spawnRuntime('runtime:wsl', RUNTIME_HOST, args, {
-      ...process.env,
-      ICODE_ENROLL_TOKEN: token,
+    const response = await apiRequest('/v1/hosts', {
+      headers: { authorization: `Bearer ${embeddedRuntime.adminToken}` },
     });
-  } catch (error) {
-    log('wsl bridge not started', error.message);
+    if (response.status !== 200) return [];
+    const payload = JSON.parse(response.body.toString('utf8'));
+    return Array.isArray(payload.hosts) ? payload.hosts : [];
+  } catch {
+    return [];
   }
+}
+
+async function revokeRuntimeHost(hostId) {
+  const response = await apiRequest(`/v1/hosts/${encodeURIComponent(hostId)}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${embeddedRuntime.adminToken}` },
+  });
+  if (response.status === 200 || response.status === 404) return;
+  throw new Error(`host revoke failed (HTTP ${response.status})`);
+}
+
+function broadcastWslState() {
+  if (!wslManager || !win || win.isDestroyed()) return;
+  const seq = ++wslBroadcastSeq;
+  wslManager.snapshot().then((snapshot) => {
+    if (seq !== wslBroadcastSeq || !win || win.isDestroyed()) return;
+    win.webContents.send('wsl:changed', snapshot);
+  }).catch(() => undefined);
+}
+
+function startWSLManager() {
+  if (process.platform !== 'win32' || process.env.ICODE_WSL === '0') return;
+  wslManager = createWSLManager({
+    platform: process.platform,
+    profileDir: PROFILE_DIR,
+    runtimeHost: RUNTIME_HOST,
+    guestDir: path.join(RUNTIME_DIR, 'wsl'),
+    scope: WSL_SCOPE,
+    legacyDB: path.join(PROFILE_DIR, 'icode.sqlite'),
+    log,
+    api: {
+      endpoint: () => ({
+        apiURL: embeddedRuntime.port > 0 ? `https://127.0.0.1:${embeddedRuntime.port}` : '',
+        caPath: embeddedRuntime.caPath,
+      }),
+      mintToken: (label, ttlSeconds) => mintRuntimeEnrollmentToken(label, ttlSeconds),
+      listHosts: listRuntimeHosts,
+      revokeHost: revokeRuntimeHost,
+    },
+    onChange: () => broadcastWslState(),
+  });
+  void wslManager.start().catch((error) => log('wsl manager failed to start', error.message));
 }
 
 function migrateLocalHost(hostData) {
@@ -569,7 +591,7 @@ async function startEmbeddedRuntime() {
     dataRoot: root,
     hostData,
   });
-  void startWSLBridge();
+  startWSLManager();
 }
 
 function stopEmbeddedRuntime() {
@@ -578,8 +600,15 @@ function stopEmbeddedRuntime() {
     clearTimeout(hostRestartTimer);
     hostRestartTimer = null;
   }
+  if (wslManager) {
+    try {
+      wslManager.dispose();
+    } catch (error) {
+      log('wsl manager stop failed', error.message);
+    }
+    wslManager = null;
+  }
   for (const [name, child] of [
-    ['wsl', embeddedRuntime.wsl],
     ['host', embeddedRuntime.host],
     ['api', embeddedRuntime.api],
   ]) {
@@ -593,7 +622,6 @@ function stopEmbeddedRuntime() {
   }
   embeddedRuntime.host = null;
   embeddedRuntime.api = null;
-  embeddedRuntime.wsl = null;
   embeddedRuntime.adminToken = '';
   embeddedRuntime.port = 0;
   embeddedRuntime.caPath = '';
@@ -1378,6 +1406,43 @@ ipcMain.handle('runtime:info', (event) => {
     wsOrigin: ready ? `wss://127.0.0.1:${embeddedRuntime.port}` : null,
     localHostId: embeddedRuntime.localHostId || null,
   };
+});
+ipcMain.handle('wsl:snapshot', async (event) => {
+  if (!isShellSender(event)) return null;
+  return wslManager ? wslManager.snapshot() : emptyWSLSnapshot(false);
+});
+ipcMain.handle('wsl:refresh', async (event) => {
+  if (!isShellSender(event)) return null;
+  return wslManager ? wslManager.refresh() : emptyWSLSnapshot(false);
+});
+ipcMain.handle('wsl:add', async (event, distro) => {
+  if (!isShellSender(event)) return null;
+  if (!wslManager) throw new Error('WSL is unavailable.');
+  if (typeof distro !== 'string' || distro.trim() === '' || distro.length > 200) {
+    throw new Error('Choose a WSL distribution.');
+  }
+  return wslManager.add(distro);
+});
+ipcMain.handle('wsl:remove', async (event, distro) => {
+  if (!isShellSender(event)) return null;
+  if (!wslManager) throw new Error('WSL is unavailable.');
+  if (typeof distro !== 'string' || distro.trim() === '') throw new Error('Choose a WSL host.');
+  return wslManager.remove(distro);
+});
+ipcMain.handle('wsl:retry', async (event, distro) => {
+  if (!isShellSender(event)) return null;
+  if (!wslManager) throw new Error('WSL is unavailable.');
+  if (typeof distro !== 'string' || distro.trim() === '') throw new Error('Choose a WSL host.');
+  return wslManager.retry(distro);
+});
+ipcMain.handle('wsl:remove-by-host-id', async (event, hostId) => {
+  if (!isShellSender(event)) return false;
+  if (!wslManager || typeof hostId !== 'string' || hostId === '') return false;
+  try {
+    return await wslManager.removeByHostId(hostId);
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : String(error));
+  }
 });
 ipcMain.on('html-preview:config', (event) => {
   event.returnValue = isShellSender(event) && previewAvailable()

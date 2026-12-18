@@ -17,7 +17,7 @@ import type { Provider } from '@shared/client/types/provider'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import { listProviders } from '@shared/client/api/providers'
-import { listHosts } from '@shared/client/api/hosts'
+import { listHosts, revokeHost } from '@shared/client/api/hosts'
 import { removeSession } from '@shared/client/api/sessions'
 import { ApiError } from '@shared/client/api/client'
 import { describeSessionActionError, runSessionLifecycle } from '@shared/session/session-lifecycle'
@@ -82,6 +82,7 @@ export function DesktopWorkbench() {
   const [settingsRefresh, setSettingsRefresh] = useState(0)
   const [commandOpen, setCommandOpen] = useState(false)
   const [providerHostId, setProviderHostId] = useState<string | null>(null)
+  const [wslAddNonce, setWslAddNonce] = useState(0)
   const [activeSelection, setActiveSelection] = useState<WorkbenchSelection | null>(null)
   const [providers, setProviders] = useState<Provider[]>([])
   const [railOpen, setRailOpen] = useState(true)
@@ -655,13 +656,26 @@ export function DesktopWorkbench() {
     }
   }
 
-  function handleHostRevoked(host: Host): void {
-    const result = workspace.removeHost(host.id)
-    const selectedInHost = selectedKey === `host:${host.id}`
-      || (selectedKey?.startsWith(`repo:${host.id}:`) ?? false)
-      || (selectedKey?.startsWith(`worktree:${host.id}:`) ?? false)
-      || (selectedKey?.startsWith(`session:${host.id}:`) ?? false)
+  function handleHostRevokedId(hostId: string): void {
+    const result = workspace.removeHost(hostId)
+    const selectedInHost = selectedKey === `host:${hostId}`
+      || (selectedKey?.startsWith(`repo:${hostId}:`) ?? false)
+      || (selectedKey?.startsWith(`worktree:${hostId}:`) ?? false)
+      || (selectedKey?.startsWith(`session:${hostId}:`) ?? false)
     if (result.activeClosed || selectedInHost) setSelectedKey(null)
+  }
+
+  function handleHostRevoked(host: Host): void {
+    handleHostRevokedId(host.id)
+  }
+
+  async function revokeHostAction(host: Host): Promise<void> {
+    const shellWsl = typeof window === 'undefined' ? undefined : window.icodeShell?.wsl
+    if (shellWsl !== undefined) {
+      const handled = await shellWsl.removeByHostId(host.id)
+      if (handled) return
+    }
+    await revokeHost(host.id)
   }
 
   const railHostLabel = activeSelection === null
@@ -750,6 +764,17 @@ export function DesktopWorkbench() {
         else showInspector()
       },
     },
+    ...(typeof window !== 'undefined' && window.icodeShell?.platform === 'win32'
+      ? [{
+          id: 'add-wsl-host',
+          label: t('Add WSL host'),
+          run: () => {
+            setCommandOpen(false)
+            setSettingsOpen(true)
+            setWslAddNonce((value) => value + 1)
+          },
+        }]
+      : []),
     {
       id: 'settings',
       label: t('Settings'),
@@ -825,6 +850,7 @@ export function DesktopWorkbench() {
               onWorktreeRemoved={handleWorktreeRemoved}
               onRepositoryRemoved={handleRepositoryRemoved}
               onHostRevoked={handleHostRevoked}
+              revokeHost={revokeHostAction}
               onOpenFiles={(selection) => openFilesBrowser(
                 selection.host.id,
                 selection.repo.id,
@@ -983,6 +1009,9 @@ export function DesktopWorkbench() {
                 setProvidersOpen(true)
               }}
               providersRefreshKey={settingsRefresh}
+              wslAddSignal={wslAddNonce}
+              onHostsChanged={() => hostTreeApiRef.current?.refresh()}
+              onHostRemoved={handleHostRevokedId}
             />
           ) : (
             <>

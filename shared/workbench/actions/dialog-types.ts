@@ -43,4 +43,5 @@ export interface WorkbenchDialogCallbacks {
     branchDeleteError?: string,
   ) => void
   onHostRevoked: (host: Host) => void
+  revokeHost?: (host: Host) => Promise<void>
 }

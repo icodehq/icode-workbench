@@ -145,20 +145,22 @@ workspace, and a Files/Search/Changes/History/Context inspector.
 
 ### Known gaps
 
-- WSL support covers the default distro: a Windows build auto-starts a bridge
-  when the packaged Linux guest binaries are present, and the guest registers as
-  a normal host. The guest reuses the legacy scope exactly:
+- WSL hosts are managed explicitly in Settings → WSL hosts: installed
+  distributions are listed from `wsl.exe`, each added distro runs its own
+  bridge, and removing a host stops it and revokes the API host. A single
+  non-utility distro is added automatically on first run, and existing enrolled
+  identities are adopted. The guest reuses the legacy scope exactly:
   `~/.icode/host/<scope>/` holds the guest binary and host database, and
   `~/.icode/worktrees/<scope>/` is the managed worktree root. The bridge
   snapshots the Windows `icode.sqlite` and imports matching WSL repositories,
-  worktrees and sessions before the guest starts. Multi-distro management and
-  WSL provider/harness onboarding are still pending.
+  worktrees and sessions before the guest starts. WSL provider/harness
+  onboarding is still pending.
 - Session split panes and the old sleep state are not ported. Stop frees the
   PTY and Resume still works from the stored resume token.
 - Settings is a full page: appearance/theme, language, agents & harnesses,
   providers, file-tree/editor/source-control preferences, host runtime, update
-  status and network status. Manual proxy, full update check/download and WSL
-  settings are still pending.
+  status and network status. Manual proxy and full update check/download are
+  still pending.
 - Legacy migration covers repositories, primary and managed worktrees, and
   sessions, and seeds the locale from `preferences.json`. Proxy/update
   preferences and provider credentials still need their own import, and old
@@ -287,8 +289,10 @@ runs electron-builder. Outputs:
 - `resources/runtime/bin/{icode-api,icodelet}` outside the asar so they remain
   executable
 - Windows targets also include `resources/runtime/bin/wsl/icodelet-linux-{amd64,arm64}`;
-  the shell starts `icodelet wsl-bridge` for the default WSL distro when these
-  are present. Set `ICODE_WSL=0` to disable it for diagnostics.
+  the shell lists distros with `icodelet wsl-list` and runs one
+  `icodelet wsl-bridge --distro <name>` per WSL host. A single non-utility distro
+  is added automatically on first run; Settings → WSL hosts adds, removes and
+  retries more. Set `ICODE_WSL=0` to disable WSL management for diagnostics.
 - `resources/app-update.yml` with the same GitHub feed as the installed app.
 
 Run the unpacked Linux build with:

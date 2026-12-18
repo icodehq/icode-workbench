@@ -35,6 +35,7 @@ module.exports = {
     'preview-preload.cjs',
     'preview-origin.cjs',
     'clipboard-files.cjs',
+    'wsl-manager.cjs',
     'package.json',
     'renderer/dist/**/*',
     '!runtime/**/*',

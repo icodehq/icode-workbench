@@ -183,6 +183,7 @@ export function WorkbenchDialogs({
       host={dialog.host}
       onClose={callbacks.onClose}
       onRevoked={() => callbacks.onHostRevoked(dialog.host)}
+      {...(callbacks.revokeHost !== undefined ? { revoke: callbacks.revokeHost } : {})}
     />
   )
 }

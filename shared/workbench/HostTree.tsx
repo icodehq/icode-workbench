@@ -104,6 +104,8 @@ interface HostTreeProps {
   onWorktreeRemoved?: (host: Host, repo: Repo, worktree: Worktree) => void
   onRepositoryRemoved?: (host: Host, repo: Repo) => void
   onHostRevoked?: (host: Host) => void
+  /** Routes host revocation through the shell so managed WSL hosts stop first. */
+  revokeHost?: (host: Host) => Promise<void>
   onOpenFiles?: (selection: WorktreeSelection) => void
   /** Emits the full active selection for the right inspector. */
   onSelectionChange?: (selection: WorkbenchSelection | null) => void
@@ -266,6 +268,7 @@ export function HostTree({
   onWorktreeRemoved,
   onRepositoryRemoved,
   onHostRevoked,
+  revokeHost,
   onOpenFiles,
   onSelectionChange,
   apiRef,
@@ -1614,6 +1617,7 @@ export function HostTree({
           onSessionRenamed: handleSessionRenamed,
           onWorktreeRemoved: handleWorktreeRemoved,
           onHostRevoked: handleHostRevoked,
+          ...(revokeHost !== undefined ? { revokeHost } : {}),
         }}
       />
     </section>

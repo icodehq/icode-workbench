@@ -97,6 +97,17 @@ func runBridge(ctx context.Context, opts Options) error {
 		return fmt.Errorf("wslbridge: guest binary %s is not a regular file", source)
 	}
 	opts.Logger.Info("wsl distro selected", "distro", distro, "arch", arch, "scope", scope)
+	// Enroll before the slow guest provisioning and legacy migration. The
+	// one-time enrollment token is short-lived, and a large legacy database
+	// import can otherwise outlive it before first enrollment.
+	dataDir := filepath.Join(dataRoot, safeDistroName(distro))
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return fmt.Errorf("wslbridge: create identity dir: %w", err)
+	}
+	identity, err := ensureIdentity(ctx, opts, distro, arch, dataDir)
+	if err != nil {
+		return err
+	}
 	if err := provisionGuest(ctx, opts.Logger, distro, source, scope); err != nil {
 		return err
 	}
@@ -121,14 +132,6 @@ func runBridge(ctx context.Context, opts Options) error {
 			// Migration is best-effort: a failure must not keep the host down.
 			opts.Logger.Warn("wsl legacy migration failed", "error", err)
 		}
-	}
-	dataDir := filepath.Join(dataRoot, safeDistroName(distro))
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return fmt.Errorf("wslbridge: create identity dir: %w", err)
-	}
-	identity, err := ensureIdentity(ctx, opts, distro, arch, dataDir)
-	if err != nil {
-		return err
 	}
 	return superviseGuest(ctx, opts, distro, scope, identity, bridgeNode)
 }
@@ -165,6 +168,9 @@ func superviseGuest(ctx context.Context, opts Options, distro, scope string, ide
 		if err != nil {
 			guestWS.CloseNow()
 			guest.Close()
+			if errors.Is(err, errPermanent) {
+				return err
+			}
 			opts.Logger.Warn("wsl api dial failed", "error", err)
 			if !sleepContext(ctx, backoff) {
 				return ctx.Err()
@@ -714,10 +720,12 @@ func guestIPs(ctx context.Context, guest *guestProcess) []string {
 	return ips
 }
 
+var errPermanent = errors.New("wslbridge: permanent error")
+
 func dialAPI(ctx context.Context, identity host.Identity, opts Options) (*websocket.Conn, error) {
 	url, err := host.APIWebSocketURL(identity.APIURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errPermanent, err)
 	}
 	client, err := host.NewHTTPClient(opts.CAFile)
 	if err != nil {
@@ -734,6 +742,9 @@ func dialAPI(ctx context.Context, identity host.Identity, opts Options) (*websoc
 	if err != nil {
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
+		}
+		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			return nil, fmt.Errorf("%w: connect icode-api: HTTP %d", errPermanent, resp.StatusCode)
 		}
 		return nil, fmt.Errorf("wslbridge: connect icode-api: %w", err)
 	}

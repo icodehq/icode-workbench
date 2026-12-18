@@ -38,6 +38,8 @@ func main() {
 		runStorageMove(os.Args[2:])
 	case "wsl-bridge":
 		runWSLBridge(os.Args[2:])
+	case "wsl-list":
+		runWSLList(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -58,6 +60,7 @@ commands:
   migrate     import the pre-rewrite profile database into this host
   storage-move migrate host data to a new directory (run by the supervisor)
   wsl-bridge  bridge a WSL guest host into icode-api (Windows)
+  wsl-list    list installed WSL distributions (Windows)
   version     print the build version
 `)
 }
@@ -266,6 +269,29 @@ func runWSLBridge(args []string) {
 	defer stop()
 	if err := wslbridge.Run(ctx, args, version); err != nil && ctx.Err() == nil {
 		fatal(err)
+	}
+}
+
+func runWSLList(args []string) {
+	flags := flag.NewFlagSet("wsl-list", flag.ContinueOnError)
+	jsonOut := flags.Bool("json", false, "print JSON")
+	if err := flags.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	distros, err := wslbridge.List(context.Background())
+	if err != nil {
+		fatal(err)
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(map[string]any{"distros": distros}); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	for _, distro := range distros {
+		fmt.Println(distro.Name)
 	}
 }
 

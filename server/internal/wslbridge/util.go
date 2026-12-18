@@ -1,6 +1,7 @@
 package wslbridge
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -79,25 +80,22 @@ func decodeWSLOutput(data []byte) string {
 	if len(data) >= 2 && data[0] == 0xff && data[1] == 0xfe {
 		return decodeWSLUTF16(data)
 	}
-	if len(data) >= 2 && len(data)%2 == 0 {
-		utf16Like := true
-		for i := 1; i < len(data); i += 2 {
-			if data[i] != 0 {
-				utf16Like = false
-				break
-			}
-		}
-		if utf16Like {
-			return decodeWSLUTF16(data)
-		}
+	// wsl.exe writes UTF-16LE without a BOM on many Windows builds. Localized
+	// text (for example Chinese error messages) mixes ASCII spaces and
+	// punctuation with non-ASCII units, so checking that every odd byte is
+	// zero fails; any NUL byte in an even-length stream is a reliable signal
+	// because UTF-8 console output does not contain NULs.
+	if len(data) >= 2 && len(data)%2 == 0 && bytes.IndexByte(data, 0) >= 0 {
+		return decodeWSLUTF16(data)
 	}
 	return string(data)
 }
 
-// parseDistroTable parses the `wsl.exe -l -v` table. The distro name can
+// parseDistroInfoTable parses the `wsl.exe -l -v` table. The distro name can
 // contain spaces, so the last two fields are treated as state and version.
-func parseDistroTable(text string) (names []string, defaultName string) {
-	seen := make(map[string]struct{})
+func parseDistroInfoTable(text string) []DistroInfo {
+	var distros []DistroInfo
+	seen := make(map[string]int)
 	for _, raw := range strings.Split(text, "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if line == "" || strings.HasPrefix(strings.ToUpper(line), "NAME") {
@@ -115,13 +113,34 @@ func parseDistroTable(text string) (names []string, defaultName string) {
 		if name == "" {
 			continue
 		}
-		if _, ok := seen[name]; ok {
+		if index, ok := seen[name]; ok {
+			if isDefault {
+				distros[index].Default = true
+			}
 			continue
 		}
-		seen[name] = struct{}{}
-		names = append(names, name)
-		if isDefault && defaultName == "" {
-			defaultName = name
+		state := fields[len(fields)-2]
+		version, err := strconv.Atoi(fields[len(fields)-1])
+		if err != nil {
+			// The header row is localized on some Windows builds. Data rows
+			// always end in the numeric WSL version.
+			continue
+		}
+		seen[name] = len(distros)
+		distros = append(distros, DistroInfo{
+			Name: name, State: state, Version: version, Default: isDefault,
+			SafeName: safeDistroName(name),
+		})
+	}
+	return distros
+}
+
+// parseDistroTable keeps the name/default view used by distro selection.
+func parseDistroTable(text string) (names []string, defaultName string) {
+	for _, distro := range parseDistroInfoTable(text) {
+		names = append(names, distro.Name)
+		if distro.Default && defaultName == "" {
+			defaultName = distro.Name
 		}
 	}
 	return names, defaultName

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows now manages WSL hosts from Settings → WSL hosts. The card lists
+  installed distributions, adds one as a host in a click, removes it, retries a
+  failed bridge, and shows the current bridge state and error. Multiple distros
+  can run side by side; a single non-utility distro is still added
+  automatically on first run, and existing enrolled WSL identities are adopted.
+  `wsl --set-default` is no longer needed to choose a host.
+
+### Fixed
+
+- WSL bridges enroll before slow guest provisioning and legacy migration, use
+  a longer enrollment token, retry transient exits with backoff, and stop on
+  permanent errors such as a revoked host. Removing or revoking a WSL host now
+  stops its bridge before revoking the API host, so it no longer reconnects in
+  the background. WSL distribution discovery is reported in the UI instead of
+  only in `main.log`.
+
 ### Changed
 
 - iCode Workbench is now licensed under the Apache License 2.0 (Apache-2.0).

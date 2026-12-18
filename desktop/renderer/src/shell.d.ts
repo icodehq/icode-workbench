@@ -1,5 +1,32 @@
 export {}
 
+export type WslBridgeState = 'starting' | 'running' | 'retrying' | 'error' | 'stopped'
+
+export interface WslDistro {
+  name: string
+  state: string
+  version: number
+  default: boolean
+}
+
+export interface WslHostStatus {
+  distro: string
+  name: string
+  hostId: string | null
+  online: boolean
+  bridge: WslBridgeState
+  error: string | null
+  autoAdded: boolean
+}
+
+export interface WslSnapshot {
+  supported: boolean
+  guestAvailable: boolean
+  error: string | null
+  distros: WslDistro[]
+  hosts: WslHostStatus[]
+}
+
 export type UpdateStatus =
   | 'disabled'
   | 'idle'
@@ -46,6 +73,15 @@ declare global {
           wsOrigin: string | null
           localHostId?: string | null
         } | null>
+      }
+      wsl: {
+        snapshot: () => Promise<WslSnapshot | null>
+        refresh: () => Promise<WslSnapshot | null>
+        add: (distro: string) => Promise<WslSnapshot | null>
+        remove: (distro: string) => Promise<WslSnapshot | null>
+        retry: (distro: string) => Promise<WslSnapshot | null>
+        removeByHostId: (hostId: string) => Promise<boolean>
+        onChanged: (callback: (snapshot: WslSnapshot) => void) => () => void
       }
       dialog: {
         pickDirectory: (options?: {

@@ -187,7 +187,8 @@ jobs:
           node --check desktop/main.cjs
           node --check desktop/preload.cjs
           node --check desktop/clipboard-files.cjs
-          node --test desktop/clipboard-files.test.cjs
+          node --check desktop/wsl-manager.cjs
+          node --test desktop/clipboard-files.test.cjs desktop/wsl-manager.test.cjs
           node --check desktop/electron-builder.cjs
           node --check desktop/scripts/package.cjs
           node - <<'NODE'

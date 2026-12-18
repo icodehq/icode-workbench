@@ -15,6 +15,36 @@ func TestParseDistroTable(t *testing.T) {
 	}
 }
 
+func TestParseDistroInfoTable(t *testing.T) {
+	rows := parseDistroInfoTable("  NAME            STATE           VERSION\n* Ubuntu 22.04    Running         2\n  Debian          Stopped         2\n")
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	if rows[0].Name != "Ubuntu 22.04" || rows[0].State != "Running" || rows[0].Version != 2 || !rows[0].Default {
+		t.Fatalf("first row = %#v", rows[0])
+	}
+	if rows[0].SafeName != safeDistroName("Ubuntu 22.04") {
+		t.Fatalf("safe name = %q", rows[0].SafeName)
+	}
+	if rows[1].Name != "Debian" || rows[1].State != "Stopped" || rows[1].Default {
+		t.Fatalf("second row = %#v", rows[1])
+	}
+}
+
+func TestParseDistroInfoTableSkipsLocalizedHeader(t *testing.T) {
+	rows := parseDistroInfoTable("  名称      状态      版本\n* Ubuntu    Running    2\n")
+	if len(rows) != 1 || rows[0].Name != "Ubuntu" {
+		t.Fatalf("rows = %#v", rows)
+	}
+}
+
+func TestParseDistroInfoTableDeduplicates(t *testing.T) {
+	rows := parseDistroInfoTable("Ubuntu   Running  2\n* Ubuntu   Stopped  2\n")
+	if len(rows) != 1 || !rows[0].Default {
+		t.Fatalf("rows = %#v", rows)
+	}
+}
+
 func TestParseDistroList(t *testing.T) {
 	names := parseDistroList("Ubuntu\nDebian\nUbuntu\n")
 	if len(names) != 2 || names[0] != "Ubuntu" || names[1] != "Debian" {
@@ -44,6 +74,18 @@ func TestDecodeWSLOutput(t *testing.T) {
 	}
 	if got := decodeWSLOutput(data); got != "Ubuntu\n" {
 		t.Fatalf("utf-16 decode = %q", got)
+	}
+}
+
+func TestDecodeWSLOutputLocalizedWithoutBOM(t *testing.T) {
+	units := utf16.Encode([]rune("找不到分发: Wsl/Service/ERROR\r\n"))
+	data := make([]byte, 0, len(units)*2)
+	for _, unit := range units {
+		data = append(data, byte(unit), byte(unit>>8))
+	}
+	got := decodeWSLOutput(data)
+	if got != "找不到分发: Wsl/Service/ERROR\r\n" {
+		t.Fatalf("decode = %q", got)
 	}
 }
 
