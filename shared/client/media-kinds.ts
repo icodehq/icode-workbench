@@ -1,5 +1,5 @@
 /**
- * Audio and video preview kinds shared by the desktop and web workbenches.
+ * Audio and video preview kinds shared by the desktop renderer and previews.
  *
  * The extension/MIME allowlist mirrors server/internal/mediax/mediax.go.
  * Keep the two tables in sync; both test suites pin the same formats.

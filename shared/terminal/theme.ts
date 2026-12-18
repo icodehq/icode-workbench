@@ -72,7 +72,7 @@ export function prefersLight(): boolean {
 
 /**
  * The app's explicit theme wins over the OS preference. The desktop settings
- * write `data-theme`; the web may do the same when it gains a theme switch.
+ * write `data-theme`.
  */
 export function appPrefersLight(): boolean {
   if (typeof document !== 'undefined') {

@@ -1,5 +1,5 @@
 /**
- * Office preview kinds shared by the desktop and web clients.
+ * Office preview kinds shared by the desktop client and previews.
  *
  * The API range allowlist in server/internal/api/httpapi.go mirrors these
  * extensions. Legacy .doc/.ppt are intentionally absent; they open externally.

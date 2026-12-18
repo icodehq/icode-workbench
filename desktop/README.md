@@ -4,16 +4,9 @@ Thin Electron shell for the rewrite. It owns the window, menu, Go-host
 supervision, navigation policy and logging. It does **not** own product UI or
 business logic.
 
-The desktop and server have different positioning, so they are separate
-compositions:
-
-- `desktop/renderer/` — desktop UI: local-first projects, sessions, review; no
-  auth, hosts, teams or tenancy. This is the target.
-- `web/` — server/browser UI: auth, hosts, teams, remote worktrees.
-
-Both use `shared/` for tokens, primitives and the API client. The shell now
-loads the desktop renderer (`desktop/renderer`) by default. `web/` remains the
-server/browser client and is not the desktop UI.
+`desktop/renderer/` is the only UI composition: local-first projects, sessions,
+and review. It uses `shared/` for tokens, primitives and the API client. The
+Go servers are headless; they expose the API only.
 
 The shell uses the legacy product identity (`iCode`, `dev.icode.app`, executable
 `icode`) and the legacy profile directory in place. There is no side-by-side
@@ -313,9 +306,8 @@ runners.
 
 ### GitHub Actions and releases
 
-- CI (`.github/workflows/ci.yml`) runs the Web client, Go host tests on Linux,
-  Windows and macOS, the desktop renderer checks, then builds native
-  installers: Windows NSIS, Linux AppImage/deb/rpm, and macOS dmg/zip for x64
+- CI (`.github/workflows/ci.yml`) runs the desktop renderer checks and tests, Go
+  host tests on Linux, Windows and macOS, then builds native installers: Windows NSIS, Linux AppImage/deb/rpm, and macOS dmg/zip for x64
   and arm64. Package jobs verify `latest*.yml` against the installers before
   uploading.
 - Release (`.github/workflows/release.yml`) runs on a `v*` tag. It resolves the

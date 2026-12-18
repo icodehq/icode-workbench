@@ -61,9 +61,8 @@
   keinen gehosteten Dienst, keine Telemetrie und keine Modell-API-Aufrufe von iCode.
   Dein Harness behält seine Zugangsdaten und spricht mit dem von dir konfigurierten
   Endpunkt.
-- **Desktop und Browser, dieselben Daten.** Die Desktop-App bettet Host und API ein;
-  derselbe Web-Client kann von `icode-api` ausgeliefert werden, mit Browser-Anmeldung,
-  mobilem Layout und Admin-/Mitgliederrollen.
+- **Desktop und Remote-Hosts, dieselben Daten.** Die Desktop-App bettet Host und
+  API ein; dieselben Go-Server können eigenständig für Remote-Hosts laufen.
 
 ## Unterstützte Harnesses
 
@@ -106,7 +105,6 @@ Go 1.26, Git und mindestens ein Harness im `PATH`. Linux braucht zusätzlich
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)

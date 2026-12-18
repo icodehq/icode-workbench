@@ -55,9 +55,8 @@
 - **로컬 우선, 자체 호스팅.** 상태는 각 호스트의 SQLite에 저장됩니다. 호스팅
   서비스도, 텔레메트리도 없고 iCode는 모델 API를 호출하지 않습니다. harness가 자체
   자격 증명을 보유하고 사용자가 설정한 엔드포인트와 통신합니다.
-- **데스크톱과 브라우저, 같은 데이터.** 데스크톱 앱은 host와 API를 내장합니다. 같은
-  웹 클라이언트를 `icode-api`로 제공해 브라우저 로그인, 반응형 모바일 레이아웃,
-  관리자/멤버 역할을 지원할 수 있습니다.
+- **데스크톱과 원격 호스트, 같은 데이터.** 데스크톱 앱은 host와 API를 내장합니다.
+  같은 Go 서버를 원격 호스트용으로 따로 실행할 수 있습니다.
 
 ## 지원하는 harness
 
@@ -98,7 +97,6 @@ Go 1.26, Git, 그리고 `PATH`에 하나 이상의 harness. Linux에는 `build-e
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)

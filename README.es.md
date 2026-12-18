@@ -61,10 +61,9 @@
 - **Local-first, autoalojado.** El estado vive en SQLite en cada host; no hay
   servicio alojado, ni telemetría, y iCode no llama a APIs de modelos. Tu harness
   conserva sus credenciales y habla con el endpoint que configuraste.
-- **Escritorio y navegador, los mismos datos.** La aplicación de escritorio
-  incorpora el host y la API; el mismo cliente web puede servirse desde
-  `icode-api`, con inicio de sesión en el navegador, diseño móvil adaptable y
-  roles de administrador/miembro.
+- **Escritorio y hosts remotos, los mismos datos.** La aplicación de escritorio
+  incorpora el host y la API; los mismos servidores Go pueden ejecutarse por
+  separado para hosts remotos.
 
 ## Harnesses compatibles
 
@@ -107,7 +106,6 @@ almacenamiento pueden cambiar entre versiones.
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)

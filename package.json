@@ -20,13 +20,10 @@
     "dev:renderer": "pnpm -C desktop/renderer dev",
     "build:renderer": "pnpm -C desktop/renderer build",
     "typecheck:renderer": "pnpm -C desktop/renderer typecheck",
-    "dev:web": "pnpm -C web dev",
-    "build:web": "pnpm -C web build",
-    "typecheck:web": "pnpm -C web typecheck",
-    "test:web": "pnpm -C web test",
+    "test:renderer": "pnpm -C desktop/renderer test",
+    "test:e2e:renderer": "pnpm -C desktop/renderer test:e2e",
     "check:ui": "node scripts/check-ui-boundaries.mjs",
-    "package:desktop": "node desktop/scripts/package.cjs",
-    "test:e2e:web": "pnpm -C web test:e2e"
+    "package:desktop": "node desktop/scripts/package.cjs"
   },
   "author": {
     "name": "iCode contributors",

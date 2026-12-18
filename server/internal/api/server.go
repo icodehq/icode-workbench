@@ -112,7 +112,7 @@ func New(opts Options) (*Server, error) {
 }
 
 // Handler returns the HTTP handler. A configured context path mounts the
-// whole API and Web UI below that prefix; the root redirects to it.
+// API below that prefix; the root redirects to it.
 func (s *Server) Handler() http.Handler {
 	if s.contextPath == "" {
 		return s.mux

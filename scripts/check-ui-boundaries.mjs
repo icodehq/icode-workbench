@@ -46,7 +46,7 @@ for (const file of await walk(path.join(root, 'shared/ui'))) {
 
 // 2. Only shared/ui may talk to Radix.
 const radixImport = /from ['"]radix-ui(?:\/[^'"]*)?['"]/u
-for (const dir of ['shared/session', 'shared/files', 'shared/markdown', 'shared/office', 'shared/pdf', 'shared/terminal', 'shared/media', 'shared/workbench', 'desktop/renderer/src', 'web/src']) {
+for (const dir of ['shared/session', 'shared/files', 'shared/markdown', 'shared/office', 'shared/pdf', 'shared/terminal', 'shared/media', 'shared/workbench', 'desktop/renderer/src']) {
   for (const file of await walk(path.join(root, dir))) {
     const text = await readFile(file, 'utf8')
     if (radixImport.test(text) && !relative(file).startsWith('shared/ui/')) {

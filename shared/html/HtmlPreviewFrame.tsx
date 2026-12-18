@@ -19,8 +19,8 @@ export interface HtmlPreviewFrameProps {
 }
 
 /**
- * The HTML preview surface: a sandboxed iframe on the web and an isolated
- * Electron webview on desktop. Both normalize their load events and bridge
+ * The HTML preview surface: an isolated Electron webview on desktop, with a
+ * sandboxed iframe fallback. Both normalize their load events and bridge
  * messages for the annotation layer above.
  */
 export const HtmlPreviewFrame = forwardRef<HtmlPreviewFrameHandle, HtmlPreviewFrameProps>(

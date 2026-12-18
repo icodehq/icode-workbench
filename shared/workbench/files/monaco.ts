@@ -10,15 +10,15 @@ import 'monaco-editor/features/hover/register'
 import 'monaco-editor/features/links/register'
 import 'monaco-editor/features/wordHighlighter/register'
 // Monaco's export map only exposes JS subpaths, so the codicon sheet that the
-// find widget's buttons draw from is imported by path from the web package's
-// own node_modules (four levels above web/src/components/workbench/files).
+// find widget's buttons draw from is imported by path from this package's
+// node_modules.
 import '@monaco-codicon'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 
 /**
- * Monaco for the Web file viewer. It loads lazily with the file tab, uses the
- * inlined editor worker (the same setup as the Electron renderer), and defines
- * the Electron client's themes so a file looks identical in both clients.
+ * Monaco for the file viewer. It loads lazily with the file tab, uses the
+ * inlined editor worker, and defines the Electron renderer's themes so a file
+ * looks consistent across preview contexts.
  */
 export type MonacoApi = typeof monaco
 

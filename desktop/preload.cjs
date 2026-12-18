@@ -42,7 +42,7 @@ const windowControls = Object.freeze({
   },
 });
 
-/** Native capabilities the web workbench may use. Keep this surface tiny. */
+/** Native capabilities the renderer may use. Keep this surface tiny. */
 contextBridge.exposeInMainWorld(
   'icodeShell',
   Object.freeze({

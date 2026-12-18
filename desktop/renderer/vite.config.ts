@@ -10,8 +10,7 @@ const apiURL = process.env.ICODE_API_URL ?? 'http://127.0.0.1:8787'
 
 // shared/markdown, shared/pdf, and shared/office import these packages, and
 // Vite resolves bare specifiers relative to the importing file; shared/ has no
-// node_modules. Keep this list in sync with web/vite.config.ts and
-// web/vitest.config.ts.
+// node_modules. Keep this list in sync with vitest.config.ts.
 const sharedPackages = [
   'react-markdown',
   'remark-gfm',

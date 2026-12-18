@@ -58,9 +58,8 @@
 - **ローカルファースト、セルフホスト。** 状態は各ホストの SQLite に保存されます。
   ホスト型サービスもテレメトリーもなく、iCode はモデル API を呼び出しません。
   harness は自分の認証情報を保持し、あなたが設定したエンドポイントに接続します。
-- **デスクトップとブラウザーで同じデータ。** デスクトップアプリは host と API を
-  内蔵します。同じ Web クライアントを `icode-api` から配信でき、ブラウザーログイン、
-  モバイル向けレイアウト、管理者/メンバーロールをサポートします。
+- **デスクトップとリモートホストで同じデータ。** デスクトップアプリは host と API を
+  内蔵します。同じ Go サーバーをリモートホスト用に単独で実行できます。
 
 ## 対応する harness
 
@@ -102,7 +101,6 @@ Go 1.26、Git、および `PATH` 上の少なくとも 1 つの harness。Linux 
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)

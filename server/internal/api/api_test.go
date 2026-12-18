@@ -930,23 +930,25 @@ func TestFilePreviewRoute(t *testing.T) {
 	}
 }
 
-func TestWebUIAndAPIFallbacks(t *testing.T) {
+func TestAPIFallbacks(t *testing.T) {
 	_, server, _ := newTestServer(t)
-	resp, err := http.Get(server.URL + "/")
+	for _, path := range []string{"/", "/assets/app.js"} {
+		resp, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("non-API path %s = %d %s", path, resp.StatusCode, data)
+		}
+	}
+	resp, err := http.Get(server.URL + "/v1/not-a-route")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), "iCode Web is not built") {
-		t.Fatalf("web fallback = %d %s", resp.StatusCode, data)
-	}
-	resp, err = http.Get(server.URL + "/v1/not-a-route")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	data, _ = io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(data), "not_found") {
 		t.Fatalf("api fallback = %d %s", resp.StatusCode, data)
 	}

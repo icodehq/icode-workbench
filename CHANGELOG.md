@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The browser Web client, its phone Web shell, the embedded Web UI served by
+  `icode-api`, and the standalone Web deployment bundle are removed. The
+  desktop app is the only UI client; `icode-api` is a headless API. Shared UI
+  tests and the Chat Playwright harness now live under `desktop/renderer`.
+
 ## [0.77.0] - 2026-12-18
 
 ### Added

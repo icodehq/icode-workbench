@@ -62,9 +62,9 @@
 - **Local-first, auto-hébergé.** L’état vit dans SQLite sur chaque hôte ; pas de service
   hébergé, pas de télémétrie, et iCode n’appelle jamais d’API de modèle. Votre harness
   conserve ses identifiants et parle à l’endpoint que vous avez configuré.
-- **Bureau et navigateur, mêmes données.** L’application de bureau intègre le host et
-  l’API ; le même client web peut être servi par `icode-api`, avec connexion dans le
-  navigateur, mise en page mobile et rôles administrateur/membre.
+- **Bureau et hôtes distants, mêmes données.** L’application de bureau intègre le
+  host et l’API ; les mêmes serveurs Go peuvent s’exécuter seuls pour des hôtes
+  distants.
 
 ## Harness pris en charge
 
@@ -107,7 +107,6 @@ Git, et au moins un harness dans le `PATH`. Linux a aussi besoin de `build-essen
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)

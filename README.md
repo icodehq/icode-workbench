@@ -31,8 +31,7 @@
 
 <p align="center">
   <strong>No telemetry. No cloud account. No analytics.</strong><br/>
-  iCode has no hosted service, no install ID, and no analytics endpoint. The
-  optional web client uses local accounts on your own API.
+  iCode has no hosted service, no install ID, and no analytics endpoint.
   <a href="PRIVACY.md">See every outbound call →</a>
 </p>
 
@@ -96,9 +95,9 @@ builds still produce installers, and Windows SmartScreen or macOS Gatekeeper
 will warn on first launch. On macOS, right-click the app and choose **Open** to
 allow it.
 
-The desktop app is a thin Electron shell around the same Go host and API the web
-client uses. Settings → Updates checks for a new release, downloads it in the
-background, and installs it on request. On Windows the update runs silently and
+The desktop app is a thin Electron shell around the same Go host and API the
+standalone servers expose. Settings → Updates checks for a new release,
+downloads it in the background, and installs it on request. On Windows the update runs silently and
 relaunches iCode; on macOS and Linux it replaces the app in place.
 
 iCode is pre-1.0. Features and storage schemas may still change between
@@ -115,7 +114,6 @@ Go 1.26, Git, and at least one harness on `PATH`. Linux also needs
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)
@@ -181,9 +179,9 @@ review in place.
 - **Local-first, self-hosted.** State lives in SQLite on each host. There is no
   hosted service, no telemetry, and no model API call from iCode — your harness
   keeps its credentials and talks to the endpoint you configured.
-- **Desktop and browser, same data.** The desktop app embeds the host and API.
-  The same web client can be served by `icode-api` for browser access, with
-  accounts and admin/member roles.
+- **Desktop and remote hosts, same data.** The desktop app embeds the host and
+  API. The same Go servers can run standalone for remote hosts, and all clients
+  share the host's durable state.
 
 ## Features
 
@@ -275,14 +273,14 @@ file; forms render read-only.
 Word, Excel, and PowerPoint files open in read-only previews: page layout, zoom
 and find for DOCX; sheet tabs and a virtualized grid for XLSX/XLSM/XLSB/XLS/ODS;
 slide navigation, zoom, and find for PPTX/PPTM/PPSX/PPSM/POTX/POTM. Previews are
-capped at 64 MiB and never run macros; other binaries offer Open externally or
-Save a copy on desktop, and a download in the browser.
+capped at 64 MiB and never run macros; other binaries offer Open externally,
+Save a copy, or Download.
 
 Audio and video files (mp3, wav, m4a, aac, ogg/oga, flac, opus, mp4/m4v, mov,
 webm) play in place with native controls. Media streams by HTTP range, so
 seeking is immediate and large recordings are never copied whole; volume,
 position, and playback speed are remembered per preview tab. Codec support
-follows the browser or Electron runtime, and unsupported files keep the same
+follows the Electron runtime, and unsupported files keep the same
 Open externally / Save a copy / Download fallbacks.
 
 <p align="center">
@@ -320,13 +318,12 @@ explicit per-session override with a model endpoint and key, managed in Settings
 Provider-backed sessions whose provider was removed fail with a clear message
 instead of a generic host error.
 
-### Desktop and web
+### Desktop and standalone servers
 
 The desktop app embeds `icode-api` and `icodelet`, adds native window chrome,
-language and appearance settings, update controls, and packaging. The same web
-client can be served by a standalone `icode-api`: sign in from a browser, use
-the responsive mobile layout, and manage users and roles from Settings. All
-clients go through the API and share the host's durable state.
+language and appearance settings, update controls, and packaging. The same Go
+servers can run standalone for remote hosts; all clients go through the API and
+share the host's durable state.
 
 ### Sessions that can be managed without opening them
 
@@ -402,8 +399,7 @@ repository layout, CI, packaging, and the versioning convention.
 Before sending a change:
 
 ```bash
-pnpm typecheck:web && pnpm test:web && pnpm build:web
-pnpm typecheck:renderer && pnpm build:renderer
+pnpm typecheck:renderer && pnpm test:renderer && pnpm build:renderer
 (cd server && go test ./...)
 ```
 
@@ -416,7 +412,6 @@ pnpm typecheck:renderer && pnpm build:renderer
 |---|---|
 | `desktop/` | Electron shell: windows, embedded runtime, updater, packaging |
 | `desktop/renderer` | Desktop workbench UI: hosts, worktrees, sessions, tabs, inspector |
-| `web/` | Web workbench client served by `icode-api` |
 | `server/` | Go host (`icodelet`) and API (`icode-api`): PTYs, Git, files, sessions |
 | `shared/` | Shared UI, typed client API, terminal, and i18n code |
 | `resources/build` | Installer icons and signing entitlements |

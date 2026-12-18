@@ -1,7 +1,6 @@
 /**
- * The path prefix where the Web client is mounted. It is derived from the
- * document URL so one bundle works at "/" or behind a context path such as
- * "/icode". Vite emits relative asset URLs for the same reason.
+ * The path prefix the app is mounted at. It is derived from the document URL
+ * so the client works at "/" or behind a context path such as "/icode".
  */
 export function appBasePath(): string {
   if (typeof window === 'undefined' || typeof document === 'undefined') return ''

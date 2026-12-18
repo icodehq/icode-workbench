@@ -9,34 +9,32 @@ Participation in this project is governed by the [Code of Conduct](../CODE_OF_CO
 - Linux or WSL2 for development; WSLg for the desktop GUI on Windows.
 
 Packages install independently; run `pnpm install` inside each directory that
-has a `package.json` (`web`, `desktop/renderer`, `desktop`):
+has a `package.json` (`desktop/renderer`, `desktop`):
 
 ```bash
-(cd web && pnpm install --ignore-workspace --frozen-lockfile)
 (cd desktop/renderer && pnpm install --ignore-workspace --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 ```
 
-`web` and `desktop/renderer` build with Vite. `desktop` is the thin Electron
-shell plus electron-builder packaging; it ships the Go runtime built from
-`server/`.
+`desktop/renderer` builds with Vite and owns the UI tests. `desktop` is the
+thin Electron shell plus electron-builder packaging; it ships the Go runtime
+built from `server/`.
 
 ## Repository layout
 
 | Path | Responsibility |
 |---|---|
 | `desktop/` | Electron shell (`main.cjs`, `preload.cjs`), packaging, update metadata |
-| `desktop/renderer/` | Desktop workbench UI (React + Vite) |
-| `web/` | Web workbench client served by `icode-api` |
+| `desktop/renderer/` | Desktop workbench UI (React + Vite) and its tests |
 | `server/` | Go host (`icodelet`) and API (`icode-api`) |
-| `shared/` | Shared UI, client API, terminal, and i18n code used by both clients |
+| `shared/` | Shared UI, client API, terminal, and i18n code |
 | `resources/build/` | Installer icons and signing entitlements |
 | `tests/release/` | Release and packaged-update end-to-end scripts |
 | `desktop/release/`, `out/`, `dist/`, `artifacts/` | Generated output and machine-local evidence; never committed |
 
-The desktop and web workbenches share `shared/`. When you change a component
-used by both, run both typechecks (`web` and `desktop/renderer`) before sending
-the change.
+`shared/` is consumed by `desktop/renderer` and is kept product-neutral for
+future native mobile clients. Changes to shared components run under the
+desktop renderer tests.
 
 ## Everyday commands
 
@@ -46,10 +44,8 @@ From the repository root:
 pnpm dev:renderer       # Vite dev server for desktop/renderer (127.0.0.1:5175)
 pnpm build:renderer     # typecheck + production renderer bundle
 pnpm typecheck:renderer
-pnpm dev:web            # Vite dev server for the Web client
-pnpm test:web
-pnpm typecheck:web
-pnpm build:web          # embeds the Web bundle into server/internal/webui
+pnpm test:renderer      # shared + renderer unit tests
+pnpm test:e2e:renderer  # Playwright chat/workbench UI tests (optional)
 pnpm package:desktop    # electron-builder packaging via desktop/scripts
 ```
 
@@ -66,9 +62,9 @@ and `node --check desktop/preload.cjs`.
 
 `.github/workflows/ci.yml` is the source of truth. It runs:
 
-- Web: dependency install, typecheck, tests, and the production build.
-- Go: embedded-Web tests plus the host/API test suite on Linux, Windows, and macOS.
-- Desktop renderer: typecheck and production build.
+- Go: the host/API test suite on Linux, Windows, and macOS.
+- Desktop renderer: dependency install, typecheck, unit tests, UI boundary
+  checks, and the production build.
 - Desktop shell: syntax checks and a packaging smoke for each platform.
 - Installer packaging: AppImage/deb/rpm, NSIS, and dmg/zip with release-metadata
   verification.
@@ -138,8 +134,10 @@ under the project license. Do not submit code you cannot license this way.
 ## Before sending a change
 
 ```bash
-pnpm typecheck:web && pnpm test:web && pnpm build:web
-pnpm typecheck:renderer && pnpm build:renderer
+pnpm typecheck:renderer && pnpm test:renderer && pnpm build:renderer
 (cd server && go test ./...)
 node --check desktop/main.cjs && node --check desktop/preload.cjs
 ```
+
+The Playwright UI suite is run locally with `pnpm test:e2e:renderer` (it is not
+part of CI).

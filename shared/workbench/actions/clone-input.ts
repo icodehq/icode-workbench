@@ -19,7 +19,7 @@ function isScpLike(value: string): boolean {
   return /^[^/@\s:]+@[^/@\s:]+:.+/.test(value)
 }
 
-/** Mirrors the Electron clone URL allowlist for the Web dialog. */
+/** Mirrors the Electron clone URL allowlist for the clone dialog. */
 export function isCloneableRemoteInput(value: string): boolean {
   if (value.length === 0 || value.length > 4096 || value !== value.trim()) return false
   if (value.startsWith('-') || hasControlCharacters(value)) return false

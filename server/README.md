@@ -7,7 +7,7 @@ from this module:
 - `icodelet` — the host agent: owns the workspace runtime (Git, files, PTY,
   watch) on the user's machine.
 
-All clients (Electron, web, mobile, `icodectl`) talk only to `icode-api`;
+All clients (desktop, mobile, `icodectl`) talk only to `icode-api`;
 `icodelet` connects outbound. A single-node deployment runs both server
 binaries on the same machine.
 
@@ -51,7 +51,7 @@ binaries on the same machine.
 - `internal/cloneauth` — one-attempt and repo-scoped HTTPS credential bundles:
   a URL-bound helper script under the repository's `.git/icode/credential`,
   with no global Git config or `~/.git-credentials` writes.
-- `internal/hostfs` — the host-side directory lister for Web repository
+- `internal/hostfs` — the host-side directory lister for repository
   onboarding. It returns directory names only, skips symlinks, and caps the
   result.
 - `internal/session` — the agent runtime: harness/provider/activity/ptyx launch
@@ -64,19 +64,15 @@ binaries on the same machine.
 - `internal/api` — `icode-api`: enrollment, users/auth sessions, host registry
   and grants, encrypted provider storage, client HTTP/WebSocket routes, and
   host-scoped forwarding.
-- `internal/webui` — embedded Web asset handler with a placeholder build and a
-  `webdist` build that serves the real SPA.
 - `internal/host` — `icodelet`: identity/enrollment, hostdata/workspace/session
   assembly, RPC handlers, terminal bridge, host event subscriptions, and the
   remote provider resolver.
 - `internal/lockfile` — small cross-platform process lock used by both servers.
-- `../web/` (top-level) — independent React/Vite/Tailwind Web client; builds into
-  `internal/webui/dist`.
 - `cmd/icode-api`, `cmd/icodelet` — the two server binaries.
 
 ## Repository onboarding
 
-`icode-api` exposes a Web onboarding flow backed by the host:
+`icode-api` exposes an onboarding flow backed by the host:
 
 - Host directory browsing (`fs.browse`) and folder inspection (`repo.inspect`)
   classify a path as a normal repository, an unborn repository, a non-git
@@ -92,7 +88,7 @@ binaries on the same machine.
 - `repo.remove` unregisters a repository and its worktree rows without deleting
   the checkout or files on disk. Sessions must be removed first; a running
   preparation blocks removal.
-- Web clients drive `repo.init`, `repo.preparationRetry`, and `repo.clone` over
+- Clients drive `repo.init`, `repo.preparationRetry`, and `repo.clone` over
   a single-use-ticket WebSocket (`/v1/hosts/{hostId}/repo-operations/ws`).
   Progress is advisory; the host operation registry returns the durable
   terminal status if the stream drops.
@@ -352,8 +348,8 @@ binaries on the same machine.
   session). For Codex, OpenCode, and Pi it launches the harness's own no-prompt
   flags; only an admin may create it, and only an admin may restart or resume
   an existing unattended session. Members receive `403 forbidden`.
-- First run has no users. The Web setup page requires the local `admin.token`
-  and creates the first admin with a username/password. There is no built-in
+- First run has no users. The first admin is created through `/v1/auth/setup`
+  with the local `admin.token` and a username/password. There is no built-in
   default password and no self-signup.
 - Passwords are Argon2id PHC hashes. Browser auth uses an opaque server-side
   session (`icode_auth`, HttpOnly, SameSite=Lax, 7-day absolute / 24-hour idle)
@@ -366,7 +362,7 @@ binaries on the same machine.
   or invite flow yet.
 - `admin.token` remains a CLI/ops/break-glass bearer. It resolves to a
   synthetic admin for API routes and bypasses CSRF because browsers never send
-  it automatically. The Web client never stores it.
+  it automatically.
 
 ## api
 
@@ -390,10 +386,10 @@ binaries on the same machine.
   Restart do one transient `session.get` to learn the provider ID; nothing is
   stored centrally.
 - WebSocket clients use one-use 30-second tickets (`POST /v1/ws-tickets`) so
-  browsers can connect without setting an Authorization header. HTTP accepts
-  either a Web session cookie or the admin bearer; the Web client uses only the
-  cookie. The API is single-writer: a process lock prevents two API instances
-  against one data directory.
+  browser-style clients can connect without setting an Authorization header.
+  HTTP accepts either a session cookie or the admin bearer. The API is
+  single-writer: a process lock prevents two API instances against one data
+  directory.
 
 ## host
 
@@ -417,22 +413,6 @@ binaries on the same machine.
   removed only by session Remove. Pi uses `--session-id`/`--session` and
   `PI_CODING_AGENT_SESSION_DIR`.
 
-## web
-
-- `web` is an independent React 19 + Vite 8 + Tailwind 4 + TypeScript
-  package with its own `pnpm-lock.yaml`. It does not import Electron renderer
-  code. Install with `pnpm install --ignore-workspace --frozen-lockfile`
-  because pnpm otherwise discovers the Electron root workspace.
-- The Web client includes setup/login, the host/repo/worktree/session browser,
-  terminals, Files, Search, Changes/SCM, History, Context, and Settings.
-- English and Simplified Chinese are both shipped; the language follows the
-  browser and can be switched from the auth screen or sidebar.
-- Vite proxies `/v1` to `ICODE_API_URL` (default `http://127.0.0.1:8787`) in
-  development. Production output is written to `internal/webui/dist`.
-- The Go server builds a placeholder Web UI by default. Build with
-  `-tags webdist` after `make web-build` to embed the real bundle. The API
-  remains fully usable either way.
-
 ## Running the servers
 
 ```sh
@@ -447,26 +427,17 @@ go run ./cmd/icodelet enroll --api https://api.example.com \
 go run ./cmd/icodelet run
 ```
 
-The API and Web UI accept a URL prefix with `--context-path=/icode` (or
-`ICODE_CONTEXT_PATH`); the Web bundle uses relative assets and discovers the
-prefix at runtime, and `icodelet` preserves it for enrollment and WebSockets.
+The API accepts a URL prefix with `--context-path=/icode` (or
+`ICODE_CONTEXT_PATH`); `icodelet` preserves it for enrollment and WebSockets.
+`icode-api` is a headless API server; the desktop app embeds its own loopback
+API and host.
 
-To produce a self-contained Linux deployment bundle (Web embedded, local host
-auto-enrollment, startup/stop/systemd scripts), run:
-
-```sh
-VERSION=0.47.0 ARCHS="amd64 arm64" make package-web
-```
-
-Archives land in `../dist/`; extraction and configuration are documented in
-`deploy/README.md`.
-
-`icode-api run` prints the admin token path, never the token. On first visit,
-open the Web UI, paste that token into setup, and create the first admin.
-`icodelet enroll` prints the host ID and data directory, never the host token.
-Self-hosted CAs use `--api-ca`; local plaintext development requires
-`--insecure-dev` on both sides and a loopback address. Use `--cookie-secure`
-when TLS terminates at a reverse proxy.
+`icode-api run` prints the admin token path, never the token. The first admin
+is created through `/v1/auth/setup` with that token. `icodelet enroll` prints
+the host ID and data directory, never the host token. Self-hosted CAs use
+`--api-ca`; local plaintext development requires `--insecure-dev` on both
+sides and a loopback address. Use `--cookie-secure` when TLS terminates at a
+reverse proxy.
 
 ## Requirements
 
@@ -479,19 +450,14 @@ SQLite dependencies (`hostdata` uses modernc's CGO-free SQLite driver;
 session). `ptyx` uses go-pty behind its adapter files, `fsx` uses fsnotify
 behind `watch_native.go` (polling is built in), `api` uses modernc SQLite plus
 `github.com/coder/websocket`, `api` also uses `golang.org/x/crypto` for
-Argon2id, and `host` uses the same websocket package. The Web client requires
-Node 24.15+ and pnpm 11.16 for its build only; Go builds do not require Node.
+Argon2id, and `host` uses the same websocket package. Go builds do not require Node.
 
 ## Commands
 
 Run from this directory (or use `make -C server ...`):
 
 ```sh
-make build       # go build ./cmd/... (placeholder Web UI)
-make build-web   # build web, then go build -tags webdist ./cmd/...
-make package-web # build deployable Linux tarballs into ../dist
-make web-build   # install and build the Web client only
-make web-test    # Web unit tests
+make build       # go build ./cmd/...
 make test        # go test ./...
 make test-race   # go test -race ./... (Linux/macOS)
 make vet         # go vet ./...

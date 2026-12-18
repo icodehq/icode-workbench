@@ -17,7 +17,6 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/api"
 	"github.com/icodehq/icode-workbench/server/internal/localcert"
-	"github.com/icodehq/icode-workbench/server/internal/webui"
 )
 
 var version = "dev"
@@ -60,7 +59,7 @@ func runAPI(args []string) {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
 	dataDir := flags.String("data-dir", "", "API data directory")
 	listen := flags.String("listen", "127.0.0.1:8787", "HTTP listen address")
-	contextPath := flags.String("context-path", os.Getenv("ICODE_CONTEXT_PATH"), "serve the API and Web UI below this URL prefix")
+	contextPath := flags.String("context-path", os.Getenv("ICODE_CONTEXT_PATH"), "serve the API below this URL prefix")
 	tlsCert := flags.String("tls-cert", "", "TLS certificate PEM")
 	tlsKey := flags.String("tls-key", "", "TLS private key PEM")
 	masterKeyFile := flags.String("master-key-file", "", "master key file (default <data>/master.key)")
@@ -101,11 +100,7 @@ func runAPI(args []string) {
 		fatal(err)
 	}
 	defer app.Close()
-	webUI := "placeholder"
-	if webui.Built() {
-		webUI = "embedded"
-	}
-	logger.Info("icode-api listening", "addr", *listen, "contextPath", *contextPath, "adminToken", app.AdminTokenPath(), "webUI", webUI)
+	logger.Info("icode-api listening", "addr", *listen, "contextPath", *contextPath, "adminToken", app.AdminTokenPath())
 
 	server := &http.Server{
 		Addr:              *listen,

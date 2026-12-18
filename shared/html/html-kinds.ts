@@ -1,5 +1,5 @@
 /**
- * HTML preview kinds shared by the desktop and web workbenches.
+ * HTML preview kinds shared by the desktop renderer and previews.
  *
  * Mirrors the entry extension allowlist in server/internal/api/htmlpreview.go.
  */

@@ -1,4 +1,4 @@
-/** CSV/TSV viewer kinds shared by the desktop and web workbenches. */
+/** CSV/TSV viewer kinds shared by the desktop renderer and previews. */
 
 export type CsvDelimiterChoice = 'auto' | 'comma' | 'semicolon' | 'tab'
 

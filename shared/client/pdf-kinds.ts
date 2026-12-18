@@ -1,5 +1,5 @@
 /**
- * PDF range limits shared by the desktop and web clients.
+ * PDF range limits shared by the desktop client and previews.
  *
  * The API gates `file.range` to PDF and Office paths and caps one decoded
  * range at `MAX_FILE_RANGE_BYTES`. Keep these values in sync with

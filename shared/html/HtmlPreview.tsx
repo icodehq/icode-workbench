@@ -53,10 +53,10 @@ function htmlPreviewErrorText(cause: unknown, t: (key: string) => string): strin
 }
 
 /**
- * Sandboxed HTML document preview. On the web the frame has an opaque origin
- * (no allow-same-origin) and on desktop it runs in an isolated preview
- * session; in both cases page scripts cannot touch the workbench, its storage,
- * or its session. Relative assets resolve through the grant URL path.
+ * Sandboxed HTML document preview: page scripts run in an isolated preview
+ * session or an opaque-origin frame and cannot touch the workbench, its
+ * storage, or its session. Relative assets resolve through the grant URL
+ * path.
  */
 export function HtmlPreview({
   hostId,

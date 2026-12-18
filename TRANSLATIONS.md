@@ -9,10 +9,8 @@ speakers. Corrections and native review are welcome.
 The application UI uses the same eight languages. The desktop catalogs live in
 [`desktop/renderer/src/i18n`](desktop/renderer/src/i18n): `catalog.ts` holds the
 new UI strings (zh-CN) and `legacy-catalog.ts` carries the 0.46 catalogs for the
-remaining languages. The Web client catalog lives in
-[`web/src/i18n/catalog.ts`](web/src/i18n/catalog.ts). Untranslated strings fall
-back to English. Application translations are AI-assisted and marked for native
-review.
+remaining languages. Untranslated strings fall back to English. Application
+translations are AI-assisted and marked for native review.
 
 | Language | File | Status | Notes |
 | --- | --- | --- | --- |

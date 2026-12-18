@@ -18,7 +18,6 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/provider"
-	"github.com/icodehq/icode-workbench/server/internal/webui"
 )
 
 const maxRequestBody = 6 << 20
@@ -179,7 +178,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/terminal", s.handleTerminalWS)
 	s.mux.HandleFunc("/v1", s.handleAPINotFound)
 	s.mux.HandleFunc("/v1/", s.handleAPINotFound)
-	s.mux.Handle("/", webui.Handler())
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

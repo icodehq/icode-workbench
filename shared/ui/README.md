@@ -1,6 +1,6 @@
 # iCode UI primitives
 
-Shared UI layer used by `web/` and `desktop/renderer/`. Components stay
+Shared UI layer used by `desktop/renderer/` (and future mobile clients). Components stay
 generic: no auth, workbench, API, or route knowledge. They consume the shared
 iCode tokens in `tokens.css` and the Tailwind mapping in `theme.css`. Import
 them from `@shared/ui`.

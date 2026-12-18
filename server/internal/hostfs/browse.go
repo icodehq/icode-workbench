@@ -1,4 +1,4 @@
-// Package hostfs serves the Web client's host-side directory browser.
+// Package hostfs serves the host-side directory browser used for repository onboarding.
 //
 // It exposes directory names only: no file contents, no symlink traversal in
 // listings, and a bounded result. The browser is intentionally independent of

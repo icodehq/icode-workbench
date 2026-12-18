@@ -47,8 +47,8 @@
 
 - **本地优先，自托管。** 状态保存在各主机的 SQLite 中；没有托管服务、没有遥测，
   iCode 也不调用模型 API。harness 保留自己的凭据，并连接你配置的端点。
-- **桌面与浏览器，同一份数据。** 桌面应用内嵌 host 与 API；同一个 Web 客户端也可由
-  `icode-api` 提供，支持浏览器登录、移动端布局以及管理员/成员角色。
+- **桌面与远程主机，同一份数据。** 桌面应用内嵌 host 与 API；同一套 Go 服务器
+  也可以独立运行，供远程主机使用。
 
 ## 支持的 harness
 
@@ -87,7 +87,6 @@ macOS 需要 Xcode Command Line Tools。
 git clone https://github.com/icodehq/icode-workbench.git
 cd icode-workbench
 corepack enable
-(cd web && pnpm install --frozen-lockfile)
 (cd desktop/renderer && pnpm install --frozen-lockfile)
 (cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
 (cd server && go build ./...)
