@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.78.1] - 2026-12-18
+
+### Fixed
+
+- The desktop renderer lockfile keeps the PDF.js patch metadata required by
+  frozen installs, so CI and release packaging apply the bundled viewer patch.
+
+### Notes
+
+- No GitHub release was published for 0.78.0; all changes listed under 0.78.0
+  ship in 0.78.1.
+
 ## [0.78.0] - 2026-12-18
 
 ### Removed
