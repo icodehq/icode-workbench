@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,6 +28,11 @@ type Options struct {
 	CookieSecure   bool
 	SessionTTL     time.Duration
 	SessionIdleTTL time.Duration
+	// MobileListen enables the optional companion listener when set (for example
+	// "0.0.0.0:6768"). It stays stopped until enabled through the admin API or
+	// restored from saved preferences on StartMobile.
+	MobileListen string
+	MobileTLS    *tls.Config
 }
 
 // Server is the icode-api control plane.
@@ -43,6 +49,7 @@ type Server struct {
 	passworder   *passwordHasher
 	limiter      *loginLimiter
 	htmlPreviews *htmlPreviewGrantStore
+	mobile       *mobileGateway
 	lock         *lockfile.Lock
 	logger       *slog.Logger
 	mux          *http.ServeMux
@@ -106,6 +113,7 @@ func New(opts Options) (*Server, error) {
 	s.passworder = newPasswordHasher()
 	s.limiter = newLoginLimiter(opts.Now)
 	s.htmlPreviews = newHTMLPreviewGrantStore(opts.Now)
+	s.mobile = newMobileGateway(s, opts.MobileListen, opts.MobileTLS, opts.Now)
 	s.lock = lock
 	s.routes()
 	return s, nil
@@ -167,6 +175,9 @@ func (s *Server) AdminToken() string { return s.adminToken }
 
 // Close closes host connections, the database, and the process lock.
 func (s *Server) Close() error {
+	if s.mobile != nil {
+		s.mobile.Close()
+	}
 	if s.hosts != nil {
 		s.hosts.Close()
 	}

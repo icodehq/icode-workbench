@@ -98,6 +98,14 @@ jobs:
         with:
           name: macos-arm64
           path: release-assets/macos-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-android
+          path: release-assets/mobile
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-ios
+          path: release-assets/mobile
 
       - name: Install metadata tooling
         run: |
@@ -143,10 +151,15 @@ jobs:
           # the three channel files electron-updater reads. The raw per-arch
           # latest-mac.yml files are never uploaded: their names collide.
           mapfile -d '' assets < <(
-            find release-assets -type f \
+            find release-assets -type f -not -path 'release-assets/mobile/*' \
               \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \
                  -o -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \) \
               -print0 | sort -z
+            if [ -d release-assets/mobile ]; then
+              find release-assets/mobile -type f \
+                \( -name '*.apk' -o -name '*.aab' -o -name '*.ipa' \) \
+                -print0 | sort -z
+            fi
           )
           if [ "${#assets[@]}" -eq 0 ]; then
             echo "::error::no installers were produced"
@@ -162,6 +175,15 @@ jobs:
               exit 1
             fi
           done
+          for pattern in '*.apk' '*.aab'; do
+            if [ "$(find release-assets/mobile -type f -name "$pattern" | wc -l)" -eq 0 ]; then
+              echo "::error::expected mobile installer is missing: $pattern"
+              exit 1
+            fi
+          done
+          if [ "$(find release-assets/mobile -type f -name '*.ipa' | wc -l)" -eq 0 ]; then
+            echo "No signed iOS IPA in this run; the unsigned iOS build remains a workflow artifact."
+          fi
 
           if [ "$METADATA_ENABLED" = "true" ]; then
             for name in latest.yml latest-linux.yml latest-mac.yml; do

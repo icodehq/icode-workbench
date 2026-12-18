@@ -42,6 +42,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}", s.admin(s.handleHostRevoke))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/overview", s.user(s.handleOverview))
 	s.mux.HandleFunc("GET /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokens))
+	s.mux.HandleFunc("GET /v1/mobile/status", s.admin(s.handleMobileStatus))
+	s.mux.HandleFunc("POST /v1/mobile/enable", s.admin(s.handleMobileEnable))
+	s.mux.HandleFunc("POST /v1/mobile/disable", s.admin(s.handleMobileDisable))
+	s.mux.HandleFunc("POST /v1/mobile/pairing", s.admin(s.handleMobilePairing))
+	s.mux.HandleFunc("GET /v1/mobile/devices", s.admin(s.handleMobileDevices))
+	s.mux.HandleFunc("PATCH /v1/mobile/devices/{id}", s.admin(s.handleMobileDevicePatch))
+	s.mux.HandleFunc("DELETE /v1/mobile/devices/{id}", s.admin(s.handleMobileDeviceRevoke))
+
 	s.mux.HandleFunc("POST /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokenCreate))
 	s.mux.HandleFunc("DELETE /v1/enrollment-tokens/{id}", s.admin(s.handleEnrollmentTokenDelete))
 

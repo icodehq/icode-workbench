@@ -62,5 +62,5 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src", "e2e", "test", "playwright.config.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "e2e", "test", "playwright.config.ts", "vite.config.ts", "vite.mobile-shell.config.ts", "vitest.config.ts"]
 }

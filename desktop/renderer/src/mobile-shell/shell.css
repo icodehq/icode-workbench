@@ -1,0 +1,146 @@
+@import 'tailwindcss';
+@source '../../../../shared';
+@import '../../../../shared/ui/tokens.css';
+@import '../../../../shared/ui/theme.css';
+
+:root {
+  color-scheme: light;
+  background: var(--ic-canvas);
+  color: var(--ic-text);
+  font-family: var(--ic-font-ui);
+  font-variant-numeric: tabular-nums;
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--ic-canvas);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+.shell-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.shell-mono {
+  font-family: var(--ic-font-mono);
+}
+
+.shell-file-row:active {
+  background: var(--ic-hover);
+}
+
+.shell-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ic-border);
+  background: var(--ic-bg);
+  flex-shrink: 0;
+}
+
+.shell-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ic-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 6px;
+  min-height: 32px;
+}
+
+.shell-tab[data-active='true'] {
+  color: var(--ic-text);
+  background: var(--ic-raised);
+  font-weight: 600;
+}
+
+.shell-count {
+  margin-left: 5px;
+  font-size: 11px;
+  color: var(--ic-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.shell-diff-add {
+  background: var(--ic-add);
+}
+
+.shell-diff-del {
+  background: var(--ic-del);
+}
+
+.shell-diff-hunk {
+  background: color-mix(in srgb, var(--ic-blue) 9%, transparent);
+  color: var(--ic-blue);
+}
+
+.terminal-host-scroll {
+  overflow: auto;
+}
+
+/* The mobile workbench keeps terminals dark even in the light app theme; the
+   shared TerminalPane reads its surrounding tokens, so scope dark tokens here. */
+.shell-terminal-dark {
+  color-scheme: dark;
+  background: #0a0a0a;
+  /* Tailwind's @theme aliases resolve on :root, so override them here too. */
+  --color-canvas: #000000;
+  --color-panel: #0a0a0a;
+  --color-panel-raised: #1a1a1a;
+  --color-line: #1f1f1f;
+  --color-line-strong: #2e2e2e;
+  --color-ink: #ededed;
+  --color-muted: #8b949e;
+  --color-accent: #ededed;
+  --color-accent-ink: #000000;
+  --color-danger: #f85149;
+  --color-warning: #d29922;
+  --color-success: #3fb950;
+  --color-blue: #52a8ff;
+  --ic-canvas: #000000;
+  --ic-bg: #0a0a0a;
+  --ic-raised: #1a1a1a;
+  --ic-surface: #1a1a1a;
+  --ic-border: #1f1f1f;
+  --ic-border-strong: #2e2e2e;
+  --ic-text: #ededed;
+  --ic-grey: #a1a1a1;
+  --ic-muted: #8b949e;
+  --ic-faint: #6e7681;
+  --ic-accent: #ededed;
+  --ic-on-accent: #000000;
+  --ic-blue: #52a8ff;
+  --ic-green: #3fb950;
+  --ic-red: #f85149;
+  --ic-orange: #d29922;
+}

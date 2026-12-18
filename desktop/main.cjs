@@ -43,6 +43,7 @@ const UPDATE_E2E = process.env.ICODE_UPDATE_E2E === '1';
 const UPDATE_E2E_RESULT = process.env.ICODE_UPDATE_E2E_RESULT || '';
 const UPDATE_E2E_TARGET = process.env.ICODE_UPDATE_E2E_TARGET || '';
 const UPDATE_E2E_DELAY_MS = Number(process.env.ICODE_UPDATE_E2E_DELAY_MS || 0);
+const MOBILE_LISTEN = process.env.ICODE_MOBILE_LISTEN ?? '0.0.0.0:6768';
 // The packaged-update E2E serves latest.yml and the installer from a local
 // feed. Only the HTTP(S) form is accepted, same as the public override.
 const UPDATE_FEED_OVERRIDE = process.env.ICODE_UPDATE_FEED_BASE_URL || '';
@@ -544,6 +545,8 @@ async function startEmbeddedRuntime() {
     path.join(tlsDir, 'server-key.pem'),
     '--data-dir',
     apiData,
+    '--mobile-listen',
+    MOBILE_LISTEN,
   ]);
   await waitForApi();
   embeddedRuntime.adminToken = fs.readFileSync(path.join(apiData, 'admin.token'), 'utf8').trim();

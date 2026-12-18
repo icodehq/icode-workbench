@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Mobile companion groundwork: `Settings → Mobile` enables a separate
+  TLS mobile listener in `icode-api` (off by default, with the admin API
+  still loopback-only), shows a one-time pairing QR code and LAN endpoints,
+  and manages paired devices (rename, revoke). Pairing claims require an
+  Ed25519 device key proof; devices receive scoped bearer tokens and can use
+  the mobile read/session routes without access to admin endpoints.
+- Mobile Phase 2 app shell in `mobile/`: Expo React Native screens for paired
+  desktops, host → repo → worktree → session browsing, QR/manual pairing and
+  settings; Ed25519 device keys in Keychain/Keystore; certificate-pinned HTTPS
+  transport; and a device-authenticated `/m/v1/me` endpoint.
+- Mobile Phase 3: an Inbox tab aggregates live attention across paired desktops
+  (needs permission/answer, waiting, finished, failed and dismissible exits),
+  with a Hosts tab and Settings tab alongside it. Sessions open a native chat
+  with streaming transcripts, collapsible reasoning/tool work, inline
+  permission and question cards, queued prompts with steer/send-now/remove and
+  pause/resume, attachments, and foreground local notifications. The mobile
+  gateway now exposes device-authenticated `/m/v1` session prompt, queue,
+  steer, cancel, permission/question, read/acknowledge and attachment routes,
+  and the native transport adds certificate-pinned WebSockets.
+- Mobile Phase 4: a host-delivered, single-file workbench shell served at
+  `GET /m/v1/shell` (built from `desktop/renderer/src/mobile-shell`), plus
+  read-only file/git routes on the mobile gateway. The Session screen adds
+  Chat / Terminal / Changes tabs; Terminal reuses the shared terminal pane with
+  a native key rail, and Changes / Files show git status, unified diffs, file
+  browsing and read-only previews. The shell runs in a hardened WebView (native)
+  or sandboxed iframe (web preview) whose fetch/WebSocket calls are bridged
+  back through the pinned transport and restricted by a native read-only
+  allowlist to the configured worktree and active session terminal.
+- Mobile CI packaging: added `Mobile package (Android)` and `Mobile package (iOS)`
+  jobs. Android runs Expo prebuild plus Gradle release builds to produce APK
+  and AAB artifacts; iOS runs on macOS with CocoaPods and archives/exports a
+  signed IPA when signing secrets are configured, or an unsigned device app for
+  compile verification otherwise. Release builds attach Android packages and
+  any signed IPA to the GitHub Release. Signing is opt-in through repository
+  secrets (`ANDROID_KEYSTORE_*`, `IOS_CERTIFICATE_*`, `IOS_PROVISIONING_PROFILE_*`,
+  `IOS_TEAM_ID`) so pull-request builds still compile without credentials.
+
+### Changed
+
+- Mobile app polish: press-scale feedback, an animated segmented control and
+  scanner sweep, haptics on pairing and destructive actions, 44pt touch
+  targets, larger type, and an in-app Settings → Motion toggle (Full by
+  default, Reduced disables scale and repeating motion). Removing a paired
+  desktop now asks for confirmation.
+- Mobile Inbox and Hosts now follow the mobile concept: brand header with an
+  online-hosts pill, rich attention cards with inline permission/question
+  actions, a Working now section, compact Done rows, and swipe-to-dismiss for
+  terminal attention. Hosts shows a searchable inline host → repo → worktree
+  tree with expandable sessions, repository/worktree counts, worktree activity
+  summaries, offline dimming, and an add-host action in the toolbar.
+- Mobile Session now follows the concept: a title status dot and action sheet
+  (stop turn, reload, open hosts), flat tool/file checklist rows, inline
+  pending permission/question cards inside the transcript with direct
+  single-choice answers and an Other fallback, and a two-row composer with the
+  harness chip, `@` file mentions, `/` command picker and square send button.
+
 ## [0.79.0] - 2026-12-18
 
 ### Added

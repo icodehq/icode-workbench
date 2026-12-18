@@ -148,6 +148,279 @@ jobs:
       - run: go build ./cmd/...
 
 
+  mobile:
+    name: Mobile (Expo)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  mobile-android:
+    name: Mobile package (Android)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    needs: mobile
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37 platforms;android-36 build-tools;37.0.0 platform-tools ndk;27.1.12297006 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Android project
+        run: |
+          pnpm exec expo prebuild --platform android --clean --no-install
+          chmod +x android/gradlew
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            for name in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+              if [ -z "${!name:-}" ]; then
+                echo "::error::$name must be set together with ANDROID_KEYSTORE_BASE64"
+                exit 1
+              fi
+            done
+            keystore="$RUNNER_TEMP/icode-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            chmod 600 "$keystore"
+            {
+              printf 'ICODE_ANDROID_KEYSTORE_FILE=%s\n' "$keystore"
+              printf 'ICODE_ANDROID_KEYSTORE_PASSWORD=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+              printf 'ICODE_ANDROID_KEY_ALIAS=%s\n' "$ANDROID_KEY_ALIAS"
+              printf 'ICODE_ANDROID_KEY_PASSWORD=%s\n' "$ANDROID_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            node scripts/configure-android-signing.mjs
+          else
+            echo "ANDROID_KEYSTORE_BASE64 is not configured; release build will use the template debug signing key."
+          fi
+      - name: Build release APK and AAB
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
+      - name: Stage Android artifacts
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./app.json').expo.version")
+          mkdir -p build-artifacts
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$apk"
+          test -s "$aab"
+          cp "$apk" "build-artifacts/iCode-${version}-android.apk"
+          cp "$aab" "build-artifacts/iCode-${version}-android.aab"
+          ls -lh build-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-android
+          path: mobile/build-artifacts/*
+          if-no-files-found: error
+
+  mobile-ios:
+    name: Mobile package (iOS)
+    runs-on: macos-15
+    timeout-minutes: 90
+    needs: mobile
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate iOS project
+        run: pnpm exec expo prebuild --platform ios --clean --no-install
+      - name: Install CocoaPods
+        working-directory: mobile/ios
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          pod install
+      - name: Check iOS signing secrets
+        id: signing
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          configured=0
+          for name in IOS_CERTIFICATE_BASE64 IOS_CERTIFICATE_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 IOS_TEAM_ID; do
+            if [ -n "${!name:-}" ]; then configured=$((configured + 1)); fi
+          done
+          if [ "$configured" -eq 4 ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$configured" -eq 0 ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No iOS signing secrets configured; building an unsigned device app for compile verification."
+          else
+            echo "::error::Set all four iOS signing secrets or none: IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64, IOS_TEAM_ID."
+            exit 1
+          fi
+      - name: Import signing certificate and profile
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/icode-ios.keychain-db"
+          password="$(openssl rand -hex 24)"
+          cert="$RUNNER_TEMP/icode-ios.p12"
+          profile="$RUNNER_TEMP/icode-ios.mobileprovision"
+          printf '%s' "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$cert"
+          printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$profile"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$cert" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security cms -D -i "$profile" > "$RUNNER_TEMP/icode-profile.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/icode-profile.plist")
+          name=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/icode-profile.plist")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$profile" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/"/ { print $2; exit }')
+          {
+            printf 'IOS_KEYCHAIN_PATH=%s\n' "$keychain"
+            printf 'IOS_PROFILE_NAME=%s\n' "$name"
+            printf 'IOS_SIGNING_IDENTITY=%s\n' "${identity:-Apple Distribution}"
+          } >> "$GITHUB_ENV"
+      - name: Archive and export signed IPA
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD }}
+        run: |
+          set -euo pipefail
+          method="${IOS_EXPORT_METHOD:-app-store-connect}"
+          mkdir -p build/ios
+          xcodebuild \
+            -workspace ios/iCode.xcworkspace \
+            -scheme iCode \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/ios/iCode.xcarchive" \
+            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="$IOS_SIGNING_IDENTITY" \
+            PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_NAME" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $IOS_KEYCHAIN_PATH" \
+            archive
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>${method}</string>
+            <key>teamID</key>
+            <string>${IOS_TEAM_ID}</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>dev.icode.mobile</key>
+              <string>${IOS_PROFILE_NAME}</string>
+            </dict>
+            <key>destination</key>
+            <string>export</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$PWD/build/ios/iCode.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$PWD/build/ios/export"
+      - name: Build unsigned iOS app
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace ios/iCode.xcworkspace \
+            -scheme iCode \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build/ios/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Stage iOS artifact
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./app.json').expo.version")
+          mkdir -p build-artifacts
+          if [ "$SIGNED" = "true" ]; then
+            ipa=$(find build/ios/export -name '*.ipa' -print -quit)
+            test -n "$ipa"
+            cp "$ipa" "build-artifacts/iCode-${version}-ios.ipa"
+          else
+            app=build/ios/DerivedData/Build/Products/Release-iphoneos/iCode.app
+            test -d "$app"
+            ditto -c -k --sequesterRsrc --keepParent "$app" "build-artifacts/iCode-${version}-ios-unsigned.zip"
+          fi
+          ls -lh build-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ios
+          path: mobile/build-artifacts/*
+          if-no-files-found: error
+
   desktop-renderer:
     name: Desktop renderer
     runs-on: ubuntu-22.04

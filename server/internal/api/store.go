@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -86,6 +86,23 @@ CREATE INDEX auth_sessions_user_id ON auth_sessions(user_id);
 CREATE INDEX auth_sessions_expires_at ON auth_sessions(expires_at);
 `
 
+const schemaV3 = `
+CREATE TABLE mobile_devices (
+  id           TEXT PRIMARY KEY NOT NULL,
+  name         TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+  platform     TEXT NOT NULL DEFAULT '',
+  app_version  TEXT NOT NULL DEFAULT '',
+  public_key   BLOB NOT NULL,
+  token_hash   BLOB NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  last_seen_at INTEGER,
+  revoked_at   INTEGER
+) STRICT;
+
+CREATE INDEX mobile_devices_revoked_at ON mobile_devices(revoked_at);
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -99,6 +116,20 @@ type Host struct {
 	CreatedAt        int64
 	LastSeenAt       *int64
 	RevokedAt        *int64
+}
+
+// MobileDevice is one paired mobile companion device.
+type MobileDevice struct {
+	ID          string
+	Name        string
+	Platform    string
+	AppVersion  string
+	PublicKey   []byte
+	TokenHash   []byte
+	TokenPrefix string
+	CreatedAt   int64
+	LastSeenAt  *int64
+	RevokedAt   *int64
 }
 
 // EnrollmentToken is one one-time host enrollment token.
@@ -193,6 +224,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 2"); err != nil {
+			return err
+		}
+	}
+	if version < 3 {
+		if _, err := tx.Exec(schemaV3); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 3"); err != nil {
 			return err
 		}
 	}
@@ -421,6 +460,101 @@ func (s *store) providerCount(ctx context.Context) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM providers`).Scan(&count)
 	return count, err
+}
+
+func (s *store) insertMobileDevice(ctx context.Context, device MobileDevice) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO mobile_devices
+(id, name, platform, app_version, public_key, token_hash, token_prefix, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		device.ID, device.Name, device.Platform, device.AppVersion, device.PublicKey,
+		device.TokenHash, device.TokenPrefix, device.CreatedAt)
+	return err
+}
+
+func (s *store) mobileDeviceByTokenHash(ctx context.Context, hash []byte) (MobileDevice, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT id, name, platform, app_version, public_key,
+token_hash, token_prefix, created_at, last_seen_at, revoked_at
+FROM mobile_devices WHERE token_hash = ?`, hash)
+	return scanMobileDevice(row)
+}
+
+func (s *store) mobileDeviceByID(ctx context.Context, id string) (MobileDevice, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT id, name, platform, app_version, public_key,
+token_hash, token_prefix, created_at, last_seen_at, revoked_at
+FROM mobile_devices WHERE id = ?`, id)
+	return scanMobileDevice(row)
+}
+
+func (s *store) listMobileDevices(ctx context.Context) ([]MobileDevice, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, platform, app_version, public_key,
+token_hash, token_prefix, created_at, last_seen_at, revoked_at
+FROM mobile_devices ORDER BY created_at DESC, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var devices []MobileDevice
+	for rows.Next() {
+		device, err := scanMobileDevice(rows)
+		if err != nil {
+			return nil, err
+		}
+		devices = append(devices, device)
+	}
+	return devices, rows.Err()
+}
+
+func (s *store) renameMobileDevice(ctx context.Context, id, name string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE mobile_devices SET name = ? WHERE id = ? AND revoked_at IS NULL`, name, id)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s *store) revokeMobileDevice(ctx context.Context, id string, now int64) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE mobile_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, now, id)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s *store) touchMobileDevice(ctx context.Context, id string, now int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE mobile_devices SET last_seen_at = ? WHERE id = ? AND revoked_at IS NULL`, now, id)
+	return err
+}
+
+func scanMobileDevice(row rowScanner) (MobileDevice, error) {
+	var device MobileDevice
+	var lastSeen, revoked sql.NullInt64
+	err := row.Scan(&device.ID, &device.Name, &device.Platform, &device.AppVersion,
+		&device.PublicKey, &device.TokenHash, &device.TokenPrefix, &device.CreatedAt,
+		&lastSeen, &revoked)
+	if err != nil {
+		return MobileDevice{}, err
+	}
+	if lastSeen.Valid {
+		device.LastSeenAt = &lastSeen.Int64
+	}
+	if revoked.Valid {
+		device.RevokedAt = &revoked.Int64
+	}
+	return device, nil
 }
 
 func (s *store) meta(ctx context.Context, key string) ([]byte, bool, error) {

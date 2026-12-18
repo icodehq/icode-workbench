@@ -17,7 +17,18 @@ import {
   updateQueuedChatPrompt,
   uploadChatAttachment,
 } from '@shared/client/api/chat'
-import type { ChatAttachment, ChatEvent, ChatQueueItem, ChatQueuePause, ChatRequest, ChatTurn } from '@shared/client/types/chat'
+import type {
+  ChatAttachment,
+  ChatEvent,
+  ChatHistory,
+  ChatQueueItem,
+  ChatQueuePause,
+  ChatQueueState,
+  ChatRequest,
+  ChatSubagentHistory,
+  ChatTurn,
+  PromptResult,
+} from '@shared/client/types/chat'
 import { subscribeChatEvents } from './events'
 import {
   EMPTY_CHAT_STATE,
@@ -28,6 +39,75 @@ import {
   type ChatSubagentTranscript,
   type ChatTranscriptState,
 } from './types'
+
+/**
+ * Transport for a chat store. The desktop uses the shared HTTP client; the
+ * mobile app binds the same reducer to its pinned mobile API.
+ */
+export interface ChatStoreApi {
+  prompt(
+    hostId: string,
+    sessionId: string,
+    text: string,
+    attachments?: string[],
+    options?: { delivery?: 'queue-if-active' },
+  ): Promise<PromptResult>
+  cancelTurn(hostId: string, sessionId: string, turnId: string): Promise<{ ok: boolean }>
+  respondPermission(
+    hostId: string,
+    sessionId: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+  ): Promise<{ ok: boolean }>
+  respondQuestion(
+    hostId: string,
+    sessionId: string,
+    requestId: string,
+    answers: string[],
+  ): Promise<{ ok: boolean }>
+  getHistory(
+    hostId: string,
+    sessionId: string,
+    options?: { before?: number; limit?: number },
+  ): Promise<ChatHistory>
+  getSubagentHistory(
+    hostId: string,
+    sessionId: string,
+    agentId: string,
+    options?: { before?: number; limit?: number },
+  ): Promise<ChatSubagentHistory>
+  stopBackgroundTask(hostId: string, sessionId: string, taskId?: string): Promise<{ ok: boolean }>
+  listQueue(hostId: string, sessionId: string): Promise<ChatQueueState>
+  updateQueued(hostId: string, sessionId: string, queueId: string, text: string): Promise<{ ok: boolean }>
+  deleteQueued(hostId: string, sessionId: string, queueId: string): Promise<{ ok: boolean }>
+  steerQueued(hostId: string, sessionId: string, queueId: string): Promise<{ ok: boolean }>
+  sendQueued(hostId: string, sessionId: string, queueId: string): Promise<PromptResult>
+  resumeQueue(hostId: string, sessionId: string): Promise<{ started: boolean }>
+  steer(hostId: string, sessionId: string, text: string): Promise<{ ok: boolean }>
+  listAttachments(hostId: string, sessionId: string): Promise<{ attachments: ChatAttachment[] }>
+  uploadAttachment(hostId: string, sessionId: string, file: File): Promise<{ attachment: ChatAttachment }>
+  deleteAttachment(hostId: string, sessionId: string, attachmentId: string): Promise<{ ok: boolean }>
+}
+
+export const defaultChatStoreApi: ChatStoreApi = {
+  prompt: promptSession,
+  cancelTurn: cancelChatTurn,
+  respondPermission: respondChatPermission,
+  respondQuestion: respondChatQuestion,
+  getHistory: getChatHistory,
+  getSubagentHistory: getSubagentChatHistory,
+  stopBackgroundTask: stopBackgroundTaskRequest,
+  listQueue: listChatQueue,
+  updateQueued: updateQueuedChatPrompt,
+  deleteQueued: deleteQueuedChatPrompt,
+  steerQueued: steerQueuedChatPrompt,
+  sendQueued: sendQueuedChatPrompt,
+  resumeQueue: resumeChatQueue,
+  steer: steerChat,
+  listAttachments: listChatAttachments,
+  uploadAttachment: uploadChatAttachment,
+  deleteAttachment: deleteChatAttachment,
+}
 
 let sequence = 0
 
@@ -48,15 +128,18 @@ function activeTurnOf(turns: ChatTurn[]): ChatTurn | null {
 export class ChatSessionStore {
   readonly hostId: string
   readonly sessionId: string
+  private readonly api: ChatStoreApi
   private state: ChatTranscriptState = EMPTY_CHAT_STATE
   private readonly listeners = new Set<() => void>()
   private started = false
+  private unsubscribeEvents: (() => void) | null = null
   private loading: Promise<void> | null = null
   private lastOrdinal = 0
 
-  constructor(hostId: string, sessionId: string) {
+  constructor(hostId: string, sessionId: string, api: ChatStoreApi = defaultChatStoreApi) {
     this.hostId = hostId
     this.sessionId = sessionId
+    this.api = api
   }
 
   getSnapshot = (): ChatTranscriptState => this.state
@@ -77,10 +160,17 @@ export class ChatSessionStore {
   start(): void {
     if (this.started) return
     this.started = true
-    subscribeChatEvents(this.hostId, this.sessionId, (events) => {
+    this.unsubscribeEvents = subscribeChatEvents(this.hostId, this.sessionId, (events) => {
       this.applyEvents(events)
     })
     void this.reload()
+  }
+
+  /** Stop receiving host chat events. Used by screens that own their store. */
+  dispose(): void {
+    this.unsubscribeEvents?.()
+    this.unsubscribeEvents = null
+    this.listeners.clear()
   }
 
   async reload(): Promise<void> {
@@ -98,12 +188,12 @@ export class ChatSessionStore {
   private async load(): Promise<void> {
     try {
       const [history, queueResult, attachmentResult] = await Promise.all([
-        getChatHistory(this.hostId, this.sessionId, { limit: 300 }),
-        listChatQueue(this.hostId, this.sessionId).catch(() => ({
+        this.api.getHistory(this.hostId, this.sessionId, { limit: 300 }),
+        this.api.listQueue(this.hostId, this.sessionId).catch(() => ({
           queue: [] as ChatQueueItem[],
           pause: null,
         })),
-        listChatAttachments(this.hostId, this.sessionId).catch(() => ({ attachments: [] as ChatAttachment[] })),
+        this.api.listAttachments(this.hostId, this.sessionId).catch(() => ({ attachments: [] as ChatAttachment[] })),
       ])
       const ordered = history.items.map(chatItemViewFrom).sort((a, b) => a.ordinal - b.ordinal)
       // A resumed incarnation can append a fresh row for the same logical task
@@ -282,7 +372,7 @@ export class ChatSessionStore {
     try {
       // The host decides whether this is a send or a queue: a running turn
       // holds it, an idle session starts it. The client never guesses.
-      const result = await promptSession(this.hostId, this.sessionId, trimmed, attachmentIds, {
+      const result = await this.api.prompt(this.hostId, this.sessionId, trimmed, attachmentIds, {
         delivery: 'queue-if-active',
       })
       this.state = {
@@ -322,14 +412,14 @@ export class ChatSessionStore {
   }
 
   async uploadAttachment(file: File): Promise<ChatAttachment> {
-    const result = await uploadChatAttachment(this.hostId, this.sessionId, file)
+    const result = await this.api.uploadAttachment(this.hostId, this.sessionId, file)
     this.state = { ...this.state, attachments: [...this.state.attachments, result.attachment] }
     this.emit()
     return result.attachment
   }
 
   async deleteAttachment(attachmentId: string): Promise<void> {
-    await deleteChatAttachment(this.hostId, this.sessionId, attachmentId)
+    await this.api.deleteAttachment(this.hostId, this.sessionId, attachmentId)
     this.state = {
       ...this.state,
       attachments: this.state.attachments.filter((attachment) => attachment.attachmentId !== attachmentId),
@@ -339,7 +429,7 @@ export class ChatSessionStore {
 
   async reloadAttachments(): Promise<void> {
     try {
-      const result = await listChatAttachments(this.hostId, this.sessionId)
+      const result = await this.api.listAttachments(this.hostId, this.sessionId)
       this.state = { ...this.state, attachments: result.attachments }
       this.emit()
     } catch {
@@ -348,24 +438,24 @@ export class ChatSessionStore {
   }
 
   async updateQueued(queueId: string, text: string): Promise<void> {
-    await updateQueuedChatPrompt(this.hostId, this.sessionId, queueId, text)
+    await this.api.updateQueued(this.hostId, this.sessionId, queueId, text)
     await this.reloadQueue()
   }
 
   async deleteQueued(queueId: string): Promise<void> {
-    await deleteQueuedChatPrompt(this.hostId, this.sessionId, queueId)
+    await this.api.deleteQueued(this.hostId, this.sessionId, queueId)
     await Promise.all([this.reloadQueue(), this.reloadAttachments()])
   }
 
   async steerQueued(queueId: string): Promise<void> {
-    await steerQueuedChatPrompt(this.hostId, this.sessionId, queueId)
+    await this.api.steerQueued(this.hostId, this.sessionId, queueId)
     await this.reloadQueue()
   }
 
   async steerActive(text: string): Promise<void> {
     const trimmed = text.trim()
     if (trimmed === '') return
-    await steerChat(this.hostId, this.sessionId, trimmed)
+    await this.api.steer(this.hostId, this.sessionId, trimmed)
   }
 
   /** Load the next older page; resolves to the number of new items it added. */
@@ -373,7 +463,7 @@ export class ChatSessionStore {
     if (!this.state.hasMore) return 0
     const oldest = this.state.items.reduce((min, item) => Math.min(min, item.ordinal), Number.MAX_SAFE_INTEGER)
     if (!Number.isFinite(oldest)) return 0
-    const history = await getChatHistory(this.hostId, this.sessionId, { before: oldest, limit: 200 })
+    const history = await this.api.getHistory(this.hostId, this.sessionId, { before: oldest, limit: 200 })
     const known = new Set(this.state.items.map((item) => item.id))
     const older = history.items
       .map(chatItemViewFrom)
@@ -406,7 +496,7 @@ export class ChatSessionStore {
     }
     this.emit()
     try {
-      const history = await getSubagentChatHistory(this.hostId, this.sessionId, agentId, {
+      const history = await this.api.getSubagentHistory(this.hostId, this.sessionId, agentId, {
         limit: 200,
         ...(options.before === undefined ? {} : { before: options.before }),
       })
@@ -447,12 +537,12 @@ export class ChatSessionStore {
 
   /** Stop one background task, or every live task when taskId is omitted. */
   async stopBackgroundTask(taskId?: string): Promise<void> {
-    await stopBackgroundTaskRequest(this.hostId, this.sessionId, taskId)
+    await this.api.stopBackgroundTask(this.hostId, this.sessionId, taskId)
   }
 
   async reloadQueue(): Promise<void> {
     try {
-      const result = await listChatQueue(this.hostId, this.sessionId)
+      const result = await this.api.listQueue(this.hostId, this.sessionId)
       this.state = { ...this.state, queue: result.queue, queuePause: result.pause ?? null }
       this.emit()
     } catch {
@@ -462,13 +552,13 @@ export class ChatSessionStore {
 
   /** Start one waiting prompt now, as its own turn. */
   async sendQueued(queueId: string): Promise<void> {
-    await sendQueuedChatPrompt(this.hostId, this.sessionId, queueId)
+    await this.api.sendQueued(this.hostId, this.sessionId, queueId)
     await this.reloadQueue()
   }
 
   /** Lift a paused queue and let the host dispatch its head when idle. */
   async resumeQueue(): Promise<boolean> {
-    const result = await resumeChatQueue(this.hostId, this.sessionId)
+    const result = await this.api.resumeQueue(this.hostId, this.sessionId)
     await this.reloadQueue()
     return result.started
   }
@@ -476,11 +566,11 @@ export class ChatSessionStore {
   async cancelActive(): Promise<void> {
     const turn = this.activeTurn()
     if (turn === null) return
-    await cancelChatTurn(this.hostId, this.sessionId, turn.turnId)
+    await this.api.cancelTurn(this.hostId, this.sessionId, turn.turnId)
   }
 
   async respondPermission(requestId: string, decision: 'allow' | 'always' | 'deny'): Promise<void> {
-    await respondChatPermission(this.hostId, this.sessionId, requestId, decision)
+    await this.api.respondPermission(this.hostId, this.sessionId, requestId, decision)
     this.state = {
       ...this.state,
       requests: this.state.requests.map((request) => request.requestId === requestId
@@ -496,7 +586,7 @@ export class ChatSessionStore {
   }
 
   async respondQuestion(requestId: string, answers: string[]): Promise<void> {
-    await respondChatQuestion(this.hostId, this.sessionId, requestId, answers)
+    await this.api.respondQuestion(this.hostId, this.sessionId, requestId, answers)
     this.state = {
       ...this.state,
       requests: this.state.requests.map((request) => request.requestId === requestId

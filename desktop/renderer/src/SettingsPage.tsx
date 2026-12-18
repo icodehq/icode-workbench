@@ -11,6 +11,7 @@ import type { StorageInfo } from '@shared/client/types/storage'
 import { Button, Checkbox, Select } from './components/ui'
 import { GearIcon } from './components/GearIcon'
 import { WslHostsCard } from './WslHostsCard'
+import { MobileCard } from './MobileCard'
 import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
 import type { UpdateState } from './shell'
 import { useUpdates } from './use-updates'
@@ -640,6 +641,8 @@ export function SettingsPage({
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
+            <MobileCard />
+
             <WslHostsCard
               openAddSignal={wslAddSignal}
               onHostsChanged={() => {

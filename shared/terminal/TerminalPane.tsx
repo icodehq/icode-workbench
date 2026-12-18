@@ -38,6 +38,8 @@ export interface TerminalPaneProps {
   onInputStateChange?: (input: TerminalStatus['input']) => void
   /** Desktop keeps xterm focused on attach; phones should wait for a tap. */
   autoFocus?: boolean
+  /** Keep the terminal palette dark regardless of the surrounding theme. */
+  forceDark?: boolean
   /** Optional i18n adapter; defaults to the English source strings. */
   translate?: TerminalTranslate
   /** Origin used for ticket-only WebSocket URLs; defaults to the page. */
@@ -201,6 +203,7 @@ export function TerminalPane({
   onInputReady,
   onInputStateChange,
   autoFocus = true,
+  forceDark = false,
   translate,
   socketOrigin,
   onStatusChange,
@@ -366,7 +369,8 @@ export function TerminalPane({
     let leaseRetries = 0
     let leaseRetryTimer: number | null = null
 
-    const themeOptions = terminalThemeOptions(appPrefersLight())
+    const prefersLight = (): boolean => !forceDark && appPrefersLight()
+    const themeOptions = terminalThemeOptions(prefersLight())
     const term = new Terminal({
       allowProposedApi: false,
       convertEol: false,
@@ -500,7 +504,7 @@ export function TerminalPane({
       if (typeof window.matchMedia === 'function') {
         media = window.matchMedia('(prefers-color-scheme: light)')
       }
-      const onTheme = () => applyTerminalTheme(term, appPrefersLight())
+      const onTheme = () => applyTerminalTheme(term, prefersLight())
       media?.addEventListener('change', onTheme)
       window.addEventListener('icode:theme-change', onTheme)
       const themeObserver = typeof MutationObserver !== 'undefined'
@@ -631,7 +635,7 @@ export function TerminalPane({
       terminalRef.current = null
       term.dispose()
     }
-  }, [hostId, sessionId, socketOrigin])
+  }, [hostId, sessionId, socketOrigin, forceDark])
 
   const notices = noticesFor(status, t)
   if (narrow && status?.cols && status.rows) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"flag"
 	"fmt"
@@ -62,6 +63,7 @@ func runAPI(args []string) {
 	contextPath := flags.String("context-path", os.Getenv("ICODE_CONTEXT_PATH"), "serve the API below this URL prefix")
 	tlsCert := flags.String("tls-cert", "", "TLS certificate PEM")
 	tlsKey := flags.String("tls-key", "", "TLS private key PEM")
+	mobileListen := flags.String("mobile-listen", "0.0.0.0:6768", "mobile companion listen address (empty disables)")
 	masterKeyFile := flags.String("master-key-file", "", "master key file (default <data>/master.key)")
 	insecure := flags.Bool("insecure-dev", false, "allow plaintext loopback HTTP")
 	cookieSecure := flags.Bool("cookie-secure", false, "mark auth cookies Secure (use behind a TLS proxy)")
@@ -90,16 +92,29 @@ func runAPI(args []string) {
 	if err != nil {
 		fatal(err)
 	}
+	var mobileTLS *tls.Config
+	if *tlsCert != "" {
+		certificate, err := tls.LoadX509KeyPair(*tlsCert, *tlsKey)
+		if err != nil {
+			fatal(err)
+		}
+		mobileTLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
+	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	app, err := api.New(api.Options{
 		DataDir: *dataDir, MasterKey: masterKey, Logger: logger,
 		ContextPath:  *contextPath,
 		CookieSecure: *cookieSecure || *tlsCert != "",
+		MobileListen: *mobileListen,
+		MobileTLS:    mobileTLS,
 	})
 	if err != nil {
 		fatal(err)
 	}
 	defer app.Close()
+	if err := app.StartMobile(context.Background()); err != nil {
+		logger.Warn("mobile listener not started", "error", err)
+	}
 	logger.Info("icode-api listening", "addr", *listen, "contextPath", *contextPath, "adminToken", app.AdminTokenPath())
 
 	server := &http.Server{

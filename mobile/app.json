@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "iCode",
+    "slug": "icode-mobile",
+    "version": "0.1.0",
+    "scheme": "icode",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "iCode uses the camera to scan the desktop pairing QR code."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "iCode uses your photo library to attach images to sessions.",
+          "cameraPermission": "iCode uses the camera to take photos for session attachments."
+        }
+      ],
+      "expo-document-picker",
+      "expo-notifications"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.icode.mobile",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true
+      }
+    },
+    "android": {
+      "package": "dev.icode.mobile"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

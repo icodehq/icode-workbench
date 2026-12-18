@@ -1,0 +1,19 @@
+# Dependencies and tooling
+node_modules/
+.expo/
+dist/
+dist-*/
+build-artifacts/
+*.tsbuildinfo
+
+# Generated native projects (Expo prebuild / Continuous Native Generation)
+/android
+/ios
+
+# Local signing material — never commit these
+*.jks
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+*.key
