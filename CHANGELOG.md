@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New worktree now picks the base ref from a searchable list of local and
+  remote branches instead of free text. Remote choices are refreshed before the
+  worktree is created (falling back to the last fetched ref when offline), and a
+  new branch matching the remote branch name adopts its upstream.
+
 ## [0.76.0] - 2026-12-18
 
 ### Fixed

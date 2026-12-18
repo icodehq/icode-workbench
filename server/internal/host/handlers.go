@@ -183,7 +183,7 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.RepoID == "" {
 			return nil, protocol.InvalidParamsError("invalid repository ID")
 		}
-		branches, err := a.backend.Branches(ctx, request.RepoID)
+		branches, err := a.backend.Branches(ctx, request.RepoID, request.IncludeRemotes)
 		if err != nil {
 			return nil, hostRPCError(err)
 		}

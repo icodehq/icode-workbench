@@ -59,7 +59,7 @@ type Backend interface {
 	AddRepository(ctx context.Context, req workspace.AddRepositoryRequest) (workspace.Repository, error)
 	UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error)
 	RemoveRepository(ctx context.Context, id string) error
-	Branches(ctx context.Context, repoID string) ([]workspace.Branch, error)
+	Branches(ctx context.Context, repoID string, includeRemotes bool) ([]workspace.Branch, error)
 
 	Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error)
 	Worktree(ctx context.Context, id string) (workspace.Worktree, error)
@@ -232,8 +232,8 @@ func (b serviceBackend) RemoveRepository(ctx context.Context, id string) error {
 	return b.workspace.RemoveRepository(ctx, id)
 }
 
-func (b serviceBackend) Branches(ctx context.Context, repoID string) ([]workspace.Branch, error) {
-	return b.workspace.ListBranches(ctx, repoID)
+func (b serviceBackend) Branches(ctx context.Context, repoID string, includeRemotes bool) ([]workspace.Branch, error) {
+	return b.workspace.ListBranches(ctx, repoID, includeRemotes)
 }
 
 func (b serviceBackend) Worktrees(ctx context.Context, repoID string) ([]workspace.Worktree, error) {

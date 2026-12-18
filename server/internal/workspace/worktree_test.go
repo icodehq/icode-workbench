@@ -114,8 +114,88 @@ func TestPreviewAndRemoveWorktree(t *testing.T) {
 	if _, err := store.Repositories().Get(ctx, repo.ID); err != nil {
 		t.Fatalf("repository removed: %v", err)
 	}
-	if _, err := service.ListBranches(ctx, repo.ID); err != nil {
+	if _, err := service.ListBranches(ctx, repo.ID, false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAddWorktreeFromRemoteBranchRefreshesAndSetsUpstream(t *testing.T) {
+	service, _ := newTestService(t)
+	ctx := context.Background()
+	repo, repoPath := addTestRepo(t, service)
+	originParent := t.TempDir()
+	gitRun(t, originParent, "init", "--bare", "origin.git")
+	origin := filepath.Join(originParent, "origin.git")
+	gitRun(t, repoPath, "remote", "add", "origin", origin)
+	gitRun(t, repoPath, "push", "origin", "main")
+	gitRun(t, origin, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitRun(t, repoPath, "push", "origin", "main:refs/heads/feature")
+	gitRun(t, repoPath, "fetch", "origin")
+	if got := gitRun(t, repoPath, "rev-parse", "refs/remotes/origin/feature"); got != headOID(t, repoPath) {
+		t.Fatalf("origin/feature = %q", got)
+	}
+
+	// Advance the remote branch behind the local tracking ref.
+	gitRun(t, repoPath, "checkout", "-b", "advance")
+	if err := os.WriteFile(filepath.Join(repoPath, "remote.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, repoPath, "add", "remote.txt")
+	gitRun(t, repoPath, "commit", "-m", "advance feature")
+	advanced := headOID(t, repoPath)
+	gitRun(t, repoPath, "push", "origin", "advance:refs/heads/feature")
+	gitRun(t, repoPath, "checkout", "main")
+	gitRun(t, repoPath, "branch", "-D", "advance")
+
+	wt, err := service.AddWorktree(ctx, AddWorktreeRequest{
+		RepoID: repo.ID, Branch: "feature", BaseRef: "refs/remotes/origin/feature",
+	})
+	if err != nil {
+		t.Fatalf("AddWorktree: %v", err)
+	}
+	if wt.BaseRef != "refs/remotes/origin/feature" || wt.BaseOID != advanced || wt.Branch != "feature" {
+		t.Fatalf("worktree = %+v", wt)
+	}
+	if got := gitRun(t, repoPath, "rev-parse", "refs/remotes/origin/feature"); got != advanced {
+		t.Fatalf("tracking ref = %q, want %q", got, advanced)
+	}
+	if got := gitRun(t, repoPath, "rev-parse", "--abbrev-ref", "feature@{upstream}"); got != "origin/feature" {
+		t.Fatalf("upstream = %q, want origin/feature", got)
+	}
+}
+
+func TestAddWorktreeRemoteBaseFallsBackToTrackingRef(t *testing.T) {
+	service, _ := newTestService(t)
+	ctx := context.Background()
+	repo, repoPath := addTestRepo(t, service)
+	originParent := t.TempDir()
+	gitRun(t, originParent, "init", "--bare", "origin.git")
+	origin := filepath.Join(originParent, "origin.git")
+	gitRun(t, repoPath, "remote", "add", "origin", origin)
+	gitRun(t, repoPath, "push", "origin", "main")
+	gitRun(t, origin, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitRun(t, repoPath, "push", "origin", "main:refs/heads/feature")
+	gitRun(t, repoPath, "fetch", "origin")
+	// Make the remote unreachable after the tracking ref exists.
+	gitRun(t, repoPath, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
+
+	wt, err := service.AddWorktree(ctx, AddWorktreeRequest{
+		RepoID: repo.ID, BaseRef: "refs/remotes/origin/feature",
+	})
+	if err != nil {
+		t.Fatalf("AddWorktree with offline fallback: %v", err)
+	}
+	if wt.BaseOID != headOID(t, repoPath) {
+		t.Fatalf("base oid = %q, want %q", wt.BaseOID, headOID(t, repoPath))
+	}
+	// A generated branch name does not match the remote branch, so no upstream.
+	if out, err := gitCommand(t, repoPath, "rev-parse", "--abbrev-ref", wt.Branch+"@{upstream}").CombinedOutput(); err == nil {
+		t.Fatalf("generated branch unexpectedly has upstream: %s", out)
+	}
+	if _, err := service.AddWorktree(ctx, AddWorktreeRequest{
+		RepoID: repo.ID, BaseRef: "refs/remotes/origin/missing",
+	}); err == nil {
+		t.Fatal("expected an error for an unreachable remote branch with no tracking ref")
 	}
 }
 
@@ -451,7 +531,7 @@ func TestRemoveWorktreeWithoutDeleteBranch(t *testing.T) {
 	if _, err := service.RemoveWorktree(ctx, wt.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	branches, err := service.ListBranches(ctx, repo.ID)
+	branches, err := service.ListBranches(ctx, repo.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

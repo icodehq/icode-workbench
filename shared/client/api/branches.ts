@@ -8,13 +8,19 @@ export interface BranchInfo {
   local: boolean
 }
 
+export interface ListBranchesOptions {
+  includeRemotes?: boolean
+  signal?: AbortSignal
+}
+
 export function listBranches(
   hostId: string,
   repoId: string,
-  signal?: AbortSignal,
+  options: ListBranchesOptions = {},
 ): Promise<BranchInfo[]> {
+  const query = options.includeRemotes === true ? '?includeRemotes=true' : ''
   return request<{ branches: BranchInfo[]; truncated?: boolean }>(
-    `/v1/hosts/${encodeURIComponent(hostId)}/repos/${encodeURIComponent(repoId)}/branches`,
-    signal === undefined ? {} : { signal },
+    `/v1/hosts/${encodeURIComponent(hostId)}/repos/${encodeURIComponent(repoId)}/branches${query}`,
+    options.signal === undefined ? {} : { signal: options.signal },
   ).then((result) => result.branches)
 }

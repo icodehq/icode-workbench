@@ -7,10 +7,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 )
+
+// A selected remote branch is refreshed before branching; keep the wait short
+// enough that offline creation still falls back to the last fetched ref well
+// inside the API's create timeout.
+const baseRefRefreshTimeout = 30 * time.Second
+
+type remoteBaseRef struct {
+	fullRef string
+	remote  string
+	branch  string
+}
 
 // AddWorktreeRequest creates a managed worktree on a new branch.
 type AddWorktreeRequest struct {
@@ -45,8 +57,32 @@ func (s *Service) AddWorktree(ctx context.Context, req AddWorktreeRequest) (Work
 	if baseRef == "" {
 		return Worktree{}, fmt.Errorf("%w: base ref is required", ErrInvalidRequest)
 	}
+	var remoteBase *remoteBaseRef
+	if strings.HasPrefix(baseRef, "refs/remotes/") {
+		if remotes, remotesErr := engineRepo.Remotes(ctx); remotesErr == nil {
+			if parsed, ok := remoteBaseRefFor(baseRef, remotes); ok {
+				remoteBase = &parsed
+			}
+		}
+	}
+	var refreshErr error
+	if remoteBase != nil {
+		fetchCtx, cancel := context.WithTimeout(ctx, baseRefRefreshTimeout)
+		refreshErr = engineRepo.FetchTrackingRef(fetchCtx, gitx.TrackingFetchInput{
+			Remote: remoteBase.remote, Branch: remoteBase.branch,
+		})
+		cancel()
+		if refreshErr != nil {
+			// Offline, auth failure or a deleted remote branch: the existing
+			// tracking ref, when present, remains a valid base snapshot.
+			s.warn("refresh base ref %s: %v", baseRef, refreshErr)
+		}
+	}
 	baseOID, err := engineRepo.ResolveCommit(ctx, baseRef)
 	if err != nil {
+		if refreshErr != nil {
+			return Worktree{}, fmt.Errorf("refresh %s: %w", baseRef, refreshErr)
+		}
 		if errors.Is(err, gitx.ErrNotFound) || errors.Is(err, gitx.ErrRefNotFound) {
 			return Worktree{}, fmt.Errorf("%w: %s", ErrBranchNotFound, baseRef)
 		}
@@ -118,6 +154,13 @@ func (s *Service) AddWorktree(ctx context.Context, req AddWorktreeRequest) (Work
 	if head.Branch != branch {
 		return fail(fmt.Errorf("%w: worktree branch is %q, want %q", ErrWorktreeInconsistent, head.Branch, branch))
 	}
+	// Orca parity: only a branch whose name matches the remote branch adopts
+	// its upstream. Generated session branches stay untracked.
+	if remoteBase != nil && branch == remoteBase.branch {
+		if err := engineRepo.SetUpstream(ctx, branch, remoteBase.fullRef); err != nil {
+			s.warn("set upstream for %s: %v", branch, err)
+		}
+	}
 	ok, err := s.store.Worktrees().UpdateStateCAS(ctx, record.ID,
 		[]hostdata.WorktreeState{hostdata.WorktreeStateCreating},
 		hostdata.WorktreeStateReady, "", now)
@@ -129,6 +172,33 @@ func (s *Service) AddWorktree(ctx context.Context, req AddWorktreeRequest) (Work
 	}
 	s.publishWorktreeChanged(record.ID)
 	return s.GetWorktree(ctx, record.ID)
+}
+
+// remoteBaseRefFor matches a full refs/remotes ref against the configured
+// remotes. Remote names can contain slashes, so longest prefix wins.
+func remoteBaseRefFor(baseRef string, remotes []gitx.Remote) (remoteBaseRef, bool) {
+	const prefix = "refs/remotes/"
+	if !strings.HasPrefix(baseRef, prefix) {
+		return remoteBaseRef{}, false
+	}
+	rest := strings.TrimPrefix(baseRef, prefix)
+	remoteName := ""
+	for _, remote := range remotes {
+		if remote.Name == "" || !strings.HasPrefix(rest, remote.Name+"/") {
+			continue
+		}
+		if len(remote.Name) > len(remoteName) {
+			remoteName = remote.Name
+		}
+	}
+	if remoteName == "" {
+		return remoteBaseRef{}, false
+	}
+	branch := strings.TrimPrefix(rest, remoteName+"/")
+	if branch == "" {
+		return remoteBaseRef{}, false
+	}
+	return remoteBaseRef{fullRef: baseRef, remote: remoteName, branch: branch}, true
 }
 
 func (s *Service) cleanupCreatingWorktree(ctx context.Context, repo *gitx.Repository, record hostdata.Worktree) {

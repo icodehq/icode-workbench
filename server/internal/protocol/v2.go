@@ -226,7 +226,8 @@ type WorktreeRemovalPreview struct {
 }
 
 type BranchListParams struct {
-	RepoID string `json:"repoId"`
+	RepoID         string `json:"repoId"`
+	IncludeRemotes bool   `json:"includeRemotes,omitempty"`
 }
 
 type RepoListResult struct {

@@ -257,6 +257,19 @@ export const zhCN: Record<string, string> = {
   'Create worktree': '创建工作区',
   'Leave blank to let iCode generate a session branch.': '留空则由 iCode 生成会话分支。',
   'Auto-generated': '自动生成',
+  'Choose a branch': '选择分支',
+  'Search branches': '搜索分支',
+  'Local': '本地',
+  'Default': '默认',
+  'No matching branches.': '无匹配分支。',
+  'This repository has no branches yet.': '此仓库还没有分支。',
+  'Unable to load branches.': '无法加载分支。',
+  'Showing first {count} branches. Keep typing to narrow the list.':
+    '显示前 {count} 个分支。继续输入可缩小范围。',
+  'The new worktree branch starts from {ref}.':
+    '新工作区分支将基于 {ref}。',
+  'Fetches {ref} before creating. Uses the last fetched commit if the fetch fails.':
+    '创建前会获取 {ref}；获取失败时使用上次获取的提交。',
   'Rename host': '重命名主机',
   'Host name': '主机名称',
   'Rename repository': '重命名仓库',

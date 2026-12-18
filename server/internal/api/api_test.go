@@ -381,7 +381,17 @@ func TestWorkspaceRoutes(t *testing.T) {
 				case protocol.MethodWorktreeList:
 					return protocol.WorktreeListResult{Worktrees: []protocol.WorktreeSnapshot{worktree}}, nil
 				case protocol.MethodBranchList:
-					return protocol.BranchListResult{Branches: []protocol.BranchSnapshot{{Name: "main", Head: true, Local: true}}}, nil
+					var request protocol.BranchListParams
+					if err := protocol.Decode(params, &request); err != nil {
+						return nil, protocol.InvalidParamsError("invalid branch list params")
+					}
+					branches := []protocol.BranchSnapshot{{Name: "main", FullName: "refs/heads/main", Head: true, Local: true}}
+					if request.IncludeRemotes {
+						branches = append(branches, protocol.BranchSnapshot{
+							Name: "origin/main", FullName: "refs/remotes/origin/main", Local: false,
+						})
+					}
+					return protocol.BranchListResult{Branches: branches}, nil
 				case protocol.MethodSessionList:
 					return protocol.SessionListResult{Sessions: []protocol.SessionSnapshot{{ID: "ses_1", WorktreeID: "wt_1", State: "live"}}}, nil
 				default:
@@ -429,6 +439,7 @@ func TestWorkspaceRoutes(t *testing.T) {
 		{http.MethodDelete, "/v1/hosts/" + hostID + "/repos/repo_1", nil, `"repo_1"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/repos/repo_1/worktrees", nil, `"wt_1"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/repos/repo_1/branches", nil, `"main"`},
+		{http.MethodGet, "/v1/hosts/" + hostID + "/repos/repo_1/branches?includeRemotes=true", nil, `"origin/main"`},
 		{http.MethodGet, "/v1/hosts/" + hostID + "/sessions?worktreeId=wt_1", nil, `"ses_1"`},
 	}
 	for _, tc := range cases {

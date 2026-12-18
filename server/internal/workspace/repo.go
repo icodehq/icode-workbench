@@ -172,8 +172,9 @@ func (s *Service) UpdateRepository(ctx context.Context, id, name string) (Reposi
 	return updated, nil
 }
 
-// ListBranches returns local branches of a repository.
-func (s *Service) ListBranches(ctx context.Context, repoID string) ([]Branch, error) {
+// ListBranches returns local branches, and remote-tracking branches when
+// includeRemotes is set. Symbolic refs such as origin/HEAD are omitted by gitx.
+func (s *Service) ListBranches(ctx context.Context, repoID string, includeRemotes bool) ([]Branch, error) {
 	repo, err := s.GetRepository(ctx, repoID)
 	if err != nil {
 		return nil, err
@@ -188,7 +189,7 @@ func (s *Service) ListBranches(ctx context.Context, repoID string) ([]Branch, er
 	if err != nil {
 		return nil, mapRepoOpenError(err)
 	}
-	refs, err := engineRepo.Refs(ctx, gitx.RefsOptions{})
+	refs, err := engineRepo.Refs(ctx, gitx.RefsOptions{IncludeRemotes: includeRemotes})
 	if err != nil {
 		return nil, err
 	}

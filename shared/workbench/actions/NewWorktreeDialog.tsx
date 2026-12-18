@@ -1,11 +1,14 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ApiError } from '@shared/client/api/client'
+import { listBranches, type BranchInfo } from '@shared/client/api/branches'
 import { createWorktree } from '@shared/client/api/worktrees'
 import type { Host } from '@shared/client/types/host'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import { Alert, Button, Dialog, Field, Input } from '@shared/ui'
 import { useT } from '@shared/i18n'
+import { branchRefValue, defaultBranchRef } from '../branch-refs'
+import { BranchRefPicker } from './BranchRefPicker'
 
 export interface NewWorktreeDialogProps {
   open: boolean
@@ -21,17 +24,48 @@ export function NewWorktreeDialog({
   repo,
   onClose,
   onCreated,
-}: NewWorktreeDialogProps) {  const t = useT()
-
+}: NewWorktreeDialogProps) {
+  const t = useT()
   const formId = useId()
   const [branch, setBranch] = useState('')
-  const [baseRef, setBaseRef] = useState('')
+  const [branches, setBranches] = useState<BranchInfo[]>([])
+  const [selectedRef, setSelectedRef] = useState<BranchInfo | null>(null)
+  const [refsLoading, setRefsLoading] = useState(false)
+  const [refsError, setRefsError] = useState<string | null>(null)
+  const [refsReload, setRefsReload] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setBranches([])
+    setSelectedRef(null)
+    setRefsLoading(true)
+    setRefsError(null)
+    listBranches(host.id, repo.id, { includeRemotes: true })
+      .then((result) => {
+        if (cancelled) return
+        setBranches(result)
+        setSelectedRef(defaultBranchRef(result, repo.defaultBranch || ''))
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return
+        setRefsError(
+          cause instanceof ApiError ? cause.message : t('Unable to load branches.'),
+        )
+      })
+      .finally(() => {
+        if (!cancelled) setRefsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [host.id, open, refsReload, repo.defaultBranch, repo.id])
+
   function reset(): void {
     setBranch('')
-    setBaseRef('')
+    setSelectedRef(null)
     setError(null)
   }
 
@@ -43,13 +77,13 @@ export function NewWorktreeDialog({
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault()
-    if (saving) return
+    if (saving || refsLoading || selectedRef === null) return
     setSaving(true)
     setError(null)
     try {
       const result = await createWorktree(host.id, repo.id, {
         ...(branch.trim().length > 0 ? { branch: branch.trim() } : {}),
-        ...(baseRef.trim().length > 0 ? { baseRef: baseRef.trim() } : {}),
+        baseRef: branchRefValue(selectedRef),
       })
       reset()
       onCreated(result.worktree)
@@ -61,6 +95,24 @@ export function NewWorktreeDialog({
     }
   }
 
+  const baseHint = refsLoading
+    ? t('Loading branches…')
+    : refsError !== null
+      ? t('Unable to load branches.')
+      : selectedRef === null
+        ? t('This repository has no branches yet.')
+        : selectedRef.local
+          ? t('The new worktree branch starts from {ref}.', { ref: selectedRef.name })
+          : t(
+              'Fetches {ref} before creating. Uses the last fetched commit if the fetch fails.',
+              { ref: selectedRef.name },
+            )
+
+  const createDisabled = saving
+    || refsLoading
+    || refsError !== null
+    || selectedRef === null
+
   return (
     <Dialog
       open={open}
@@ -70,7 +122,14 @@ export function NewWorktreeDialog({
       footer={(
         <>
           <Button variant="ghost" onClick={close} disabled={saving}>{t('Cancel')}</Button>
-          <Button type="submit" form={formId} loading={saving}>{t('Create worktree')}</Button>
+          <Button
+            type="submit"
+            form={formId}
+            loading={saving}
+            disabled={createDisabled}
+          >
+            {t('Create worktree')}
+          </Button>
         </>
       )}
     >
@@ -88,17 +147,34 @@ export function NewWorktreeDialog({
         </Field>
         <Field
           label={t('Base ref')}
-          hint={`Leave blank to use ${repo.defaultBranch || 'the repository default branch'}.`}
+          hint={baseHint}
         >
-          <Input
-            size="small"
-            value={baseRef}
-            onChange={(event) => setBaseRef(event.target.value)}
-            placeholder={repo.defaultBranch || 'main'}
-            spellCheck={false}
+          <BranchRefPicker
+            branches={branches}
+            value={selectedRef}
+            defaultBranch={repo.defaultBranch || ''}
+            loading={refsLoading}
             disabled={saving}
+            onChange={setSelectedRef}
           />
         </Field>
+        {refsError !== null ? (
+          <Alert
+            type="error"
+            showIcon
+            message={t('Unable to load branches.')}
+            description={refsError}
+            action={(
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setRefsReload((value) => value + 1)}
+              >
+                {t('Retry')}
+              </Button>
+            )}
+          />
+        ) : null}
         {error !== null ? <Alert type="error" showIcon message={error} /> : null}
       </form>
     </Dialog>

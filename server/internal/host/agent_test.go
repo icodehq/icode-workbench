@@ -161,7 +161,7 @@ func (b *fakeBackend) UpdateRepository(context.Context, string, string) (workspa
 func (b *fakeBackend) RemoveRepository(context.Context, string) error {
 	return workspace.ErrRepoNotFound
 }
-func (b *fakeBackend) Branches(context.Context, string) ([]workspace.Branch, error) {
+func (b *fakeBackend) Branches(context.Context, string, bool) ([]workspace.Branch, error) {
 	return nil, nil
 }
 func (b *fakeBackend) Worktrees(context.Context, string) ([]workspace.Worktree, error) {

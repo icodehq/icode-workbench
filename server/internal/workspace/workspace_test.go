@@ -250,7 +250,7 @@ func TestListBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitRun(t, repoPath, "branch", "feature")
-	branches, err := service.ListBranches(context.Background(), view.ID)
+	branches, err := service.ListBranches(context.Background(), view.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +267,51 @@ func TestListBranches(t *testing.T) {
 	}
 	if head != "main" {
 		t.Fatalf("head = %q, want main", head)
+	}
+}
+
+func TestListBranchesIncludesRemotes(t *testing.T) {
+	service, _ := newTestService(t)
+	repoPath := initRepo(t)
+	view, err := service.AddRepository(context.Background(), AddRepositoryRequest{Path: repoPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	originParent := t.TempDir()
+	gitRun(t, originParent, "init", "--bare", "origin.git")
+	origin := filepath.Join(originParent, "origin.git")
+	gitRun(t, repoPath, "remote", "add", "origin", origin)
+	gitRun(t, repoPath, "push", "origin", "main")
+	gitRun(t, origin, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitRun(t, repoPath, "fetch", "origin")
+
+	local, err := service.ListBranches(context.Background(), view.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range local {
+		if !branch.Local {
+			t.Fatalf("local list contained remote branch %+v", branch)
+		}
+	}
+	all, err := service.ListBranches(context.Background(), view.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mainLocal, originMain bool
+	for _, branch := range all {
+		if branch.FullName == "refs/heads/main" && branch.Local {
+			mainLocal = true
+		}
+		if branch.FullName == "refs/remotes/origin/main" && !branch.Local {
+			originMain = true
+		}
+		if strings.HasSuffix(branch.FullName, "/HEAD") {
+			t.Fatalf("symbolic remote HEAD listed: %+v", branch)
+		}
+	}
+	if !mainLocal || !originMain {
+		t.Fatalf("branches = %+v", all)
 	}
 }
 

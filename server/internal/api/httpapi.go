@@ -579,7 +579,8 @@ func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	params := protocol.BranchListParams{RepoID: r.PathValue("repoId")}
+	includeRemotes, _ := strconv.ParseBool(r.URL.Query().Get("includeRemotes"))
+	params := protocol.BranchListParams{RepoID: r.PathValue("repoId"), IncludeRemotes: includeRemotes}
 	var result protocol.BranchListResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodBranchList, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
