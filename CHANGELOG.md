@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-18
+
 ### Added
 
 - Windows now manages WSL hosts from Settings → WSL hosts. The card lists
