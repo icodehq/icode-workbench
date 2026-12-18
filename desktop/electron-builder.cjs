@@ -51,6 +51,14 @@ module.exports = {
       from: process.env.ICODE_DESKTOP_RUNTIME_DIR || 'runtime/bin',
       to: 'runtime/bin',
     },
+    {
+      from: path.join(root, 'LICENSE'),
+      to: 'LICENSE',
+    },
+    {
+      from: path.join(root, 'NOTICE'),
+      to: 'NOTICE',
+    },
   ],
   linux: {
     target: ['AppImage', 'deb', 'rpm'],

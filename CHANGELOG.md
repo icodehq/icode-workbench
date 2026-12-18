@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- iCode Workbench is now licensed under the Apache License 2.0 (Apache-2.0).
+  Existing releases keep the license they shipped with.
+
 ## [0.78.1] - 2026-12-18
 
 ### Fixed
