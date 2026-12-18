@@ -269,6 +269,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
+      - name: Select Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Show Xcode version
+        run: xcodebuild -version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Generate iOS project
