@@ -1,8 +1,10 @@
 import type { ChatRow } from '@shared/chat/projection'
+import { useT } from '@shared/i18n'
 
 type NoticeRow = Extract<ChatRow, { kind: 'plan' | 'notice' | 'receipt' }>
 
 export function ChatNoticeRow({ row }: { row: NoticeRow }) {
+  const translate = useT()
   if (row.kind === 'plan') {
     return (
       <div className="chat-notice chat-notice-info">
@@ -15,8 +17,8 @@ export function ChatNoticeRow({ row }: { row: NoticeRow }) {
   if (row.kind === 'notice') {
     return (
       <div className={`chat-notice chat-notice-${row.level}`}>
-        <strong>{row.title}</strong>
-        {row.message ? <span>{row.message}</span> : null}
+        <strong>{translate(row.title)}</strong>
+        {row.message ? <span>{translate(row.message)}</span> : null}
         {row.details ? <details><summary>Details</summary><pre>{row.details}</pre></details> : null}
       </div>
     )

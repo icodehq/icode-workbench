@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code sessions now report context compaction: the live activity line
+  shows "Compacting context…" while `/compact` runs, and the transcript records
+  a "Context compacted" notice with before/after token counts (or a warning if
+  compaction fails) instead of going silent after the command.
+
 ## [0.75.0] - 2026-12-18
 
 ### Added

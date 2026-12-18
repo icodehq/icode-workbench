@@ -124,6 +124,7 @@ export class ChatSessionStore {
         requests: history.requests.slice(),
         streaming,
         reasoning: {},
+        compacting: {},
         pending: this.state.pending,
         queue: queueResult.queue,
         queuePause: queueResult.pause ?? null,
@@ -189,6 +190,18 @@ export class ChatSessionStore {
           ...state,
           reasoning: { ...state.reasoning, [turnId]: '' },
         }, event, turnId)
+      case 'context.compacting': {
+        const compacting = { ...state.compacting }
+        if (data.active === false) delete compacting[turnId]
+        else compacting[turnId] = true
+        return { ...state, compacting }
+      }
+      case 'context.compacted':
+      case 'context.compact_failed': {
+        const compacting = { ...state.compacting }
+        delete compacting[turnId]
+        return upsertItem({ ...state, compacting }, event, turnId)
+      }
       case 'tool.started':
       case 'tool.updated':
       case 'tool.completed':
@@ -726,11 +739,14 @@ function finishTurn(
     patch.errorCode = 'turn_failed'
     patch.errorMessage = data.reason ?? 'The turn failed.'
   }
+  const compacting = { ...state.compacting }
+  delete compacting[turnId]
   return {
     ...state,
     turns: mergeTurn(state.turns, turnId, patch),
     streaming: { ...state.streaming, [turnId]: '' },
     reasoning: { ...state.reasoning, [turnId]: '' },
+    compacting,
   }
 }
 

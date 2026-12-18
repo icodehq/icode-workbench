@@ -325,7 +325,7 @@ func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSess
 		}
 		s.publishChatEvent(sessionID, incarnationID, event, 0)
 		return
-	case "message.delta", "tool.updated", "command.output":
+	case "message.delta", "tool.updated", "command.output", "context.compacting":
 		s.publishChatEvent(sessionID, incarnationID, event, 0)
 		return
 	case "turn.completed", "turn.failed", "turn.cancelled":
@@ -751,6 +751,8 @@ func chatItemKey(event ChatEvent, data map[string]any) string {
 			return "reasoning:" + id
 		}
 		return fmt.Sprintf("reasoning:%s:%d", event.TurnID, event.Seq)
+	case "context.compacted", "context.compact_failed":
+		return fmt.Sprintf("%s:%d", event.Type, event.Seq)
 	case "log":
 		return fmt.Sprintf("log:%d", event.Seq)
 	case "subagent.updated":

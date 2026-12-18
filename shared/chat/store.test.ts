@@ -78,6 +78,31 @@ describe('ChatSessionStore', () => {
     expect(state.turns[0]).toMatchObject({ turnId: 'trn_1', state: 'streaming' })
   })
 
+  it('tracks context compaction status and clears it on the settled notice', async () => {
+    const store = new ChatSessionStore('hst_1', 'ses_1')
+    await store.reload()
+    store.applyEvents([
+      { sessionId: 'ses_1', turnId: 'trn_1', ordinal: 0, type: 'turn.started' },
+      { sessionId: 'ses_1', turnId: 'trn_1', ordinal: 0, type: 'context.compacting', data: { active: true } },
+    ])
+    expect(store.getSnapshot().compacting.trn_1).toBe(true)
+
+    store.applyEvents([
+      { sessionId: 'ses_1', turnId: 'trn_1', ordinal: 0, type: 'context.compacting', data: { active: false } },
+      {
+        sessionId: 'ses_1', turnId: 'trn_1', ordinal: 4, type: 'context.compacted',
+        data: { trigger: 'manual', preTokens: 180000, postTokens: 24000 },
+      },
+    ])
+    const state = store.getSnapshot()
+    expect(state.compacting.trn_1).toBeUndefined()
+    expect(state.items).toEqual([expect.objectContaining({
+      id: 'context.compacted:4',
+      kind: 'context.compacted',
+      payload: expect.objectContaining({ preTokens: 180000 }),
+    })])
+  })
+
   it('deduplicates a repeated durable event and resolves a request', async () => {
     const store = new ChatSessionStore('hst_1', 'ses_1')
     await store.reload()

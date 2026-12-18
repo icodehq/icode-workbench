@@ -40,6 +40,7 @@ export interface ChatTranscriptState {
   requests: ChatRequest[]
   streaming: Record<string, string>
   reasoning: Record<string, string>
+  compacting: Record<string, boolean>
   pending: PendingPrompt[]
   queue: ChatQueueItem[]
   queuePause: ChatQueuePause | null
@@ -59,6 +60,7 @@ export const EMPTY_CHAT_STATE: ChatTranscriptState = {
   requests: [],
   streaming: {},
   reasoning: {},
+  compacting: {},
   pending: [],
   queue: [],
   queuePause: null,

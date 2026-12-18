@@ -417,6 +417,83 @@ func TestChatCreatePromptAndHistory(t *testing.T) {
 	}
 }
 
+func TestChatContextCompactionEvents(t *testing.T) {
+	chat := newFakeChatRuntime()
+	service, _, target := newChatTestEnv(t, chat)
+	result, err := service.Create(context.Background(), CreateRequest{
+		WorktreeID: target.ID, Harness: "claude", Kind: KindChat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := result.Session.ID
+	turnID, err := service.PromptChat(context.Background(), sessionID, "/compact")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscription, err := service.Subscribe(64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	fake := chat.sessions[0]
+	fake.emit(ChatEvent{Type: "turn.started", TurnID: turnID, Seq: 1})
+	fake.emit(ChatEvent{Type: "context.compacting", TurnID: turnID, Seq: 2,
+		Data: json.RawMessage(`{"active":true}`)})
+	fake.emit(ChatEvent{Type: "context.compacting", TurnID: turnID, Seq: 3,
+		Data: json.RawMessage(`{"active":false}`)})
+	fake.emit(ChatEvent{Type: "context.compacted", TurnID: turnID, Seq: 4,
+		Data: json.RawMessage(`{"trigger":"manual","preTokens":180000,"postTokens":24000,"durationMs":4200}`)})
+	fake.emit(ChatEvent{Type: "turn.completed", TurnID: turnID, Seq: 5,
+		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
+
+	seen := map[string]int64{}
+	timeout := time.After(2 * time.Second)
+	waiting := true
+	for waiting {
+		select {
+		case event := <-subscription.Events:
+			if event.Kind != EventChat || event.Chat == nil {
+				continue
+			}
+			if event.Chat.Type == "context.compacting" || event.Chat.Type == "context.compacted" {
+				seen[event.Chat.Type] = event.Ordinal
+			}
+			if event.Chat.Type == "turn.completed" {
+				waiting = false
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for chat events, seen = %v", seen)
+		}
+	}
+	if ordinal, ok := seen["context.compacting"]; !ok || ordinal != 0 {
+		t.Fatalf("context.compacting ordinal = %d, present = %v", ordinal, ok)
+	}
+	if ordinal, ok := seen["context.compacted"]; !ok || ordinal == 0 {
+		t.Fatalf("context.compacted ordinal = %d, present = %v", ordinal, ok)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	var page ChatHistoryPage
+	for time.Now().Before(deadline) {
+		page, err = service.ChatHistory(context.Background(), sessionID, 0, 50)
+		if err == nil && len(page.Items) >= 1 && len(page.Turns) == 1 && page.Turns[0].State == "completed" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(page.Items) != 1 || page.Items[0].Kind != "context.compacted" {
+		t.Fatalf("items = %+v", page.Items)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(page.Items[0].Payload), &payload); err != nil {
+		t.Fatalf("payload = %q, %v", page.Items[0].Payload, err)
+	}
+	if payload["preTokens"] != float64(180000) || payload["postTokens"] != float64(24000) {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
 func TestChatPayloadCap(t *testing.T) {
 	chat := newFakeChatRuntime()
 	service, _, target := newChatTestEnv(t, chat)

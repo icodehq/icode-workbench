@@ -881,6 +881,51 @@ describe('ChatSessionPane', () => {
     expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Working…')
   })
 
+  it('shows compaction progress and a settled notice after /compact', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_compact', state: 'streaming', prompt: '/compact',
+        startedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      items: [],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Working…')
+
+    await act(async () => {
+      dispatchChatEvents('hst_1', [{
+        sessionId: 'ses_chat', turnId: 'trn_compact', ordinal: 0,
+        type: 'context.compacting', data: { active: true },
+      }])
+    })
+    await flush()
+    expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Compacting context…')
+
+    await act(async () => {
+      dispatchChatEvents('hst_1', [
+        {
+          sessionId: 'ses_chat', turnId: 'trn_compact', ordinal: 0,
+          type: 'context.compacting', data: { active: false },
+        },
+        {
+          sessionId: 'ses_chat', turnId: 'trn_compact', ordinal: 2,
+          type: 'context.compacted',
+          data: { trigger: 'manual', preTokens: 180000, postTokens: 24000, durationMs: 4200 },
+        },
+        {
+          sessionId: 'ses_chat', turnId: 'trn_compact', ordinal: 3,
+          type: 'turn.completed', data: { stopReason: 'end_turn' },
+        },
+      ])
+    })
+    await flush()
+    const notice = container?.querySelector('.chat-notice')
+    expect(notice?.textContent).toContain('Context compacted')
+    expect(notice?.textContent).toContain('180k → 24k tokens')
+  })
+
   it('sends a new prompt on Enter when idle', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{

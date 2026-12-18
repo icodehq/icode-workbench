@@ -615,3 +615,64 @@ describe('message timestamps and actions', () => {
     expect(settled.rows[2]).toMatchObject({ timestamp: 6_000, actions: { latest: true } })
   })
 })
+
+describe('context compaction rows', () => {
+  it('shows a compacting live line while compaction is active', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{
+        turnId: 'trn_c', state: 'streaming', prompt: '/compact',
+        startedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      compacting: { trn_c: true },
+    })
+    expect(projection.liveLine).toEqual({ turnId: 'trn_c', label: 'compacting', reasoning: null })
+  })
+
+  it('renders a completed compaction notice with token counts', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, turnId: 'trn_1', state: 'completed' }],
+      items: [{
+        id: 'context.compacted:2', ordinal: 2, turnId: 'trn_1', kind: 'context.compacted',
+        payload: { trigger: 'manual', preTokens: 180000, postTokens: 24000, durationMs: 4200 },
+        createdAt: 2_000, updatedAt: 2_000,
+      }],
+    })
+    expect(projection.rows.find((row) => row.kind === 'notice')).toMatchObject({
+      kind: 'notice',
+      level: 'info',
+      title: 'Context compacted',
+      message: '180k → 24k tokens',
+    })
+  })
+
+  it('labels automatic compaction and reports failures', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, turnId: 'trn_1', state: 'completed' }],
+      items: [
+        {
+          id: 'context.compacted:2', ordinal: 2, turnId: 'trn_1', kind: 'context.compacted',
+          payload: { trigger: 'auto', preTokens: 120000, postTokens: 16000 },
+          createdAt: 1_000, updatedAt: 1_000,
+        },
+        {
+          id: 'context.compact_failed:3', ordinal: 3, turnId: 'trn_1', kind: 'context.compact_failed',
+          payload: { error: 'boom' }, createdAt: 2_000, updatedAt: 2_000,
+        },
+      ],
+    })
+    expect(projection.rows.filter((row) => row.kind === 'notice')).toEqual([
+      expect.objectContaining({
+        level: 'info', title: 'Context compacted automatically', message: '120k → 16k tokens',
+      }),
+      expect.objectContaining({
+        level: 'warning', title: 'Context compaction failed', message: 'boom',
+      }),
+    ])
+  })
+})

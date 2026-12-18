@@ -103,6 +103,9 @@ class ClaudeSession implements AgentSession {
   private thinkingOpen = false
   private thinkingText = ''
   private thinkingSequence = 0
+  private compacting = false
+  private compactSucceeded = false
+  private compactReported = false
   private lastTurnId: string | null = null
   private autoTurnSequence = 0
   // A resumed adapter starts counting from one again; the nonce keeps wake-up
@@ -271,6 +274,80 @@ class ClaudeSession implements AgentSession {
     this.sawThinkingDelta = false
     this.thinkingOpen = false
     this.thinkingText = ''
+    this.compacting = false
+    this.compactSucceeded = false
+    this.compactReported = false
+  }
+
+  /**
+   * Translate Claude's local `/compact` frames. Compaction produces no
+   * assistant message, so without these the transcript goes silent after the
+   * command.
+   */
+  private handleCompactionSystem(message: Record<string, any>): boolean {
+    const subtype = message.subtype
+    if (subtype === 'status') {
+      const result = message.compact_result ?? message.compactResult
+      if (message.status === 'compacting') {
+        this.compactSucceeded = false
+        this.compactReported = false
+        this.setCompacting(true)
+      } else if (result === 'success') {
+        this.setCompacting(false)
+        if (!this.compactReported) this.compactSucceeded = true
+      } else if (result === 'failed') {
+        this.setCompacting(false)
+        if (!this.compactReported) {
+          this.compactReported = true
+          const compactError = message.compact_error ?? message.compactError
+          const error = typeof compactError === 'string' && compactError !== ''
+            ? compactError
+            : undefined
+          this.emitCompactionEvent('context.compact_failed', error === undefined ? {} : { error })
+        }
+      }
+      return true
+    }
+    if (subtype === 'compact_boundary') {
+      this.setCompacting(false)
+      if (!this.compactReported) {
+        this.compactReported = true
+        this.compactSucceeded = false
+        // Stream frames use the SDK's snake_case metadata; transcript-shaped
+        // frames use camelCase.
+        const metadata = (message.compact_metadata ?? message.compactMetadata) as Record<string, any> | undefined
+        const trigger = metadata?.trigger === 'auto' ? 'auto' : 'manual'
+        const preTokens = finiteNumber(metadata?.pre_tokens ?? metadata?.preTokens)
+        const postTokens = finiteNumber(metadata?.post_tokens ?? metadata?.postTokens)
+        const durationMs = finiteNumber(metadata?.duration_ms ?? metadata?.durationMs)
+        this.emitCompactionEvent('context.compacted', {
+          trigger,
+          ...(preTokens === undefined ? {} : { preTokens }),
+          ...(postTokens === undefined ? {} : { postTokens }),
+          ...(durationMs === undefined ? {} : { durationMs }),
+        })
+      }
+      return true
+    }
+    return false
+  }
+
+  private setCompacting(active: boolean): void {
+    if (this.compacting === active) return
+    this.compacting = active
+    this.emitCompactionEvent('context.compacting', { active })
+  }
+
+  private emitCompactionEvent(
+    type: 'context.compacting' | 'context.compacted' | 'context.compact_failed',
+    data: Record<string, unknown>,
+  ): void {
+    const turnId = this.currentTurnId ?? this.lastTurnId
+    this.ctx.emit({
+      type,
+      ...(turnId === null || turnId === '' ? {} : { turnId }),
+      data,
+    })
   }
 
   private ensureAutoTurn(): string {
@@ -349,6 +426,9 @@ class ClaudeSession implements AgentSession {
       return
     }
     if (message.type === 'system' && this.work.observeSystem(raw)) {
+      return
+    }
+    if (message.type === 'system' && this.handleCompactionSystem(raw)) {
       return
     }
     const parentToolUseId = typeof raw['parent_tool_use_id'] === 'string'
@@ -490,6 +570,16 @@ class ClaudeSession implements AgentSession {
       }
       this.currentTurnId = null
       this.work.noteTurn(null)
+      if (this.compactSucceeded && !this.compactReported) {
+        // Newer CLIs pair a status frame with a compact boundary; keep older
+        // ones that only report success visible when the turn settles.
+        this.compactReported = true
+        this.ctx.emit({
+          type: 'context.compacted',
+          ...(turnId === undefined ? {} : { turnId }),
+          data: {},
+        })
+      }
       this.ctx.emit({
         type: 'usage.updated',
         ...(turnId === undefined ? {} : { turnId }),
@@ -572,6 +662,10 @@ function argumentValue(args: string[] | undefined, flag: string): string | undef
   const index = args.indexOf(flag)
   if (index < 0) return undefined
   return args[index + 1]
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
 /** Async prompt stream consumed by the Claude Agent SDK. */

@@ -287,6 +287,48 @@ const sdk = vi.hoisted(() => {
           scripted.push(result())
           continue
         }
+        if (text.includes('compact-fail')) {
+          scripted.push({
+            type: 'system', subtype: 'status', status: 'compacting',
+            uuid: 'compact-fail-start', session_id: 'claude-fixture',
+          })
+          scripted.push({
+            type: 'system', subtype: 'status', status: null,
+            compact_result: 'failed', compact_error: 'context window unavailable',
+            uuid: 'compact-fail-end', session_id: 'claude-fixture',
+          })
+          scripted.push(result())
+          continue
+        }
+        if (text.includes('compact-status-only')) {
+          scripted.push({
+            type: 'system', subtype: 'status', status: 'compacting',
+            uuid: 'compact-status-start', session_id: 'claude-fixture',
+          })
+          scripted.push({
+            type: 'system', subtype: 'status', status: null, compact_result: 'success',
+            uuid: 'compact-status-end', session_id: 'claude-fixture',
+          })
+          scripted.push(result())
+          continue
+        }
+        if (text.includes('compact')) {
+          scripted.push({
+            type: 'system', subtype: 'status', status: 'compacting',
+            uuid: 'compact-start', session_id: 'claude-fixture',
+          })
+          scripted.push({
+            type: 'system', subtype: 'status', status: null, compact_result: 'success',
+            uuid: 'compact-end', session_id: 'claude-fixture',
+          })
+          scripted.push({
+            type: 'system', subtype: 'compact_boundary', uuid: 'compact-boundary',
+            session_id: 'claude-fixture',
+            compact_metadata: { trigger: 'manual', pre_tokens: 180000, post_tokens: 24000, duration_ms: 4200 },
+          })
+          scripted.push(result())
+          continue
+        }
         if (text.includes('background')) {
           scripted.push({
             type: 'system', subtype: 'task_started', uuid: 'bg-start', session_id: 'claude-fixture',
@@ -391,6 +433,51 @@ describe('claude adapter contract', () => {
     await host.waitForEventType('turn.completed', 'claude-think')
     const types = host.eventsFor('claude-think').map((event) => event.type)
     expect(types.indexOf('reasoning.completed')).toBeLessThan(types.indexOf('turn.completed'))
+  })
+
+  it('reports context compaction status and metadata around a /compact turn', async () => {
+    const host = await createHost()
+    await host.create('claude-compact')
+    await host.prompt('claude-compact', '/compact')
+    await host.waitForEventType('turn.completed', 'claude-compact')
+
+    const events = host.eventsFor('claude-compact')
+    expect(events.filter((event) => event.type === 'context.compacting').map((event) => event.data))
+      .toEqual([{ active: true }, { active: false }])
+    const compacted = events.find((event) => event.type === 'context.compacted')
+    expect(compacted?.turnId).toBeTruthy()
+    expect(compacted?.data).toEqual({
+      trigger: 'manual', preTokens: 180000, postTokens: 24000, durationMs: 4200,
+    })
+    expect(events.findIndex((event) => event.type === 'context.compacted'))
+      .toBeLessThan(events.findIndex((event) => event.type === 'turn.completed'))
+  })
+
+  it('reports a failed context compaction', async () => {
+    const host = await createHost()
+    await host.create('claude-compact-fail')
+    await host.prompt('claude-compact-fail', 'compact-fail')
+    await host.waitForEventType('turn.completed', 'claude-compact-fail')
+
+    const events = host.eventsFor('claude-compact-fail')
+    expect(events.filter((event) => event.type === 'context.compacting').map((event) => event.data))
+      .toEqual([{ active: true }, { active: false }])
+    expect(events.find((event) => event.type === 'context.compact_failed')?.data)
+      .toEqual({ error: 'context window unavailable' })
+    expect(events.some((event) => event.type === 'context.compacted')).toBe(false)
+  })
+
+  it('settles a compact status success that has no compact boundary frame', async () => {
+    const host = await createHost()
+    await host.create('claude-compact-status')
+    await host.prompt('claude-compact-status', 'compact-status-only')
+    await host.waitForEventType('turn.completed', 'claude-compact-status')
+
+    const events = host.eventsFor('claude-compact-status')
+    const compacted = events.find((event) => event.type === 'context.compacted')
+    expect(compacted?.data).toEqual({})
+    expect(events.findIndex((event) => event.type === 'context.compacted'))
+      .toBeLessThan(events.findIndex((event) => event.type === 'turn.completed'))
   })
 
   it('maps the sdk permission callback to permission.request and tool events', async () => {

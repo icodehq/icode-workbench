@@ -4,7 +4,7 @@ import type {
   ChatSubagent,
   ChatTurn,
 } from '@shared/client/types/chat'
-import { disambiguateSubagentLabels, normalizeSubagentState } from './subagents'
+import { disambiguateSubagentLabels, formatCompactTokens, normalizeSubagentState } from './subagents'
 import type { ChatItemView, ChatTranscriptState, ChatUserAttachment } from './types'
 
 export interface ChatToolRow {
@@ -102,7 +102,7 @@ export type ChatRow =
 /** The active turn's frontier: the live activity line drawn after the rows. */
 export interface ChatLiveLine {
   turnId: string
-  label: 'thinking' | 'working'
+  label: 'thinking' | 'working' | 'compacting'
   reasoning: { text: string; key: string } | null
 }
 
@@ -139,6 +139,29 @@ function withMessageActions(row: ChatRow, latest: boolean): ChatRow {
 function durationOf(payload: any): number | undefined {
   const value = payload?.durationMs
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function finiteNumberOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function compactedNotice(item: ChatItemView): Extract<ChatRow, { kind: 'notice' }> {
+  const payload = item.payload ?? {}
+  const trigger = textOf(payload.trigger)
+  const preTokens = finiteNumberOf(payload.preTokens)
+  const postTokens = finiteNumberOf(payload.postTokens)
+  const message = preTokens !== undefined && postTokens !== undefined
+    ? `${formatCompactTokens(preTokens)} → ${formatCompactTokens(postTokens)} tokens`
+    : preTokens !== undefined
+      ? `${formatCompactTokens(preTokens)} tokens summarized`
+      : 'Earlier messages summarized'
+  return {
+    kind: 'notice',
+    id: item.id,
+    level: 'info',
+    title: trigger === 'auto' ? 'Context compacted automatically' : 'Context compacted',
+    message,
+  }
 }
 
 function isFoldableRow(row: ChatRow): row is ChatFoldableRow {
@@ -420,6 +443,18 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         flushWork()
         const steps = Array.isArray(payload.steps) ? payload.steps.map((step: any) => String(step.text ?? step)) : []
         turnRows.push({ kind: 'plan', id: item.id, text: textOf(payload.text), steps })
+      } else if (item.kind === 'context.compacted') {
+        flushWork()
+        turnRows.push(compactedNotice(item))
+      } else if (item.kind === 'context.compact_failed') {
+        flushWork()
+        turnRows.push({
+          kind: 'notice',
+          id: item.id,
+          level: 'warning',
+          title: 'Context compaction failed',
+          message: textOf(payload.error) || 'The conversation could not be compacted.',
+        })
       } else if (item.kind === 'auth.required') {
         flushWork()
         turnRows.push({
@@ -468,12 +503,15 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
     // item arrives; showing the indicator immediately prevents the transcript
     // from looking like the send failed.
     if (turn.state === 'streaming' || turn.state === 'pending') {
+      const compacting = state.compacting?.[turn.turnId] === true
       liveLine = {
         turnId: turn.turnId,
-        label: liveReasoning !== '' ? 'thinking' : 'working',
-        reasoning: liveReasoning !== ''
-          ? { text: liveReasoning, key: 'reasoning:' + turn.turnId }
-          : null,
+        label: compacting ? 'compacting' : liveReasoning !== '' ? 'thinking' : 'working',
+        reasoning: compacting
+          ? null
+          : liveReasoning !== ''
+            ? { text: liveReasoning, key: 'reasoning:' + turn.turnId }
+            : null,
       }
     }
     if (turn.state === 'failed') {

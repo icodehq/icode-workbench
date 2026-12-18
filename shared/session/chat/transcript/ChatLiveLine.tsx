@@ -8,7 +8,11 @@ import { ChatReasoningBody } from './rows/ChatReasoningRow'
 
 export function ChatLiveLineView({ line, translate }: { line: ChatLiveLine; translate: SessionTranslate }) {
   const [open, setOpen] = useChatDisclosure(line.reasoning?.key)
-  const label = line.label === 'thinking' ? translate('Thinking') : translate('Working…')
+  const label = line.label === 'thinking'
+    ? translate('Thinking')
+    : line.label === 'compacting'
+      ? translate('Compacting context…')
+      : translate('Working…')
   if (line.reasoning === null) {
     return (
       <div className="chat-live-line">

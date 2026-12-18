@@ -210,6 +210,9 @@ export type EventType =
   | 'subagent.updated'
   | 'subagent.completed'
   | 'background_task.updated'
+  | 'context.compacting'
+  | 'context.compacted'
+  | 'context.compact_failed'
   | 'log'
 
 export interface BridgeEvent {
