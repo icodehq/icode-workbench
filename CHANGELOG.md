@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-18
+
 ### Removed
 
 - The browser Web client, its phone Web shell, the embedded Web UI served by
