@@ -1304,7 +1304,7 @@ export function handleDemoRequest(input: HttpRequest): HttpResponse {
       deviceId: 'dev_demo_preview',
       deviceName: 'Web preview',
       platform: 'web',
-      appVersion: '0.1.0',
+      appVersion: '0.80.0',
       apiVersion: 2,
     })
   }
