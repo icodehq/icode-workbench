@@ -233,6 +233,8 @@ jobs:
       - name: Build release APK and AAB
         working-directory: mobile/android
         run: ./gradlew assembleRelease bundleRelease --no-daemon
+      - name: Verify Android package is GMS-free
+        run: node scripts/verify-android-gms-free.mjs android/app/build/outputs/apk/release/app-release.apk
       - name: Stage Android artifacts
         run: |
           set -euo pipefail

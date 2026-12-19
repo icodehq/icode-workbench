@@ -2,7 +2,7 @@
   "expo": {
     "name": "iCode",
     "slug": "icode-mobile",
-    "version": "0.80.0",
+    "version": "0.80.1",
     "scheme": "icode",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -24,7 +24,7 @@
         }
       ],
       "expo-document-picker",
-      "expo-notifications"
+      "./plugins/with-gms-free-android"
     ],
     "ios": {
       "supportsTablet": true,
@@ -34,7 +34,10 @@
       }
     },
     "android": {
-      "package": "dev.icode.mobile"
+      "package": "dev.icode.mobile",
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "bundler": "metro",

@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["expo.modules.icodevice.IcodeDeviceModule"]
+  }
+}

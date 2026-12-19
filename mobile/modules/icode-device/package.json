@@ -1,0 +1,8 @@
+{
+  "name": "icode-device",
+  "version": "0.0.1",
+  "private": true,
+  "expo-module": {
+    "name": "icode-device"
+  }
+}

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.80.1] - 2026-12-20
+
+### Fixed
+
+- **Android mobile builds are now GMS-free.** The Android APK no longer bundles
+  Google Play Services, Firebase, or ML Kit: pairing QR scanning uses ZXing
+  through the local `icode-device` module, local notifications use Android's
+  `NotificationManager`, and `expo-camera`/`expo-notifications` native code is
+  excluded from Android autolinking. `expo-image-picker`'s optional Google
+  Play Services metadata service is stripped from the merged manifest. This
+  fixes immediate startup crashes on Huawei/EMUI and other devices without
+  Google Play Services. CI now runs `mobile/scripts/verify-android-gms-free.mjs`
+  against the release APK and fails if Google Android components return.
+
 ## [0.80.0] - 2026-12-19
 
 ### Added

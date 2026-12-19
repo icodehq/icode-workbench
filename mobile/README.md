@@ -13,6 +13,7 @@ Expo React Native companion app for iCode Workbench (Phase 4).
 - `src/transport/` — pinned HTTPS + WebSocket transport, pairing claim, host client, host tree and fleet loaders.
 - `src/storage/` — secure device key / device token storage and paired-host catalog.
 - `modules/icode-transport/` — local Expo native module that pins the desktop leaf certificate fingerprint (`sha256:<hex>`) for HTTPS requests and WebSockets.
+- `modules/icode-device/` — Android-only native helper for GMS-free local notifications and ZXing QR scanning (no Google Play Services, Firebase, or ML Kit).
 - `public/shell-demo.html` — generated copy of the single-file shell used by the web preview iframe.
 
 ## Host-delivered workbench shell
@@ -57,6 +58,32 @@ This runs the React Native screens through `react-native-web` for UI review. The
 2. In the app: `Add host`, then scan the QR code (or paste the payload / `icode://pair?p=…` link).
 3. The app verifies the desktop certificate fingerprint, signs the one-time ticket with its Ed25519 device key, claims the device token and saves it in Keychain / Android Keystore.
 
+## Android is GMS-free
+
+Android packages must not contain Google Play Services, Firebase, or ML Kit
+components (for Huawei/EMUI, AOSP, and de-Googled phones). The base rules:
+
+- `expo-camera` and `expo-notifications` are excluded from Android autolinking in
+  `package.json`; their native code stays iOS-only. Android uses:
+  - `modules/icode-device` (ZXing + `androidx.core` local notifications) and
+  - `src/notifications.android.ts` / `src/components/QrScanViewfinder.android.tsx`.
+- `plugins/with-gms-free-android.js` removes the optional Google Play Services
+  metadata service contributed by `expo-image-picker` from the merged manifest.
+- `app.json` no longer applies the `expo-notifications` config plugin (only
+  local notifications are used).
+- CI runs `scripts/verify-android-gms-free.mjs` on the release APK after Gradle
+  finishes; it rejects Google GMS/Firebase/ML Kit classes, manifest entries,
+  and native libraries. Run it locally after a build with:
+
+```sh
+pnpm verify:android-gms-free -- android/app/build/outputs/apk/release/app-release.apk
+```
+
+If adding a dependency or native module, check that it does not contribute
+Google components to the Android build. This supports Huawei EMUI/HarmonyOS 4.x
+and AOSP/de-Googled devices; HarmonyOS NEXT (5/6) cannot run Android APKs and
+would require a separate HAP build.
+
 ## Checks
 
 ```sh
@@ -68,7 +95,7 @@ pnpm test
 
 GitHub Actions builds installable packages after the `Mobile (Expo)` check job:
 
-- **`Mobile package (Android)`** — runs `expo prebuild --platform android`, then Gradle `assembleRelease bundleRelease`, and uploads `iCode-<version>-android.apk` and `.aab` as the `mobile-android` artifact. Without Android secrets the release build is signed with the template debug key (installable for testing, not store-ready). To sign with a release keystore, set all four repository secrets:
+- **`Mobile package (Android)`** — runs `expo prebuild --platform android`, then Gradle `assembleRelease bundleRelease`, verifies the APK is GMS-free with `scripts/verify-android-gms-free.mjs`, and uploads `iCode-<version>-android.apk` and `.aab` as the `mobile-android` artifact. Without Android secrets the release build is signed with the template debug key (installable for testing, not store-ready). To sign with a release keystore, set all four repository secrets:
   - `ANDROID_KEYSTORE_BASE64` — base64 of the `.jks` keystore file
   - `ANDROID_KEYSTORE_PASSWORD`
   - `ANDROID_KEY_ALIAS`

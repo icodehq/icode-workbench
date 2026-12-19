@@ -3,12 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "main": "expo-router/entry",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-camera",
+          "expo-notifications"
+        ]
+      }
+    }
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "verify:android-gms-free": "node scripts/verify-android-gms-free.mjs",
     "web": "expo start --web",
     "export:web": "expo export --platform web"
   },

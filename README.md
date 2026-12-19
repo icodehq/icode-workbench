@@ -29,7 +29,7 @@
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.80.0" src="https://img.shields.io/badge/version-v0.80.0-08C?style=flat">
+  <img alt="Version: v0.80.1" src="https://img.shields.io/badge/version-v0.80.1-08C?style=flat">
   <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
@@ -78,7 +78,7 @@ inspector for Changes, Files, and History; a real editor and previews in the
 same checkout; and attention signals that come from the harness instead of
 screen scraping.
 
-**Status: v0.80.0.** The desktop app is the primary client and runs on Windows,
+**Status: v0.80.1.** The desktop app is the primary client and runs on Windows,
 Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
 (preview)** adds a native Expo companion for Android and iOS for paired desktops: live attention
 across hosts, inline permission and question approvals, native session chat,
@@ -294,9 +294,13 @@ a native client, not a shrunken web page:
   and unified diffs; Files browses and previews; Terminal reuses the shared
   `TerminalPane` with a native key rail.
 - **Preview availability.** CI builds an Android APK/AAB and an unsigned iOS
-  device app; signed store builds require release signing credentials. Pairing
-  is LAN-first, local notifications are foreground-only, there is no remote
-  relay yet, and the web shell is read-only (no stage, commit, or edit actions).
+  device app; signed store builds require release signing credentials. Android
+  builds are **GMS-free** — no Google Play Services, Firebase, or ML Kit: QR
+  scanning uses ZXing, local notifications use a small native module, and CI
+  rejects APKs that contain Google Android components. This keeps Huawei/EMUI,
+  AOSP, and de-Googled phones working. Pairing is LAN-first, local notifications
+  are foreground-only, there is no remote relay yet, and the web shell is
+  read-only (no stage, commit, or edit actions).
 
 ### Providers, or the machine's own login
 
