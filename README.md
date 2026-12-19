@@ -1,7 +1,3 @@
-<h1 align="center">
-  <img src=".github/assets/logo.svg" alt="iCode Workbench" width="64" valign="middle" /> iCode Workbench
-</h1>
-
 <p align="center">
   <strong>English</strong> ·
   <a href="README.zh-CN.md">简体中文</a> ·
@@ -14,37 +10,48 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-workbench/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-workbench?style=flat&color=08C"></a>
-  <a href="https://github.com/icodehq/icode-workbench/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/icodehq/icode-workbench/total?style=flat&color=08C"></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-workbench?style=flat&color=08C"></a>
-  <img alt="Harnesses: Claude Code, Codex, OpenCode, Pi" src="https://img.shields.io/badge/harnesses-4-08C?style=flat">
-  <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
+  <img src=".github/assets/branding/banner.png" alt="iCode Workbench — Run a fleet of agents. Keep the judgment. The open-source agent development environment for Claude Code, Codex, OpenCode, and Pi, with the desktop workbench and mobile companion." width="100%" />
 </p>
 
 <p align="center">
   <strong>Run a fleet of agents. Keep the judgment.</strong><br/>
-  The open-source agent development environment for Claude Code, Codex, OpenCode, and Pi.<br/>
-  Local, WSL, and remote hosts in one workbench, with real terminals, Git worktrees,
-  and review in the checkout where the agent worked.
+  The open-source, cross-platform agent development environment for Claude Code, Codex, OpenCode, and Pi.<br/>
+  Windows, Linux (including WSL2/WSLg), and macOS — local, WSL, and remote hosts
+  in one workbench, with real terminals, Git worktrees, review in place, and a
+  preview mobile companion for approvals on the go.
 </p>
 
 <p align="center">
-  <strong>No telemetry. No cloud account. No analytics.</strong><br/>
-  iCode has no hosted service, no install ID, and no analytics endpoint.
-  <a href="PRIVACY.md">See every outbound call →</a>
+  <a href="https://github.com/icodehq/icode-workbench/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-workbench?style=flat&color=08C"></a>
+  <a href="https://github.com/icodehq/icode-workbench/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/icodehq/icode-workbench/total?style=flat&color=08C"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-workbench?style=flat&color=08C"></a>
+  <img alt="Harnesses: Claude Code, Codex, OpenCode, Pi" src="https://img.shields.io/badge/harnesses-4-08C?style=flat">
+  <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
+  <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
+  <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
+  <img alt="Version: v0.80.0" src="https://img.shields.io/badge/version-v0.80.0-08C?style=flat">
+  <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
-<h3 align="center">
-  <a href="https://icodehq.vercel.app/workbench/#install"><ins>Download</ins></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.vercel.app/guides/"><ins>Guides</ins></a> &nbsp;·&nbsp;
-  <a href="#features"><ins>Features</ins></a> &nbsp;·&nbsp;
-  <a href="#supported-harnesses"><ins>Harnesses</ins></a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md"><ins>Changelog</ins></a>
-</h3>
+<p align="center">
+  <a href="https://icodehq.vercel.app/workbench/#install"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/mobile/"><strong>Mobile</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/"><strong>Guides</strong></a> &nbsp;·&nbsp;
+  <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
+  <a href="#supported-harnesses"><strong>Harnesses</strong></a> &nbsp;·&nbsp;
+  <a href="#install"><strong>Install</strong></a> &nbsp;·&nbsp;
+  <a href="#architecture"><strong>Architecture</strong></a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
+</p>
 
 <p align="center">
-  <sub>Pre-1.0 · Windows x64 · Linux x64 (WSL2/WSLg) · macOS x64 / arm64</sub>
+  <sub><strong>Also from iCode</strong></sub><br/>
+  <a href="https://github.com/icodehq/icode-dive">
+    <strong>iCode Dive</strong>
+  </a> — Say it. Dive does it. The open-source, voice-first computer-use harness.<br/>
+  <a href="https://github.com/icodehq/icode-agent">
+    <strong>iCode Agent</strong>
+  </a> — The terminal coding agent that won't burn your context window.
 </p>
 
 <p align="center">
@@ -55,111 +62,42 @@
   <sub>A worktree's sessions in the sidebar, the diff under review, and Changes in the inspector.</sub>
 </p>
 
-## Privacy by default
+## What is iCode Workbench?
 
-iCode is local-first. The app itself collects **no analytics, no telemetry, no
-usage events, no account or install IDs, and no device IDs**. Prompts, code,
-file paths, and conversation IDs never leave your machine through iCode.
+**Run a fleet of agents. Keep the judgment.** iCode Workbench is an
+open-source agent development environment (ADE) that runs the CLI coding
+agents you already use — Claude Code, Codex, OpenCode, and Pi — as themselves,
+inside isolated Git worktrees, across every machine you work on.
 
-| Call | When | What leaves | Where |
-|---|---|---|---|
-| Update check | On launch, then every six hours | App version and platform in a standard update request | GitHub Releases |
-| Agent CLI | When you run a harness | Whatever that CLI sends to its vendor and the endpoint you configured | Your CLI's vendor / your provider |
-| Git | When you fetch, pull, or push | Repository data | The remote you configured |
-| Diagnostics | Only when you choose to copy or export | Exactly what the view shows | Wherever you send it |
+Open a repository, create a worktree on its own branch, and start one or more
+real harness sessions inside it. Each session is the agent's own TUI in a real
+PTY: it keeps its credentials, its prompts, and its terminal behavior. iCode
+adds the environment around it — one host tree for local, WSL, and remote
+machines; persistent terminals that outlive the window; a worktree-scoped
+inspector for Changes, Files, and History; a real editor and previews in the
+same checkout; and attention signals that come from the harness instead of
+screen scraping.
 
-The Go host and API store state in SQLite on the machines you enroll. There is no
-iCode cloud in the data path.
+**Status: v0.80.0.** The desktop app is the primary client and runs on Windows,
+Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
+(preview)** adds a native Expo companion for Android and iOS for paired desktops: live attention
+across hosts, inline permission and question approvals, native session chat,
+and a host-delivered workbench shell for Terminal, Changes, and Files. The
+mobile app is in preview: CI builds Android APK/AAB and an unsigned iOS device
+build; signed store builds require release signing credentials. See
+[Mobile companion](#mobile-companion-preview) and [Known limitations](#known-limitations).
 
-**Verify it:** [PRIVACY.md](PRIVACY.md) lists every outbound call;
-`scripts/audit-telemetry.sh` runs in CI and fails if an analytics SDK or endpoint
-is ever added.
-
-**Policy:** iCode will never add telemetry. If that ever changes, it will be
-opt-in, off by default, and announced in the changelog.
-
-## Install
-
-Download the latest installer from the
-[Releases page](https://github.com/icodehq/icode-workbench/releases/latest).
-CI builds each release from its tagged commit.
-
-| Platform | Artifacts |
-|---|---|
-| **Windows x64** | NSIS installer (`.exe`) |
-| **Linux x64** | AppImage, deb, rpm |
-| **macOS x64 / arm64** | dmg or zip |
-
-Release builds sign when the CI signing credentials are configured; unsigned
-builds still produce installers, and Windows SmartScreen or macOS Gatekeeper
-will warn on first launch. On macOS, right-click the app and choose **Open** to
-allow it.
-
-The desktop app is a thin Electron shell around the same Go host and API the
-standalone servers expose. Settings → Updates checks for a new release,
-downloads it in the background, and installs it on request. On Windows the update runs silently and
-relaunches iCode; on macOS and Linux it replaces the app in place.
-
-iCode is pre-1.0. Features and storage schemas may still change between
-releases; the [changelog](CHANGELOG.md) records every user-visible change.
-
-<details>
-<summary><strong>Build from source</strong></summary>
-
-**Requirements:** Node 24.x (`.nvmrc` pins 24.15.0), Corepack with pnpm 11.16.0,
-Go 1.26, Git, and at least one harness on `PATH`. Linux also needs
-`build-essential` and `python3`; macOS needs Xcode Command Line Tools.
-
-```bash
-git clone https://github.com/icodehq/icode-workbench.git
-cd icode-workbench
-corepack enable
-(cd desktop/renderer && pnpm install --frozen-lockfile)
-(cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
-(cd server && go build ./...)
-node desktop/scripts/package.cjs --platform linux --arch x64   # or win / mac
-```
-
-| Command | Output |
-|---|---|
-| `node desktop/scripts/package.cjs --platform linux --arch x64 --installer` | AppImage, deb, rpm |
-| `node desktop/scripts/package.cjs --platform win --arch x64 --installer` | NSIS installer (run on Windows) |
-| `node desktop/scripts/package.cjs --platform mac --arch x64 --installer` | macOS x64 dmg / zip |
-| `node desktop/scripts/package.cjs --platform mac --arch arm64 --installer` | macOS arm64 dmg / zip |
-
-See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for the development flow.
-
-</details>
-
-<details>
-<summary><strong>Troubleshooting</strong></summary>
-
-- **Windows: iCode exits immediately and `--version` prints a Node version.**
-  If iCode is started from an AI terminal or automation tool that exports
-  `ELECTRON_RUN_AS_NODE=1`, Electron runs the executable as plain Node instead
-  of the app: no window appears, the exit code is 0, and there is no iCode log.
-  Clear the variable before launching (`Remove-Item Env:ELECTRON_RUN_AS_NODE`
-  in PowerShell, `set ELECTRON_RUN_AS_NODE=` in cmd), or start iCode from the
-  Start menu. The app cannot log this itself, because Electron never reaches
-  application code in that mode.
-- **A Git read timed out on a Windows-mounted checkout.** Checkouts under
-  `/mnt` can be slow on a cold file cache, especially when a Windows checkout
-  has CRLF line endings and WSL Git is comparing every file. Set
-  `core.autocrlf true` in that repository (or check it out with consistent line
-  endings) so `git status` only sees real changes.
-
-</details>
+**iCode is the environment, not the agent.** It does not call model APIs and
+does not replace the harness with a chat reimplementation. Your harness keeps
+its TUI, credentials, and prompts; you keep the decisions.
 
 ## Why iCode Workbench?
 
-iCode Workbench is the control room for the CLI agents you already run. It keeps
-the agent's own terminal, credentials, and permission prompts, and adds the
-things a terminal alone cannot give you: isolated checkouts, a fleet view, and
-review in place.
-
-- **Every host in one workbench.** A local host, a managed WSL guest, and other
-  machines enrolled with `icodelet` share one sidebar. Sessions run where the
-  code lives; the app does not care which platform that is.
+- **Cross-platform desktop, one host tree.** iCode Workbench runs natively on
+  Windows, Linux (including WSL2/WSLg), and macOS x64/arm64. A local host, a
+  managed WSL guest, and other machines enrolled with `icodelet` share one
+  sidebar. Sessions run where the code lives; the app does not care which
+  platform that is.
 - **Worktrees are the unit of work.** Each repository has its primary checkout
   plus any number of managed Git worktrees on their own branches. Sessions,
   files, diffs, and history are scoped to the worktree you opened, so parallel
@@ -172,16 +110,44 @@ review in place.
   History for the active worktree. Diffs open as center tabs beside the
   terminal; stage, unstage, discard, commit, amend, pull, push, publish, and
   resolve conflicts without leaving the workbench.
+- **A real editor and previews in the same checkout.** Monaco edits files in
+  place; Markdown, HTML Design Mode, CSV, Office, PDF, images, audio, and video
+  preview without opening another app. Nothing is a mockup of the file viewer
+  next door.
 - **Attention without scraping.** Claude Code hooks, OpenCode's managed TUI
   plugin, and native OSC 7501 status from Codex and Pi feed the session row and
   the needs-attention list. Activity never changes process state, and a restart
   resets it instead of showing stale work.
+- **Approvals when you are away from the desk.** The mobile companion mirrors
+  the same attention rules into an Inbox, lets you answer permissions and
+  questions inline, and carries a chat, Terminal, Changes, and Files surface
+  over a certificate-pinned connection.
 - **Local-first, self-hosted.** State lives in SQLite on each host. There is no
   hosted service, no telemetry, and no model API call from iCode — your harness
   keeps its credentials and talks to the endpoint you configured.
 - **Desktop and remote hosts, same data.** The desktop app embeds the host and
   API. The same Go servers can run standalone for remote hosts, and all clients
   share the host's durable state.
+
+## Product tour
+
+<p align="center">
+  <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />
+</p>
+
+<p align="center">
+  <sub>Files and Monaco in the same worktree, with the diff one tab away.</sub>
+</p>
+
+<p align="center">
+  <img src=".github/assets/mobile-inbox.png" alt="iCode Mobile preview: the Inbox with needs-you-now approval and question cards, Working now, and Done rows" width="280" />
+  &nbsp;&nbsp;&nbsp;
+  <img src=".github/assets/mobile-session.png" alt="iCode Mobile preview: a session chat with an inline needs-your-input approval card for running the checkout tests" width="280" />
+</p>
+
+<p align="center">
+  <sub>iCode Mobile preview: the attention Inbox and an inline approval inside a session. Captured from the web preview demo desktop.</sub>
+</p>
 
 ## Features
 
@@ -204,8 +170,9 @@ folder (including its first commit). Repositories can live on any enrolled host.
 
 - **Primary checkout** — the repository's own working copy, always available and
   labeled as primary.
-- **Managed worktrees** — create one on a new branch from any base ref. Each
-  worktree is a workspace with its own tab strip.
+- **Managed worktrees** — create one on a new branch from any base ref, including
+  local and remote branches from a searchable list. Each worktree is a workspace
+  with its own tab strip.
 - **Sessions** — run one or more real harness sessions inside a worktree. The
   New Session dialog defaults to the machine's own CLI configuration and only
   overrides the provider when you choose one explicitly.
@@ -283,14 +250,6 @@ position, and playback speed are remembered per preview tab. Codec support
 follows the Electron runtime, and unsupported files keep the same
 Open externally / Save a copy / Download fallbacks.
 
-<p align="center">
-  <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />
-</p>
-
-<p align="center">
-  <sub>Files and Monaco in the same worktree, with the diff one tab away.</sub>
-</p>
-
 ### Attention you can act on
 
 Session rows show a colored state dot and one status line: **Working · tool**,
@@ -309,6 +268,35 @@ differ by harness:
 | Codex | Native OSC 7501 + titles | Working / needs you / finished; no tool name |
 | OpenCode | Managed TUI plugin | Working, permission and question waits, turn outcomes |
 | Pi | Native OSC 7501 (1.1.0+, `PI_PROGRAM_STATUS=1`) | Working / needs you / finished; compaction is not a turn |
+
+### Mobile companion (preview)
+
+The `mobile/` app is an Expo React Native companion for paired desktops. It is
+a native client, not a shrunken web page:
+
+- **Pair once with a pinned key.** Enable **Settings → Mobile** on the desktop;
+  it starts a separate TLS mobile listener (off by default; the admin API stays
+  loopback-only) and shows a one-time QR code. The phone proves possession of
+  an Ed25519 device key, pins the desktop certificate, and stores its scoped
+  device token in Keychain / Android Keystore.
+- **Inbox across hosts.** The same attention rules as the desktop collect
+  needs-permission, needs-answer, working, finished, failed, and dismissed
+  states across every paired desktop. Permission and question requests can be
+  answered inline; terminal items swipe to dismiss.
+- **Native session chat.** Streaming transcripts, collapsible reasoning and tool
+  rows, inline request cards, queued prompts with steer/send-now/remove and
+  pause/resume, stop, attachments, `@` file mentions, and `/` commands.
+- **Host-delivered workbench shell.** Terminal, Changes, and Files open in a
+  hardened WebView (or sandboxed iframe in web preview). The host serves one
+  versioned single-file bundle at `GET /m/v1/shell`; `fetch` and `WebSocket`
+  calls are bridged back through the pinned transport and a read-only allowlist
+  scoped to the active worktree and session terminal. Changes shows git status
+  and unified diffs; Files browses and previews; Terminal reuses the shared
+  `TerminalPane` with a native key rail.
+- **Preview availability.** CI builds an Android APK/AAB and an unsigned iOS
+  device app; signed store builds require release signing credentials. Pairing
+  is LAN-first, local notifications are foreground-only, there is no remote
+  relay yet, and the web shell is read-only (no stage, commit, or edit actions).
 
 ### Providers, or the machine's own login
 
@@ -357,7 +345,8 @@ Detection is tri-state and target-aware: available, unavailable after a real
 probe, or a retryable detection failure. A CLI installed on Windows but missing
 inside a WSL distro is reported correctly. A session you explicitly start with
 **Start without prompts** uses that harness's own non-interactive mode; iCode
-itself never answers a permission prompt.
+itself never answers a permission prompt. Claude Code terminal sessions start
+with their bypass flag; see [Security model](#security-model).
 
 ## How it works
 
@@ -376,46 +365,64 @@ itself never answers a permission prompt.
 6. **Close safely.** Quit the app and the agents keep running; reopen and
    reattach. Remove worktrees and sessions only after the preview names what
    would be lost.
+7. **Step away.** Pair the mobile companion from **Settings → Mobile** to follow
+   attention, answer approvals, chat, or open the read-only workbench shell from
+   the phone.
 
 > **iCode is the environment, not the agent.** It does not call model APIs and
 > does not answer permission prompts. Your harness keeps its TUI, credentials,
 > and prompts; you keep the decisions.
 
-## Community & support
+## Privacy by default
 
-- **Issues:** [github.com/icodehq/icode-workbench/issues](https://github.com/icodehq/icode-workbench/issues)
-- **Contributing:** [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
-- **Code of Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- **Security:** [SECURITY.md](SECURITY.md)
-- **Translations:** [TRANSLATIONS.md](TRANSLATIONS.md)
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
-- **Privacy:** [PRIVACY.md](PRIVACY.md)
+iCode is local-first. The app itself collects **no analytics, no telemetry, no
+usage events, no account or install IDs, and no device IDs**. Prompts, code,
+file paths, and conversation IDs never leave your machine through iCode.
 
-## Developing
+| Call | When | What leaves | Where |
+|---|---|---|---|
+| Update check | On launch, then every six hours | App version and platform in a standard update request | GitHub Releases |
+| Agent CLI | When you run a harness | Whatever that CLI sends to its vendor and the endpoint you configured | Your CLI's vendor / your provider |
+| Git | When you fetch, pull, or push | Repository data | The remote you configured |
+| Mobile pairing and mobile app | When you pair a phone or use the mobile app | Session, worktree, and workspace data needed for the screen you opened | Your paired desktop, over the configured LAN/TLS endpoint |
+| Diagnostics | Only when you choose to copy or export | Exactly what the view shows | Wherever you send it |
 
-See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for prerequisites,
-repository layout, CI, packaging, and the versioning convention.
+The Go host and API store state in SQLite on the machines you enroll. There is no
+iCode cloud in the data path. Mobile pairing and session traffic go directly to
+the desktop's mobile listener; there is no relay service.
 
-Before sending a change:
+**Verify it:** [PRIVACY.md](PRIVACY.md) lists every outbound call;
+`scripts/audit-telemetry.sh` runs in CI and fails if an analytics SDK or endpoint
+is ever added.
 
-```bash
-pnpm typecheck:renderer && pnpm test:renderer && pnpm build:renderer
-(cd server && go test ./...)
+**Policy:** iCode will never add telemetry. If that ever changes, it will be
+opt-in, off by default, and announced in the changelog.
+
+## Architecture
+
+The desktop app is a thin Electron shell. All runtime logic lives in two Go
+servers — `icode-api` as the single ingress, and `icodelet` on each host — and
+the mobile companion is another client of the same API.
+
+```text
+Desktop window (Electron + React renderer)
+  hosts · worktrees · sessions · terminal · review · editor
+                         │
+                         │ HTTPS / WSS (loopback admin session + CSRF)
+                         ▼
+                    icode-api
+  accounts · providers · host registry · mobile gateway (/m/v1)
+                         │
+                         │ host token + TLS WebSocket (JSON-RPC)
+                         ▼
+                     icodelet  (one per host)
+  PTYs · terminal snapshot · Git · files · sessions · SQLite
+                         ▲
+                         │ pinned HTTPS / WSS (/m/v1), device token
+                         │
+                  iCode Mobile (Expo)
+  Inbox · chat · host-delivered workbench shell (WebView)
 ```
-
-<details>
-<summary><strong>Engineering deep dive</strong></summary>
-
-### Repository layout
-
-| Path | Responsibility |
-|---|---|
-| `desktop/` | Electron shell: windows, embedded runtime, updater, packaging |
-| `desktop/renderer` | Desktop workbench UI: hosts, worktrees, sessions, tabs, inspector |
-| `server/` | Go host (`icodelet`) and API (`icode-api`): PTYs, Git, files, sessions |
-| `shared/` | Shared UI, typed client API, terminal, and i18n code |
-| `resources/build` | Installer icons and signing entitlements |
-| `tests/release` | Packaged-update end-to-end scripts |
 
 ### Hosts and the API
 
@@ -433,8 +440,9 @@ handle cannot touch a restarted process. The managed WSL guest runs the same
 host inside the distribution and is reached through a relay.
 
 State is SQLite per host: repositories, worktrees, sessions, attention
-acknowledgements, and schema migrations. The API's own database holds accounts
-and provider metadata. There is no shared cloud database.
+acknowledgements, and schema migrations. The API's own database holds accounts,
+provider metadata, paired mobile devices, and migrations. There is no shared
+cloud database.
 
 ### Git and worktrees
 
@@ -456,6 +464,23 @@ Events from an old incarnation are rejected, stale events are dropped, and
 duplicate deliveries are idempotent. Activity is in memory and is never
 persisted; a host restart resets it to `unknown`.
 
+### Mobile companion
+
+The mobile gateway is mounted only on its own listener. It exposes pairing
+(`POST /m/pair/claim`), device-authenticated `/m/v1` session and read-only
+workbench routes, ticket-authenticated event/terminal sockets, and
+`GET /m/v1/shell`. Every request requires a scoped `mdt_` device token; admin
+routes are never mounted on the mobile listener. Pairing requires an Ed25519
+signature over a single-use ticket, and the native transport pins the desktop
+certificate for both HTTPS requests and WebSockets.
+
+The host-delivered shell is one versioned HTML document built from
+`desktop/renderer/src/mobile-shell`. It runs with no network origin of its own:
+`fetch` and `WebSocket` are replaced by a bridge to the native side, which
+checks a read-only allowlist for the configured worktree and opens only the
+active session's terminal socket. Changes and Files are read-only; Terminal
+reuses the shared `TerminalPane`.
+
 ### Security model
 
 - The renderer is sandboxed with context isolation and Node disabled. The preload
@@ -465,23 +490,286 @@ persisted; a host restart resets it to `unknown`.
   tokens are one-time.
 - Provider secrets stay on the host or the API as configured; they are never
   logged and never sent to the renderer beyond the fields the UI needs.
+- Mobile devices receive scoped bearer tokens; pairing tickets are single-use
+  and short-lived; revoking a device invalidates its token immediately. The
+  mobile listener is off by default and serves no admin endpoints.
+- The mobile shell bridge enforces a native read-only route allowlist (files,
+  file previews, file-index, git status/diff/log/blame/revision, and the active
+  terminal socket); shell requests cannot escape the configured worktree.
 - The bot/assistant control plane from the pre-rewrite app is **not** part of
   this release: there is no model-facing shell, control socket, or automatic
   review/merge.
-- Claude Code sessions always start with
+- Claude Code terminal sessions always start with
   `--dangerously-skip-permissions`; this is not configurable. For Codex,
   OpenCode, and Pi, an explicit **Start without prompts** session uses that
   harness's own non-interactive mode. iCode never clicks through a permission
-  prompt.
+  prompt. Chat sessions use the harness's structured permission modes and
+  surface permission and question requests in the transcript and Inbox.
+
+## Install
+
+Download the latest desktop installer from the
+[Releases page](https://github.com/icodehq/icode-workbench/releases/latest).
+CI builds each release from its tagged commit.
+
+| Platform | Artifacts |
+|---|---|
+| **Windows x64** | NSIS installer (`.exe`) |
+| **Linux x64** | AppImage, deb, rpm |
+| **macOS x64 / arm64** | dmg or zip |
+| **Android (preview)** | APK + AAB CI artifacts (`mobile-android`) |
+| **iOS (preview)** | Signed `.ipa` when Apple signing secrets are configured; otherwise an unsigned device app zip for verification |
+
+Release builds sign when the CI signing credentials are configured; unsigned
+builds still produce installers, and Windows SmartScreen or macOS Gatekeeper
+will warn on first launch. On macOS, right-click the app and choose **Open** to
+allow it. Android preview builds are debug-signed until `ANDROID_KEYSTORE_*`
+secrets are configured.
+
+The desktop app is a thin Electron shell around the same Go host and API the
+standalone servers expose. Settings → Updates checks for a new release,
+downloads it in the background, and installs it on request. On Windows the
+update runs silently and relaunches iCode; on macOS and Linux it replaces the
+app in place.
+
+iCode is pre-1.0. Features and storage schemas may still change between
+releases; the [changelog](CHANGELOG.md) records every user-visible change.
+
+### Mobile companion install (preview)
+
+1. **On the desktop:** open **Settings → Mobile**, enable mobile access, and
+   show the pairing QR code (or paste the pairing payload).
+2. **On the phone:** use a native development build (`pnpm ios` or
+   `pnpm android` from `mobile/`), open **Add host**, and scan the QR code.
+   The browser web preview is for UI review only and uses an in-memory demo
+   desktop.
+3. **Back on the desktop:** paired devices appear in **Settings → Mobile** and
+   can be renamed or revoked at any time.
+
+Mobile artifacts come from the `Mobile package (Android)` and `Mobile package
+(iOS)` CI jobs and attach to releases as described in
+[CI and releases](#ci-and-releases). Signed iOS builds need
+`IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`,
+`IOS_PROVISIONING_PROFILE_BASE64`, and `IOS_TEAM_ID`; Android release signing
+needs `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Without them the jobs still
+build installable-debug Android packages and an unsigned iOS device app for
+compile verification.
+
+<details>
+<summary><strong>Build from source</strong></summary>
+
+**Requirements:** Node 24.x (`.nvmrc` pins 24.15.0), Corepack with pnpm 11.16.0,
+Go 1.26, Git, and at least one harness on `PATH`. Linux also needs
+`build-essential` and `python3`; macOS needs Xcode Command Line Tools.
+
+```bash
+git clone https://github.com/icodehq/icode-workbench.git
+cd icode-workbench
+corepack enable
+(cd desktop/renderer && pnpm install --frozen-lockfile)
+(cd desktop && pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false)
+(cd server && go build ./...)
+node desktop/scripts/package.cjs --platform linux --arch x64   # or win / mac
+```
+
+| Command | Output |
+|---|---|
+| `node desktop/scripts/package.cjs --platform linux --arch x64 --installer` | AppImage, deb, rpm |
+| `node desktop/scripts/package.cjs --platform win --arch x64 --installer` | NSIS installer (run on Windows) |
+| `node desktop/scripts/package.cjs --platform mac --arch x64 --installer` | macOS x64 dmg / zip |
+| `node desktop/scripts/package.cjs --platform mac --arch arm64 --installer` | macOS arm64 dmg / zip |
+
+Mobile companion from source:
+
+```bash
+cd mobile
+pnpm install --frozen-lockfile
+pnpm typecheck && pnpm test
+pnpm web          # React Native Web preview with the in-memory demo desktop
+pnpm ios          # native development build (macOS + Xcode)
+pnpm android      # native development build (Android Studio / SDK)
+```
+
+The native projects are generated by Expo prebuild in CI (`android/` and
+`ios/` are not checked in). Rebuild the host-delivered shell embed after
+changing `desktop/renderer/src/mobile-shell`:
+
+```bash
+(cd desktop/renderer && pnpm run build:mobile-shell)
+```
+
+See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for the development flow.
 
 </details>
 
-## Status
+### CI and releases
 
-iCode Workbench is in active development and iterating quickly. Features,
-storage schemas, and packaging may change between releases. Use normal Git
-hygiene on real work, and check the [changelog](CHANGELOG.md) before upgrading;
-every user-visible change is recorded there.
+<details>
+<summary><strong>Workflow details</strong></summary>
+
+`.github/workflows/ci.yml` runs on pushes to `master`, pull requests, manual
+dispatch, and via `workflow_call` from the release workflow:
+
+- **Go** — Linux runs `go mod tidy -diff`, `gofmt`, `go vet`, `go test -race
+  ./...`, `go build ./cmd/...` and cross-platform `go vet`; Windows runs `go
+  vet`, `go test` and `go build`; macOS runs x64 and arm64 with `-race`.
+- **Mobile (Expo)** — `pnpm install`, `pnpm typecheck`, and `pnpm test` in
+  `mobile/`.
+- **Mobile package (Android)** — Expo prebuild, release signing configuration
+  when `ANDROID_KEYSTORE_*` secrets exist, and Gradle `assembleRelease
+  bundleRelease`. Uploads `mobile-android` (APK + AAB).
+- **Mobile package (iOS)** — Expo prebuild, CocoaPods, Xcode 26, and either an
+  archive/export signed IPA or an unsigned device build for compile
+  verification. Uploads `mobile-ios`.
+- **Desktop renderer / shell** — typecheck, unit tests, UI boundary check,
+  renderer build, and Node syntax/identity checks for the Electron shell.
+- **Desktop packages** — Linux x64 (AppImage, deb, rpm), Windows x64 (NSIS),
+  and macOS x64/arm64 (dmg, zip) with packaged smoke checks.
+- **Update E2E** — packaged Windows updater test when requested or labeled.
+
+`.github/workflows/release.yml` runs on `v*` tags or manual dispatch of an
+existing tag: it checks that the tag matches `desktop/package.json` and root
+`package.json`, calls `ci.yml` via `workflow_call`, downloads the desktop and
+mobile artifacts, assembles update metadata, and publishes a GitHub Release.
+Release notes come from the matching `CHANGELOG.md` section. Android APK/AAB
+and any signed iOS IPA are attached; an unsigned iOS build remains a workflow
+artifact. Prerelease tags publish as GitHub prereleases.
+
+Signing secrets are optional for CI builds and enable verified release
+artifacts: `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` for Windows,
+`MACOS_CSC_LINK` / `MACOS_CSC_KEY_PASSWORD` + `APPLE_*` for macOS,
+`ANDROID_KEYSTORE_*` for Android, and `IOS_CERTIFICATE_*` /
+`IOS_PROVISIONING_PROFILE_*` / `IOS_TEAM_ID` for iOS.
+
+</details>
+
+## Repository layout
+
+| Path | Responsibility |
+|---|---|
+| `desktop/` | Electron shell: windows, embedded runtime, updater, packaging |
+| `desktop/renderer` | Desktop workbench UI (hosts, worktrees, sessions, tabs, inspector, mobile shell source) |
+| `server/` | Go host (`icodelet`) and API (`icode-api`): PTYs, Git, files, sessions, mobile gateway |
+| `shared/` | Shared UI, typed client API, terminal, chat store, workbench logic, and i18n |
+| `mobile/` | Expo React Native companion app, native transport module, shell bridge, web preview |
+| `resources/build` | Installer icons and signing entitlements |
+| `tests/release` | Packaged-update end-to-end scripts |
+| `.github/workflows` | CI, release, mobile packaging, and telemetry audit workflows |
+
+## Development
+
+Before sending a change:
+
+```bash
+pnpm typecheck:renderer && pnpm test:renderer && pnpm build:renderer
+(cd server && go test ./...)
+(cd mobile && pnpm typecheck && pnpm test)
+```
+
+See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for prerequisites,
+repository layout, CI, packaging, and the versioning convention.
+
+## Roadmap
+
+- **Mobile distribution** — store-ready signing and credentials, remote relay
+  and remote push notifications beyond the LAN-first preview, and device
+  validation on physical iOS/Android hardware.
+- **Mobile workbench write actions** — stage, discard, commit, and file editing
+  inside the host-delivered shell while keeping the allowlist explicit.
+- **Harness catalog** — promote more CLI agents beyond the four first-class
+  harnesses without losing per-harness activity coverage.
+- **Signed installers** — signing and notarization for every desktop platform.
+
+## Known limitations
+
+- Four harnesses are first-class: Claude Code, Codex, OpenCode, and Pi. Activity
+  detail varies by harness; rows without activity show lifecycle state only.
+- iCode Workbench is pre-1.0; storage schemas, features, and packaging may change
+  between releases.
+- The mobile companion is a preview: pairing is LAN-first, there is no remote
+  relay or remote push, notifications are foreground local notifications, and
+  Android packages are debug-signed until release signing secrets are set; iOS
+  builds are unsigned device apps until Apple signing secrets are set. No app
+  store packages are published yet.
+- The host-delivered mobile shell is read-only: Terminal, Changes, and Files;
+  no stage, commit, discard, or edit actions yet.
+- The desktop app and mobile companion are the UI clients; `icode-api` is a
+  headless API. The old browser Web client was removed in 0.78.0.
+- Claude Code terminal sessions always start with
+  `--dangerously-skip-permissions`; chat sessions use structured permission
+  modes. Activity is advisory and resets to `unknown` when the host restarts.
+- Source Control is worktree-scoped; it does not manage stashes, tags,
+  submodules, or arbitrary branch checkouts.
+
+## iCode Workbench compared
+
+iCode Workbench makes a different bet from a broad agent IDE: the worktree is
+the unit of work, hosts are first-class, activity comes from the harness, and no
+assistant owns the decision.
+
+| | iCode Workbench | Orca (broad agent IDE) |
+|---|---|---|
+| Best for | Worktrees and review across local, WSL, and remote hosts | A broad agent IDE with chat, terminal, bots, remote, and mobile |
+| License | Apache-2.0 | MIT |
+| Agents | Four first-class harnesses: Claude Code, Codex, OpenCode, Pi | Any CLI agent; named integrations include Claude Code, Codex, Cursor CLI, Copilot, Gemini, and OpenCode |
+| Isolation | Primary checkout plus managed Git worktrees; sessions, files, and diffs are worktree-scoped | One Git worktree per task, with its own terminal and browser tab |
+| Review | Changes, Files, History, editor and previews in the worktree; stage, discard, commit, amend, fetch, pull, push, publish, merge, conflicts | Annotated diff review; draft commits and PRs; send review feedback or failed checks back to agents |
+| Hosts | Local, managed WSL, and remote hosts enrolled with `icodelet`, in one tree | Remote Orca Servers (beta), SSH worktrees, experimental cloud VMs |
+| Mobile | Native Expo companion preview: Inbox, chat, approvals, read-only workbench shell | Native mobile companion apps |
+| Pricing | Free; bring your own agent subscriptions | Free; bring your own agent subscriptions; enterprise contact for org features |
+| Maturity | Pre-1.0 | 1.4.x public releases |
+
+Guides and comparisons: [Workbench vs Orca](https://icodehq.vercel.app/compare/orca/) ·
+[Parallel agents guide](https://icodehq.vercel.app/guides/parallel-agents/) ·
+[What is an ADE?](https://icodehq.vercel.app/guides/what-is-an-agent-development-environment/) ·
+[Worktrees vs branches](https://icodehq.vercel.app/guides/worktrees-vs-branches/) ·
+[Review AI-generated code](https://icodehq.vercel.app/guides/review-ai-generated-code/)
+
+## Documentation
+
+- [Privacy](PRIVACY.md) — every outbound call and the telemetry policy.
+- [Changelog](CHANGELOG.md) — user-visible changes for every release.
+- [Contributing](.github/CONTRIBUTING.md) — development setup, repository
+  layout, CI, packaging, and versioning.
+- [Translations](TRANSLATIONS.md) — how localized READMEs and UI catalogs are
+  maintained.
+- [Mobile README](mobile/README.md) — pairing, pinned transport, the
+  host-delivered shell, and mobile CI signing.
+- [Security](SECURITY.md) — reporting and security model.
+- [Code of Conduct](CODE_OF_CONDUCT.md).
+- Website: [icodehq.vercel.app](https://icodehq.vercel.app/)
+
+## Community and support
+
+- **Website:** [icodehq.vercel.app](https://icodehq.vercel.app/)
+- **Issues:** [github.com/icodehq/icode-workbench/issues](https://github.com/icodehq/icode-workbench/issues)
+- **Contributing:** [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
+- **Code of Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- **Security:** [SECURITY.md](SECURITY.md)
+- **Translations:** [TRANSLATIONS.md](TRANSLATIONS.md)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+- **Privacy:** [PRIVACY.md](PRIVACY.md)
+
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-workbench)](https://github.com/icodehq/icode-workbench/graphs/contributors)
+
+Thanks to everyone who contributed code, docs, reviews, and issue reports.
+
+## Non-goals
+
+- Replacing the coding agents themselves. iCode runs the harness; it does not
+  call model APIs on its own.
+- Answering permission prompts for you or merging changes automatically.
+- A hosted account service or cloud database in the data path.
+- Shipping a browser IDE or a bot/assistant control plane.
+- Hidden telemetry or vendor lock-in.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE). Third-party components and trademarks are
+listed in [NOTICE](NOTICE).
 
 ## Star History
 
