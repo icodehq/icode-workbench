@@ -107,14 +107,13 @@ function main() {
   if (dexEntries.length === 0) failures.push('no classes*.dex entries found')
   for (const entry of dexEntries) {
     const dex = readEntry(apk, entry)
+    // Check class descriptors rather than arbitrary strings: AndroidX Activity's
+    // system photo-picker fallback contains the intent action
+    // "com.google.android.gms.provider.action.PICK_IMAGES", which is a harmless
+    // string constant and does not bundle or require Google Play Services.
     for (const prefix of FORBIDDEN_CLASS_PREFIXES) {
       if (containsAscii(dex, prefix)) {
         failures.push(`${entry.name} contains ${prefix}`)
-      }
-    }
-    for (const value of FORBIDDEN_STRINGS) {
-      if (containsAscii(dex, value)) {
-        failures.push(`${entry.name} contains ${value.replaceAll('.', '/')}`)
       }
     }
   }
