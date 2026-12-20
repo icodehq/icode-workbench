@@ -43,6 +43,7 @@ describe('shell bridge allowlist', () => {
     expect(isAllowedShellRequest('GET', `${base}/file/preview?path=a.png`, config)).toBe(true)
     expect(isAllowedShellRequest('GET', `${base}/file/media?path=a.mp4`, config)).toBe(true)
     expect(isAllowedShellRequest('POST', `${base}/files/search`, config)).toBe(true)
+    expect(isAllowedShellRequest('POST', `${base}/files/stat`, config)).toBe(true)
     expect(isAllowedShellRequest('POST', `${base}/git/status`, config)).toBe(true)
     expect(isAllowedShellRequest('POST', `${base}/git/diff`, config)).toBe(true)
     expect(isAllowedShellRequest('POST', `${base}/git/log`, config)).toBe(true)
@@ -104,5 +105,12 @@ describe('shell config injection', () => {
     expect(query.get('worktreeId')).toBe('wt_wsl_fix')
     expect(query.get('tab')).toBe('changes')
     expect(query.get('theme')).toBe('dark')
+    const withPaths = new URLSearchParams(buildShellQuery({
+      ...config,
+      worktreePath: '/work/project',
+      sessionCwd: 'src/ui',
+    }))
+    expect(withPaths.get('worktreePath')).toBe('/work/project')
+    expect(withPaths.get('sessionCwd')).toBe('src/ui')
   })
 })

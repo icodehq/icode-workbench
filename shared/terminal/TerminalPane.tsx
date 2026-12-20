@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { Menu, type MenuAnchor, type MenuItem } from '../ui'
+import { statFile } from '@shared/client/api/files'
 import type { SessionState } from '@shared/client/types/session'
+import { TerminalLinkPopover } from './TerminalLinkPopover'
+import { installTerminalLinks, type TerminalLinkRequest } from './links/terminal-links'
+import type { ResolvedTerminalFileLink } from './links/file-link-paths'
 import {
   TerminalController,
   type TerminalStatus,
@@ -48,6 +52,20 @@ export interface TerminalPaneProps {
   onStatusChange?: (status: TerminalStatus) => void
   /** Optional actions rendered in the first notice row. */
   noticeActions?: (status: TerminalStatus) => ReactNode
+  /** Worktree owning the session, used to verify and open terminal file links. */
+  worktreeId?: string
+  /** Absolute worktree root, used to resolve absolute terminal file paths. */
+  worktreePath?: string
+  /** Worktree-relative starting directory for this terminal session. */
+  sessionCwd?: string
+  /** Open an http(s) URL; defaults to the desktop shell / browser. */
+  onOpenUrl?: (url: string) => void
+  /** Open a resolved worktree file in the app editor. */
+  onOpenFile?: (target: ResolvedTerminalFileLink) => void
+  /** Open a resolved file with the host OS default application. */
+  onOpenPath?: (absolutePath: string) => void
+  /** Reveal a resolved file in the host file manager. */
+  onRevealPath?: (absolutePath: string) => void
 }
 
 export interface TerminalInputHandle {
@@ -208,6 +226,13 @@ export function TerminalPane({
   socketOrigin,
   onStatusChange,
   noticeActions,
+  worktreeId,
+  worktreePath,
+  sessionCwd,
+  onOpenUrl,
+  onOpenFile,
+  onOpenPath,
+  onRevealPath,
 }: TerminalPaneProps) {
   const t = translate ?? defaultTranslate
   const containerRef = useRef<HTMLDivElement>(null)
@@ -229,6 +254,28 @@ export function TerminalPane({
   const [findMatches, setFindMatches] = useState<TerminalMatch[]>([])
   const [findIndex, setFindIndex] = useState(0)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
+  const [linkRequest, setLinkRequest] = useState<TerminalLinkRequest | null>(null)
+  const linkTooltipRef = useRef<HTMLDivElement>(null)
+  const worktreeIdRef = useRef(worktreeId)
+  worktreeIdRef.current = worktreeId
+  const worktreePathRef = useRef(worktreePath)
+  worktreePathRef.current = worktreePath
+  const sessionCwdRef = useRef(sessionCwd)
+  sessionCwdRef.current = sessionCwd
+  const onOpenUrlRef = useRef(onOpenUrl)
+  onOpenUrlRef.current = onOpenUrl
+  const onOpenFileRef = useRef(onOpenFile)
+  onOpenFileRef.current = onOpenFile
+  const onOpenPathRef = useRef(onOpenPath)
+  onOpenPathRef.current = onOpenPath
+  const onRevealPathRef = useRef(onRevealPath)
+  onRevealPathRef.current = onRevealPath
+  const translateRef = useRef(t)
+  translateRef.current = t
+
+  const closeLinkRequest = useCallback((): void => {
+    setLinkRequest(null)
+  }, [])
 
   function selectFindMatch(matches: TerminalMatch[], index: number): void {
     const term = terminalRef.current
@@ -392,6 +439,76 @@ export function TerminalPane({
     term.open(host)
     terminalRef.current = term
     const isMac = isMacPlatform()
+
+    const openUrl = (url: string): void => {
+      const handler = onOpenUrlRef.current
+      if (handler !== undefined) {
+        handler(url)
+        return
+      }
+      const shell = (window as unknown as {
+        icodeShell?: { openExternalUrl?: (value: string) => Promise<unknown> }
+      }).icodeShell
+      if (typeof shell?.openExternalUrl === 'function') {
+        void shell.openExternalUrl(url)
+        return
+      }
+      if (typeof window.open === 'function') {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
+    }
+
+    const terminalLinks = installTerminalLinks({
+      term,
+      isMac,
+      translate: (key, vars) => translateRef.current(key, vars),
+      getFileLinkContext: () => {
+        const id = worktreeIdRef.current
+        if (id === undefined || id === '') return null
+        return {
+          worktreeId: id,
+          worktreePath: worktreePathRef.current ?? null,
+          sessionCwd: sessionCwdRef.current ?? null,
+        }
+      },
+      fileExists: async (relativePath, signal) => {
+        const id = worktreeIdRef.current
+        if (id === undefined || id === '') return false
+        try {
+          const stat = await statFile(hostId, id, relativePath, signal)
+          return stat.kind === 'file'
+        } catch {
+          return false
+        }
+      },
+      openUrl,
+      copyText: (text) => {
+        void writeClipboard(text).catch(() => undefined)
+      },
+      openFile: (target) => {
+        onOpenFileRef.current?.(target)
+      },
+      openPath: (absolutePath) => {
+        onOpenPathRef.current?.(absolutePath)
+      },
+      revealPath: (absolutePath) => {
+        onRevealPathRef.current?.(absolutePath)
+      },
+      requestAction: (request) => setLinkRequest(request),
+      setTooltip: (text) => {
+        const element = linkTooltipRef.current
+        if (element === null) return
+        if (text === null) {
+          element.style.display = 'none'
+          element.textContent = ''
+          return
+        }
+        element.textContent = text
+        element.style.display = 'block'
+      },
+      isDisposed: () => disposed,
+    })
+
     term.attachCustomKeyEventHandler((event) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
         setFindOpen(true)
@@ -620,6 +737,7 @@ export function TerminalPane({
 
     return () => {
       disposed = true
+      terminalLinks.dispose()
       if (frame !== null) cancelAnimationFrame(frame)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
       if (leaseRetryTimer !== null) window.clearTimeout(leaseRetryTimer)
@@ -761,6 +879,22 @@ export function TerminalPane({
           }}
         />
       </div>
+      <div
+        ref={linkTooltipRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-1 left-1 z-30 max-w-[80%] truncate rounded border border-line bg-panel/95 px-2 py-1 text-[11px] text-muted shadow-sm"
+        style={{ display: 'none' }}
+      />
+      <TerminalLinkPopover
+        request={linkRequest}
+        label={t('Link actions')}
+        onRun={(action) => {
+          setLinkRequest(null)
+          terminalRef.current?.focus()
+          action.run()
+        }}
+        onClose={closeLinkRequest}
+      />
       <Menu
         open={menuAnchor !== null}
         anchor={menuAnchor}

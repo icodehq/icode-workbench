@@ -1,3 +1,4 @@
+import { classifyExternalUrl } from '@shared/terminal/links/url-routing'
 import { useEffect, useMemo, useRef } from 'react'
 import { View } from 'react-native'
 import { handleDemoRequest, openDemoSocket } from '../preview/demo'
@@ -48,6 +49,13 @@ export function ShellView({ config, keyEvent }: ShellViewProps) {
       const message = raw as Record<string, unknown>
       const currentConfig = configRef.current
       switch (message.type) {
+        case 'shell:open-url': {
+          const decision = classifyExternalUrl(typeof message.url === 'string' ? message.url : '')
+          if (decision.kind === 'http') {
+            window.open(decision.url, '_blank', 'noopener,noreferrer')
+          }
+          return
+        }
         case 'shell:request': {
           const id = typeof message.id === 'number' ? message.id : null
           if (id === null) return

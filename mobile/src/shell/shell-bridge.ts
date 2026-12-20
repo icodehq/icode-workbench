@@ -6,6 +6,8 @@ export interface ShellConfig {
   hostId: string
   sessionId: string
   worktreeId: string
+  worktreePath?: string
+  sessionCwd?: string
   title: string
   harness: string
   repoName: string
@@ -58,6 +60,7 @@ function worktreeBase(config: Pick<ShellConfig, 'hostId' | 'worktreeId'>): strin
 const READ_ONLY_GET = new Set(['files', 'file-index', 'file', 'file/preview', 'file/media'])
 const READ_ONLY_POST = new Set([
   'files/search',
+  'files/stat',
   'git/status',
   'git/diff',
   'git/log',
@@ -151,5 +154,11 @@ export function buildShellQuery(config: ShellConfig): string {
     tab: config.tab,
   })
   if (config.platform !== undefined) query.set('platform', config.platform)
+  if (config.worktreePath !== undefined && config.worktreePath !== '') {
+    query.set('worktreePath', config.worktreePath)
+  }
+  if (config.sessionCwd !== undefined && config.sessionCwd !== '') {
+    query.set('sessionCwd', config.sessionCwd)
+  }
   return query.toString()
 }

@@ -4,6 +4,7 @@ import { Button } from '../ui'
 import type { Session, SessionState } from '../client/types/session'
 import { TerminalPane } from '../terminal/TerminalPane'
 import type { TerminalStatus } from '../terminal/terminal-controller'
+import type { ResolvedTerminalFileLink } from '../terminal/links/file-link-paths'
 import {
   SessionActionButtons,
   SessionStatusView,
@@ -25,6 +26,8 @@ export interface SessionTabData {
   worktreeId: string
   sessionId: string
   title: string
+  /** Absolute worktree root when known; resolves terminal file links. */
+  worktreePath?: string
   state: SessionState
   attachRevision: number
 }
@@ -41,6 +44,9 @@ export interface SessionTabPaneProps {
   onSessionState: (state: SessionState) => void
   onSessionSnapshot: (session: Session) => void
   onAction: (action: SessionStatusAction) => void
+  onOpenFile?: (target: ResolvedTerminalFileLink) => void
+  onOpenPath?: (absolutePath: string) => void
+  onRevealPath?: (absolutePath: string) => void
 }
 
 function statusNeedsSnapshot(status: TerminalStatus | null): boolean {
@@ -68,6 +74,9 @@ export function SessionTabPane({
   onSessionState,
   onSessionSnapshot,
   onAction,
+  onOpenFile,
+  onOpenPath,
+  onRevealPath,
 }: SessionTabPaneProps) {
   const [status, setStatus] = useState<TerminalStatus | null>(null)
   const [sawAttach, setSawAttach] = useState(false)
@@ -152,6 +161,12 @@ export function SessionTabPane({
       visible={visible}
       socketOrigin={socketOrigin}
       translate={translate}
+      worktreeId={tab.worktreeId}
+      worktreePath={tab.worktreePath}
+      sessionCwd={snapshot.session?.cwd}
+      onOpenFile={onOpenFile}
+      onOpenPath={onOpenPath}
+      onRevealPath={onRevealPath}
       onSessionState={onSessionState}
       onStatusChange={setStatus}
       noticeActions={(next) => {

@@ -4,8 +4,10 @@ The terminal is used by the desktop renderer:
 
 - `terminal-controller.ts` — ticket request, WebSocket frames, snapshot/lease
   state, input and resize encoding. No React, no DOM beyond `window` defaults.
-- `TerminalPane.tsx` — xterm mounting, fit/resize, theme switching, notices and
-  the lease takeover UI.
+- `TerminalPane.tsx` — xterm mounting, fit/resize, theme switching, notices,
+  the lease takeover UI, and link action popovers.
+- `links/` — HTTP(S) URL, OSC 8, and worktree file-link detection, hit testing,
+  pointer gestures, link providers, and security routing.
 - `theme.ts` — light/dark xterm palettes matching the app tokens.
 
 Composition hooks:

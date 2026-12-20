@@ -186,7 +186,10 @@ A detached host owns every PTY, the terminal emulation, and the exit truth.
 Closing the window, switching tabs, or quitting the app does not stop an agent;
 reopening reattaches to the same running process. Sessions keep their own
 scrollback and alternate-screen state, and a per-client flow-control queue keeps
-a slow UI from blocking the agent.
+a slow UI from blocking the agent. Links in terminal output are clickable:
+HTTP(S) URLs, OSC 8 hyperlinks, and verified worktree file paths open through a
+compact action popover, with Cmd/Ctrl-click opening directly and file paths
+jumping to their line in the editor.
 
 ### Review in place
 

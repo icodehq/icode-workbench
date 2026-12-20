@@ -30,10 +30,12 @@ export function FilesView({
   hostId,
   worktreeId,
   branch,
+  openFileRequest = null,
 }: {
   hostId: string
   worktreeId: string
   branch: string
+  openFileRequest?: { path: string; nonce: number } | null
 }) {
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState<FileEntry[]>([])
@@ -129,6 +131,11 @@ export function FilesView({
     setPreviewMessage(null)
     setPreviewLoading(false)
   }, [releaseImage])
+
+  useEffect(() => {
+    if (openFileRequest === null || openFileRequest.path === '') return
+    openFile(openFileRequest.path)
+  }, [openFile, openFileRequest])
 
   const segments = useMemo(() => (path === '' ? [] : path.split('/')), [path])
 

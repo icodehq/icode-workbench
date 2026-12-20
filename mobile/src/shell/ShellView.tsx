@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type Component } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { WebView as RawWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview'
 import { useTheme } from '../theme/ThemeProvider'
 import { errorMessage } from '../transport/errors'
 import type { RequestOptions } from '../transport/host-client'
 import type { SocketControl } from '../transport/types'
+import { classifyExternalUrl } from '@shared/terminal/links/url-routing'
 import {
   injectShellConfig,
   isAllowedShellRequest,
@@ -254,6 +255,13 @@ export function ShellView({ client, config, keyEvent, onError }: ShellViewProps)
       case 'shell:request':
         void handleRequest(message)
         return
+      case 'shell:open-url': {
+        const decision = classifyExternalUrl(typeof message.url === 'string' ? message.url : '')
+        if (decision.kind === 'http') {
+          void Linking.openURL(decision.url).catch(() => undefined)
+        }
+        return
+      }
       case 'shell:socket-open':
         void handleSocketOpen(message)
         return

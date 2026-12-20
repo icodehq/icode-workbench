@@ -36,6 +36,7 @@ export interface SessionSummary {
   title: string
   kind?: string
   harness: string
+  cwd?: string
   providerId?: string
   state: string
   exitCode?: number | null

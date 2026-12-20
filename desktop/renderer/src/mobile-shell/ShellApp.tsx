@@ -3,6 +3,7 @@ import { TerminalPane, type TerminalInputHandle } from '@shared/terminal/Termina
 import { ChangesView } from './ChangesView'
 import { FilesView } from './FilesView'
 import {
+  requestShellOpenUrl,
   setShellKeyHandler,
   setShellTabListener,
   type ShellConfig,
@@ -13,6 +14,8 @@ export function ShellApp({ config }: { config: ShellConfig }) {
   const [tab, setTab] = useState<ShellTab>(config.tab ?? 'terminal')
   const [changesTab, setChangesTab] = useState<'changes' | 'files'>('changes')
   const [changeCount, setChangeCount] = useState<number | null>(null)
+  const [fileOpenRequest, setFileOpenRequest] = useState<{ path: string; nonce: number } | null>(null)
+  const fileOpenNonce = useRef(0)
   const inputRef = useRef<TerminalInputHandle | null>(null)
 
   useEffect(() => {
@@ -44,6 +47,16 @@ export function ShellApp({ config }: { config: ShellConfig }) {
           visible={tab === 'terminal'}
           forceDark
           socketOrigin="https://icode-shell.local"
+          worktreeId={config.worktreeId}
+          worktreePath={config.worktreePath}
+          sessionCwd={config.sessionCwd}
+          onOpenUrl={requestShellOpenUrl}
+          onOpenFile={(target) => {
+            fileOpenNonce.current += 1
+            setFileOpenRequest({ path: target.relativePath, nonce: fileOpenNonce.current })
+            setChangesTab('files')
+            setTab('changes')
+          }}
           onInputReady={(handle) => {
             inputRef.current = handle
           }}
@@ -90,6 +103,7 @@ export function ShellApp({ config }: { config: ShellConfig }) {
                 hostId={config.hostId}
                 worktreeId={config.worktreeId}
                 branch={config.branch}
+                openFileRequest={fileOpenRequest}
               />
             </div>
           ) : null}

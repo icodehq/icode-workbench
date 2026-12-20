@@ -269,6 +269,16 @@ export function DesktopWorkbench() {
     })
   }, [t])
 
+  const handleOpenPath = useCallback((absolutePath: string): void => {
+    void window.icodeShell?.files.openPath(absolutePath).then((result) => {
+      if (result?.ok === false) {
+        setSessionFeedback({ tone: 'error', message: t('Could not open this item with the default application.') })
+      }
+    }).catch(() => {
+      setSessionFeedback({ tone: 'error', message: t('Could not open this item with the default application.') })
+    })
+  }, [t])
+
   const handleHotExitRestore = useCallback((snapshot: RestorableFileTabs): void => {
     workspace.restoreFileTabs(snapshot)
     if (snapshot.activeWorktreeKey !== null) setSelectedKey(snapshot.activeWorktreeKey)
@@ -1091,7 +1101,10 @@ export function DesktopWorkbench() {
                   pendingAction={sessionActionPending?.action ?? null}
                   statusIllustration={<SessionIcon className="h-5 w-5" />}
                   onShowHistory={showHistory}
-                  onOpenFile={(identity, path) => openFile(identity, path, { preview: true })}
+                  onOpenFile={(identity, path, options) => openFile(identity, path, { preview: true, ...options })}
+                  onOpenPath={handleOpenPath}
+                  onRevealPath={handleRevealInOs}
+                  localHostId={runtimeInfo?.localHostId ?? null}
                   onBrowseFiles={(identity) => openFilesBrowser(
                     identity.hostId,
                     identity.repoId,

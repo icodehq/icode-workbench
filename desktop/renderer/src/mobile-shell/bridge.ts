@@ -13,6 +13,8 @@ export interface ShellConfig {
   hostId: string
   sessionId: string
   worktreeId: string
+  worktreePath?: string
+  sessionCwd?: string
   title: string
   harness: string
   repoName: string
@@ -81,6 +83,24 @@ function post(message: Record<string, unknown>): void {
   throw new Error('The iCode shell bridge is unavailable.')
 }
 
+/** Ask the native/web shell to open an http(s) link in the system browser. */
+export function requestShellOpenUrl(url: string): void {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return
+  try {
+    post({ type: 'shell:open-url', url: parsed.toString() })
+  } catch {
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(parsed.toString(), '_blank', 'noopener,noreferrer')
+    }
+  }
+}
+
 function normalizePath(path: string): string {
   if (path.startsWith('/m/v1/')) return path
   if (path.startsWith('/v1/')) return `/m/v1/${path.slice(4)}`
@@ -100,6 +120,8 @@ function parseConfig(): ShellConfig {
     hostId: pick('hostId'),
     sessionId: pick('sessionId'),
     worktreeId: pick('worktreeId'),
+    worktreePath: pick('worktreePath') || undefined,
+    sessionCwd: pick('sessionCwd') || undefined,
     title: pick('title'),
     harness: pick('harness'),
     repoName: pick('repoName'),

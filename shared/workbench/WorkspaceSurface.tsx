@@ -42,7 +42,16 @@ export interface WorkspaceSurfaceProps {
   onPinTab?: (worktreeKey: string, tabKey: string) => void
   onFilesChanged?: () => void
   onShowHistory?: (path: string) => void
-  onOpenFile?: (identity: WorktreeTabIdentity, path: string) => void
+  onOpenFile?: (
+    identity: WorktreeTabIdentity,
+    path: string,
+    options?: { line?: number | null },
+  ) => void
+  /** Open a local absolute path with the OS default application. */
+  onOpenPath?: (absolutePath: string) => void
+  /** Reveal a local absolute path in the OS file manager. */
+  onRevealPath?: (absolutePath: string) => void
+  localHostId?: string | null
   scmRefreshKey?: number
   isAdmin?: boolean
   onSessionAction?: (
@@ -99,6 +108,9 @@ export function WorkspaceSurface({
   onFilesChanged,
   onShowHistory,
   onOpenFile,
+  onOpenPath,
+  onRevealPath,
+  localHostId = null,
   scmRefreshKey = 0,
   isAdmin = false,
   onSessionAction,
@@ -329,6 +341,29 @@ export function WorkspaceSurface({
                       labels={sessionLabels}
                       translate={t}
                       illustration={statusIllustration}
+                      onOpenFile={(target) => onOpenFile?.(
+                        {
+                          hostId: tab.hostId,
+                          repoId: tab.repoId,
+                          worktreeId: tab.worktreeId,
+                        },
+                        target.relativePath,
+                        { line: target.line },
+                      )}
+                      onOpenPath={
+                        onOpenPath !== undefined &&
+                        localHostId !== null &&
+                        tab.hostId === localHostId
+                          ? onOpenPath
+                          : undefined
+                      }
+                      onRevealPath={
+                        onRevealPath !== undefined &&
+                        localHostId !== null &&
+                        tab.hostId === localHostId
+                          ? onRevealPath
+                          : undefined
+                      }
                       onSessionState={(next) => onTabState(entry.key, tab.key, next)}
                       onSessionSnapshot={(session) => onSessionSnapshot?.(
                         {

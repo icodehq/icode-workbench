@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld(
   'icodeShell',
   Object.freeze({
     platform: process.platform,
+    openExternalUrl: (url) => ipcRenderer.invoke('shell:open-external-url', url),
     versions: Object.freeze({
       electron: process.versions.electron,
       chrome: process.versions.chrome,
@@ -106,6 +107,7 @@ contextBridge.exposeInMainWorld(
     files: Object.freeze({
       openExternal: (request) => ipcRenderer.invoke('files:open-external', request),
       saveCopy: (request) => ipcRenderer.invoke('files:save-copy', request),
+      openPath: (absolutePath) => ipcRenderer.invoke('files:open-path', absolutePath),
       revealInOs: (absolutePath) => ipcRenderer.invoke('files:reveal-in-os', absolutePath),
     }),
     preview: Object.freeze({

@@ -58,6 +58,7 @@ declare global {
         node: string
       }
       appVersion: () => Promise<string>
+      openExternalUrl: (url: string) => Promise<{ ok: boolean; reason?: string }>
       updates: {
         state: () => Promise<UpdateState | null>
         check: () => Promise<UpdateState | null>
@@ -114,6 +115,7 @@ declare global {
           path: string
           fileName?: string
         }) => Promise<{ ok: boolean; reason?: string }>
+        openPath: (absolutePath: string) => Promise<{ ok: boolean; reason?: string }>
         revealInOs: (absolutePath: string) => Promise<{ ok: boolean; reason?: string }>
       }
       preview: {

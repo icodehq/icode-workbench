@@ -21,6 +21,8 @@ export interface SessionWorkspaceTab {
   worktreeId: string
   sessionId: string
   title: string
+  /** Absolute worktree root when known; resolves terminal file links. */
+  worktreePath?: string
   /** Chat sessions render a transcript pane; terminal sessions attach a PTY. */
   sessionKind?: SessionKind
   /** Last known lifecycle state. The terminal controller may update this. */
@@ -170,6 +172,7 @@ export function openSessionTab(
       sessionId: selection.session.id,
     },
     selection.session,
+    selection.worktree.path,
   )
 }
 
@@ -178,6 +181,7 @@ export function openSessionTabFromIdentity(
   state: WorkspaceTabsState,
   identity: SessionTabIdentity,
   session: Session,
+  worktreePath?: string,
 ): WorkspaceTabsState {
   const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
   const tabKey = sessionKey(
@@ -191,8 +195,16 @@ export function openSessionTabFromIdentity(
   const title = sessionPrimaryLabel(session)
 
   const existingSession = existingTab?.kind === 'session' ? existingTab : undefined
+  const resolvedWorktreePath = worktreePath !== undefined && worktreePath !== ''
+    ? worktreePath
+    : existingSession?.worktreePath
   const tab: WorkspaceTab = existingSession
-    ? { ...existingSession, title, sessionKind: session.kind ?? existingSession.sessionKind ?? 'terminal' }
+    ? {
+        ...existingSession,
+        title,
+        sessionKind: session.kind ?? existingSession.sessionKind ?? 'terminal',
+        ...(resolvedWorktreePath === undefined ? {} : { worktreePath: resolvedWorktreePath }),
+      }
     : {
         kind: 'session',
         key: tabKey,
@@ -204,6 +216,7 @@ export function openSessionTabFromIdentity(
         sessionKind: session.kind ?? 'terminal',
         state: session.state,
         attachRevision: 0,
+        ...(resolvedWorktreePath === undefined ? {} : { worktreePath: resolvedWorktreePath }),
       }
 
   const tabs = existingTab

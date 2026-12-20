@@ -1287,4 +1287,12 @@ export const zhCN: Record<string, string> = {
   'This phone will be disconnected immediately and must pair again to reconnect.': '此手机将立即断开连接，需要重新配对才能连接。',
   'Revoke device': '撤销设备',
 
+  'Link actions': '链接操作',
+  'Open in browser': '在浏览器中打开',
+  'Open with default app': '用默认应用打开',
+  'Reveal in file manager': '在文件管理器中显示',
+  'Click for actions, {modifier}+click to open': '单击打开操作菜单，{modifier}+单击直接打开',
+  'Click for actions, {modifier}+click to open file': '单击打开操作菜单，{modifier}+单击打开文件',
+  'Could not open this item with the default application.': '无法用默认应用打开此项目。',
+
 }

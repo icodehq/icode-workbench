@@ -1297,6 +1297,44 @@ ipcMain.handle('files:open-external', async (event, request) => {
   }
 });
 
+ipcMain.handle('shell:open-external-url', async (event, value) => {
+  if (!isShellSender(event)) return { ok: false, reason: 'forbidden' };
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048 || value.includes('\0')) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, reason: 'unsupported_scheme' };
+  }
+  try {
+    await shell.openExternal(parsed.toString());
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'open_failed' };
+  }
+});
+
+ipcMain.handle('files:open-path', async (event, absolutePath) => {
+  if (!isShellSender(event)) return { ok: false, reason: 'forbidden' };
+  if (typeof absolutePath !== 'string' || absolutePath.length === 0 ||
+      absolutePath.length > 4096 || absolutePath.includes('\0') ||
+      !path.isAbsolute(absolutePath)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  try {
+    fs.statSync(absolutePath);
+    const failure = await shell.openPath(absolutePath);
+    return failure === '' ? { ok: true } : { ok: false, reason: 'open_failed' };
+  } catch {
+    return { ok: false, reason: 'not_found' };
+  }
+});
+
 ipcMain.handle('files:reveal-in-os', async (event, absolutePath) => {
   if (!isShellSender(event)) return { ok: false, reason: 'forbidden' };
   if (typeof absolutePath !== 'string' || absolutePath.length === 0 ||

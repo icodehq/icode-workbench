@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal links work again across desktop and mobile.** HTTP(S) URLs
+  (including soft-wrapped links), OSC 8 hyperlinks, `file://` URIs, and
+  worktree file paths are clickable in the terminal. A plain click opens a
+  compact action popover with link/file actions and Copy; Cmd/Ctrl-click opens
+  directly (Shift+Cmd/Ctrl opens a local file with the default app). File paths
+  are verified against the host before becoming links and open in the center
+  editor at their line; local hosts can also reveal or open them with the OS
+  default app. Link clicks respect selections and are withheld from
+  mouse-aware TUIs; hover shows destination tooltips. Hosts advertise OSC 8
+  support with `FORCE_HYPERLINK=1`. On mobile, URLs open in the phone browser
+  and file links open in the shell's file preview.
+
 ## [0.81.0] - 2026-12-20
 
 ### Added

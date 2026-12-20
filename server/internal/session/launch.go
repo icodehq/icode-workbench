@@ -104,9 +104,12 @@ func composeArgs(
 }
 
 func (s *Service) composeEnv(providerSpec provider.LaunchSpec) []string {
-	base := s.detector.Environ()
+	// Advertise OSC 8 support the way Orca does; tools that honor this
+	// environment variable (supports-hyperlinks) emit clickable links for
+	// URLs and file paths even when stdout is a PTY.
+	base := execx.MergeEnv(s.detector.Environ(), map[string]string{"FORCE_HYPERLINK": "1"})
 	if len(providerSpec.Env) == 0 {
-		return append([]string(nil), base...)
+		return base
 	}
 	return execx.MergeEnv(base, providerSpec.Env)
 }
