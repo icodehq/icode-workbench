@@ -257,8 +257,29 @@ html[data-motion="reduced"] .chat-dot-running { animation: none; }
   background: var(--ic-surface);
   font-family: var(--ic-font-mono);
   font-size: 11.5px;
+  min-width: 0;
 }
-.chat-file-stats { margin-left: auto; font-family: var(--ic-font-ui); font-size: 10.5px; }
+.chat-file-kind {
+  flex: 0 0 auto;
+  font-family: var(--ic-font-ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ic-muted);
+}
+.chat-file-kind.added { color: var(--ic-green); }
+.chat-file-kind.deleted { color: var(--ic-red); }
+.chat-file-old {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ic-faint);
+  text-decoration: line-through;
+}
+.chat-file-arrow { flex: 0 0 auto; color: var(--ic-faint); }
+.chat-file-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-file-stats { margin-left: auto; flex: 0 0 auto; font-family: var(--ic-font-ui); font-size: 10.5px; }
 .chat-file-stats i { color: var(--ic-green); font-style: normal; }
 .chat-file-stats b { color: var(--ic-red); font-weight: 400; }
 .chat-file .chat-diff { margin: 0; border: 0; border-radius: 0; }

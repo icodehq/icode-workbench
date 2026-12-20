@@ -4,6 +4,13 @@ import type {
   ChatSubagent,
   ChatTurn,
 } from '@shared/client/types/chat'
+import {
+  deriveEditToolChanges,
+  fileChangesFromEventPayload,
+  isEditToolName,
+  type ChatFileChange,
+  type ChatFileChangeKind,
+} from './edit-diff'
 import { disambiguateSubagentLabels, formatCompactTokens, normalizeSubagentState } from './subagents'
 import type { ChatItemView, ChatTranscriptState, ChatUserAttachment } from './types'
 
@@ -94,7 +101,16 @@ export type ChatRow =
   | ChatSubagentGroupRowData
   | ChatBackgroundTaskRowData
   | { kind: 'turn-fold'; id: string; rows: ChatFoldableRow[]; durationMs?: number }
-  | { kind: 'file'; id: string; path: string; diff: string; additions: number; deletions: number }
+  | {
+      kind: 'file'
+      id: string
+      path: string
+      oldPath?: string
+      changeKind?: ChatFileChangeKind
+      diff: string
+      additions: number
+      deletions: number
+    }
   | { kind: 'plan'; id: string; text: string; steps: string[] }
   | { kind: 'notice'; id: string; level: 'info' | 'warning' | 'error'; title: string; message?: string; details?: string }
   | { kind: 'receipt'; id: string; title: string; answer: string; by: string }
@@ -192,14 +208,18 @@ function toolIdOf(item: ChatItemView): string {
   return String(payload.toolCallId ?? item.id)
 }
 
-function toolRows(turn: ChatTurn, items: ChatItemView[]): ChatToolRow[] {
-  const merged = new Map<string, ChatToolRow>()
+interface ToolState extends ChatToolRow {
+  input: unknown
+}
+
+function toolStates(turn: ChatTurn, items: ChatItemView[]): Map<string, ToolState> {
+  const merged = new Map<string, ToolState>()
   for (const item of items) {
     if (!item.kind.startsWith('tool.')) continue
     const toolId = toolIdOf(item)
     const payload = item.payload ?? {}
     const current = merged.get(toolId)
-    const input = payload.input ?? {}
+    const input = payload.input ?? current?.input ?? {}
     const name = textOf(payload.name) || current?.name || 'Tool'
     const command = textOf(payload.command) || textOf(input.command)
     const path = textOf(payload.path) || textOf(input.path) || textOf(input.file_path)
@@ -221,9 +241,102 @@ function toolRows(turn: ChatTurn, items: ChatItemView[]): ChatToolRow[] {
       output: output || current?.output || (payload.exitCode !== undefined ? 'exit ' + String(payload.exitCode) : ''),
       diff: textOf(payload.diff) || current?.diff || '',
       path: path || current?.path || '',
+      input,
     })
   }
-  return [...merged.values()]
+  return merged
+}
+
+function toolRowsFromStates(states: Map<string, ToolState>): ChatToolRow[] {
+  return [...states.values()].map((state) => ({
+    id: state.id,
+    name: state.name,
+    title: state.title,
+    status: state.status,
+    output: state.output,
+    diff: state.diff,
+    path: state.path,
+  }))
+}
+
+interface EditProjection {
+  tools: ChatToolRow[]
+  derivedEdits: Map<string, ChatFileChange[]>
+  explicitEditTools: Set<string>
+  fileEventChanges: Map<string, ChatFileChange[]>
+  skippedFileEvents: Set<string>
+  suppressedToolIds: Set<string>
+}
+
+function prepareEditProjection(turn: ChatTurn, items: ChatItemView[]): EditProjection {
+  const states = toolStates(turn, items)
+  const derivedEdits = new Map<string, ChatFileChange[]>()
+  for (const state of states.values()) {
+    if (state.status !== 'completed' || !isEditToolName(state.name)) continue
+    const changes = deriveEditToolChanges(state.name, state.input, { resultText: state.output })
+    if (changes.length > 0) derivedEdits.set(state.id, changes)
+  }
+  const derivedPaths = new Set<string>()
+  for (const changes of derivedEdits.values()) {
+    for (const change of changes) derivedPaths.add(change.path)
+  }
+  const fileEventChanges = new Map<string, ChatFileChange[]>()
+  const explicitEditTools = new Set<string>()
+  const skippedFileEvents = new Set<string>()
+  for (const item of items) {
+    if (item.kind !== 'file.changed') continue
+    const payload = item.payload ?? {}
+    const changes = fileChangesFromEventPayload(payload)
+    fileEventChanges.set(item.id, changes)
+    const toolId = textOf(payload.toolCallId)
+    const hasDiff = changes.some((change) => change.diff !== '')
+    if (toolId !== '' && changes.length > 0 && hasDiff) explicitEditTools.add(toolId)
+    if (toolId !== '' && derivedEdits.has(toolId) && !hasDiff) skippedFileEvents.add(item.id)
+    if (
+      toolId === '' &&
+      !hasDiff &&
+      changes.length > 0 &&
+      changes.every((change) => derivedPaths.has(change.path))
+    ) {
+      skippedFileEvents.add(item.id)
+    }
+  }
+  const suppressedToolIds = new Set<string>(derivedEdits.keys())
+  for (const toolId of explicitEditTools) suppressedToolIds.add(toolId)
+  return {
+    tools: toolRowsFromStates(states),
+    derivedEdits,
+    explicitEditTools,
+    fileEventChanges,
+    skippedFileEvents,
+    suppressedToolIds,
+  }
+}
+
+function fileRowsFromChanges(idBase: string, changes: ChatFileChange[]): ChatRow[] {
+  return changes.map((change, index): ChatRow => ({
+    kind: 'file',
+    id: changes.length === 1 ? idBase : `${idBase}:${String(index)}`,
+    path: change.path,
+    ...(change.oldPath === undefined ? {} : { oldPath: change.oldPath }),
+    changeKind: change.changeKind,
+    diff: change.diff,
+    additions: change.additions,
+    deletions: change.deletions,
+  }))
+}
+
+function fileRowsFromEventItem(item: ChatItemView, changes: ChatFileChange[]): ChatRow[] {
+  if (changes.length > 0) return fileRowsFromChanges(item.id, changes)
+  const payload = item.payload ?? {}
+  return [{
+    kind: 'file',
+    id: item.id,
+    path: textOf(payload.path) || textOf(payload.filePath) || 'Changed file',
+    diff: textOf(payload.diff),
+    additions: Number(payload.additions ?? 0),
+    deletions: Number(payload.deletions ?? 0),
+  }]
 }
 
 function receiptFor(request: ChatRequest): ChatRow {
@@ -338,10 +451,14 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       .filter((item) => item.turnId === turn.turnId && (item.agentId === undefined || item.agentId === ''))
       .sort((a, b) => a.ordinal - b.ordinal)
     // A Task/Agent call is represented by its subagent group row instead of a
-    // duplicate tool row.
-    const tools = toolRows(turn, items).filter((tool) => !subagentIds.has(tool.id))
+    // duplicate tool row. Landed edit calls become visible diff cards instead.
+    const editProjection = prepareEditProjection(turn, items)
+    const tools = editProjection.tools.filter(
+      (tool) => !subagentIds.has(tool.id) && !editProjection.suppressedToolIds.has(tool.id),
+    )
     const toolsById = new Map(tools.map((tool) => [tool.id, tool]))
     const seenTools = new Set<string>()
+    const emittedEditTools = new Set<string>()
     let workEntries: ChatWorkEntry[] = []
     let sawReasoning = false
     const flushWork = (): void => {
@@ -400,6 +517,18 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
       }
       if (item.kind.startsWith('tool.')) {
         const toolId = toolIdOf(item)
+        if (editProjection.suppressedToolIds.has(toolId)) {
+          if (!editProjection.explicitEditTools.has(toolId) && !emittedEditTools.has(toolId)) {
+            const changes = editProjection.derivedEdits.get(toolId)
+            if (changes !== undefined) {
+              flushWork()
+              turnRows.push(...fileRowsFromChanges(`file:${toolId}`, changes))
+              emittedEditTools.add(toolId)
+            }
+          }
+          seenTools.add(toolId)
+          continue
+        }
         if (!seenTools.has(toolId)) {
           seenTools.add(toolId)
           const tool = toolsById.get(toolId)
@@ -430,15 +559,10 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
           ...(timestamp === undefined ? {} : { timestamp }),
         })
       } else if (item.kind === 'file.changed') {
+        if (editProjection.skippedFileEvents.has(item.id)) continue
         flushWork()
-        turnRows.push({
-          kind: 'file',
-          id: item.id,
-          path: textOf(payload.path) || textOf(payload.filePath) || 'Changed file',
-          diff: textOf(payload.diff),
-          additions: Number(payload.additions ?? 0),
-          deletions: Number(payload.deletions ?? 0),
-        })
+        const changes = editProjection.fileEventChanges.get(item.id) ?? []
+        turnRows.push(...fileRowsFromEventItem(item, changes))
       } else if (item.kind === 'plan.updated') {
         flushWork()
         const steps = Array.isArray(payload.steps) ? payload.steps.map((step: any) => String(step.text ?? step)) : []
@@ -623,9 +747,11 @@ export function projectSubagentChat(state: ChatTranscriptState, agentId: string)
     prompt: '',
     startedAt: new Date(items[0]?.updatedAt ?? Date.now()).toISOString(),
   }
-  const tools = toolRows(turn, items)
+  const editProjection = prepareEditProjection(turn, items)
+  const tools = editProjection.tools.filter((tool) => !editProjection.suppressedToolIds.has(tool.id))
   const toolsById = new Map(tools.map((tool) => [tool.id, tool]))
   const seenTools = new Set<string>()
+  const emittedEditTools = new Set<string>()
   const rows: ChatRow[] = []
   if (typeof agentPayload?.prompt === 'string' && agentPayload.prompt !== '') {
     const startedAt = typeof agentPayload.startedAt === 'number' && Number.isFinite(agentPayload.startedAt)
@@ -683,6 +809,18 @@ export function projectSubagentChat(state: ChatTranscriptState, agentId: string)
   for (const item of items) {
     if (item.kind.startsWith('tool.')) {
       const toolId = toolIdOf(item)
+      if (editProjection.suppressedToolIds.has(toolId)) {
+        if (!editProjection.explicitEditTools.has(toolId) && !emittedEditTools.has(toolId)) {
+          const changes = editProjection.derivedEdits.get(toolId)
+          if (changes !== undefined) {
+            flushWork()
+            rows.push(...fileRowsFromChanges(`file:${toolId}`, changes))
+            emittedEditTools.add(toolId)
+          }
+        }
+        seenTools.add(toolId)
+        continue
+      }
       if (!seenTools.has(toolId)) {
         seenTools.add(toolId)
         const tool = toolsById.get(toolId)
@@ -711,15 +849,10 @@ export function projectSubagentChat(state: ChatTranscriptState, agentId: string)
         ...(timestamp === undefined ? {} : { timestamp }),
       })
     } else if (item.kind === 'file.changed') {
+      if (editProjection.skippedFileEvents.has(item.id)) continue
       flushWork()
-      rows.push({
-        kind: 'file',
-        id: item.id,
-        path: textOf(payload.path) || textOf(payload.filePath) || 'Changed file',
-        diff: textOf(payload.diff),
-        additions: Number(payload.additions ?? 0),
-        deletions: Number(payload.deletions ?? 0),
-      })
+      const changes = editProjection.fileEventChanges.get(item.id) ?? []
+      rows.push(...fileRowsFromEventItem(item, changes))
     } else if (item.kind === 'plan.updated') {
       flushWork()
       const steps = Array.isArray(payload.steps) ? payload.steps.map((step: any) => String(step.text ?? step)) : []

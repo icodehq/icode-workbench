@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Chat shows code edits as green/red diff cards across harnesses.** Claude
+  Code edit/write tool results now appear as visible file-change rows with
+  additions, deletions, and line-level coloring. The bridge emits
+  `file.changed` from Claude's structured patch result when available; a
+  shared projection fallback derives diffs from edit tool inputs for older
+  transcripts and providers (including OpenCode and Pi), and expands Codex
+  multi-file changes into one row per file. Desktop and mobile render the
+  line-level green/red diff view, and mobile tool details also show diffs.
+
 ## [0.80.1] - 2026-12-20
 
 ### Fixed

@@ -1343,6 +1343,8 @@ describe('ChatSessionPane', () => {
     expect(container?.querySelector('.chat-work .chat-reasoning')?.textContent).toContain('Considered the options.')
     expect(container?.querySelector('.chat-file')?.textContent).toContain('src/app.ts')
     expect(container?.querySelector('.chat-file')?.textContent).toContain('+new')
+    expect(container?.querySelector('.chat-file .chat-diff-line.add')?.textContent).toContain('new')
+    expect(container?.querySelector('.chat-file .chat-diff-line.del')?.textContent).toContain('old')
     expect(container?.textContent).toContain('Write code')
     expect(container?.textContent).toContain('Sign in required')
     expect(container?.querySelector('.chat-receipt')?.textContent).toContain('allow')

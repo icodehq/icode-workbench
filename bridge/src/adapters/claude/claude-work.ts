@@ -1,4 +1,5 @@
 import type { AdapterEvent } from '../types'
+import { claudeToolResultForBlock, fileChangesFromClaudeToolResult } from './edit-result'
 
 export type ClaudeTaskKind = 'agent' | 'workflow' | 'command' | 'monitor' | 'unknown'
 export type ClaudeTaskState =
@@ -594,9 +595,13 @@ export class ClaudeWork {
     const body = record(message.message)
     const content = body?.['content']
     if (!Array.isArray(content)) return
+    const toolResultCount = content.filter((entry) => record(entry)?.['type'] === 'tool_result').length
+    let toolResultIndex = 0
     for (const entry of content) {
       const block = record(entry)
       if (block === null || block['type'] !== 'tool_result') continue
+      const resultIndex = toolResultIndex
+      toolResultIndex += 1
       const toolUseId = text(block['tool_use_id'])
       if (toolUseId === '') continue
       const origin = this.toolOrigins.get(toolUseId)
@@ -610,6 +615,16 @@ export class ClaudeWork {
         result,
         agentId: owner.id,
       })
+      if (!isError) {
+        const structured = claudeToolResultForBlock(message, toolResultCount, resultIndex)
+        for (const change of fileChangesFromClaudeToolResult(structured)) {
+          this.send('file.changed', owner.turnId, {
+            toolCallId: toolUseId,
+            ...change,
+            agentId: owner.id,
+          })
+        }
+      }
       if (owner.activeOperationToolId === toolUseId || (owner.operation?.toolName !== undefined && origin?.ownerAgentId === owner.id)) {
         // Keep the operation until the next tool starts only while another tool runs.
         if (owner.activeOperationToolId === toolUseId) {

@@ -15,6 +15,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import { spawnCommand } from '../../process/command'
 import { ClaudeWork } from './claude-work'
+import { claudeToolResultForBlock, fileChangesFromClaudeToolResult } from './edit-result'
 import type {
   AgentAdapter,
   AgentSession,
@@ -539,22 +540,37 @@ class ClaudeSession implements AgentSession {
       const turnId = this.currentTurnId ?? undefined
       const content = message.message.content
       if (typeof content === 'string') return
+      const toolResultCount = content.filter((block) => block.type === 'tool_result').length
+      let toolResultIndex = 0
       for (const block of content) {
         if (block.type === 'tool_result') {
+          const resultIndex = toolResultIndex
+          toolResultIndex += 1
+          const isError = block.is_error === true
           this.ctx.emit({
             type: 'tool.completed',
             ...(turnId === undefined ? {} : { turnId }),
             data: {
               toolCallId: block.tool_use_id,
-              isError: block.is_error === true,
+              isError,
               result: typeof block.content === 'string' ? block.content : '',
             },
           })
+          if (!isError) {
+            const structured = claudeToolResultForBlock(raw, toolResultCount, resultIndex)
+            for (const change of fileChangesFromClaudeToolResult(structured)) {
+              this.ctx.emit({
+                type: 'file.changed',
+                ...(turnId === undefined ? {} : { turnId }),
+                data: { toolCallId: block.tool_use_id, ...change },
+              })
+            }
+          }
           this.work.observeMainToolResult(
             turnId ?? this.lastTurnId ?? '',
             block.tool_use_id,
             block.content,
-            block.is_error === true,
+            isError,
           )
         }
       }

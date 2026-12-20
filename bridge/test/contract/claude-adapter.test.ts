@@ -181,6 +181,51 @@ const sdk = vi.hoisted(() => {
           scripted.push(result())
           continue
         }
+        if (text.includes('edit')) {
+          scripted.push(assistant('Editing', [
+            {
+              type: 'tool_use',
+              id: 'tool-edit',
+              name: 'Edit',
+              input: {
+                file_path: 'src/a.ts',
+                old_string: 'old line',
+                new_string: 'new line',
+              },
+            },
+          ]))
+          scripted.push({
+            type: 'user',
+            uuid: 'edit-result',
+            session_id: 'claude-fixture',
+            tool_use_result: {
+              filePath: 'src/a.ts',
+              oldString: 'old line',
+              newString: 'new line',
+              originalFile: 'old line\n',
+              structuredPatch: [{
+                oldStart: 1,
+                oldLines: 1,
+                newStart: 1,
+                newLines: 1,
+                lines: ['-old line', '+new line'],
+              }],
+              userModified: false,
+              replaceAll: false,
+            },
+            message: {
+              role: 'user',
+              content: [{
+                type: 'tool_result',
+                tool_use_id: 'tool-edit',
+                content: 'The file src/a.ts has been updated.',
+                is_error: false,
+              }],
+            },
+          })
+          scripted.push(result())
+          continue
+        }
         if (text.includes('subagent')) {
           scripted.push(assistant('Delegating', [
             { type: 'tool_use', id: 'task-tool', name: 'Task', input: {
@@ -510,6 +555,24 @@ describe('claude adapter contract', () => {
       .toMatchObject({ toolCallId: 'tool-1', name: 'Bash' })
     expect(events.find((event) => event.type === 'tool.completed')?.data)
       .toMatchObject({ toolCallId: 'tool-1', isError: false, result: 'fixture' })
+  })
+
+  it('emits a file.changed diff from a structured edit tool result', async () => {
+    const host = await createHost()
+    await host.create('claude-edit')
+    await host.prompt('claude-edit', 'edit please')
+    await host.waitForEventType('file.changed', 'claude-edit')
+    await host.waitForEventType('turn.completed', 'claude-edit')
+
+    const events = host.eventsFor('claude-edit')
+    expect(events.find((event) => event.type === 'file.changed')?.data).toEqual({
+      toolCallId: 'tool-edit',
+      path: 'src/a.ts',
+      changeKind: 'edited',
+      diff: '@@ -1 +1 @@\n-old line\n+new line',
+      additions: 1,
+      deletions: 1,
+    })
   })
 
   it('reports a denied permission to the sdk', async () => {

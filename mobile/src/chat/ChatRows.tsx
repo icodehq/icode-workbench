@@ -10,6 +10,7 @@ import {
   ListTodo,
   Paperclip,
 } from 'lucide-react-native'
+import { fileChangeLabel } from '@shared/chat/edit-diff'
 import type {
   ChatBackgroundTaskRowData,
   ChatFoldableRow,
@@ -20,6 +21,7 @@ import type {
 import { Notice, PressableScale, StatusDot } from '../components/ui'
 import { useTheme } from '../theme/ThemeProvider'
 import { spacing } from '../theme/tokens'
+import { DiffLines } from './DiffLines'
 import { formatDuration } from './format'
 import { ChatMarkdown } from './Markdown'
 
@@ -89,6 +91,8 @@ function ToolLine({
   const key = `${tool.id}:output`
   const open = expanded.has(key)
   const hasOutput = tool.output !== ''
+  const hasDiff = tool.diff !== ''
+  const hasDetail = hasOutput || hasDiff
   const icon = tool.status === 'failed'
     ? <CircleExclamationPoint size={14} color={theme.red} />
     : tool.status === 'running'
@@ -111,7 +115,7 @@ function ToolLine({
   )
   return (
     <View>
-      {hasOutput ? (
+      {hasDetail ? (
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`${tool.name} details`}
@@ -122,12 +126,17 @@ function ToolLine({
         </PressableScale>
       ) : row}
       {open ? (
-        <Text
-          selectable
-          style={[styles.toolOutput, { color: theme.muted, backgroundColor: theme.raised, borderColor: theme.border }]}
-        >
-          {truncate(tool.output, 1200)}
-        </Text>
+        <View style={styles.toolDetail}>
+          {hasDiff ? <DiffLines value={tool.diff} /> : null}
+          {hasOutput ? (
+            <Text
+              selectable
+              style={[styles.toolOutput, { color: theme.muted, backgroundColor: theme.raised, borderColor: theme.border }]}
+            >
+              {truncate(tool.output, 1200)}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
     </View>
   )
@@ -146,11 +155,14 @@ function FileLine({
   const key = `${row.id}:diff`
   const open = expanded.has(key)
   const hasDiff = row.diff !== ''
+  const target = row.oldPath !== undefined && row.oldPath !== ''
+    ? `${row.oldPath} → ${row.path}`
+    : row.path
   const content = (
     <View style={styles.activityRow}>
       <View style={styles.activityIcon}><Check size={14} color={theme.green} /></View>
-      <Text style={[styles.activityVerb, { color: theme.text }]}>Edited</Text>
-      <Text style={[styles.activityTarget, { color: theme.muted }]} numberOfLines={1}>{row.path}</Text>
+      <Text style={[styles.activityVerb, { color: theme.text }]}>{fileChangeLabel(row.changeKind)}</Text>
+      <Text style={[styles.activityTarget, { color: theme.muted }]} numberOfLines={1}>{target}</Text>
       {row.additions > 0 ? (
         <Text style={[styles.activityStat, { color: theme.green }]}>+{String(row.additions)}</Text>
       ) : null}
@@ -172,12 +184,9 @@ function FileLine({
         </PressableScale>
       ) : content}
       {open ? (
-        <Text
-          selectable
-          style={[styles.diffText, { color: theme.termText, backgroundColor: theme.termBg, borderColor: theme.termLine }]}
-        >
-          {truncate(row.diff, 3000)}
-        </Text>
+        <View style={styles.toolDetail}>
+          <DiffLines value={row.diff} />
+        </View>
       ) : null}
     </View>
   )
@@ -573,8 +582,11 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: 'monospace',
   },
-  toolOutput: {
+  toolDetail: {
+    gap: 4,
     marginTop: 2,
+  },
+  toolOutput: {
     borderWidth: 1,
     borderRadius: 6,
     paddingHorizontal: 8,
@@ -586,15 +598,6 @@ const styles = StyleSheet.create({
   reasoningText: {
     fontSize: 13.5,
     lineHeight: 20,
-  },
-  diffText: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    fontSize: 11.5,
-    lineHeight: 17,
-    fontFamily: 'monospace',
   },
   planCard: {
     borderWidth: 1,

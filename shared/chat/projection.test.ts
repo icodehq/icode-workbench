@@ -118,6 +118,191 @@ describe('projectChat', () => {
     expect(projection.rows[4]).toMatchObject({ kind: 'receipt', title: 'Run command?', answer: 'allow' })
   })
 
+  it('renders landed edit tool calls as visible diff rows instead of generic tools', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_1', name: 'Edit',
+            input: { file_path: 'src/a.ts', old_string: 'one\ntwo', new_string: 'one\nTWO' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_1', isError: false, result: 'updated' },
+          updatedAt: 0,
+        },
+      ],
+    })
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'file'])
+    expect(projection.rows[1]).toMatchObject({
+      kind: 'file',
+      id: 'file:edit_1',
+      path: 'src/a.ts',
+      changeKind: 'edited',
+      diff: ' one\n-two\n+TWO',
+      additions: 1,
+      deletions: 1,
+    })
+  })
+
+  it('keeps failed edit tool calls as tools instead of diff cards', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_failed', name: 'Edit',
+            input: { file_path: 'src/a.ts', old_string: 'old', new_string: 'new' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_failed', isError: true, result: 'not unique' },
+          updatedAt: 0,
+        },
+      ],
+    })
+    expect(projection.rows.some((row) => row.kind === 'file')).toBe(false)
+    const fold = projection.rows.find((row) => row.kind === 'turn-fold')
+    expect(fold?.kind === 'turn-fold' ? fold.rows : []).toMatchObject([{
+      kind: 'tools',
+      items: [{ name: 'Edit', status: 'failed' }],
+    }])
+  })
+
+  it('prefers the structured file.changed diff and does not duplicate the edit tool', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_1', name: 'Edit',
+            input: { file_path: 'src/a.ts', old_string: 'one', new_string: 'two' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_1', isError: false, result: 'updated' },
+          updatedAt: 0,
+        },
+        {
+          id: 'file:edit_1', ordinal: 3, turnId: 'trn_1', kind: 'file.changed',
+          payload: {
+            toolCallId: 'edit_1', path: 'src/a.ts', changeKind: 'edited',
+            diff: '@@ -1 +1 @@\n-one\n+two', additions: 1, deletions: 1,
+          },
+          updatedAt: 0,
+        },
+      ],
+    })
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'file'])
+    expect(projection.rows.filter((row) => row.kind === 'file')).toHaveLength(1)
+    expect(projection.rows.find((row) => row.kind === 'file')).toMatchObject({
+      id: 'file:edit_1',
+      diff: '@@ -1 +1 @@\n-one\n+two',
+    })
+  })
+
+  it('suppresses a path-only file.changed event when the edit tool carries the diff', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_oc', name: 'edit',
+            input: { filePath: 'src/a.ts', oldString: 'old', newString: 'new' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_oc', isError: false, result: 'ok' },
+          updatedAt: 0,
+        },
+        {
+          id: 'file:oc_1', ordinal: 3, turnId: 'trn_1', kind: 'file.changed',
+          payload: { path: 'src/a.ts' },
+          updatedAt: 0,
+        },
+      ],
+    })
+    expect(projection.rows.filter((row) => row.kind === 'file')).toMatchObject([{
+      id: 'file:edit_oc',
+      path: 'src/a.ts',
+      additions: 1,
+      deletions: 1,
+    }])
+  })
+
+  it('expands a multi-file file.changed event into one row per file', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [{
+        id: 'file:fc1', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: {
+          toolCallId: 'fc1',
+          changes: [
+            { path: 'src/a.ts', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-old\n+new\n' },
+            { path: 'src/b.ts', kind: { type: 'add' }, diff: 'hello\n' },
+          ],
+        },
+        updatedAt: 0,
+      }],
+    })
+    expect(projection.rows.filter((row) => row.kind === 'file')).toMatchObject([
+      { id: 'file:fc1:0', path: 'src/a.ts', changeKind: 'edited', additions: 1, deletions: 1 },
+      { id: 'file:fc1:1', path: 'src/b.ts', changeKind: 'added', additions: 1, deletions: 0 },
+    ])
+  })
+
+  it.each([
+    ['OpenCode edit', 'edit', { filePath: 'src/oc.ts', oldString: 'a', newString: 'b' }],
+    ['Pi edit', 'edit', { path: 'src/pi.ts', edits: [{ oldText: 'a', newText: 'b' }] }],
+  ])('derives a diff row from %s tool input', (_label, name, input) => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'edit_other', name, input },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_other', isError: false, result: 'done' },
+          updatedAt: 0,
+        },
+      ],
+    })
+    expect(projection.rows.filter((row) => row.kind === 'file')).toMatchObject([{
+      changeKind: 'edited',
+      diff: '-a\n+b',
+      additions: 1,
+      deletions: 1,
+    }])
+  })
+
   it('groups consecutive thoughts and tools into collapsible work runs', () => {
     const projection = projectChat({
       ...EMPTY_CHAT_STATE,

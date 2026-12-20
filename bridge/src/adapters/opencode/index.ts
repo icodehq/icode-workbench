@@ -346,6 +346,9 @@ class OpencodeSession implements AgentSession {
         toolCallId,
         isError: status === 'error',
         result: state['output'] ?? state['error'] ?? null,
+        // Keep the input on the closing event too: a reattached/replayed tool
+        // part can arrive already completed, and diff rows derive from it.
+        ...(state['input'] === undefined ? {} : { input: state['input'] }),
       })
     }
   }
