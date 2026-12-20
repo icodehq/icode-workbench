@@ -1070,6 +1070,8 @@ export const zhCN: Record<string, string> = {
 
   'File tree and editor behavior.': '文件树与编辑器行为。',
   'Compact file tree rows': '紧凑文件树行',
+  'Compact folders': '紧凑文件夹',
+  'Show a single-child folder chain such as src/features/auth as one row.': '将 src/features/auth 之类的单子项文件夹链显示为一行。',
   'Show Git status decorations': '显示 Git 状态标记',
   'Reveal the active file in the tree': '在文件树中定位当前文件',
   'Move deleted files to the OS trash': '删除文件时移到系统回收站',

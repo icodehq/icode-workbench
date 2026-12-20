@@ -572,6 +572,17 @@ export function SettingsPage({
                   {t('Compact file tree rows')}
                 </Checkbox>
                 <Checkbox
+                  checked={workbench.compactFolders}
+                  onChange={(event) => updateWorkbenchPreferences({ compactFolders: event.target.checked })}
+                >
+                  <span className="flex flex-col gap-0.5">
+                    <span>{t('Compact folders')}</span>
+                    <span className="text-[10.5px] leading-relaxed text-muted">
+                      {t('Show a single-child folder chain such as src/features/auth as one row.')}
+                    </span>
+                  </span>
+                </Checkbox>
+                <Checkbox
                   checked={workbench.showDecorations}
                   onChange={(event) => updateWorkbenchPreferences({ showDecorations: event.target.checked })}
                 >

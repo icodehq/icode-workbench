@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 export interface WorkbenchPreferences {
   compactTree: boolean
+  compactFolders: boolean
   showDecorations: boolean
   showDotfiles: boolean
   showIgnoredFiles: boolean
@@ -18,6 +19,7 @@ const STORAGE_KEY = 'icode.desktop.workbench'
 
 export const DEFAULT_WORKBENCH_PREFERENCES: WorkbenchPreferences = {
   compactTree: false,
+  compactFolders: true,
   showDecorations: true,
   showDotfiles: true,
   showIgnoredFiles: false,
@@ -37,6 +39,7 @@ function read(): WorkbenchPreferences {
     const parsed = JSON.parse(raw) as Partial<WorkbenchPreferences>
     return {
       compactTree: typeof parsed.compactTree === 'boolean' ? parsed.compactTree : DEFAULT_WORKBENCH_PREFERENCES.compactTree,
+      compactFolders: typeof parsed.compactFolders === 'boolean' ? parsed.compactFolders : DEFAULT_WORKBENCH_PREFERENCES.compactFolders,
       showDecorations: typeof parsed.showDecorations === 'boolean' ? parsed.showDecorations : DEFAULT_WORKBENCH_PREFERENCES.showDecorations,
       showDotfiles: typeof parsed.showDotfiles === 'boolean' ? parsed.showDotfiles : DEFAULT_WORKBENCH_PREFERENCES.showDotfiles,
       showIgnoredFiles: typeof parsed.showIgnoredFiles === 'boolean' ? parsed.showIgnoredFiles : DEFAULT_WORKBENCH_PREFERENCES.showIgnoredFiles,

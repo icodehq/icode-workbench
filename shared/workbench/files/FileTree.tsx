@@ -36,6 +36,7 @@ import { updateWorkbenchPreferences, useWorkbenchPreferences } from '../preferen
 import {
   EMPTY_SELECTION,
   collapseSelectedPaths,
+  compactDirectoryEntry,
   flattenVisibleRows,
   pruneSelection,
   selectAll,
@@ -457,6 +458,10 @@ export function FileTree({
   childrenRef.current = children
   const expandedRef = useRef(expanded)
   expandedRef.current = expanded
+  const preloadedDirectories = useRef<Set<string>>(new Set())
+  const compactFoldersRef = useRef(preferences.compactFolders)
+  compactFoldersRef.current = preferences.compactFolders
+  const compactFoldersWasEnabled = useRef(preferences.compactFolders)
   const generation = useRef(0)
   const scrollBeforeFilter = useRef(0)
   const wasFiltering = useRef(false)
@@ -507,6 +512,7 @@ export function FileTree({
             direction: preferences.fileSortDirection,
           },
           scopeRoot,
+          preferences.compactFolders,
         )
       : null,
     [
@@ -514,14 +520,35 @@ export function FileTree({
       fileIndex,
       filterCollapsed,
       filterQuery,
+      preferences.compactFolders,
       preferences.fileSortDirection,
       preferences.fileSortOrder,
       scopeRoot,
     ],
   )
+  const truncatedDirectories = useMemo(
+    () => new Set(
+      Object.entries(pages)
+        .filter(([, page]) => page.truncated)
+        .map(([path]) => path),
+    ),
+    [pages],
+  )
+  const createParentPath = edit !== null && edit.kind !== 'rename' ? edit.parent : null
   const baseRows = useMemo(
-    () => flattenVisibleRows(children, expanded, scopeRoot),
-    [children, expanded, scopeRoot],
+    () => flattenVisibleRows(children, expanded, scopeRoot, {
+      compactFolders: preferences.compactFolders,
+      truncatedDirectories,
+      stopAtPath: createParentPath,
+    }),
+    [
+      children,
+      createParentPath,
+      expanded,
+      preferences.compactFolders,
+      scopeRoot,
+      truncatedDirectories,
+    ],
   )
   const rows = filterActive ? (filteredTree?.rows ?? EMPTY_TREE_ROWS) : baseRows
   const activeExpanded = filterActive
@@ -548,7 +575,7 @@ export function FileTree({
     }
     generation.current += 1
     abortDirectoryRequests()
-    const paths = new Set([scopeRoot, ...expanded])
+    const paths = new Set([scopeRoot, ...expanded, ...preloadedDirectories.current])
     void mapLimit([...paths], 4, (path) => loadDirectory(path, { quiet: true }))
     // loadDirectory reads the current sort preferences from this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -564,6 +591,7 @@ export function FileTree({
     watchBufferRef.current = { paths: new Set(), rescan: false }
     watchFlushingRef.current = false
     childrenRef.current = {}
+    preloadedDirectories.current.clear()
     setChildren({})
     const initialScope = readScope(worktreeId)
     setScopeRoot(initialScope)
@@ -712,6 +740,7 @@ export function FileTree({
     generation.current += 1
     abortDirectoryRequests()
     childrenRef.current = {}
+    preloadedDirectories.current.clear()
     setChildren({})
     setPages({})
     setErrors({})
@@ -724,6 +753,22 @@ export function FileTree({
     // loadDirectory reads the current preferences from this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferences.showDotfiles, preferences.showIgnoredFiles])
+
+  // Turning compact folders on discovers chains under already-listed
+  // directories; turning it off stops refreshing listings kept only for labels.
+  useEffect(() => {
+    const changed = compactFoldersWasEnabled.current !== preferences.compactFolders
+    compactFoldersWasEnabled.current = preferences.compactFolders
+    if (!changed) return
+    if (!preferences.compactFolders) {
+      preloadedDirectories.current.clear()
+      return
+    }
+    const paths = new Set([scopeRoot, ...expanded, ...Object.keys(childrenRef.current)])
+    void mapLimit([...paths], 4, (path) => loadDirectory(path, { quiet: path !== scopeRoot }))
+    // loadDirectory reads the current compact-folder preference from compactFoldersRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferences.compactFolders])
 
 
   useEffect(() => {
@@ -817,12 +862,55 @@ export function FileTree({
     directoryRequestsRef.current.clear()
   }
 
+  /**
+   * Compact labels depend on the next listing inside a single-child folder
+   * chain. Quietly list those folders (bounded) so `a/b/c` renders without
+   * expanding every level first; fanout lists the visible folder children of a
+   * directory once, then only follows unary chains.
+   */
+  function preloadCompactChains(
+    entries: readonly FileEntry[],
+    chainDepth: number,
+    fanout: boolean,
+  ): void {
+    if (!compactFoldersRef.current || chainDepth >= 64) return
+    const visible = entries.filter((entry) => !entry.path.split('/').includes('.git'))
+    const candidates: FileEntry[] = []
+    if (visible.length === 1 && visible[0]?.kind === 'directory') {
+      candidates.push(visible[0])
+    } else if (fanout) {
+      for (const entry of visible) {
+        if (entry.kind !== 'directory') continue
+        candidates.push(entry)
+        if (candidates.length >= 24) break
+      }
+    }
+    for (const candidate of candidates) {
+      if (directoryRequestsRef.current.has(candidate.path)) continue
+      if (childrenRef.current[candidate.path] !== undefined) continue
+      preloadedDirectories.current.add(candidate.path)
+      void loadDirectory(candidate.path, {
+        quiet: true,
+        compactChainDepth: chainDepth + 1,
+        compactFanout: false,
+      })
+    }
+  }
+
   async function loadDirectory(
     path: string,
-    options: { quiet?: boolean; append?: boolean; revision?: string } = {},
+    options: {
+      quiet?: boolean
+      append?: boolean
+      revision?: string
+      compactChainDepth?: number
+      compactFanout?: boolean
+    } = {},
   ): Promise<void> {
     const quiet = options.quiet === true
     const append = options.append === true
+    const compactChainDepth = options.compactChainDepth ?? 0
+    const compactFanout = options.compactFanout !== false
     const requestGeneration = generation.current
     directoryRequestsRef.current.get(path)?.controller.abort()
     const controller = new AbortController()
@@ -861,17 +949,21 @@ export function FileTree({
         setChildren((current) => ({ ...current, [path]: merged }))
         const added = merged.length - existing.length
         const total = listing.total
+        const nextTruncated = added > 0
+          ? (listing.truncated || (total !== undefined && merged.length < total))
+          : false
         setPages((current) => ({
           ...current,
           [path]: {
             loaded: merged.length,
             ...(total !== undefined ? { total: Math.max(total, merged.length) } : {}),
-            truncated: added > 0
-              ? (listing.truncated || (total !== undefined && merged.length < total))
-              : false,
+            truncated: nextTruncated,
             ...(listing.revision !== undefined ? { revision: listing.revision } : {}),
           },
         }))
+        if (!nextTruncated) {
+          preloadCompactChains(merged, compactChainDepth, compactFanout)
+        }
       } else {
         const previous = childrenRef.current[path] ?? []
         const incomingPaths = new Set(incoming.map((entry) => entry.path))
@@ -887,6 +979,9 @@ export function FileTree({
         childrenRef.current = nextChildren
         setChildren(nextChildren)
         if (removedDirectories.length > 0) {
+          for (const key of [...preloadedDirectories.current]) {
+            if (isRemovedKey(key)) preloadedDirectories.current.delete(key)
+          }
           setExpanded((current) => {
             const next = new Set<string>()
             let changed = false
@@ -925,15 +1020,19 @@ export function FileTree({
           })
         }
         const total = listing.total
+        const nextTruncated = listing.truncated || (total !== undefined && incoming.length < total)
         setPages((current) => ({
           ...current,
           [path]: {
             loaded: incoming.length,
             ...(total !== undefined ? { total: Math.max(total, incoming.length) } : {}),
-            truncated: listing.truncated || (total !== undefined && incoming.length < total),
+            truncated: nextTruncated,
             ...(listing.revision !== undefined ? { revision: listing.revision } : {}),
           },
         }))
+        if (!nextTruncated) {
+          preloadCompactChains(incoming, compactChainDepth, compactFanout)
+        }
       }
       setErrors((current) => {
         if (current[path] === undefined) return current
@@ -958,6 +1057,9 @@ export function FileTree({
       if (path !== scopeRoot && path !== '' &&
         cause instanceof ApiError && cause.code === 'path_not_found') {
         const prefix = `${path}/`
+        for (const key of [...preloadedDirectories.current]) {
+          if (key === path || key.startsWith(prefix)) preloadedDirectories.current.delete(key)
+        }
         setExpanded((current) => pruneExpandedPath(current, path))
         setChildren((current) => {
           if (!(path in current) && !Object.keys(current).some((key) => key.startsWith(prefix))) {
@@ -1083,9 +1185,12 @@ export function FileTree({
     setFileIndexError(null)
     getWorktreeStatusStore().invalidate({ hostId, worktreeId }, { immediate: true })
     if (requestGeneration !== generation.current) return
-    const nextRows = flattenVisibleRows(childrenRef.current, nextExpanded, scopeRoot)
-    const imported = new Set(job.importedTopLevel)
-    const topRows = nextRows.filter((row) => imported.has(row.entry.path))
+    const nextRows = flattenVisibleRows(childrenRef.current, nextExpanded, scopeRoot, {
+      compactFolders: compactFoldersRef.current,
+    })
+    const imported = job.importedTopLevel
+    const topRows = nextRows.filter((row) =>
+      imported.some((path) => row.entry.path === path || row.entry.path.startsWith(`${path}/`)))
     if (topRows.length === 0) return
     const first = topRows[0]
     if (first === undefined) return
@@ -1135,6 +1240,7 @@ export function FileTree({
     watchBufferRef.current = { paths: new Set(), rescan: false }
     watchFlushingRef.current = false
     childrenRef.current = {}
+    preloadedDirectories.current.clear()
     writeScope(worktreeId, normalized)
     const nextExpanded = new Set<string>(
       [...expanded].filter((directory) =>
@@ -1162,7 +1268,7 @@ export function FileTree({
   }
 
   async function refreshAll(options: { clearIndex?: boolean } = {}): Promise<void> {
-    const paths = new Set([scopeRoot, ...expanded])
+    const paths = new Set([scopeRoot, ...expanded, ...preloadedDirectories.current])
     await mapLimit([...paths], 4, (path) => loadDirectory(path, { quiet: true }))
     if (options.clearIndex === true) {
       setFileIndex(null)
@@ -1269,7 +1375,15 @@ export function FileTree({
       else next.add(path)
       return next
     })
-    if (!isOpen && children[path] === undefined) void loadDirectory(path)
+    if (!isOpen) {
+      if (children[path] === undefined) {
+        void loadDirectory(path)
+      } else if (preloadedDirectories.current.has(path)) {
+        // Expansion refreshes a folder that was only listed for its compact label.
+        preloadedDirectories.current.delete(path)
+        void loadDirectory(path)
+      }
+    }
   }
 
   function openEntry(entry: FileEntry, preview = true): void {
@@ -1764,8 +1878,8 @@ export function FileTree({
       if (row.entry.kind === 'directory' && activeExpanded.has(row.entry.path)) {
         toggleDirectory(row.entry.path)
       } else {
-        const parent = parentPathOf(row.entry.path)
-        if (row.parentPath !== scopeRoot) {
+        const parent = row.parentPath
+        if (parent !== scopeRoot) {
           setSelection((current) => selectRow(current, rows, parent))
           focusPath(parent)
         }
@@ -1859,7 +1973,7 @@ export function FileTree({
       const text = previous !== null && now - previous.at < 700 ? previous.text + event.key : event.key
       typeahead.current = { text, at: now }
       const match = rows.find((row) =>
-        row.entry.name.toLowerCase().startsWith(text.toLowerCase()))
+        row.displayName.toLowerCase().startsWith(text.toLowerCase()))
       if (match !== undefined) {
         event.preventDefault()
         setSelection((current) => selectRow(current, rows, match.entry.path))
@@ -2245,18 +2359,30 @@ export function FileTree({
       }
       return out
     }
+    const stopAtPath = createParentPath
     const walk = (directory: string, depth: number): void => {
       if (edit !== null && edit.kind !== 'rename' && edit.parent === directory) {
         out.push({ kind: 'edit', depth })
       }
-      for (const entry of children[directory] ?? []) {
-        if (entry.path.split('/').includes('.git')) continue
+      for (const rawEntry of children[directory] ?? []) {
+        if (rawEntry.path.split('/').includes('.git')) continue
+        const compacted = compactDirectoryEntry(children, rawEntry, {
+          compact: preferences.compactFolders,
+          truncatedDirectories,
+          stopAtPath,
+        })
+        const entry = compacted.entry
         if (edit?.kind === 'rename' && edit.path === entry.path) {
           out.push({ kind: 'edit', depth })
         } else {
           out.push({
             kind: 'entry',
-            row: { entry, depth, parentPath: directory, displayName: entry.name },
+            row: {
+              entry,
+              depth,
+              parentPath: directory,
+              displayName: compacted.displayName,
+            },
           })
         }
         if (entry.kind === 'directory' && expanded.has(entry.path)) {
@@ -2299,14 +2425,17 @@ export function FileTree({
     return out
   }, [
     children,
+    createParentPath,
     edit,
     errors,
     expanded,
     filterActive,
     loadingMore,
     pages,
+    preferences.compactFolders,
     rows,
     scopeRoot,
+    truncatedDirectories,
   ])
   const rowHeight = preferences.compactTree ? 24 : 28
   const virtual = useMemo(() => computeVirtualWindow({
@@ -2800,7 +2929,7 @@ export function FileTree({
                             <button
                               type="button"
                               tabIndex={-1}
-                              aria-label={isOpen ? t('Collapse {name}', { name: entry.name }) : t('Expand {name}', { name: entry.name })}
+                              aria-label={isOpen ? t('Collapse {name}', { name: row.displayName }) : t('Expand {name}', { name: row.displayName })}
                               className="rounded leading-none text-muted hover:text-ink"
                               onClick={(event) => {
                                 event.stopPropagation()
@@ -2817,7 +2946,7 @@ export function FileTree({
                           ) : null}
                         </span>
                         <FileTypeIcon path={entry.path} kind={entry.kind} open={isOpen} />
-                        <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                        <span className="min-w-0 flex-1 truncate">{row.displayName}</span>
                         {loading.has(entry.path) ? <span className="shrink-0 text-[9px]">…</span> : null}
                         {folderDecorated ? (
                           <span

@@ -36,6 +36,42 @@ describe('tree selection', () => {
     ])
   })
 
+  it('folds consecutive single-child directories into one row', () => {
+    const chained: Record<string, FileEntry[]> = {
+      '': [entry('src', 'directory'), entry('README.md', 'file')],
+      src: [entry('src/features', 'directory')],
+      'src/features': [entry('src/features/auth', 'directory')],
+      'src/features/auth': [entry('src/features/auth/session.ts', 'file')],
+    }
+    const collapsed = flattenVisibleRows(chained, new Set(), '', { compactFolders: true })
+    expect(collapsed.map((row) => [row.displayName, row.entry.path, row.depth, row.parentPath])).toEqual([
+      ['src/features/auth', 'src/features/auth', 0, ''],
+      ['README.md', 'README.md', 0, ''],
+    ])
+    const expanded = flattenVisibleRows(
+      chained,
+      new Set(['src/features/auth']),
+      '',
+      { compactFolders: true },
+    )
+    expect(expanded.map((row) => [row.entry.path, row.depth, row.parentPath])).toEqual([
+      ['src/features/auth', 0, ''],
+      ['src/features/auth/session.ts', 1, 'src/features/auth'],
+      ['README.md', 0, ''],
+    ])
+    expect(flattenVisibleRows(chained, new Set(), '').map((row) => row.entry.path)).toEqual([
+      'src',
+      'README.md',
+    ])
+    expect(flattenVisibleRows(chained, new Set(), '', {
+      compactFolders: true,
+      truncatedDirectories: new Set(['src/features']),
+    }).map((row) => [row.displayName, row.entry.path])).toEqual([
+      ['src/features', 'src/features'],
+      ['README.md', 'README.md'],
+    ])
+  })
+
   it('supports toggle and range selection over visible rows', () => {
     const rows = flattenVisibleRows(children, new Set(['src']))
     let state = selectRow(EMPTY_SELECTION, rows, 'src/main.ts')

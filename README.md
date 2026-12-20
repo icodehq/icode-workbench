@@ -199,9 +199,10 @@ The persistent inspector is scoped to the active worktree:
   a commit composer with amend, and operations for fetch, pull, push, publish,
   merge, and conflicted merges. Checkout state is reported as it is, including
   in-progress operations.
-- **Files** — a live worktree tree with inline filtering, name/type/modified
-  sorting, folder scope breadcrumbs, ignored and dotfile toggles, paged folders,
-  and remembered tree state. Create, rename, duplicate, move, trash, restore,
+- **Files** — a live worktree tree with inline filtering, compact single-child
+  folder chains, name/type/modified sorting, folder scope breadcrumbs, ignored
+  and dotfile toggles, paged folders, and remembered tree state. Create,
+  rename, duplicate, move, trash, restore,
   reveal in OS, and undo; drag files or folders from the OS to upload them in
   chunks without overwriting existing names, with progress, Cancel, Retry, and
   one-step Undo; open a folder in a plain terminal tab from its context menu.

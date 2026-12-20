@@ -32,18 +32,73 @@ export const EMPTY_SELECTION: SelectionState = {
 
 const isGitMetadata = (path: string): boolean => path.split('/').includes('.git')
 
+export interface FolderChainOptions {
+  compact?: boolean
+  /** Directories still partly listed; a compact chain stops before folding into them. */
+  truncatedDirectories?: ReadonlySet<string>
+  /** Directory currently receiving a new entry; keep its own row so the edit row can sit under it. */
+  stopAtPath?: string | null
+}
+
+/**
+ * Resolves a directory row's deepest single-child folder chain. The deepest
+ * directory owns selection, actions and expansion state; only `displayName`
+ * joins the names, like VS Code's compact folders.
+ */
+export function compactDirectoryEntry(
+  children: Record<string, FileEntry[]>,
+  entry: FileEntry,
+  options: FolderChainOptions = {},
+): { entry: FileEntry; displayName: string } {
+  if (options.compact !== true || entry.kind !== 'directory') {
+    return { entry, displayName: entry.name }
+  }
+  const names = [entry.name]
+  let current = entry
+  for (let depth = 0; depth < 64; depth += 1) {
+    if (options.stopAtPath != null && current.path === options.stopAtPath) break
+    if (options.truncatedDirectories?.has(current.path) === true) break
+    const inner = (children[current.path] ?? []).filter(
+      (child) => !isGitMetadata(child.path),
+    )
+    if (inner.length !== 1) break
+    const only = inner[0]
+    if (only === undefined || only.kind !== 'directory') break
+    current = only
+    names.push(only.name)
+  }
+  return { entry: current, displayName: names.join('/') }
+}
+
+export interface FlattenVisibleRowsOptions {
+  compactFolders?: boolean
+  truncatedDirectories?: ReadonlySet<string>
+  stopAtPath?: string | null
+}
+
 export function flattenVisibleRows(
   children: Record<string, FileEntry[]>,
   expanded: ReadonlySet<string>,
   root = '',
+  options: FlattenVisibleRowsOptions = {},
 ): TreeRow[] {
   const rows: TreeRow[] = []
   const walk = (path: string, depth: number): void => {
     for (const entry of children[path] ?? []) {
       if (isGitMetadata(entry.path)) continue
-      rows.push({ entry, depth, parentPath: path, displayName: entry.name })
-      if (entry.kind === 'directory' && expanded.has(entry.path)) {
-        walk(entry.path, depth + 1)
+      const compacted = compactDirectoryEntry(children, entry, {
+        compact: options.compactFolders === true,
+        truncatedDirectories: options.truncatedDirectories,
+        stopAtPath: options.stopAtPath,
+      })
+      rows.push({
+        entry: compacted.entry,
+        depth,
+        parentPath: path,
+        displayName: compacted.displayName,
+      })
+      if (compacted.entry.kind === 'directory' && expanded.has(compacted.entry.path)) {
+        walk(compacted.entry.path, depth + 1)
       }
     }
   }

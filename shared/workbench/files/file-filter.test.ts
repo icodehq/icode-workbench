@@ -53,6 +53,21 @@ describe('file filter tree', () => {
     expect(buildFilteredFileTree(paths, 'README', new Set(), undefined, 'src').matches).toBe(0)
   })
 
+  it('compacts single-child folder chains when compact folders are enabled', () => {
+    const tree = buildFilteredFileTree(
+      ['src/features/auth/session.ts', 'README.md'],
+      'session',
+      new Set(),
+      undefined,
+      '',
+      true,
+    )
+    expect(tree.rows.map((row) => [row.displayName, row.depth])).toEqual([
+      ['src/features/auth', 0],
+      ['session.ts', 1],
+    ])
+  })
+
   it('returns an empty tree for an empty query or no matches', () => {
     expect(buildFilteredFileTree(paths, '   ', new Set()).rows).toHaveLength(0)
     expect(buildFilteredFileTree(paths, 'nope', new Set()).rows).toHaveLength(0)

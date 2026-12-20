@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The Files tree folds single-child folder chains.** Consecutive directories
+  such as `src/features/auth` now render as one compact row in the right-side
+  Files tree and its filter results. Selection, expansion, rename, drag, and
+  open actions still target the deepest folder, and partially listed folders
+  never merge. **Settings → Files → Compact folders** (on by default) restores
+  the full hierarchy when turned off.
+
 ## [0.82.0] - 2026-12-20
 
 ### Added

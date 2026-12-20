@@ -178,6 +178,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   resetWorktreeStatusStore()
   updateWorkbenchPreferences({
+    compactFolders: true,
     showDotfiles: true,
     showIgnoredFiles: false,
     fileSortOrder: 'name',
@@ -217,6 +218,88 @@ describe('FileTree', () => {
     }))
     expect(tree.textContent).toContain('src')
     expect(tree.textContent).toContain('README.md')
+  })
+
+  it('concatenates consecutive single-child directories into one row', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => {
+      if (path === '') {
+        return { path, entries: [directory('src')], truncated: false, total: 1 }
+      }
+      if (path === 'src') {
+        return { path, entries: [directory('features', 'src/features')], truncated: false, total: 1 }
+      }
+      if (path === 'src/features') {
+        return {
+          path,
+          entries: [directory('auth', 'src/features/auth')],
+          truncated: false,
+          total: 1,
+        }
+      }
+      if (path === 'src/features/auth') {
+        return {
+          path,
+          entries: [file('session.ts', 'src/features/auth/session.ts')],
+          truncated: false,
+          total: 1,
+        }
+      }
+      return { path, entries: [], truncated: false, total: 0 }
+    })
+    const tree = await renderTree()
+    await waitUntil(() => tree.querySelector('[data-file-row="src/features/auth"]') !== null)
+    const row = tree.querySelector<HTMLElement>('[data-file-row="src/features/auth"]') as HTMLElement
+    expect(row.textContent).toContain('src/features/auth')
+    expect(row.getAttribute('aria-level')).toBe('1')
+    expect(tree.querySelector('[data-file-row="src"]')).toBeNull()
+    expect(tree.querySelector('[data-file-row="src/features"]')).toBeNull()
+    await act(async () => { row.click() })
+    await waitUntil(() => tree.querySelector('[data-file-row="src/features/auth/session.ts"]') !== null)
+    expect(tree.querySelector('[data-file-row="src/features/auth/session.ts"]')?.getAttribute('aria-level'))
+      .toBe('2')
+  })
+
+  it('shows each directory level when compact folders are turned off', async () => {
+    updateWorkbenchPreferences({ compactFolders: false })
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => {
+      if (path === '') {
+        return { path, entries: [directory('src')], truncated: false, total: 1 }
+      }
+      if (path === 'src') {
+        return { path, entries: [directory('features', 'src/features')], truncated: false, total: 1 }
+      }
+      if (path === 'src/features') {
+        return {
+          path,
+          entries: [directory('auth', 'src/features/auth')],
+          truncated: false,
+          total: 1,
+        }
+      }
+      return { path, entries: [], truncated: false, total: 0 }
+    })
+    const tree = await renderTree()
+    expect(tree.querySelector('[data-file-row="src"]')).not.toBeNull()
+    expect(tree.querySelector('[data-file-row="src/features"]')).toBeNull()
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src"]')?.click()
+    })
+    await waitUntil(() => tree.querySelector('[data-file-row="src/features"]') !== null)
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src/features"]')?.click()
+    })
+    await waitUntil(() => tree.querySelector('[data-file-row="src/features/auth"]') !== null)
+    expect(
+      tree.querySelector<HTMLElement>('[data-file-row="src/features/auth"]')?.textContent,
+    ).toContain('auth')
   })
 
   it('dims ignored entries when the ignored-files toggle is on', async () => {

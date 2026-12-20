@@ -34,6 +34,7 @@ export function buildFilteredFileTree(
   collapsed: ReadonlySet<string>,
   sort: EntrySortOptions = DEFAULT_ENTRY_SORT,
   scopeRoot = '',
+  compactFolders = false,
 ): FilteredFileTree {
   const tokens = fileFilterTokens(query)
   if (tokens.length === 0) return EMPTY_FILTERED_TREE
@@ -84,7 +85,7 @@ export function buildFilteredFileTree(
     children,
     expanded,
     directories,
-    rows: flattenVisibleRows(children, expanded, scopeRoot),
+    rows: flattenVisibleRows(children, expanded, scopeRoot, { compactFolders }),
     matches,
   }
 }
