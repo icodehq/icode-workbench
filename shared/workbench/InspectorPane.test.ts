@@ -146,10 +146,16 @@ describe('InspectorPane', () => {
     }
     await act(async () => { root.render(createElement(Harness)) })
     const tabs = [...container.querySelectorAll<HTMLButtonElement>('[data-inspector-tab]')]
-    expect(tabs.map((tab) => tab.getAttribute('data-inspector-tab'))).toEqual(['changes', 'files', 'history'])
+    expect(tabs.map((tab) => tab.getAttribute('data-inspector-tab'))).toEqual(['changes', 'review', 'files', 'history'])
     expect(tabs[0]?.getAttribute('aria-pressed')).toBe('true')
     await act(async () => {
       tabs[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    expect(container.querySelector('[data-inspector-tab="review"]')?.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => {
+      container.querySelector('[data-inspector-tab="review"]')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+      )
     })
     expect(container.querySelector('[data-inspector-tab="files"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelector('.inspector-pane[data-active="true"]')).not.toBeNull()
@@ -175,6 +181,7 @@ describe('InspectorPane', () => {
     }))
 
     expect(html).toContain('Changes')
+    expect(html).toContain('Review')
     expect(html).toContain('Files')
     expect(html).toContain('History')
     expect(html).not.toContain('Session stopped.')

@@ -106,6 +106,29 @@ describe('ChangesPanel', () => {
     )
   }
 
+  it('offers a Review entry that opens All changes', async () => {
+    const onReviewAll = vi.fn()
+    await act(async () => {
+      root.render(createElement(ChangesPanel, {
+        identity,
+        onOpenDiff: (_identity: WorktreeTabIdentity, _input: OpenDiffInput) => undefined,
+        onOpenFile: () => undefined,
+        onOpenHistory: () => undefined,
+        onReviewAll,
+      }))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    const review = Array.from(document.querySelectorAll('button')).find(
+      (element) => element.textContent?.trim() === 'Review',
+    )
+    expect(review).toBeDefined()
+    await act(async () => {
+      review?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(onReviewAll).toHaveBeenCalledWith(identity)
+  })
+
   it('stages a path and commits the staged change', async () => {
     await render()
     expect(document.body.textContent).toContain('README.md')

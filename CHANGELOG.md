@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Review changes in place and send one Request changes to an agent.** Add
+  line-anchored review threads to working-tree diffs, then finish the review
+  from a diff, the new **Review** inspector tab, or the combined **All changes**
+  center tab. Finish review batches every pending comment into one prompt for a
+  chosen live agent session in the current worktree; chat sessions queue while
+  busy, and idle terminal agents receive one bracketed-paste submission without
+  stealing the terminal input lease. Threads stay in host SQLite as Pending,
+  Sent, Outdated, or Resolved so a revision can be re-reviewed, replied to, or
+  resolved without losing context. All changes stacks changed files with
+  per-file Viewed markers that reset when a file's diff changes.
+
 ## [0.84.0] - 2026-12-20
 
 ### Added

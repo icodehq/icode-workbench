@@ -136,6 +136,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/git/abortOperation", s.user(s.handleGitAbortOperation))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/removalPreview", s.user(s.handleWorktreePreview))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}", s.user(s.handleWorktreeRemove))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/worktrees/{worktreeId}/review", s.user(s.handleReviewList))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads", s.user(s.handleReviewCreateThread))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads/{threadId}", s.user(s.handleReviewThreadPatch))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads/{threadId}", s.user(s.handleReviewThreadDelete))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads/{threadId}/comments", s.user(s.handleReviewCommentAdd))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads/{threadId}/comments/{commentId}", s.user(s.handleReviewCommentUpdate))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/mark-sent", s.user(s.handleReviewMarkSent))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/views", s.user(s.handleReviewViewSet))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions", s.user(s.handleSessionCreate))
 
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.user(s.handleSessions))
@@ -147,6 +155,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/resume", s.user(s.handleSessionResume))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/restart", s.user(s.handleSessionRestart))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/prompt", s.user(s.handleSessionPrompt))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/terminal/prompt", s.user(s.handleSessionTerminalPrompt))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions/{sessionId}/queue", s.user(s.handleSessionQueueList))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/sessions/{sessionId}/queue", s.user(s.handleSessionQueue))
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/sessions/{sessionId}/queue/{queueId}", s.user(s.handleSessionQueuedUpdate))
@@ -2860,14 +2869,16 @@ func statusForCode(code string) int {
 		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound,
 		protocol.ErrTrashEntryMissing, protocol.ErrRevisionNotFound,
 		protocol.ErrChatRequestNotFound, protocol.ErrChatQueueNotFound,
-		protocol.ErrChatAttachmentNotFound, protocol.ErrUploadNotFound:
+		protocol.ErrChatAttachmentNotFound, protocol.ErrUploadNotFound,
+		protocol.ErrReviewNotFound:
 		return http.StatusNotFound
 	case protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,
 		protocol.ErrNonFastForward, protocol.ErrNoGitOperation,
 		protocol.ErrChatRequestResolved, protocol.ErrChatTurnNotActive, protocol.ErrChatTurnActive,
-		protocol.ErrChatHandoffUnavailable, protocol.ErrUploadOffset, protocol.ErrUploadIncomplete:
+		protocol.ErrChatHandoffUnavailable, protocol.ErrUploadOffset, protocol.ErrUploadIncomplete,
+		protocol.ErrReviewCommentSent, protocol.ErrAgentNotReady, protocol.ErrAgentNeedsInput:
 		return http.StatusConflict
 	case protocol.ErrFileTooLarge:
 		return http.StatusRequestEntityTooLarge
@@ -2888,7 +2899,8 @@ func statusForCode(code string) int {
 		protocol.ErrNotDirectory, protocol.ErrNotAFile, protocol.ErrInvalidPassword,
 		protocol.ErrGitIdentityMissing, protocol.ErrGitAuthRequired,
 		protocol.ErrCloneInvalidName, protocol.ErrInvalidQuery,
-		protocol.ErrNotChatSession, protocol.ErrUnsupportedPermissionMode,
+		protocol.ErrNotChatSession, protocol.ErrNotTerminalSession, protocol.ErrNotAgentSession,
+		protocol.ErrUnsupportedPermissionMode,
 		protocol.ErrChatAttachmentInvalid, protocol.ErrChatAttachmentUnsupported,
 		protocol.ErrChatCommandsUnsupported, protocol.ErrChatBackgroundTaskUnsupported:
 		return http.StatusBadRequest

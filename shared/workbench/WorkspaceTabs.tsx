@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Badge, type MenuAnchor } from '@shared/ui'
-import { CloseIcon, FileIcon } from '@shared/workbench/icons'
+import { CloseIcon, FileIcon, ReviewIcon } from '@shared/workbench/icons'
 import { sessionStateLabel, sessionStateTone } from './tree-model'
 import type { SessionWorkspaceTab, WorkspaceTab } from './workspace-tabs'
 import { useT } from '@shared/i18n'
@@ -270,9 +270,10 @@ export function WorkspaceTabs({
           const dirty = tab.kind === 'file' && dirtyKeys?.has(tab.key) === true
           const preview = tab.kind === 'file' && tab.preview
           const stateLabel = tab.kind === 'session' ? sessionStateLabel(tab.state) : null
+          const title = tab.kind === 'review' ? t('All changes') : tab.title
           const accessibleLabel = stateLabel !== null
-            ? t('{title}, {state}', { title: tab.title, state: stateLabel })
-            : dirty ? t('{title}, unsaved', { title: tab.title }) : preview ? t('{title}, preview', { title: tab.title }) : tab.title
+            ? t('{title}, {state}', { title, state: stateLabel })
+            : dirty ? t('{title}, unsaved', { title }) : preview ? t('{title}, preview', { title }) : title
           return (
             <div
               key={tab.key}
@@ -286,7 +287,7 @@ export function WorkspaceTabs({
               aria-controls={workspacePanelDomId(tab.key)}
               aria-label={accessibleLabel}
               tabIndex={active ? 0 : -1}
-              title={tab.title}
+              title={title}
               className={`group inline-flex h-10 shrink-0 cursor-pointer select-none items-center gap-1.5 border-b-2 px-0 text-[13px] outline-none transition-colors duration-150 ease-out focus-visible:ring-1 focus-visible:ring-accent ${
                 drag?.key === tab.key
                   ? 'relative z-10 cursor-grabbing opacity-95'
@@ -335,10 +336,12 @@ export function WorkspaceTabs({
                 >
                   ±
                 </span>
+              ) : tab.kind === 'review' ? (
+                <ReviewIcon className={`h-3 w-3 shrink-0 ${active ? 'text-accent' : 'text-muted'}`} />
               ) : (
                 <FileIcon className={`h-3 w-3 shrink-0 ${active ? 'text-accent' : 'text-muted'}`} />
               )}
-              <span className={`max-w-[180px] truncate ${preview ? 'italic' : ''}`}>{tab.title}</span>
+              <span className={`max-w-[180px] truncate ${preview ? 'italic' : ''}`}>{title}</span>
               {dirty ? (
                 <span
                   aria-hidden="true"
@@ -349,7 +352,7 @@ export function WorkspaceTabs({
               <button
                 type="button"
                 tabIndex={active ? 0 : -1}
-                aria-label={t('Close {title}', { title: tab.title })}
+                aria-label={t('Close {title}', { title })}
                 className={`-mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-[opacity,background-color,color,transform] duration-150 active:scale-90 hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent motion-reduce:active:scale-100 sm:h-5 sm:w-5 ${
                   active
                     ? 'opacity-100'

@@ -41,6 +41,7 @@ const (
 	MethodSessionStopBackgroundTask  = "session.stopBackgroundTask"
 	MethodSessionCommands            = "session.commands"
 	MethodSessionHandoffTerminal     = "session.handoffTerminal"
+	MethodSessionTerminalPrompt      = "session.terminalPrompt"
 	MethodSessionAttachments         = "session.attachments"
 	MethodSessionUploadAttachment    = "session.uploadAttachment"
 	MethodSessionAttachmentPreview   = "session.attachmentPreview"
@@ -139,6 +140,18 @@ const (
 	MethodGitOperationState = "git.operationState"
 	MethodGitContinue       = "git.continueOperation"
 	MethodGitAbort          = "git.abortOperation"
+)
+
+// API -> host worktree review-thread methods.
+const (
+	MethodReviewList          = "review.list"
+	MethodReviewCreateThread  = "review.createThread"
+	MethodReviewAddComment    = "review.addComment"
+	MethodReviewUpdateComment = "review.updateComment"
+	MethodReviewDeleteThread  = "review.deleteThread"
+	MethodReviewSetResolved   = "review.setResolved"
+	MethodReviewMarkSent      = "review.markSent"
+	MethodReviewSetView       = "review.setView"
 )
 
 // API -> host notification methods.

@@ -66,7 +66,20 @@ export interface DiffWorkspaceTab {
   title: string
 }
 
-export type WorkspaceTab = SessionWorkspaceTab | FileWorkspaceTab | DiffWorkspaceTab
+export interface ReviewWorkspaceTab {
+  kind: 'review'
+  key: string
+  hostId: string
+  repoId: string
+  worktreeId: string
+  title: string
+}
+
+export type WorkspaceTab =
+  | SessionWorkspaceTab
+  | FileWorkspaceTab
+  | DiffWorkspaceTab
+  | ReviewWorkspaceTab
 
 export interface WorktreeTabIdentity {
   hostId: string
@@ -137,6 +150,45 @@ export function diffTabKey(
 ): string {
   const revision = scope === undefined ? `${from}:${to}` : `working:${scope}`
   return `diff:${identity.hostId}:${identity.repoId}:${identity.worktreeId}:${revision}:${encodeURIComponent(path)}`
+}
+
+export function reviewTabKey(identity: WorktreeTabIdentity): string {
+  return `review:${identity.hostId}:${identity.repoId}:${identity.worktreeId}`
+}
+
+/** Open or focus the worktree's combined "All changes" review tab. */
+export function openReviewTab(
+  state: WorkspaceTabsState,
+  identity: WorktreeTabIdentity,
+): WorkspaceTabsState {
+  const worktreeKeyValue = worktreeKey(identity.hostId, identity.repoId, identity.worktreeId)
+  const tabKey = reviewTabKey(identity)
+  const existing = state.worktrees[worktreeKeyValue]
+  const existingTab = existing?.tabs.find((tab) => tab.key === tabKey)
+  const tab: ReviewWorkspaceTab = existingTab?.kind === 'review'
+    ? existingTab
+    : {
+        kind: 'review',
+        key: tabKey,
+        hostId: identity.hostId,
+        repoId: identity.repoId,
+        worktreeId: identity.worktreeId,
+        title: 'All changes',
+      }
+  const tabs = existingTab
+    ? (existing?.tabs ?? []).map((entry) => (entry.key === tabKey ? tab : entry))
+    : [...(existing?.tabs ?? []), tab]
+  return {
+    activeWorktreeKey: worktreeKeyValue,
+    worktrees: {
+      ...state.worktrees,
+      [worktreeKeyValue]: {
+        ...(existing ?? worktreeFromIdentity(identity)),
+        tabs,
+        activeTabKey: tabKey,
+      },
+    },
+  }
 }
 
 function worktreeFromIdentity(

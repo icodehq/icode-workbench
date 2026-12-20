@@ -99,18 +99,20 @@ func (t *fakeTerminal) written() string {
 }
 
 type fakeBackend struct {
-	mu             sync.Mutex
-	snapshot       session.Snapshot
-	terminal       *fakeTerminal
-	created        session.CreateRequest
-	preview        workspace.ImagePreview
-	previewErr     error
-	fileRange      fsx.FileRange
-	rangeErr       error
-	chatHistory    session.ChatHistoryPage
-	subagent       session.ChatSubagentHistoryPage
-	stoppedTaskIDs []string
-	stopErr        error
+	mu                   sync.Mutex
+	snapshot             session.Snapshot
+	terminal             *fakeTerminal
+	terminalPromptResult session.TerminalPromptResult
+	terminalPromptErr    error
+	created              session.CreateRequest
+	preview              workspace.ImagePreview
+	previewErr           error
+	fileRange            fsx.FileRange
+	rangeErr             error
+	chatHistory          session.ChatHistoryPage
+	subagent             session.ChatSubagentHistoryPage
+	stoppedTaskIDs       []string
+	stopErr              error
 }
 
 func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, error) {
@@ -361,6 +363,15 @@ func (b *fakeBackend) SendChatPrompt(_ context.Context, _ string, _ string, _ []
 		return session.PromptOutcome{QueueID: "que_fixture", Queued: true}, nil
 	}
 	return session.PromptOutcome{TurnID: "trn_fixture"}, nil
+}
+func (b *fakeBackend) SendTerminalPrompt(_ context.Context, _ string, _ string, _ bool) (session.TerminalPromptResult, error) {
+	if b.terminalPromptErr != nil {
+		return session.TerminalPromptResult{}, b.terminalPromptErr
+	}
+	if b.terminalPromptResult.Status != "" {
+		return b.terminalPromptResult, nil
+	}
+	return session.TerminalPromptResult{Status: "sent", Pasted: true, Submitted: true}, nil
 }
 func (b *fakeBackend) QueueChat(context.Context, string, string, string) (string, error) {
 	return "que_fixture", nil

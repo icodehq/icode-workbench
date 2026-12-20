@@ -1,4 +1,5 @@
 import { useId, useState, type ChangeEvent, type ComponentProps, type ReactNode } from 'react'
+import { cn } from '../cn'
 
 export interface CheckboxProps extends Omit<ComponentProps<'input'>, 'type' | 'size'> {
   children?: ReactNode
@@ -20,7 +21,7 @@ export function Checkbox({
   return (
     <label
       htmlFor={inputId}
-      className={`group flex cursor-pointer items-start gap-2 text-[11.5px] leading-snug text-ink ${className}`}
+      className={cn('group flex cursor-pointer items-start gap-2 text-[11.5px] leading-snug text-ink', className)}
     >
       <span className="relative mt-0.5 inline-flex h-4 w-4 shrink-0">
         <input

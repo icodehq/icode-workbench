@@ -46,6 +46,7 @@ interface ChangesPanelProps {
   onOpenDiff: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
   onOpenFile: (identity: WorktreeTabIdentity, path: string) => void
   onOpenHistory: () => void
+  onReviewAll?: (identity: WorktreeTabIdentity) => void
   onGitChanged?: () => void
 }
 
@@ -173,6 +174,7 @@ export function ChangesPanel({
   onOpenDiff,
   onOpenFile,
   onOpenHistory,
+  onReviewAll,
   onGitChanged,
 }: ChangesPanelProps) {
   const t = useT()
@@ -788,6 +790,16 @@ export function ChangesPanel({
               {status.ahead > 0 ? `↑${status.ahead}` : ''}
               {status.behind > 0 ? `↓${status.behind}` : ''}
             </span>
+          ) : null}
+          {onReviewAll !== undefined && status !== null && totalChanges > 0 ? (
+            <button
+              type="button"
+              className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+              title={t('Review all changed files')}
+              onClick={() => onReviewAll(identity)}
+            >
+              {t('Review')}
+            </button>
           ) : null}
           <button
             type="button"

@@ -74,7 +74,7 @@ real harness sessions inside it. Each session is the agent's own TUI in a real
 PTY: it keeps its credentials, its prompts, and its terminal behavior. iCode
 adds the environment around it — one host tree for local, WSL, and remote
 machines; persistent terminals that outlive the window; a worktree-scoped
-inspector for Changes, Files, and History; a real editor and previews in the
+inspector for Changes, Review, Files, and History; a real editor and previews in the
 same checkout; and attention signals that come from the harness instead of
 screen scraping.
 
@@ -106,10 +106,13 @@ its TUI, credentials, and prompts; you keep the decisions.
   own TUI in a real PTY, with scrollback, colors, links, and permission prompts
   intact. A detached host owns the process, so closing the window or quitting
   the app does not stop an agent.
-- **Review where the agent worked.** The inspector holds Changes, Files, and
-  History for the active worktree. Diffs open as center tabs beside the
-  terminal; stage, unstage, discard, commit, amend, pull, push, publish, and
-  resolve conflicts without leaving the workbench.
+- **Review where the agent worked.** The inspector holds Changes, Review, Files,
+  and History for the active worktree. Annotate changed diff lines, collect a
+  pending review across files, and send one Request changes prompt to a live
+  agent session in the same worktree; threads stay for re-review until you
+  resolve them. Diffs open as center tabs beside the terminal; stage, unstage,
+  discard, commit, amend, pull, push, publish, and resolve conflicts without
+  leaving the workbench.
 - **A real editor and previews in the same checkout.** Monaco edits files in
   place; Markdown, HTML Design Mode, CSV, Office, PDF, images, audio, and video
   preview without opening another app. Nothing is a mockup of the file viewer
@@ -199,6 +202,13 @@ The persistent inspector is scoped to the active worktree:
   a commit composer with amend, and operations for fetch, pull, push, publish,
   merge, and conflicted merges. Checkout state is reported as it is, including
   in-progress operations.
+- **Review** — line-anchored threads on working-tree diffs, collected as one
+  pending review and delivered with **Finish review → Request changes** as a
+  single prompt to a chosen live agent session in the worktree. Chat sessions
+  queue while busy; terminal agents receive a bracketed-paste submission when
+  idle. Threads persist as Pending, Sent, Outdated, or Resolved for re-review.
+  **All changes** stacks every changed file with per-file Viewed markers that
+  reset when a file's diff changes.
 - **Files** — a live worktree tree with inline filtering, compact single-child
   folder chains, name/type/modified sorting, folder scope breadcrumbs, ignored
   and dotfile toggles, paged folders, and remembered tree state. Copy files to

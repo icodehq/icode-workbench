@@ -24,6 +24,10 @@ var (
 	ErrProviderUnavailable  = errors.New("session: provider is unavailable")
 	ErrTrustFailed          = errors.New("session: workspace trust could not be prepared")
 	ErrInvalidRequest       = errors.New("session: invalid request")
+	ErrNotTerminalSession   = errors.New("session: session is not a terminal")
+	ErrNotAgentSession      = errors.New("session: session is not an agent")
+	ErrAgentNotReady        = errors.New("session: agent is not ready for input")
+	ErrAgentNeedsInput      = errors.New("session: agent needs input")
 )
 
 // LaunchError reports a failed session launch after a durable intent exists.

@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 9
+const schemaVersion = 10
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -262,4 +262,48 @@ CREATE INDEX chat_items_session_agent_ordinal_idx
 // sessions. Agent and legacy sessions default to the worktree root.
 const schemaV9 = `
 ALTER TABLE sessions ADD COLUMN cwd TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV10 adds worktree-scoped review threads and per-file viewed markers.
+// Threads keep every comment (including sent batches) so a reviewer can verify
+// an agent's revision and resolve each thread instead of losing the context.
+const schemaV10 = `
+CREATE TABLE review_threads (
+  id          TEXT PRIMARY KEY NOT NULL,
+  worktree_id TEXT NOT NULL REFERENCES worktrees(id) ON DELETE CASCADE,
+  file_path   TEXT NOT NULL,
+  old_path    TEXT NOT NULL DEFAULT '',
+  side        TEXT NOT NULL CHECK (side IN ('new','old')),
+  line        INTEGER NOT NULL CHECK (line > 0),
+  excerpt     TEXT NOT NULL,
+  scope       TEXT NOT NULL CHECK (scope IN ('staged','unstaged','untracked','conflict')),
+  resolved_at INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX review_threads_worktree_idx
+  ON review_threads(worktree_id, created_at, id);
+
+CREATE TABLE review_comments (
+  id                 TEXT PRIMARY KEY NOT NULL,
+  thread_id          TEXT NOT NULL REFERENCES review_threads(id) ON DELETE CASCADE,
+  body               TEXT NOT NULL,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  sent_at            INTEGER,
+  sent_to_session_id TEXT NOT NULL DEFAULT '',
+  sent_to_label      TEXT NOT NULL DEFAULT ''
+) STRICT;
+
+CREATE INDEX review_comments_thread_idx
+  ON review_comments(thread_id, created_at, id);
+
+CREATE TABLE review_file_views (
+  worktree_id TEXT NOT NULL REFERENCES worktrees(id) ON DELETE CASCADE,
+  file_path   TEXT NOT NULL,
+  diff_hash   TEXT NOT NULL,
+  viewed_at   INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, file_path)
+) STRICT;
 `

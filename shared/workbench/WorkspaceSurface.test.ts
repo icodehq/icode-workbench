@@ -96,6 +96,20 @@ describe('WorkspaceSurface', () => {
     expect(host.textContent).not.toContain('No session open')
   })
 
+  it('renders the combined review tab', () => {
+    const review: WorkspaceTab = {
+      kind: 'review',
+      key: 'review:hst_1:repo_1:wt_main',
+      hostId: 'hst_1',
+      repoId: 'repo_1',
+      worktreeId: 'wt_main',
+      title: 'All changes',
+    }
+    const html = render(stateWith([review], review.key))
+    expect(html).toContain('All changes')
+    expect(html).toContain('data-all-changes')
+  })
+
   it('hides the active pane when the surface is hidden', () => {
     const first = tab('ses_a', 'Session A')
     const html = render(stateWith([first], first.key), false)

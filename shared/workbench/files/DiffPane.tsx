@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import { gitApplyPatch, gitDiff, gitRevisionFileDiff } from '@shared/client/api/git'
 import type { GitDiff } from '@shared/client/types/git'
@@ -6,13 +6,30 @@ import type { GitApplyPatchMode } from '@shared/client/types/git'
 import { Alert, Button } from '@shared/ui'
 import { CloseIcon, FileIcon } from '@shared/workbench/icons'
 import { hunkPatch } from '@shared/workbench/files/hunk-patch'
+import { DiffRow, WORKING_SCOPE_LABEL } from '@shared/workbench/files/DiffLineRow'
 import {
   collapseContext,
   countUnifiedDiffChanges,
   parseUnifiedDiff,
   type DiffLine,
+  type DiffRow as ParsedDiffRow,
 } from '@shared/workbench/files/parse-unified-diff'
 import { shortRevision, EMPTY_TREE_OID } from '@shared/workbench/files/git-revisions'
+import type { ReviewThread } from '@shared/client/types/review'
+import {
+  anchorForDiffLine,
+  matchReviewThreadToLines,
+  parsedDiffLines,
+  threadMatchesPath,
+  type ReviewLineAnchor,
+} from '@shared/workbench/review/review-anchors'
+import { FinishReviewDialog } from '@shared/workbench/review/FinishReviewDialog'
+import { ReviewBar } from '@shared/workbench/review/ReviewBar'
+import { ReviewNoteComposer } from '@shared/workbench/review/ReviewNoteComposer'
+import { ReviewOutdatedThreads } from '@shared/workbench/review/ReviewOutdatedThreads'
+import { ReviewThreadCard } from '@shared/workbench/review/ReviewThreadCard'
+import { reviewCounts } from '@shared/workbench/review/review-state'
+import { useReviewSnapshot } from '@shared/workbench/review/review-store'
 import { useT } from '@shared/i18n'
 
 type WorkingScope = 'staged' | 'unstaged' | 'untracked' | 'conflict'
@@ -27,38 +44,10 @@ interface DiffPaneProps {
   scope?: WorkingScope
   revisionLabel?: string
   refreshKey?: number
+  /** Sidebar-selected session, used as the Finish review target hint. */
+  preferredSessionId?: string | null
   onChanged?: () => void
   onClose?: () => void
-}
-
-const SCOPE_LABEL: Record<WorkingScope, string> = {
-  staged: 'Staged',
-  unstaged: 'Changes',
-  untracked: 'Untracked',
-  conflict: 'Conflict',
-}
-
-const LINE_CLASS: Record<DiffLine['kind'], string> = {
-  context: 'text-muted',
-  add: 'bg-success/10 text-success',
-  remove: 'bg-danger/10 text-danger',
-  meta: 'text-muted italic',
-}
-
-function DiffRow({ line }: { line: DiffLine }) {
-  const marker = line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '
-  return (
-    <div className={`flex min-w-max leading-[17px] ${LINE_CLASS[line.kind]}`}>
-      <span className="w-9 shrink-0 select-none border-r border-line/60 pr-1 text-right text-[9.5px] tabular-nums text-muted/60">
-        {line.oldLine ?? ''}
-      </span>
-      <span className="w-9 shrink-0 select-none border-r border-line/60 pr-1 text-right text-[9.5px] tabular-nums text-muted/60">
-        {line.newLine ?? ''}
-      </span>
-      <span className="w-4 shrink-0 select-none text-center">{line.kind === 'meta' ? '' : marker}</span>
-      <span className="whitespace-pre pr-4">{line.text.length > 0 ? line.text : ' '}</span>
-    </div>
-  )
 }
 
 /**
@@ -75,6 +64,7 @@ export function DiffPane({
   scope,
   revisionLabel,
   refreshKey = 0,
+  preferredSessionId = null,
   onChanged,
   onClose,
 }: DiffPaneProps) {
@@ -88,6 +78,21 @@ export function DiffPane({
   const [confirmDiscard, setConfirmDiscard] = useState<number | null>(null)
   const [actionNote, setActionNote] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [composer, setComposer] = useState<ReviewLineAnchor | null>(null)
+  const [finishOpen, setFinishOpen] = useState(false)
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null)
+  const reviewIdentity = useMemo(() => ({ hostId, worktreeId }), [hostId, worktreeId])
+  const reviewSnapshot = useReviewSnapshot(scope !== undefined ? reviewIdentity : null)
+
+  useEffect(() => {
+    setComposer(null)
+  }, [from, path, scope, to])
+
+  useEffect(() => {
+    if (reviewNotice === null) return
+    const timer = window.setTimeout(() => setReviewNotice(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [reviewNotice])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -125,6 +130,70 @@ export function DiffPane({
       deletions: diff.deletions ?? countUnifiedDiffChanges(diff.patch).deletions,
     }
   }, [diff])
+  const allDiffLines = useMemo(
+    () => (parsed === null ? [] : parsedDiffLines(parsed)),
+    [parsed],
+  )
+  const fileReviewThreads = useMemo(
+    () => scope === undefined
+      ? []
+      : reviewSnapshot.threads.filter((thread) => threadMatchesPath(thread, path)),
+    [path, reviewSnapshot.threads, scope],
+  )
+  const anchoredThreads = useMemo(() => {
+    const byLine = new Map<DiffLine, ReviewThread[]>()
+    const outdated: ReviewThread[] = []
+    for (const thread of fileReviewThreads) {
+      if (thread.resolvedAt !== undefined) continue
+      const match = matchReviewThreadToLines(thread, allDiffLines)
+      if (match.line === null) {
+        outdated.push(thread)
+        continue
+      }
+      const existing = byLine.get(match.line)
+      if (existing === undefined) byLine.set(match.line, [thread])
+      else existing.push(thread)
+    }
+    return { byLine, outdated }
+  }, [allDiffLines, fileReviewThreads])
+  const worktreeReviewCounts = useMemo(
+    () => reviewCounts(reviewSnapshot.threads),
+    [reviewSnapshot.threads],
+  )
+
+  function renderDiffLine(line: DiffLine, key: string) {
+    const anchor = scope !== undefined ? anchorForDiffLine(line) : null
+    const threads = anchoredThreads.byLine.get(line) ?? []
+    const composerOpen = composer !== null && anchor !== null
+      && composer.side === anchor.side && composer.line === anchor.line
+    return (
+      <Fragment key={key}>
+        <DiffRow
+          line={line}
+          onAddNote={anchor !== null ? () => setComposer(anchor) : undefined}
+        />
+        {threads.map((thread) => (
+          <ReviewThreadCard
+            key={thread.id}
+            identity={reviewIdentity}
+            thread={thread}
+            className="my-1.5 ml-[86px] mr-3"
+          />
+        ))}
+        {composerOpen && composer !== null && scope !== undefined ? (
+          <ReviewNoteComposer
+            identity={reviewIdentity}
+            filePath={path}
+            oldPath={oldPath}
+            scope={scope}
+            anchor={composer}
+            onClose={() => setComposer(null)}
+            className="my-1.5 ml-[86px] mr-3"
+          />
+        ) : null}
+      </Fragment>
+    )
+  }
 
   function toggle(id: string): void {
     setExpanded((current) => {
@@ -182,7 +251,7 @@ export function DiffPane({
         </span>
         {scope !== undefined ? (
           <span className="shrink-0 rounded border border-line px-1 py-0.5 text-[9px] text-muted">
-            {t(SCOPE_LABEL[scope])}
+            {t(WORKING_SCOPE_LABEL[scope])}
           </span>
         ) : (
           <span className="shrink-0 font-mono text-[9.5px] text-muted">
@@ -200,6 +269,14 @@ export function DiffPane({
           </button>
         ) : null}
       </div>
+
+      {scope !== undefined ? (
+        <ReviewBar
+          counts={worktreeReviewCounts}
+          notice={reviewNotice}
+          onFinishReview={() => setFinishOpen(true)}
+        />
+      ) : null}
 
       {actionError !== null ? (
         <div className="shrink-0 border-b border-danger/40 bg-danger/10 px-3 py-1.5 text-[10px] text-danger">
@@ -242,15 +319,16 @@ export function DiffPane({
             {t('No textual changes between these revisions.')}
           </p>
         ) : (
-          parsed.hunks.map((hunk, hunkIndex) => {
-            const rows = collapseContext(hunk, 2, hunkIndex)
+          <>
+          {parsed.hunks.map((hunk, hunkIndex) => {
+            const hasAnchoredThread = hunk.lines.some((line) => anchoredThreads.byLine.has(line))
+            const rows: ParsedDiffRow[] = hasAnchoredThread
+              ? hunk.lines.map((line) => ({ kind: 'line', line }))
+              : collapseContext(hunk, 2, hunkIndex)
             return (
               <section key={`${String(hunkIndex)}:${hunk.header}`} className="mb-2">
                 <div className="flex min-w-max items-center gap-2 bg-panel/60 px-3 py-0.5 text-[10.5px] text-accent">
                   <span className="whitespace-pre">{hunk.header}</span>
-                  {hunk.section.length > 0 ? (
-                    <span className="text-muted">{hunk.section}</span>
-                  ) : null}
                   {scope === 'unstaged' || scope === 'staged' ? (
                     <span className="ml-6 flex shrink-0 items-center gap-1 font-sans">
                       {scope === 'unstaged' ? (
@@ -293,7 +371,10 @@ export function DiffPane({
                 </div>
                 {rows.map((row, rowIndex) => {
                   if (row.kind === 'line') {
-                    return <DiffRow key={`${String(rowIndex)}:${row.line.oldLine ?? 'x'}:${row.line.newLine ?? 'y'}`} line={row.line} />
+                    return renderDiffLine(
+                      row.line,
+                      `${String(rowIndex)}:${row.line.oldLine ?? 'x'}:${row.line.newLine ?? 'y'}`,
+                    )
                   }
                   const open = expanded.has(row.id)
                   if (open) {
@@ -306,9 +387,7 @@ export function DiffPane({
                         >
                           {t('Collapse {count} lines', { count: row.count })}
                         </button>
-                        {row.lines.map((line, index) => (
-                          <DiffRow key={`${row.id}:${String(index)}`} line={line} />
-                        ))}
+                        {row.lines.map((line, index) => renderDiffLine(line, `${row.id}:${String(index)}`))}
                       </div>
                     )
                   }
@@ -326,9 +405,33 @@ export function DiffPane({
                 })}
               </section>
             )
-          })
+          })}
+        </>
         )}
+        {!loading && error === null && parsed !== null && anchoredThreads.outdated.length > 0 ? (
+          <ReviewOutdatedThreads identity={reviewIdentity} threads={anchoredThreads.outdated} />
+        ) : null}
       </div>
+      <FinishReviewDialog
+        open={finishOpen}
+        identity={reviewIdentity}
+        threads={reviewSnapshot.threads}
+        preferredSessionId={preferredSessionId}
+        onClose={() => setFinishOpen(false)}
+        onSent={({ target, queued }) => {
+          setReviewNotice(
+            queued
+              ? t('{count} comments queued for {target}.', {
+                  count: worktreeReviewCounts.pendingComments,
+                  target: target.harnessLabel,
+                })
+              : t('{count} comments sent to {target}.', {
+                  count: worktreeReviewCounts.pendingComments,
+                  target: target.harnessLabel,
+                }),
+          )
+        }}
+      />
     </div>
   )
 }

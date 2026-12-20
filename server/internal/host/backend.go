@@ -126,6 +126,7 @@ type Backend interface {
 	PromptChat(ctx context.Context, sessionID, text string) (string, error)
 	PromptChatWithAttachments(ctx context.Context, sessionID, text string, attachments []string) (string, error)
 	SendChatPrompt(ctx context.Context, sessionID, text string, attachments []string, queueIfActive bool) (session.PromptOutcome, error)
+	SendTerminalPrompt(ctx context.Context, sessionID, text string, submit bool) (session.TerminalPromptResult, error)
 	QueueChat(ctx context.Context, sessionID, text, author string) (string, error)
 	QueueChatWithAttachments(ctx context.Context, sessionID, text, author string, attachments []string) (string, error)
 	QueuedChat(ctx context.Context, sessionID string) ([]session.ChatQueueItem, error)
@@ -539,6 +540,10 @@ func (b serviceBackend) PromptChatWithAttachments(ctx context.Context, sessionID
 
 func (b serviceBackend) SendChatPrompt(ctx context.Context, sessionID, text string, attachments []string, queueIfActive bool) (session.PromptOutcome, error) {
 	return b.service.SendChatPrompt(ctx, sessionID, text, attachments, queueIfActive)
+}
+
+func (b serviceBackend) SendTerminalPrompt(ctx context.Context, sessionID, text string, submit bool) (session.TerminalPromptResult, error) {
+	return b.service.SendTerminalPrompt(ctx, sessionID, text, submit)
 }
 
 func (b serviceBackend) QueueChat(ctx context.Context, sessionID, text, author string) (string, error) {

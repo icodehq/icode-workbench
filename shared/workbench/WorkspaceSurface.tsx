@@ -22,6 +22,8 @@ import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/S
 import type { SessionActionKind } from '@shared/session/session-status'
 import { FileEditorPane } from './files/FileEditorPane'
 import { DiffPane } from './files/DiffPane'
+import { AllChangesPane } from './review/AllChangesPane'
+import type { OpenDiffInput } from './workspace-tabs'
 import { useT } from '@shared/i18n'
 import { bufferKey, fileBuffers, isBufferDirty, useFileBufferVersion } from './files/file-buffers'
 import { Tilly } from './Tilly'
@@ -45,8 +47,11 @@ export interface WorkspaceSurfaceProps {
   onOpenFile?: (
     identity: WorktreeTabIdentity,
     path: string,
-    options?: { line?: number | null },
+    options?: { preview?: boolean; line?: number | null },
   ) => void
+  onOpenDiff?: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
+  /** Sidebar-selected session, used as the Finish review target hint. */
+  activeSessionId?: string | null
   /** Open a local absolute path with the OS default application. */
   onOpenPath?: (absolutePath: string) => void
   /** Reveal a local absolute path in the OS file manager. */
@@ -108,6 +113,8 @@ export function WorkspaceSurface({
   onFilesChanged,
   onShowHistory,
   onOpenFile,
+  onOpenDiff,
+  activeSessionId = null,
   onOpenPath,
   onRevealPath,
   localHostId = null,
@@ -397,6 +404,20 @@ export function WorkspaceSurface({
                     scope={tab.scope}
                     revisionLabel={tab.revisionLabel}
                     refreshKey={tab.scope !== undefined ? scmRefreshKey : 0}
+                    preferredSessionId={activeSessionId}
+                    onChanged={onFilesChanged}
+                    onClose={() => onCloseTab(entry.key, tab.key)}
+                  />
+                ) : tab.kind === 'review' ? (
+                  <AllChangesPane
+                    identity={{
+                      hostId: tab.hostId,
+                      repoId: tab.repoId,
+                      worktreeId: tab.worktreeId,
+                    }}
+                    refreshKey={scmRefreshKey}
+                    activeSessionId={activeSessionId}
+                    onOpenDiff={onOpenDiff}
                     onChanged={onFilesChanged}
                     onClose={() => onCloseTab(entry.key, tab.key)}
                   />

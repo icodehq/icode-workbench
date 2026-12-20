@@ -22,6 +22,7 @@ import {
   createWorkspaceTabsState,
   openDiffTab,
   openFileTab,
+  openReviewTab,
   openSessionTab,
   pinFileTab,
   relaunchSessionTab,
@@ -51,6 +52,8 @@ export interface WorkspaceTabsController {
   ) => void
   /** Open or focus a read-only revision diff tab. */
   openDiff: (identity: WorktreeTabIdentity, input: OpenDiffInput) => void
+  /** Open or focus the combined "All changes" review tab. */
+  openReview: (identity: WorktreeTabIdentity) => void
   /** Pin a preview tab so the next preview does not replace it. */
   pinTab: (worktreeKey: string, tabKey: string) => void
   /** Move open file tabs after a rename/move in the tree. */
@@ -144,6 +147,10 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
 
   const openDiff = useCallback((identity: WorktreeTabIdentity, input: OpenDiffInput): void => {
     setState((current) => openDiffTab(current, identity, input))
+  }, [])
+
+  const openReview = useCallback((identity: WorktreeTabIdentity): void => {
+    setState((current) => openReviewTab(current, identity))
   }, [])
 
   const renameFile = useCallback((
@@ -301,6 +308,7 @@ export function useWorkspaceTabs(): WorkspaceTabsController {
     activateWorktree: activateWorktreeByIdentity,
     openFile,
     openDiff,
+    openReview,
     pinTab,
     renameFile,
     closeFilesUnder,

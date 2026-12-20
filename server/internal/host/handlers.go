@@ -269,6 +269,23 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		}
 		return toWireRemoveWorktree(result), nil
 
+	case protocol.MethodReviewList:
+		return a.handleReviewList(ctx, params)
+	case protocol.MethodReviewCreateThread:
+		return a.handleReviewCreateThread(ctx, params)
+	case protocol.MethodReviewAddComment:
+		return a.handleReviewAddComment(ctx, params)
+	case protocol.MethodReviewUpdateComment:
+		return a.handleReviewUpdateComment(ctx, params)
+	case protocol.MethodReviewDeleteThread:
+		return a.handleReviewDeleteThread(ctx, params)
+	case protocol.MethodReviewSetResolved:
+		return a.handleReviewSetResolved(ctx, params)
+	case protocol.MethodReviewMarkSent:
+		return a.handleReviewMarkSent(ctx, params)
+	case protocol.MethodReviewSetView:
+		return a.handleReviewSetView(ctx, params)
+
 	case protocol.MethodSessionList:
 		var request protocol.SessionListParams
 		if err := protocol.Decode(params, &request); err != nil {
@@ -359,6 +376,8 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return protocol.SessionPromptResult{
 			TurnID: outcome.TurnID, QueueID: outcome.QueueID, Queued: outcome.Queued,
 		}, nil
+	case protocol.MethodSessionTerminalPrompt:
+		return a.handleSessionTerminalPrompt(ctx, params)
 	case protocol.MethodSessionHandoffTerminal:
 		var request protocol.SessionHandoffTerminalParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
@@ -1783,6 +1802,14 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrChatUnavailable, "chat is unavailable")
 	case errors.Is(err, session.ErrNotChatSession):
 		return protocol.Errorf(protocol.ErrNotChatSession, "session is not a chat")
+	case errors.Is(err, session.ErrNotTerminalSession):
+		return protocol.Errorf(protocol.ErrNotTerminalSession, "session is not a terminal")
+	case errors.Is(err, session.ErrNotAgentSession):
+		return protocol.Errorf(protocol.ErrNotAgentSession, "session is not an agent")
+	case errors.Is(err, session.ErrAgentNotReady):
+		return protocol.Errorf(protocol.ErrAgentNotReady, "agent is not ready for input")
+	case errors.Is(err, session.ErrAgentNeedsInput):
+		return protocol.Errorf(protocol.ErrAgentNeedsInput, "agent needs input first")
 	case errors.Is(err, session.ErrChatRequestNotFound):
 		return protocol.Errorf(protocol.ErrChatRequestNotFound, "chat request not found")
 	case errors.Is(err, session.ErrChatRequestResolved):

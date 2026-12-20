@@ -392,6 +392,12 @@ export function DesktopWorkbench() {
     if (!isWideViewport()) closeInspector()
   }
 
+  function openReviewAll(identity: WorktreeTabIdentity): void {
+    setSelectedKey(worktreeKey(identity.hostId, identity.repoId, identity.worktreeId))
+    workspace.openReview(identity)
+    if (!isWideViewport()) closeInspector()
+  }
+
   function closeTab(worktreeKey: string, tabKey: string): void {
     const tab = workspace.state.worktrees[worktreeKey]?.tabs.find((entry) => entry.key === tabKey)
     if (tab?.kind === 'file') {
@@ -1102,6 +1108,8 @@ export function DesktopWorkbench() {
                   statusIllustration={<SessionIcon className="h-5 w-5" />}
                   onShowHistory={showHistory}
                   onOpenFile={(identity, path, options) => openFile(identity, path, { preview: true, ...options })}
+                  onOpenDiff={openDiff}
+                  activeSessionId={activeSelection?.kind === 'session' ? activeSelection.session.id : null}
                   onOpenPath={handleOpenPath}
                   onRevealPath={handleRevealInOs}
                   localHostId={runtimeInfo?.localHostId ?? null}
@@ -1131,6 +1139,7 @@ export function DesktopWorkbench() {
                       }}
                       onOpenFile={openFile}
                       onOpenDiff={openDiff}
+                      onReviewAll={openReviewAll}
                       onShowHistory={showHistory}
                       historyFocus={historyFocus}
                       onPathRenamed={handleFilePathRenamed}

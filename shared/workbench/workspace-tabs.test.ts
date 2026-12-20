@@ -25,10 +25,12 @@ import {
   findSessionTab,
   openDiffTab,
   openFileTab,
+  openReviewTab,
   openSessionTab,
   relaunchSessionTab,
   renameFilePaths,
   reorderTab,
+  reviewTabKey,
   setTabState,
   syncTabFromSession,
   type SessionSelection,
@@ -604,6 +606,25 @@ describe('file tabs', () => {
     expect(activated?.selectedKey).toBe(worktreeKeyValue)
 
     const closed = closeTab(state, worktreeKeyValue, diffKey)
+    expect(closed.activeClosed).toBe(true)
+    expect(closed.nextSelectionKey).toBe(worktreeKeyValue)
+    expect(activeWorktree(closed.state)?.tabs).toEqual([])
+  })
+
+  it('opens one combined review tab per worktree and focuses it', () => {
+    let state = openReviewTab(createWorkspaceTabsState(), identity)
+    const key = reviewTabKey(identity)
+    expect(activeTab(state)).toMatchObject({
+      kind: 'review',
+      key,
+      title: 'All changes',
+    })
+    state = openReviewTab(state, identity)
+    expect(activeWorktree(state)?.tabs).toHaveLength(1)
+
+    const activated = activateTab(state, worktreeKeyValue, key)
+    expect(activated?.selectedKey).toBe(worktreeKeyValue)
+    const closed = closeTab(state, worktreeKeyValue, key)
     expect(closed.activeClosed).toBe(true)
     expect(closed.nextSelectionKey).toBe(worktreeKeyValue)
     expect(activeWorktree(closed.state)?.tabs).toEqual([])

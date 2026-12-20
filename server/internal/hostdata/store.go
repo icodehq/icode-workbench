@@ -114,6 +114,9 @@ func (s *Store) Chat() ChatStore { return ChatStore{q: s.db} }
 // Preparations returns the repository preparation store backed by the database.
 func (s *Store) Preparations() PreparationStore { return PreparationStore{q: s.db} }
 
+// Review returns the worktree review-thread store backed by the database.
+func (s *Store) Review() ReviewStore { return ReviewStore{q: s.db} }
+
 func (s *Store) migrate() error {
 	var version int
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
@@ -199,6 +202,14 @@ func (s *Store) migrate() error {
 			return mapSQLError(err)
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 9"); err != nil {
+			return err
+		}
+	}
+	if version < 10 {
+		if _, err := tx.Exec(schemaV10); err != nil {
+			return mapSQLError(err)
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 10"); err != nil {
 			return err
 		}
 	}
