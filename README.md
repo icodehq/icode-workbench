@@ -29,7 +29,7 @@
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.80.1" src="https://img.shields.io/badge/version-v0.80.1-08C?style=flat">
+  <img alt="Version: v0.81.0" src="https://img.shields.io/badge/version-v0.81.0-08C?style=flat">
   <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
@@ -78,7 +78,7 @@ inspector for Changes, Files, and History; a real editor and previews in the
 same checkout; and attention signals that come from the harness instead of
 screen scraping.
 
-**Status: v0.80.1.** The desktop app is the primary client and runs on Windows,
+**Status: v0.81.0.** The desktop app is the primary client and runs on Windows,
 Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
 (preview)** adds a native Expo companion for Android and iOS for paired desktops: live attention
 across hosts, inline permission and question approvals, native session chat,
@@ -284,8 +284,9 @@ a native client, not a shrunken web page:
   states across every paired desktop. Permission and question requests can be
   answered inline; terminal items swipe to dismiss.
 - **Native session chat.** Streaming transcripts, collapsible reasoning and tool
-  rows, inline request cards, queued prompts with steer/send-now/remove and
-  pause/resume, stop, attachments, `@` file mentions, and `/` commands.
+  rows, green/red file-edit diff cards, inline request cards, queued prompts
+  with steer/send-now/remove and pause/resume, stop, attachments, `@` file
+  mentions, and `/` commands.
 - **Host-delivered workbench shell.** Terminal, Changes, and Files open in a
   hardened WebView (or sandboxed iframe in web preview). The host serves one
   versioned single-file bundle at `GET /m/v1/shell`; `fetch` and `WebSocket`
