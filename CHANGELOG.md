@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-20
+
 ### Added
 
 - **Terminal links work again across desktop and mobile.** HTTP(S) URLs
