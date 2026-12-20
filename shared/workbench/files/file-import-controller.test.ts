@@ -361,4 +361,71 @@ describe('FileImportController', () => {
     expect(view?.error).toBe('denied')
     expect(view?.canUndo).toBe(true)
   })
+
+  it('uploads files read from the native clipboard and releases the session on dismiss', async () => {
+    const controller = new FileImportController()
+    const uploads = installHappyApi()
+    const contents = new Map([
+      ['f1', Buffer.from('hello')],
+      ['f2', Buffer.from('world')],
+    ])
+    const readChunk = vi.fn(async (
+      sessionId: string,
+      entryId: string,
+      offset: number,
+      length: number,
+    ) => {
+      expect(sessionId).toBe('clip-1')
+      const source = contents.get(entryId)
+      if (source === undefined) throw new Error('unknown entry')
+      return new Uint8Array(source.subarray(offset, offset + length))
+    })
+    const release = vi.fn(async () => undefined)
+    const id = controller.startClipboard({
+      hostId: 'hst_1',
+      repoId: 'repo_1',
+      worktreeId: 'wt_1',
+      destination: 'dest',
+      snapshot: {
+        sessionId: 'clip-1',
+        operation: 'copy',
+        signature: 'clip-signature',
+        entries: [
+          { id: 'd1', parentId: null, name: 'docs', kind: 'directory', size: 0 },
+          { id: 'f1', parentId: 'd1', name: 'a.txt', kind: 'file', size: 5 },
+          { id: 'f2', parentId: null, name: 'b.txt', kind: 'file', size: 5 },
+        ],
+        problems: [],
+      },
+      readChunk,
+      release,
+    })
+    await waitFor(() => controller.jobView(id)?.phase === 'done')
+    const view = controller.jobView(id)
+    expect(view?.completedFiles).toBe(2)
+    expect(view?.totalBytes).toBe(10)
+    expect(view?.uploadedBytes).toBe(10)
+    expect(view?.importedTopLevel.sort()).toEqual(['dest/b.txt', 'dest/docs'])
+    expect(filesApi.createFile).toHaveBeenCalledWith(
+      'hst_1', 'wt_1', 'dest/docs', 'directory', expect.anything(),
+    )
+    const chunkOffsets = readChunk.mock.calls
+      .map((call: unknown[]) => [call[1], call[2], call[3]])
+      .sort()
+    expect(chunkOffsets).toEqual([
+      ['f1', 0, 4],
+      ['f1', 4, 1],
+      ['f2', 0, 4],
+      ['f2', 4, 1],
+    ])
+    const f1Upload = [...uploads.entries()].find(([, info]) => info.name === 'a.txt')?.[0]
+    expect(filesApi.uploadFileChunk.mock.calls
+      .filter((call: unknown[]) => call[2] === f1Upload)
+      .map((call: unknown[]) => [call[3], (call[4] as { size: number }).size]))
+      .toEqual([[0, 4], [4, 1]])
+    expect(release).not.toHaveBeenCalled()
+    controller.dismiss(id)
+    await waitFor(() => release.mock.calls.length === 1)
+    expect(release).toHaveBeenCalledWith('clip-1')
+  })
 })

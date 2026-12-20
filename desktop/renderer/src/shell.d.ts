@@ -101,6 +101,36 @@ declare global {
           dataBase64?: string
           error?: 'too-large' | 'unreadable'
         }>>
+        readFileListSignature: () => Promise<string | null>
+        readFileImportSnapshot: () => Promise<
+          | {
+              ok: true
+              snapshot: {
+                sessionId: string
+                operation: 'copy' | 'cut'
+                signature: string
+                entries: Array<{
+                  id: string
+                  parentId: string | null
+                  name: string
+                  kind: 'file' | 'directory'
+                  size: number
+                }>
+                problems: string[]
+              } | null
+            }
+          | { ok: false; error: string }
+        >
+        readFileImportChunk: (request: {
+          sessionId: string
+          entryId: string
+          offset: number
+          length: number
+        }) => Promise<Uint8Array>
+        releaseFileImport: (sessionId: string) => Promise<boolean>
+        writeFiles: (request: {
+          paths: string[]
+        }) => Promise<{ ok: boolean; reason?: string; signature?: string }>
       }
       files: {
         openExternal: (request: {

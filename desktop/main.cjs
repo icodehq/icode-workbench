@@ -17,7 +17,18 @@ const https = require('node:https');
 const { Readable } = require('node:stream');
 const os = require('node:os');
 const path = require('node:path');
-const { readClipboardCopiedFiles } = require('./clipboard-files.cjs');
+const {
+  MAX_CLIPBOARD_CHUNK_BYTES,
+  MAX_IMPORT_PATHS,
+  collectClipboardImportEntries,
+  fileListSignature,
+  hasWindowsFileListCue,
+  parsePowerShellFileDropList,
+  readClipboardCopiedFiles,
+  readClipboardFileList,
+  readWindowsDropEffect,
+  writeClipboardFiles,
+} = require('./clipboard-files.cjs');
 const {
   PREVIEW_SCHEME,
   PREVIEW_PARTITION,
@@ -1520,6 +1531,244 @@ ipcMain.handle('clipboard:read-copied-files', (event) => {
   if (!isShellSender(event)) return [];
   return readClipboardCopiedFiles(clipboard).catch(() => []);
 });
+
+const CLIPBOARD_IMPORT_TTL_MS = 60 * 60 * 1000;
+const MAX_CLIPBOARD_WRITE_PATH_BYTES = 256 * 1024;
+const clipboardImportSessions = new Map();
+
+function releaseClipboardImportSession(sessionId) {
+  const session = clipboardImportSessions.get(sessionId);
+  if (!session) return false;
+  if (session.timer !== null) clearTimeout(session.timer);
+  clipboardImportSessions.delete(sessionId);
+  return true;
+}
+
+function clearClipboardImportSessions() {
+  for (const sessionId of [...clipboardImportSessions.keys()]) {
+    releaseClipboardImportSession(sessionId);
+  }
+}
+
+function runClipboardProcess(spec) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    let stdout = '';
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      resolve({ stdout, ...result });
+    };
+    let child;
+    try {
+      child = spawn(spec.program, spec.args, {
+        env: spec.env ?? process.env,
+        // Clipboard selection helpers can fork an owner process; only pipe
+        // stdout for helpers whose output we actually read.
+        stdio: ['pipe', spec.captureOutput === true ? 'pipe' : 'ignore', 'ignore'],
+        windowsHide: true,
+      });
+    } catch {
+      finish({ code: 1, timedOut: false });
+      return;
+    }
+    if (child.stdout !== null) {
+      child.stdout.on('data', (chunk) => {
+        if (stdout.length >= 256 * 1024) return;
+        stdout += chunk.toString('utf8');
+      });
+    }
+    timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // The helper already exited or could not be signalled.
+      }
+      finish({ code: 1, timedOut: true });
+    }, spec.timeoutMs ?? 15000);
+    if (typeof timer.unref === 'function') timer.unref();
+    child.on('error', () => finish({ code: 1, timedOut: false }));
+    child.on('close', (code) => finish({ code: code ?? 1, timedOut: false }));
+    try {
+      if (typeof spec.input === 'string') child.stdin.end(spec.input);
+      else child.stdin.end();
+    } catch {
+      // Ignore stdin errors; the close/error handlers report the outcome.
+    }
+  });
+}
+
+function windowsPowerShellPath() {
+  const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  const candidate = path.join(
+    root,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  return fs.existsSync(candidate) ? candidate : 'powershell.exe';
+}
+
+async function readNativeClipboardFileList() {
+  const list = readClipboardFileList(clipboard);
+  if (process.platform !== 'win32' || list.paths.length > 0) return list;
+  if (!hasWindowsFileListCue(clipboard)) return list;
+  // Explorer multi-file copies expose only the first path through FileNameW;
+  // WinForms reads the complete CF_HDROP file list.
+  const result = await runClipboardProcess({
+    program: windowsPowerShellPath(),
+    args: [
+      '-NoProfile',
+      '-NonInteractive',
+      '-STA',
+      '-Command',
+      'Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $files = [System.Windows.Forms.Clipboard]::GetFileDropList(); if ($files.Count -gt 0) { ConvertTo-Json -InputObject $files -Compress }',
+    ],
+    captureOutput: true,
+    timeoutMs: 5000,
+  });
+  if (result.timedOut || result.code !== 0) return list;
+  const paths = parsePowerShellFileDropList(result.stdout);
+  if (paths.length === 0) return list;
+  return { operation: readWindowsDropEffect(clipboard), paths };
+}
+
+async function readClipboardImportFileChunk(filePath, offset, length) {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(length);
+    let read = 0;
+    while (read < length) {
+      const result = await handle.read(buffer, read, length - read, offset + read);
+      if (result.bytesRead === 0) break;
+      read += result.bytesRead;
+    }
+    if (read !== length) {
+      throw new Error('The clipboard file changed before it could be copied.');
+    }
+    return buffer;
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+
+ipcMain.handle('clipboard:read-file-list-signature', async (event) => {
+  if (!isShellSender(event)) return null;
+  const list = await readNativeClipboardFileList();
+  return list.paths.length > 0 ? fileListSignature(list.operation, list.paths) : null;
+});
+
+ipcMain.handle('clipboard:read-file-import-snapshot', async (event) => {
+  if (!isShellSender(event)) return { ok: false, error: 'Not allowed.' };
+  const list = await readNativeClipboardFileList();
+  if (list.paths.length === 0) return { ok: true, snapshot: null };
+  let collected;
+  try {
+    collected = await collectClipboardImportEntries(list.paths);
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error && error.message !== ''
+        ? error.message
+        : 'Could not read the copied files.',
+    };
+  }
+  if (collected.entries.length === 0) {
+    return {
+      ok: false,
+      error: collected.problems[0] ?? 'Nothing to import.',
+    };
+  }
+  const sessionId = crypto.randomUUID();
+  const timer = setTimeout(
+    () => releaseClipboardImportSession(sessionId),
+    CLIPBOARD_IMPORT_TTL_MS,
+  );
+  if (typeof timer.unref === 'function') timer.unref();
+  clipboardImportSessions.set(sessionId, { timer, files: collected.files });
+  return {
+    ok: true,
+    snapshot: {
+      sessionId,
+      operation: list.operation,
+      signature: fileListSignature(list.operation, list.paths),
+      entries: collected.entries,
+      problems: collected.problems,
+    },
+  };
+});
+
+ipcMain.handle('clipboard:read-file-import-chunk', async (event, request) => {
+  if (!isShellSender(event)) throw new Error('Not allowed.');
+  if (request === null || typeof request !== 'object') {
+    throw new Error('Invalid clipboard read request.');
+  }
+  const { sessionId, entryId, offset, length } = request;
+  if (
+    typeof sessionId !== 'string' ||
+    typeof entryId !== 'string' ||
+    !Number.isSafeInteger(offset) ||
+    !Number.isSafeInteger(length) ||
+    offset < 0 ||
+    length <= 0 ||
+    length > MAX_CLIPBOARD_CHUNK_BYTES
+  ) {
+    throw new Error('Invalid clipboard read request.');
+  }
+  const session = clipboardImportSessions.get(sessionId);
+  const file = session?.files.get(entryId);
+  if (!session || !file) {
+    throw new Error('The clipboard file is no longer available.');
+  }
+  if (offset + length > file.size) {
+    throw new Error('Invalid clipboard read request.');
+  }
+  return readClipboardImportFileChunk(file.path, offset, length);
+});
+
+ipcMain.handle('clipboard:release-file-import', (event, sessionId) => {
+  if (!isShellSender(event) || typeof sessionId !== 'string') return false;
+  return releaseClipboardImportSession(sessionId);
+});
+
+ipcMain.handle('clipboard:write-files', async (event, request) => {
+  if (!isShellSender(event)) return { ok: false, reason: 'forbidden' };
+  if (request === null || typeof request !== 'object' || !Array.isArray(request.paths)) {
+    return { ok: false, reason: 'invalid-request' };
+  }
+  const paths = request.paths;
+  if (paths.length === 0 || paths.length > MAX_IMPORT_PATHS) {
+    return { ok: false, reason: paths.length === 0 ? 'empty' : 'too-many-paths' };
+  }
+  let totalPathBytes = 0;
+  for (const filePath of paths) {
+    if (typeof filePath !== 'string' || filePath === '' || !path.isAbsolute(filePath)) {
+      return { ok: false, reason: 'invalid-path' };
+    }
+    totalPathBytes += Buffer.byteLength(filePath, 'utf8');
+    if (totalPathBytes > MAX_CLIPBOARD_WRITE_PATH_BYTES) {
+      return { ok: false, reason: 'paths-too-long' };
+    }
+    try {
+      await fs.promises.stat(filePath);
+    } catch {
+      return { ok: false, reason: 'not-found' };
+    }
+  }
+  const result = await writeClipboardFiles(paths, {
+    platform: process.platform,
+    desktop: process.env.XDG_CURRENT_DESKTOP,
+    writeBuffer: (format, buffer) => clipboard.writeBuffer(format, buffer),
+    runProcess: runClipboardProcess,
+    powershellPath: windowsPowerShellPath(),
+    env: process.env,
+  });
+  if (!result.ok) return result;
+  return { ok: true, signature: fileListSignature('copy', paths) };
+});
 ipcMain.handle('dialog:pick-directory', async (event, options = {}) => {
   if (!isShellSender(event) || !win || win.isDestroyed()) return null;
   const defaultPath = typeof options?.defaultPath === 'string' ? options.defaultPath : undefined;
@@ -1575,6 +1824,7 @@ function createWindow() {
 
   win.on('closed', () => {
     previewOrigins.clear();
+    clearClipboardImportSessions();
     win = null;
   });
 

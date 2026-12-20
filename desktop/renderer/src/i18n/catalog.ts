@@ -1069,6 +1069,11 @@ export const zhCN: Record<string, string> = {
   'Manual HTTP/HTTPS proxy settings will land with the network plumbing. The host currently uses the operating system proxy.': '手动 HTTP/HTTPS 代理设置将随网络层一起实现。主机目前使用操作系统代理。',
 
   'File tree and editor behavior.': '文件树与编辑器行为。',
+  'Unable to copy files to the system clipboard.': '无法将文件复制到系统剪贴板。',
+  'Unable to read the system clipboard.': '无法读取系统剪贴板。',
+  'Unable to import these files.': '无法导入这些文件。',
+  'The clipboard has no files to paste.': '剪贴板中没有可粘贴的文件。',
+  'The clipboard belongs to another worktree.': '剪贴板内容属于另一个工作区。',
   'Compact file tree rows': '紧凑文件树行',
   'Compact folders': '紧凑文件夹',
   'Show a single-child folder chain such as src/features/auth as one row.': '将 src/features/auth 之类的单子项文件夹链显示为一行。',

@@ -103,6 +103,11 @@ contextBridge.exposeInMainWorld(
       readText: () => ipcRenderer.invoke('clipboard:read-text'),
       writeText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
       readCopiedFiles: () => ipcRenderer.invoke('clipboard:read-copied-files'),
+      readFileListSignature: () => ipcRenderer.invoke('clipboard:read-file-list-signature'),
+      readFileImportSnapshot: () => ipcRenderer.invoke('clipboard:read-file-import-snapshot'),
+      readFileImportChunk: (request) => ipcRenderer.invoke('clipboard:read-file-import-chunk', request),
+      releaseFileImport: (sessionId) => ipcRenderer.invoke('clipboard:release-file-import', sessionId),
+      writeFiles: (request) => ipcRenderer.invoke('clipboard:write-files', request),
     }),
     files: Object.freeze({
       openExternal: (request) => ipcRenderer.invoke('files:open-external', request),

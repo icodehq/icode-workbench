@@ -63,6 +63,13 @@ import {
   FileImportController,
   type ImportJobView,
 } from '@shared/workbench/files/file-import-controller'
+import {
+  fileClipboardStore,
+  nativeFileClipboard,
+  useFileClipboard,
+  type NativeClipboardBridge,
+  type NativeClipboardImportSnapshot,
+} from '@shared/workbench/files/file-clipboard'
 import { computeVirtualWindow, scrollTopForRow } from '@shared/workbench/files/virtual-window'
 import { useT } from '@shared/i18n'
 
@@ -82,9 +89,13 @@ interface FileTreeProps {
   /** Hides the tree while another inspector tab is showing; state stays alive. */
   visible?: boolean
   rootPath?: string
+  /** Host id of the desktop machine; only it can publish files to the OS clipboard. */
+  localHostId?: string | null
   onRevealInOs?: (absolutePath: string) => void
   /** Long-lived import controller shared across worktree switches. */
   importController?: FileImportController
+  /** Overrides the desktop system clipboard bridge (tests). */
+  clipboardBridge?: NativeClipboardBridge | null
   /** Opens a shell terminal rooted at a worktree-relative folder. */
   onOpenTerminal?: (cwd: string) => void
 }
@@ -391,12 +402,19 @@ export function FileTree({
   onSyncReady,
   visible = true,
   rootPath,
+  localHostId = null,
   onRevealInOs,
   importController: sharedImportController,
+  clipboardBridge,
   onOpenTerminal,
 }: FileTreeProps) {
   const t = useT()
   const preferences = useWorkbenchPreferences()
+  const clipboard = useFileClipboard()
+  const resolvedClipboardBridge = useMemo(
+    () => clipboardBridge === undefined ? nativeFileClipboard() : clipboardBridge,
+    [clipboardBridge],
+  )
   const identity: WorktreeTabIdentity = { hostId, repoId, worktreeId }
   const [children, setChildren] = useState<Record<string, FileEntry[]>>({})
   const [scopeRoot, setScopeRoot] = useState<string>(() => readScope(worktreeId))
@@ -413,7 +431,6 @@ export function FileTree({
   const [context, setContext] = useState<{ x: number; y: number; path: string } | null>(null)
   const [toolbarMenu, setToolbarMenu] = useState<{ x: number; y: number; element: HTMLElement } | null>(null)
   const [edit, setEdit] = useState<EditState | null>(null)
-  const [clipboard, setClipboard] = useState<{ mode: 'copy' | 'cut'; paths: string[] } | null>(null)
   const [history, setHistory] = useState<{ past: HistoryEntry[]; future: HistoryEntry[] }>({
     past: [],
     future: [],
@@ -610,7 +627,6 @@ export function FileTree({
     setTrashOpen(false)
     setTrashOperations([])
     setLastTrash(null)
-    setClipboard(null)
     setHistory({ past: [], future: [] })
     setEdit(null)
     setContext(null)
@@ -619,6 +635,8 @@ export function FileTree({
     osDragRef.current = false
     handledImportsRef.current = new Set()
     void loadDirectory(initialScope)
+    // A worktree reset keeps the shared file clipboard; actions not valid for
+    // this worktree are rejected when pasted.
     // The component is keyed by worktree; the IDs identify the root.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostId, worktreeId])
@@ -1661,10 +1679,114 @@ export function FileTree({
     }
   }
 
+  async function copySelection(mode: 'copy' | 'cut', pathsOverride?: string[]): Promise<void> {
+    const paths = pathsOverride ?? selectedPaths()
+    if (paths.length === 0 || busy) return
+    setContext(null)
+    const bridge = resolvedClipboardBridge
+    let nativeSignature: string | null = null
+    if (bridge !== null) {
+      try {
+        if (mode === 'copy' && localHostId !== null && hostId === localHostId) {
+          const absolute = await copyFilePaths(hostId, worktreeId, paths, 'absolute')
+          const result = await bridge.writeFiles({ paths: absolute.paths })
+          nativeSignature = await bridge.readFileListSignature().catch(() => null)
+          if (nativeSignature === null && result.signature !== undefined) {
+            nativeSignature = result.signature
+          }
+          if (!result.ok) {
+            setNotice(t('Unable to copy files to the system clipboard.'))
+          }
+        } else {
+          nativeSignature = await bridge.readFileListSignature().catch(() => null)
+        }
+      } catch (cause) {
+        nativeSignature = await bridge.readFileListSignature().catch(() => null)
+        if (mode === 'copy' && localHostId !== null && hostId === localHostId) {
+          setNotice(errorText(cause, t('Unable to copy files to the system clipboard.')))
+        }
+      }
+    }
+    fileClipboardStore.set({
+      hostId,
+      repoId,
+      worktreeId,
+      paths,
+      mode,
+      nativeSignature,
+    })
+  }
+
+  function startClipboardImport(
+    snapshot: NativeClipboardImportSnapshot,
+    destination: string,
+  ): void {
+    const bridge = resolvedClipboardBridge
+    if (bridge === null) return
+    try {
+      importController.startClipboard({
+        hostId,
+        repoId,
+        worktreeId,
+        destination,
+        snapshot,
+        readChunk: (sessionId, entryId, offset, length) =>
+          bridge.readFileImportChunk(sessionId, entryId, offset, length),
+        release: (sessionId) => bridge.releaseFileImport(sessionId),
+      })
+    } catch (cause) {
+      void bridge.releaseFileImport(snapshot.sessionId).catch(() => undefined)
+      setNotice(errorText(cause, t('Unable to import these files.')))
+    }
+  }
+
   async function paste(): Promise<void> {
-    if (clipboard === null) return
-    await transfer(clipboard.mode === 'cut' ? 'move' : 'copy', clipboard.paths, targetDirectory(context?.path ?? selection.focused))
-    if (clipboard.mode === 'cut') setClipboard(null)
+    if (busy) return
+    const destination = targetDirectory(context?.path ?? selection.focused)
+    setContext(null)
+    const bridge = resolvedClipboardBridge
+    const currentSignature = bridge !== null
+      ? await bridge.readFileListSignature().catch(() => null)
+      : null
+    const internal = fileClipboardStore.get()
+    const internalHere = internal !== null &&
+      internal.hostId === hostId &&
+      internal.repoId === repoId &&
+      internal.worktreeId === worktreeId
+    if (internalHere && (bridge === null || internal.nativeSignature === currentSignature)) {
+      await transfer(internal.mode === 'cut' ? 'move' : 'copy', internal.paths, destination)
+      if (internal.mode === 'cut' && fileClipboardStore.get() === internal) {
+        fileClipboardStore.clear()
+      }
+      return
+    }
+    if (bridge !== null && currentSignature !== null) {
+      let result
+      try {
+        result = await bridge.readFileImportSnapshot()
+      } catch (cause) {
+        setNotice(errorText(cause, t('Unable to read the system clipboard.')))
+        return
+      }
+      if (!result.ok) {
+        setNotice(result.error)
+        return
+      }
+      if (result.snapshot !== null) {
+        if (result.snapshot.entries.length === 0) {
+          await bridge.releaseFileImport(result.snapshot.sessionId).catch(() => undefined)
+          setNotice(result.snapshot.problems[0] ?? t('The clipboard has no files to paste.'))
+          return
+        }
+        startClipboardImport(result.snapshot, destination)
+        return
+      }
+    }
+    if (internal !== null && !internalHere) {
+      setNotice(t('The clipboard belongs to another worktree.'))
+    } else {
+      setNotice(t('The clipboard has no files to paste.'))
+    }
   }
 
   async function duplicate(paths: string[]): Promise<void> {
@@ -1931,7 +2053,7 @@ export function FileTree({
       return
     }
     if (event.key === 'Escape') {
-      if (clipboard?.mode === 'cut') setClipboard(null)
+      if (clipboard?.mode === 'cut') fileClipboardStore.clear()
       else setSelection(EMPTY_SELECTION)
       return
     }
@@ -1943,12 +2065,12 @@ export function FileTree({
     }
     if (command && event.key.toLowerCase() === 'c') {
       event.preventDefault()
-      setClipboard({ mode: 'copy', paths: selectedPaths() })
+      void copySelection('copy')
       return
     }
     if (command && event.key.toLowerCase() === 'x') {
       event.preventDefault()
-      setClipboard({ mode: 'cut', paths: selectedPaths() })
+      void copySelection('cut')
       return
     }
     if (command && event.key.toLowerCase() === 'v') {
@@ -2222,8 +2344,8 @@ export function FileTree({
     }
     if (paths.length > 0) {
       items.push(
-        { key: 'cut', label: t('Cut'), onSelect: () => { setClipboard({ mode: 'cut', paths }); setContext(null) } },
-        { key: 'copy', label: t('Copy'), onSelect: () => { setClipboard({ mode: 'copy', paths }); setContext(null) } },
+        { key: 'cut', label: t('Cut'), disabled: busy, onSelect: () => { void copySelection('cut', paths) } },
+        { key: 'copy', label: t('Copy'), disabled: busy, onSelect: () => { void copySelection('copy', paths) } },
         { key: 'duplicate', label: t('Duplicate'), onSelect: () => void duplicate(paths) },
         { key: 'rename', label: t('Rename'), onSelect: () => startRename(target) },
         { key: 'delete', label: preferences.deleteToTrash ? t('Move to trash') : t('Delete permanently'), danger: true, separatorBefore: true, onSelect: () => void deletePaths(paths, !preferences.deleteToTrash) },
@@ -2231,9 +2353,10 @@ export function FileTree({
         { key: 'copy-relative', label: t('Copy relative path'), onSelect: () => void copyPaths(paths, 'relative') },
       )
     }
-    if (clipboard !== null && entry?.kind !== 'file') {
+    if (entry?.kind !== 'file') {
       items.push({
         key: 'paste', label: t('Paste'),
+        disabled: busy,
         separatorBefore: true,
         onSelect: () => void paste(),
       })
@@ -2869,6 +2992,9 @@ export function FileTree({
                       (dropTarget === entry.path || osDropTarget === entry.path)
                     const isCut = clipboard !== null &&
                       clipboard.mode === 'cut' &&
+                      clipboard.hostId === hostId &&
+                      clipboard.repoId === repoId &&
+                      clipboard.worktreeId === worktreeId &&
                       clipboard.paths.includes(entry.path)
                     const ignored = entry.ignored === true
                     return (

@@ -11,6 +11,10 @@ import {
   uploadFileChunk,
 } from '@shared/client/api/files'
 import { parentPathOf } from '@shared/workbench/files/file-paths'
+import type {
+  NativeClipboardImportEntry,
+  NativeClipboardImportSnapshot,
+} from '@shared/workbench/files/file-clipboard'
 import {
   collectDropItems,
   ImportCancelledError,
@@ -70,11 +74,30 @@ export interface StartDropInput {
   snapshot: DropSnapshot
 }
 
+export interface StartClipboardInput {
+  hostId: string
+  repoId: string
+  worktreeId: string
+  destination: string
+  snapshot: NativeClipboardImportSnapshot
+  readChunk: (
+    sessionId: string,
+    entryId: string,
+    offset: number,
+    length: number,
+  ) => Promise<Uint8Array>
+  release: (sessionId: string) => Promise<void>
+}
+
+type ImportFileSource =
+  | { kind: 'file'; file: File }
+  | { kind: 'native-path'; entryId: string }
+
 interface InternalTask {
   relativePath: string
   directory: string
   name: string
-  file: File
+  source: ImportFileSource
   size: number
   uploaded: number
   status: 'pending' | 'uploading' | 'done' | 'failed'
@@ -114,10 +137,15 @@ interface InternalJob {
   completedFiles: number
   renamedCount: number
   activeUploads: Set<string>
+  clipboardSessionId: string | null
+  clipboardReadChunk: StartClipboardInput['readChunk'] | null
+  clipboardRelease: StartClipboardInput['release'] | null
   view: ImportJobView
 }
 
 const ACTIVE_PHASES: ReadonlySet<ImportPhase> = new Set(['preparing', 'uploading'])
+// Must match MAX_CLIPBOARD_CHUNK_BYTES in desktop/clipboard-files.cjs.
+const NATIVE_CLIPBOARD_CHUNK_BYTES = 4 * 1024 * 1024
 
 function joinPath(directory: string, relative: string): string {
   if (directory === '') return relative
@@ -219,12 +247,16 @@ export class FileImportController {
     return this.jobs.get(id)?.view ?? null
   }
 
-  /** Start collecting and uploading a dropped selection. Returns the job id. */
-  startDrop(input: StartDropInput): string {
+  private createJob(input: {
+    hostId: string
+    repoId: string
+    worktreeId: string
+    destination: string
+  }): InternalJob {
     this.sequence += 1
     const id = `import-${this.sequence}`
     const createdAt = Date.now()
-    const job: InternalJob = {
+    return {
       id,
       hostId: input.hostId,
       repoId: input.repoId,
@@ -255,6 +287,9 @@ export class FileImportController {
       completedFiles: 0,
       renamedCount: 0,
       activeUploads: new Set(),
+      clipboardSessionId: null,
+      clipboardReadChunk: null,
+      clipboardRelease: null,
       view: {
         id,
         hostId: input.hostId,
@@ -280,11 +315,30 @@ export class FileImportController {
         createdAt,
       },
     }
-    this.jobs.set(id, job)
+  }
+
+  /** Start collecting and uploading a dropped selection. Returns the job id. */
+  startDrop(input: StartDropInput): string {
+    const job = this.createJob(input)
+    this.jobs.set(job.id, job)
     this.refreshView(job)
     this.emit()
     void this.prepare(job, input.snapshot)
-    return id
+    return job.id
+  }
+
+  /** Start importing files read from the desktop system clipboard. */
+  startClipboard(input: StartClipboardInput): string {
+    const job = this.createJob(input)
+    job.clipboardSessionId = input.snapshot.sessionId
+    job.clipboardReadChunk = input.readChunk
+    job.clipboardRelease = input.release
+    this.jobs.set(job.id, job)
+    this.applyClipboardSnapshot(job, input.snapshot)
+    this.refreshView(job)
+    this.emit()
+    void this.run(job)
+    return job.id
   }
 
   cancel(jobId: string): void {
@@ -334,6 +388,7 @@ export class FileImportController {
       return
     }
     this.jobs.delete(jobId)
+    this.releaseClipboardSession(job)
     this.emit()
   }
 
@@ -378,9 +433,21 @@ export class FileImportController {
     for (const job of this.jobs.values()) {
       job.cancelRequested = true
       job.abort?.abort()
+      this.releaseClipboardSession(job)
     }
     this.jobs.clear()
     this.emit()
+  }
+
+  private releaseClipboardSession(job: InternalJob): void {
+    const sessionId = job.clipboardSessionId
+    const release = job.clipboardRelease
+    job.clipboardSessionId = null
+    job.clipboardReadChunk = null
+    job.clipboardRelease = null
+    if (sessionId !== null && release !== null) {
+      void release(sessionId).catch(() => undefined)
+    }
   }
 
   private async prepare(job: InternalJob, snapshot: DropSnapshot): Promise<void> {
@@ -432,7 +499,7 @@ export class FileImportController {
             relativePath: relative,
             directory: parentPathOf(full),
             name: node.name,
-            file: node.file,
+            source: { kind: 'file', file: node.file },
             size: node.size,
             uploaded: 0,
             status: 'pending',
@@ -448,6 +515,55 @@ export class FileImportController {
     job.totalBytes = plan.totalBytes
     job.planProblems = [...plan.problems]
     job.issues.push(...plan.problems)
+  }
+
+  private applyClipboardSnapshot(
+    job: InternalJob,
+    snapshot: NativeClipboardImportSnapshot,
+  ): void {
+    const children = new Map<string | null, NativeClipboardImportEntry[]>()
+    for (const entry of snapshot.entries) {
+      const parentId = entry.parentId ?? null
+      const list = children.get(parentId)
+      if (list === undefined) children.set(parentId, [entry])
+      else list.push(entry)
+    }
+    const tasks: InternalTask[] = []
+    const directories: string[] = []
+    let fileCount = 0
+    let totalBytes = 0
+    const walk = (parentId: string | null, prefix: string, depth: number): void => {
+      if (depth > 64) return
+      for (const entry of children.get(parentId) ?? []) {
+        const relative = joinPath(prefix, entry.name)
+        const full = joinPath(job.destination, relative)
+        if (entry.kind === 'directory') {
+          directories.push(full)
+          walk(entry.id, relative, depth + 1)
+          continue
+        }
+        const size = Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0
+        fileCount += 1
+        totalBytes += size
+        tasks.push({
+          relativePath: relative,
+          directory: parentPathOf(full),
+          name: entry.name,
+          source: { kind: 'native-path', entryId: entry.id },
+          size,
+          uploaded: 0,
+          status: 'pending',
+        })
+      }
+    }
+    walk(null, '', 0)
+    job.tasks = tasks
+    job.directories = directories
+    job.planReady = true
+    job.totalFiles = fileCount
+    job.totalBytes = totalBytes
+    job.planProblems = [...snapshot.problems]
+    job.issues.push(...snapshot.problems)
   }
 
   private async run(job: InternalJob): Promise<void> {
@@ -567,12 +683,15 @@ export class FileImportController {
       )
       uploadId = begin.uploadId
       job.activeUploads.add(uploadId)
-      const chunkSize = begin.chunkSize > 0 ? begin.chunkSize : UPLOAD_CHUNK_BYTES
+      const requestedChunkSize = begin.chunkSize > 0 ? begin.chunkSize : UPLOAD_CHUNK_BYTES
+      const chunkSize = task.source.kind === 'native-path'
+        ? Math.min(requestedChunkSize, NATIVE_CLIPBOARD_CHUNK_BYTES)
+        : requestedChunkSize
       let offset = 0
       while (offset < task.size) {
         if (signal.aborted) throw new ImportCancelledError()
         const end = Math.min(offset + chunkSize, task.size)
-        const chunk = task.file.slice(offset, end)
+        const chunk = await this.readTaskChunk(job, task, offset, end, signal)
         const response = await this.uploadChunkWithRetry(
           job,
           uploadId,
@@ -617,6 +736,32 @@ export class FileImportController {
       this.refreshView(job)
       this.emit()
     }
+  }
+
+  private async readTaskChunk(
+    job: InternalJob,
+    task: InternalTask,
+    start: number,
+    end: number,
+    signal: AbortSignal,
+  ): Promise<Blob> {
+    if (task.source.kind === 'file') return task.source.file.slice(start, end)
+    if (job.clipboardSessionId === null || job.clipboardReadChunk === null) {
+      throw new Error('The clipboard file is no longer available.')
+    }
+    const bytes = await job.clipboardReadChunk(
+      job.clipboardSessionId,
+      task.source.entryId,
+      start,
+      end - start,
+    )
+    if (signal.aborted) throw new ImportCancelledError()
+    if (bytes.byteLength === 0 && start < task.size) {
+      throw new Error('The clipboard file changed before it could be copied.')
+    }
+    const copy = new Uint8Array(bytes.byteLength)
+    copy.set(bytes)
+    return new Blob([copy.buffer])
   }
 
   private async uploadChunkWithRetry(

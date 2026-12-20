@@ -8,12 +8,20 @@ const test = require('node:test');
 const { pathToFileURL } = require('node:url');
 const {
   MAX_COPIED_FILE_BYTES,
+  collectClipboardImportEntries,
   decodeWindowsFileNameW,
+  decodeWindowsHDrop,
+  encodeMacFilenamesPlist,
   fileNameFromPath,
+  fileListSignature,
+  hasWindowsFileListCue,
   mimeForFileName,
+  parsePowerShellFileDropList,
   readClipboardCopiedFiles,
   readClipboardCopiedPaths,
+  readClipboardFileList,
   readWindowsCopiedFilePath,
+  writeClipboardFiles,
 } = require('./clipboard-files.cjs');
 
 function fakeClipboard(formats) {
@@ -109,6 +117,169 @@ test('reads Linux text/uri-list and rejects non-file URLs', () => {
       'text/uri-list': Buffer.from('https://example.com/file.txt\r\nfile:///tmp/a.txt\r\n'),
     }), 'linux'),
     [],
+  );
+});
+
+function windowsHDrop(paths) {
+  const list = Buffer.from(`${paths.join('\0')}\0\0`, 'utf16le');
+  const header = Buffer.alloc(20);
+  header.writeUInt32LE(20, 0);
+  header.writeInt32LE(1, 16);
+  return Buffer.concat([header, list]);
+}
+
+test('reads multi-file Explorer copies from CF_HDROP and Preferred DropEffect', () => {
+  const paths = ['C:\\temp\\a.txt', 'C:\\temp\\b\\c.png'];
+  const effect = Buffer.alloc(4);
+  effect.writeUInt32LE(2, 0);
+  assert.deepEqual(
+    readClipboardFileList(fakeClipboard({ 'CF_HDROP': windowsHDrop(paths) }), 'win32'),
+    { operation: 'copy', paths },
+  );
+  assert.deepEqual(
+    readClipboardFileList(fakeClipboard({
+      'CF_HDROP': windowsHDrop(paths),
+      'Preferred DropEffect': effect,
+    }), 'win32'),
+    { operation: 'cut', paths },
+  );
+  assert.deepEqual(decodeWindowsHDrop(windowsHDrop(['relative\\a.txt'])), []);
+  assert.deepEqual(decodeWindowsHDrop(Buffer.alloc(4)), []);
+});
+
+test('parses PowerShell file-drop-list output and detects Explorer file copies', () => {
+  assert.deepEqual(
+    parsePowerShellFileDropList('"C:\\\\temp\\\\a.txt"'),
+    ['C:\\temp\\a.txt'],
+  );
+  assert.deepEqual(
+    parsePowerShellFileDropList('["C:\\\\temp\\\\a.txt","\\\\\\\\server\\\\share\\\\b.txt"]'),
+    ['C:\\temp\\a.txt', '\\\\server\\share\\b.txt'],
+  );
+  assert.deepEqual(parsePowerShellFileDropList('not json'), []);
+  assert.equal(hasWindowsFileListCue(fakeClipboard({ FileNameW: utf16Path('C:\\a.txt') })), true);
+  assert.equal(hasWindowsFileListCue(fakeClipboard({})), false);
+});
+
+test('reads GNOME copied-files verb and multiple file URLs', () => {
+  const clipboard = fakeClipboard({
+    'x-special/gnome-copied-files': Buffer.from(
+      'cut\nfile:///tmp/a.txt\nfile:///tmp/b%20c.txt',
+    ),
+  });
+  assert.deepEqual(readClipboardFileList(clipboard, 'linux'), {
+    operation: 'cut',
+    paths: ['/tmp/a.txt', '/tmp/b c.txt'],
+  });
+});
+
+test('collects clipboard import metadata without exposing file bytes', async (context) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'icode-clipboard-import-'));
+  context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const docs = path.join(dir, 'docs');
+  const missing = path.join(dir, 'missing');
+  fs.mkdirSync(docs);
+  fs.writeFileSync(path.join(docs, 'a.txt'), 'hello');
+  fs.writeFileSync(path.join(docs, 'b.txt'), 'hey');
+
+  const collected = await collectClipboardImportEntries([docs, missing]);
+  assert.equal(collected.entries.length, 3);
+  const root = collected.entries[0];
+  assert.equal(root.kind, 'directory');
+  assert.equal(root.name, 'docs');
+  assert.equal(root.parentId, null);
+  const files = collected.entries.slice(1);
+  assert.deepEqual(files.map((entry) => entry.name), ['a.txt', 'b.txt']);
+  assert.ok(files.every((entry) => entry.parentId === root.id));
+  assert.ok(files.every((entry) => entry.kind === 'file'));
+  assert.ok(files.every((entry) => collected.files.has(entry.id)));
+  assert.equal(collected.files.get(files[0].id).path, path.join(docs, 'a.txt'));
+  assert.equal(collected.problems.length, 1);
+  assert.match(collected.problems[0], /missing: could not be read/);
+
+  await assert.rejects(
+    () => collectClipboardImportEntries(['relative/path']),
+    /not an absolute path/,
+  );
+});
+
+test('signatures distinguish paths and operations', () => {
+  const first = fileListSignature('copy', ['/tmp/a.txt', '/tmp/b.txt']);
+  assert.equal(first, fileListSignature('copy', ['/tmp/a.txt', '/tmp/b.txt']));
+  assert.notEqual(first, fileListSignature('cut', ['/tmp/a.txt', '/tmp/b.txt']));
+  assert.notEqual(first, fileListSignature('copy', ['/tmp/a.txt']));
+  assert.equal(fileListSignature('copy', []), null);
+});
+
+test('writes platform-native file clipboard formats', async () => {
+  const calls = [];
+  const mac = [];
+  assert.deepEqual(
+    await writeClipboardFiles(['/Users/olive/a b.txt'], {
+      platform: 'darwin',
+      writeBuffer: (format, buffer) => mac.push([format, buffer.toString('utf8')]),
+    }),
+    { ok: true },
+  );
+  assert.equal(mac[0][0], 'public.file-url');
+  assert.equal(mac[0][1], 'file:///Users/olive/a%20b.txt');
+
+  const multiMac = [];
+  await writeClipboardFiles(['/tmp/a.txt', '/tmp/b.txt'], {
+    platform: 'darwin',
+    writeBuffer: (format, buffer) => multiMac.push([format, buffer.toString('utf8')]),
+  });
+  assert.equal(multiMac[0][0], 'NSFilenamesPboardType');
+  assert.match(multiMac[0][1], /<string>\/tmp\/a\.txt<\/string>/);
+  assert.match(encodeMacFilenamesPlist(['/tmp/a&b.txt']), /a&amp;b\.txt/);
+
+  const windowsPaths = ['C:\\temp\\a.txt', 'C:\\temp\\b.txt'];
+  const windows = await writeClipboardFiles(windowsPaths, {
+    platform: 'win32',
+    powershellPath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    env: {},
+    runProcess: async (spec) => {
+      calls.push(spec);
+      return { code: 0, timedOut: false };
+    },
+  });
+  assert.deepEqual(windows, { ok: true });
+  assert.equal(calls[0].program, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  assert.deepEqual(JSON.parse(calls[0].env.ICODE_CLIPBOARD_FILES), windowsPaths);
+  assert.match(calls[0].args.join(' '), /Set-Clipboard -LiteralPath/);
+
+  const linuxCalls = [];
+  const kde = await writeClipboardFiles(['/tmp/a.txt', '/tmp/b.txt'], {
+    platform: 'linux',
+    desktop: 'KDE',
+    runProcess: async (spec) => {
+      linuxCalls.push(spec);
+      return { code: 0, timedOut: false };
+    },
+  });
+  assert.deepEqual(kde, { ok: true });
+  assert.equal(linuxCalls[0].program, 'wl-copy');
+  assert.deepEqual(linuxCalls[0].args, ['--type', 'text/uri-list']);
+  assert.equal(linuxCalls[0].input, 'file:///tmp/a.txt\r\nfile:///tmp/b.txt\r\n');
+
+  const gnomeCalls = [];
+  const gnome = await writeClipboardFiles(['/tmp/a.txt'], {
+    platform: 'linux',
+    desktop: 'GNOME',
+    runProcess: async (spec) => {
+      gnomeCalls.push(spec);
+      return { code: gnomeCalls.length === 1 ? 1 : 0, timedOut: false };
+    },
+  });
+  assert.deepEqual(gnome, { ok: true });
+  assert.equal(gnomeCalls[0].program, 'wl-copy');
+  assert.equal(gnomeCalls[1].program, 'xclip');
+  assert.deepEqual(gnomeCalls[0].args, ['--type', 'x-special/gnome-copied-files']);
+  assert.equal(gnomeCalls[0].input, 'copy\nfile:///tmp/a.txt');
+
+  assert.deepEqual(
+    await writeClipboardFiles([], { platform: 'linux' }),
+    { ok: false, reason: 'empty' },
   );
 });
 

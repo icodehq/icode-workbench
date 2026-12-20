@@ -27,6 +27,7 @@ vi.mock('@shared/client/api/git', () => gitApi)
 
 import { FileTree, isWithinScope, normalizeScopePath, pruneExpandedPath } from './FileTree'
 import { FileImportController } from './file-import-controller'
+import { fileClipboardStore, type NativeClipboardBridge } from './file-clipboard'
 import type { FileTreeSync } from './file-tree-sync'
 import { updateWorkbenchPreferences } from '../preferences'
 import { resetWorktreeStatusStore } from '@shared/workbench/worktree-status-store'
@@ -174,9 +175,23 @@ function setInputValue(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+function fakeClipboardBridge(
+  overrides: Partial<NativeClipboardBridge> = {},
+): NativeClipboardBridge {
+  return {
+    readFileListSignature: vi.fn(async () => null),
+    readFileImportSnapshot: vi.fn(async () => ({ ok: true as const, snapshot: null })),
+    readFileImportChunk: vi.fn(async () => new Uint8Array()),
+    releaseFileImport: vi.fn(async () => undefined),
+    writeFiles: vi.fn(async () => ({ ok: true })),
+    ...overrides,
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   resetWorktreeStatusStore()
+  fileClipboardStore.clear()
   updateWorkbenchPreferences({
     compactFolders: true,
     showDotfiles: true,
@@ -300,6 +315,148 @@ describe('FileTree', () => {
     expect(
       tree.querySelector<HTMLElement>('[data-file-row="src/features/auth"]')?.textContent,
     ).toContain('auth')
+  })
+
+  it('copies local files to the system clipboard and pastes the internal selection', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => ({
+      path,
+      entries: path === ''
+        ? [directory('src'), directory('dest'), file('README.md')]
+        : [],
+      truncated: false,
+      total: path === '' ? 3 : 0,
+    }))
+    filesApi.copyFilePaths.mockResolvedValue({ paths: ['C:\\work\\src'] })
+    filesApi.copyFiles.mockResolvedValue({
+      results: [{ path: 'dest/src', ok: true }],
+      applied: 1,
+      failed: 0,
+    } as never)
+    const signature = 'copy-signature'
+    const bridge = fakeClipboardBridge({
+      readFileListSignature: vi.fn(async () => signature),
+      writeFiles: vi.fn(async () => ({ ok: true, signature })),
+    })
+    const tree = await renderTree({
+      localHostId: 'hst_1',
+      clipboardBridge: bridge,
+    })
+    const treeEl = tree.querySelector<HTMLElement>('[role="tree"]') as HTMLElement
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src"]')?.click()
+    })
+    await act(async () => {
+      treeEl.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+      }))
+    })
+    await waitUntil(() => fileClipboardStore.get() !== null)
+    expect(filesApi.copyFilePaths).toHaveBeenCalledWith(
+      'hst_1', 'wt_1', ['src'], 'absolute',
+    )
+    expect(bridge.writeFiles).toHaveBeenCalledWith({ paths: ['C:\\work\\src'] })
+    expect(fileClipboardStore.get()).toMatchObject({
+      hostId: 'hst_1',
+      worktreeId: 'wt_1',
+      paths: ['src'],
+      mode: 'copy',
+      nativeSignature: signature,
+    })
+
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="dest"]')?.click()
+    })
+    await act(async () => {
+      treeEl.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+      }))
+    })
+    await waitUntil(() => filesApi.copyFiles.mock.calls.length === 1)
+    expect(filesApi.copyFiles).toHaveBeenCalledWith(
+      'hst_1', 'wt_1', [{ from: 'src', to: 'dest/src' }],
+    )
+  })
+
+  it('pastes files copied from the system clipboard through the import controller', async () => {
+    const controller = new FileImportController()
+    const snapshot = {
+      sessionId: 'clip-1',
+      operation: 'copy' as const,
+      signature: 'external-signature',
+      entries: [
+        {
+          id: 'entry-1',
+          parentId: null,
+          name: 'outside.txt',
+          kind: 'file' as const,
+          size: 5,
+        },
+      ],
+      problems: [],
+    }
+    const bridge = fakeClipboardBridge({
+      readFileListSignature: vi.fn(async () => 'external-signature'),
+      readFileImportSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        snapshot,
+      })),
+      readFileImportChunk: vi.fn(async () => new TextEncoder().encode('hello')),
+    })
+    const tree = await renderTree({
+      clipboardBridge: bridge,
+      importController: controller,
+    })
+    const treeEl = tree.querySelector<HTMLElement>('[role="tree"]') as HTMLElement
+    await act(async () => {
+      treeEl.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+      }))
+    })
+    await waitUntil(() => controller.jobsFor('hst_1', 'wt_1').length === 1)
+    const job = controller.jobsFor('hst_1', 'wt_1')[0]
+    await waitUntil(() => job !== undefined && controller.jobView(job.id)?.phase === 'done')
+    expect(bridge.readFileImportSnapshot).toHaveBeenCalledTimes(1)
+    expect(bridge.readFileImportChunk).toHaveBeenCalledWith('clip-1', 'entry-1', 0, 5)
+    expect(filesApi.completeFileUpload).toHaveBeenCalledTimes(1)
+    expect(controller.jobView(job.id)?.completedFiles).toBe(1)
+  })
+
+  it('keeps remote copies internal without writing the system clipboard', async () => {
+    const bridge = fakeClipboardBridge()
+    const tree = await renderTree({
+      hostId: 'hst_remote',
+      localHostId: 'hst_local',
+      clipboardBridge: bridge,
+    })
+    const treeEl = tree.querySelector<HTMLElement>('[role="tree"]') as HTMLElement
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src"]')?.click()
+    })
+    await act(async () => {
+      treeEl.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+      }))
+    })
+    await waitUntil(() => fileClipboardStore.get() !== null)
+    expect(filesApi.copyFilePaths).not.toHaveBeenCalled()
+    expect(bridge.writeFiles).not.toHaveBeenCalled()
+    expect(fileClipboardStore.get()).toMatchObject({
+      hostId: 'hst_remote',
+      paths: ['src'],
+      nativeSignature: null,
+    })
   })
 
   it('dims ignored entries when the ignored-files toggle is on', async () => {

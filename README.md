@@ -201,7 +201,10 @@ The persistent inspector is scoped to the active worktree:
   in-progress operations.
 - **Files** — a live worktree tree with inline filtering, compact single-child
   folder chains, name/type/modified sorting, folder scope breadcrumbs, ignored
-  and dotfile toggles, paged folders, and remembered tree state. Create,
+  and dotfile toggles, paged folders, and remembered tree state. Copy files to
+  the system clipboard for Explorer/Finder or paste copied files in with
+  Ctrl/Cmd+V, sharing the same upload progress, cancel, retry, and undo flow as
+  drag-and-drop on local, WSL, and remote hosts. Create,
   rename, duplicate, move, trash, restore,
   reveal in OS, and undo; drag files or folders from the OS to upload them in
   chunks without overwriting existing names, with progress, Cancel, Retry, and

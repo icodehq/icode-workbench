@@ -11,14 +11,26 @@
  * so its parsers can be tested with plain Node.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
-const { fileURLToPath } = require('node:url');
+const path = require('node:path');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 
 const FILE_LIST_MAX_BYTES = 256 * 1024;
 const FILE_NAME_W_MAX_BYTES = 64 * 1024;
 const MAX_COPIED_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_COPIED_TOTAL_BYTES = 24 * 1024 * 1024;
 const MAX_COPIED_FILES = 16;
+
+const MAX_IMPORT_PATHS = 256;
+const MAX_IMPORT_PATH_BYTES = 256 * 1024;
+const MAX_IMPORT_FILES = 1000;
+const MAX_IMPORT_BYTES = 8 * 1024 ** 3;
+const MAX_IMPORT_FILE_BYTES = 4 * 1024 ** 3;
+const MAX_IMPORT_NODES = 5000;
+const MAX_IMPORT_DEPTH = 64;
+const MAX_CLIPBOARD_CHUNK_BYTES = 4 * 1024 * 1024;
+const WINDOWS_CLIPBOARD_FILES_ENV = 'ICODE_CLIPBOARD_FILES';
 
 const XML_ENTITIES = Object.freeze({
   amp: '&',
@@ -138,6 +150,82 @@ function readWindowsCopiedFilePath(clipboard) {
   return decodeWindowsFileNameW(fileNameW);
 }
 
+/** Decode CF_HDROP (DROPFILES + double-null-terminated UTF-16 path list). */
+function decodeWindowsHDrop(value) {
+  const buffer = asBuffer(value);
+  if (buffer.byteLength < 20 || buffer.byteLength > FILE_LIST_MAX_BYTES) return [];
+  const fileOffset = buffer.readUInt32LE(0);
+  const wide = buffer.readInt32LE(16);
+  if (fileOffset < 20 || fileOffset >= buffer.byteLength || wide === 0) return [];
+  const data = buffer.subarray(fileOffset);
+  const paths = [];
+  let start = 0;
+  let index = 0;
+  let terminated = false;
+  while (index + 1 < data.byteLength) {
+    if (data.readUInt16LE(index) === 0) {
+      if (index === start) {
+        terminated = true;
+        break;
+      }
+      const filePath = data.subarray(start, index).toString('utf16le');
+      if (filePath) {
+        if (!isFullyQualifiedWindowsPath(filePath)) return [];
+        paths.push(filePath);
+        if (paths.length > MAX_IMPORT_PATHS) return [];
+      }
+      start = index + 2;
+    }
+    index += 2;
+  }
+  return terminated ? paths : [];
+}
+
+function readWindowsDropEffect(clipboard) {
+  const buffer = readClipboardBuffer(clipboard, 'Preferred DropEffect');
+  if (buffer.byteLength < 4) return 'copy';
+  const effect = buffer.readUInt32LE(0);
+  return effect === 2 || ((effect & 2) !== 0 && (effect & 1) === 0) ? 'cut' : 'copy';
+}
+
+function readWindowsFileList(clipboard) {
+  const hdrop = decodeWindowsHDrop(readClipboardBuffer(clipboard, 'CF_HDROP'));
+  if (hdrop.length > 0) return hdrop;
+  const single = readWindowsCopiedFilePath(clipboard);
+  return single ? [single] : [];
+}
+
+function hasWindowsFileListCue(clipboard) {
+  if (readClipboardBuffer(clipboard, 'FileNameW').byteLength > 0) return true;
+  if (readClipboardBuffer(clipboard, 'Shell IDList Array').byteLength > 0) return true;
+  if (readClipboardBuffer(clipboard, 'Preferred DropEffect').byteLength > 0) return true;
+  if (typeof clipboard?.availableFormats === 'function') {
+    try {
+      const formats = clipboard.availableFormats();
+      return Array.isArray(formats) && formats.some((format) =>
+        format === 'CF_HDROP' || format === 'FileNameW' || format === 'Shell IDList Array');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function parsePowerShellFileDropList(output) {
+  if (typeof output !== 'string') return [];
+  const trimmed = output.replace(/^\uFEFF/u, '').trim();
+  if (trimmed === '') return [];
+  try {
+    const parsed = JSON.parse(trimmed);
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    return items
+      .filter((item) => typeof item === 'string' && isFullyQualifiedWindowsPath(item))
+      .slice(0, MAX_IMPORT_PATHS);
+  } catch {
+    return [];
+  }
+}
+
 /** macOS/Linux file URLs; any other entry means this is not a file copy. */
 function filePathsFromUrls(urls) {
   const paths = [];
@@ -172,18 +260,54 @@ function readLinuxCopiedFilePaths(clipboard) {
   return filePathsFromUrls(urls);
 }
 
-/** Paths behind a native file-manager copy; empty for text, images, or multi-item Explorer copies. */
-function readClipboardCopiedPaths(clipboard, platform = process.platform) {
-  try {
-    if (platform === 'darwin') return readMacCopiedFilePaths(clipboard);
-    if (platform === 'win32') {
-      const filePath = readWindowsCopiedFilePath(clipboard);
-      return filePath ? [filePath] : [];
+function readLinuxFileList(clipboard) {
+  const gnome = readBoundedText(clipboard, 'x-special/gnome-copied-files');
+  if (gnome !== '') {
+    const lines = gnome.split(/\r\n|\r|\n/);
+    const verb = (lines[0] ?? '').trim().toLowerCase();
+    if (verb === 'copy' || verb === 'cut') {
+      const paths = filePathsFromUrls(
+        lines.slice(1).map((line) => line.trim()).filter((line) => line && !line.startsWith('#')),
+      );
+      if (paths.length > 0) return { operation: verb, paths };
     }
-    return readLinuxCopiedFilePaths(clipboard);
-  } catch {
-    return [];
   }
+  return { operation: 'copy', paths: readLinuxCopiedFilePaths(clipboard) };
+}
+
+/**
+ * File list behind a native file-manager copy. Empty for text, images, or
+ * unsupported clipboard contents.
+ */
+function readClipboardFileList(clipboard, platform = process.platform) {
+  try {
+    if (platform === 'darwin') {
+      return { operation: 'copy', paths: readMacCopiedFilePaths(clipboard) };
+    }
+    if (platform === 'win32') {
+      const paths = readWindowsFileList(clipboard);
+      return {
+        operation: paths.length > 0 ? readWindowsDropEffect(clipboard) : 'copy',
+        paths,
+      };
+    }
+    return readLinuxFileList(clipboard);
+  } catch {
+    return { operation: 'copy', paths: [] };
+  }
+}
+
+/** Paths behind a native file-manager copy; empty for text or images. */
+function readClipboardCopiedPaths(clipboard, platform = process.platform) {
+  return readClipboardFileList(clipboard, platform).paths;
+}
+
+function fileListSignature(operation, paths) {
+  if (!Array.isArray(paths) || paths.length === 0) return null;
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([operation === 'cut' ? 'cut' : 'copy', paths]), 'utf8')
+    .digest('hex');
 }
 
 function fileNameFromPath(filePath) {
@@ -261,14 +385,239 @@ async function readClipboardCopiedFiles(clipboard, platform = process.platform) 
   return files;
 }
 
+function importLimitError(message) {
+  const error = new Error(message);
+  error.code = 'IMPORT_LIMIT';
+  return error;
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 ** 3) {
+    const value = bytes / 1024 ** 3;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} GB`;
+  }
+  return `${bytes.toLocaleString()} bytes`;
+}
+
+function validateImportRootPaths(paths) {
+  if (!Array.isArray(paths) || paths.length === 0) {
+    throw importLimitError('Nothing to import.');
+  }
+  if (paths.length > MAX_IMPORT_PATHS) {
+    throw importLimitError('Too many items to import. Try copying a smaller selection.');
+  }
+  let totalBytes = 0;
+  for (const sourcePath of paths) {
+    if (typeof sourcePath !== 'string' || sourcePath === '' || !path.isAbsolute(sourcePath)) {
+      throw importLimitError('A copied path is not an absolute path.');
+    }
+    totalBytes += Buffer.byteLength(sourcePath, 'utf8');
+    if (totalBytes > MAX_IMPORT_PATH_BYTES) {
+      throw importLimitError('The copied file paths are too long.');
+    }
+  }
+}
+
+/**
+ * Build a bounded metadata tree for copied local paths. File bytes stay in
+ * main; the snapshot only carries ids, names, kinds and sizes.
+ */
+async function collectClipboardImportEntries(paths) {
+  validateImportRootPaths(paths);
+  const entries = [];
+  const files = new Map();
+  const problems = [];
+  let nodeCount = 0;
+  let fileCount = 0;
+  let totalBytes = 0;
+  let sequence = 0;
+  const nextId = () => {
+    sequence += 1;
+    return `entry-${sequence}`;
+  };
+
+  const visit = async (sourcePath, parentId, name, depth) => {
+    nodeCount += 1;
+    if (nodeCount > MAX_IMPORT_NODES) {
+      throw importLimitError('Too many items to import. Try copying a smaller selection.');
+    }
+    let stats;
+    try {
+      stats = await fs.promises.lstat(sourcePath);
+    } catch {
+      problems.push(`${name}: could not be read.`);
+      return;
+    }
+    if (stats.isSymbolicLink()) {
+      problems.push(`${name}: symbolic links are not supported.`);
+      return;
+    }
+    if (stats.isDirectory()) {
+      if (depth > MAX_IMPORT_DEPTH) {
+        throw importLimitError(`${name}: folder nesting is too deep.`);
+      }
+      const id = nextId();
+      entries.push({ id, parentId, name, kind: 'directory', size: 0 });
+      let children;
+      try {
+        children = await fs.promises.readdir(sourcePath);
+      } catch {
+        problems.push(`${name}: could not read folder.`);
+        return;
+      }
+      children.sort((left, right) => left.localeCompare(right));
+      for (const child of children) {
+        await visit(path.join(sourcePath, child), id, child, depth + 1);
+      }
+      return;
+    }
+    if (!stats.isFile()) {
+      problems.push(`${name}: unsupported item.`);
+      return;
+    }
+    if (!Number.isSafeInteger(stats.size) || stats.size < 0 || stats.size > MAX_IMPORT_FILE_BYTES) {
+      throw importLimitError(`${name} is larger than ${formatBytes(MAX_IMPORT_FILE_BYTES)}.`);
+    }
+    fileCount += 1;
+    if (fileCount > MAX_IMPORT_FILES) {
+      throw importLimitError(
+        `Too many files to import. The limit is ${MAX_IMPORT_FILES.toLocaleString()} files.`,
+      );
+    }
+    totalBytes += stats.size;
+    if (totalBytes > MAX_IMPORT_BYTES) {
+      throw importLimitError(`The selection is larger than ${formatBytes(MAX_IMPORT_BYTES)}.`);
+    }
+    const id = nextId();
+    entries.push({ id, parentId, name, kind: 'file', size: stats.size });
+    files.set(id, { path: sourcePath, size: stats.size });
+  };
+
+  for (const sourcePath of paths) {
+    const resolved = path.resolve(sourcePath);
+    const name = path.basename(resolved) || resolved;
+    await visit(resolved, null, name, 0);
+  }
+  return { entries, files, problems };
+}
+
+function escapeXml(value) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function encodeMacFilenamesPlist(paths) {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0"><array>',
+    ...paths.map((filePath) => `<string>${escapeXml(filePath)}</string>`),
+    '</array></plist>',
+  ].join('');
+}
+
+async function runClipboardHelper(runProcess, spec) {
+  if (typeof runProcess !== 'function') return false;
+  try {
+    const result = await runProcess(spec);
+    return result !== null && result !== undefined && result.code === 0 && result.timedOut !== true;
+  } catch {
+    return false;
+  }
+}
+
+/** Publish local file references so Explorer/Finder can paste them. */
+async function writeClipboardFiles(paths, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  if (!Array.isArray(paths) || paths.length === 0) {
+    return { ok: false, reason: 'empty' };
+  }
+  if (paths.length > MAX_IMPORT_PATHS) {
+    return { ok: false, reason: 'too-many-paths' };
+  }
+  try {
+    if (platform === 'darwin') {
+      if (typeof deps.writeBuffer !== 'function') {
+        return { ok: false, reason: 'clipboard-write-failed' };
+      }
+      if (paths.length === 1) {
+        deps.writeBuffer(
+          'public.file-url',
+          Buffer.from(pathToFileURL(paths[0]).href, 'utf8'),
+        );
+      } else {
+        deps.writeBuffer(
+          'NSFilenamesPboardType',
+          Buffer.from(encodeMacFilenamesPlist(paths), 'utf8'),
+        );
+      }
+      return { ok: true };
+    }
+    if (platform === 'win32') {
+      const env = {
+        ...(deps.env ?? process.env),
+        [WINDOWS_CLIPBOARD_FILES_ENV]: JSON.stringify(paths),
+      };
+      const ok = await runClipboardHelper(deps.runProcess, {
+        program: deps.powershellPath || 'powershell.exe',
+        args: [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `$ErrorActionPreference = "Stop"; $paths = @($env:${WINDOWS_CLIPBOARD_FILES_ENV} | ConvertFrom-Json); Set-Clipboard -LiteralPath $paths`,
+        ],
+        env,
+        timeoutMs: deps.timeoutMs ?? 15000,
+      });
+      return ok ? { ok: true } : { ok: false, reason: 'clipboard-command-failed' };
+    }
+    const urls = paths.map((filePath) => pathToFileURL(filePath).href);
+    const kde = /kde/i.test(deps.desktop ?? '');
+    const mime = kde ? 'text/uri-list' : 'x-special/gnome-copied-files';
+    const payload = kde ? `${urls.join('\r\n')}\r\n` : `copy\n${urls.join('\n')}`;
+    for (const [program, args] of [
+      ['wl-copy', ['--type', mime]],
+      ['xclip', ['-selection', 'clipboard', '-t', mime]],
+    ]) {
+      if (await runClipboardHelper(deps.runProcess, {
+        program,
+        args,
+        input: payload,
+        timeoutMs: deps.timeoutMs ?? 15000,
+      })) {
+        return { ok: true };
+      }
+    }
+    return { ok: false, reason: 'unsupported-platform' };
+  } catch {
+    return { ok: false, reason: 'clipboard-write-failed' };
+  }
+}
+
 module.exports = {
+  MAX_CLIPBOARD_CHUNK_BYTES,
   MAX_COPIED_FILE_BYTES,
   MAX_COPIED_FILES,
   MAX_COPIED_TOTAL_BYTES,
+  MAX_IMPORT_FILES,
+  MAX_IMPORT_PATHS,
+  collectClipboardImportEntries,
   decodeWindowsFileNameW,
+  decodeWindowsHDrop,
+  encodeMacFilenamesPlist,
   fileNameFromPath,
+  fileListSignature,
+  hasWindowsFileListCue,
   mimeForFileName,
+  parsePowerShellFileDropList,
   readClipboardCopiedFiles,
   readClipboardCopiedPaths,
+  readClipboardFileList,
   readWindowsCopiedFilePath,
+  readWindowsDropEffect,
+  writeClipboardFiles,
 };

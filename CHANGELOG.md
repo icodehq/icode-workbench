@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Files tree clipboard works with the system file manager.** Copy files in
+  the Files tree and paste them into Explorer or Finder on the local host, or
+  copy files from the system file manager and press Ctrl/Cmd+V in the tree to
+  import them. External imports reuse the drag-and-drop upload pipeline with
+  progress, cancel, retry, undo, automatic conflict renaming, and support for
+  local, WSL, and remote hosts. Paste always targets the selected folder (or
+  the parent of the selected file), and the internal Cut/Copy/Paste state is
+  shared across the workbench.
+
 ## [0.83.0] - 2026-12-20
 
 ### Added

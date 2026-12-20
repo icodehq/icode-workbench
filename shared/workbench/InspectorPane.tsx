@@ -721,6 +721,7 @@ export function InspectorPane({
             worktreeId={filesIdentity.worktreeId}
             rootLabel={rootLabel}
             rootPath={rootPath}
+            localHostId={localHostId}
             activePath={activeFilePath}
             visible={mode === 'files'}
             onOpenFile={(path, options) => onOpenFile(filesIdentity, path, options)}
