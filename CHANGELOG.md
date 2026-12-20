@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-20
+
 ### Added
 
 - **Files tree clipboard works with the system file manager.** Copy files in
