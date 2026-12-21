@@ -23,7 +23,7 @@ export function DiffRow({ line, onAddNote }: DiffRowProps) {
   const marker = line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '
   const lineNumber = line.newLine ?? line.oldLine ?? ''
   return (
-    <div className={`flex min-w-max leading-[17px] ${DIFF_LINE_CLASS[line.kind]}`}>
+    <div className={`group flex min-w-max leading-[17px] ${DIFF_LINE_CLASS[line.kind]}`}>
       <span className="w-9 shrink-0 select-none border-r border-line/60 pr-1 text-right text-[9.5px] tabular-nums text-muted/60">
         {line.oldLine ?? ''}
       </span>
@@ -35,7 +35,7 @@ export function DiffRow({ line, onAddNote }: DiffRowProps) {
       {onAddNote !== undefined ? (
         <button
           type="button"
-          className="ml-2 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center self-center rounded border border-line-strong bg-panel font-sans text-[12px] leading-none text-muted opacity-35 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:opacity-100"
+          className="ml-2 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center self-center rounded border border-line-strong bg-panel font-sans text-[12px] leading-none text-muted opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
           title="Add a review comment on this line"
           aria-label={`Add a review comment on line ${String(lineNumber)}`}
           onClick={onAddNote}
