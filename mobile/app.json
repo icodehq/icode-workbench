@@ -24,7 +24,8 @@
         }
       ],
       "expo-document-picker",
-      "./plugins/with-gms-free-android"
+      "./plugins/with-gms-free-android",
+      "./plugins/with-android-release-no-minify"
     ],
     "ios": {
       "supportsTablet": true,

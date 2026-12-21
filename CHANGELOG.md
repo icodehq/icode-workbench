@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Android release APK no longer crashes immediately on launch.** Disable R8
+  minification for Android release builds through the Expo config plugin
+  `with-android-release-no-minify`. Expo SDK 58 enables R8 by default, and
+  incomplete keep rules in Expo Modules v2 / `expo-crypto` stripped startup
+  classes in minified release builds while debug builds worked.
+
 ## [0.85.0] - 2026-12-21
 
 ### Added
