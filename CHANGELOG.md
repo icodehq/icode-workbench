@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.85.2] - 2026-12-21
+
+### Changed
+
+- **The `+` add-note button in diffs appears only on the hovered line.** The
+  line-anchored review affordance is hidden until a diff row is hovered or the
+  button receives keyboard focus, matching Orca and keeping diffs uncluttered.
+
 ## [0.85.1] - 2026-12-21
 
 ### Fixed
