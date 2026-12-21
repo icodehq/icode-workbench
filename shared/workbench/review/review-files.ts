@@ -63,7 +63,15 @@ export function reviewFileSections(
   for (const thread of threads) {
     if (thread.resolvedAt !== undefined) continue
     const key = sectionKey(thread.filePath, thread.scope)
-    if (!seen.has(key)) threadOnly.set(key, thread)
+    if (seen.has(key)) continue
+    // A file can move between staged/unstaged/untracked scopes while a thread
+    // stays attached to its content. Only create a thread-only section when no
+    // section already covers this path in any scope.
+    const covered = sections.some((section) =>
+      section.path === thread.filePath
+      || (section.oldPath !== undefined && section.oldPath === thread.filePath))
+    if (covered) continue
+    threadOnly.set(key, thread)
   }
   for (const thread of [...threadOnly.values()].sort((left, right) =>
     left.filePath.localeCompare(right.filePath) || left.scope.localeCompare(right.scope))) {
@@ -71,6 +79,56 @@ export function reviewFileSections(
   }
 
   return sections
+}
+
+
+
+/**
+ * Pick the diff scope that currently contains a thread's file. Prefer the
+ * recorded scope, then fall back to wherever staging moved the file.
+ */
+export function scopeForThread(
+  status: GitStatus | null,
+  thread: Pick<ReviewThread, 'filePath' | 'oldPath' | 'scope'>,
+): ReviewScope {
+  if (status === null) return thread.scope
+  const entries: GitStatusEntry[] = [
+    ...status.conflicted,
+    ...status.staged,
+    ...status.unstaged,
+    ...status.untracked,
+  ]
+  const matches = entries.filter((entry) =>
+    entry.path === thread.filePath
+    || entry.path === thread.oldPath
+    || (entry.oldPath !== undefined && (entry.oldPath === thread.filePath || entry.oldPath === thread.oldPath)))
+  if (matches.length === 0) return thread.scope
+  const exact = matches.find((entry) => AREA_SCOPE[entry.area] === thread.scope)
+  const chosen = exact ?? matches[0]
+  return chosen === undefined ? thread.scope : AREA_SCOPE[chosen.area]
+}
+
+/**
+ * Assign every thread to exactly one file section. Prefer a section with the
+ * thread's original scope, but fall back to another scope for the same path
+ * when staging/unstaging moved the diff (threads anchor by content, not scope).
+ */
+export function threadsForFileSections(
+  sections: readonly Pick<ReviewFileSection, 'key' | 'path' | 'oldPath' | 'scope'>[],
+  threads: readonly ReviewThread[],
+): Map<string, ReviewThread[]> {
+  const result = new Map<string, ReviewThread[]>()
+  for (const section of sections) result.set(section.key, [])
+  for (const thread of threads) {
+    const matches = sections.filter((section) =>
+      section.path === thread.filePath
+      || (section.oldPath !== undefined && section.oldPath === thread.filePath))
+    if (matches.length === 0) continue
+    const target = matches.find((section) => section.scope === thread.scope) ?? matches[0]
+    if (target === undefined) continue
+    result.get(target.key)?.push(thread)
+  }
+  return result
 }
 
 /** Threads anchored in one file section (matching path and source scope). */

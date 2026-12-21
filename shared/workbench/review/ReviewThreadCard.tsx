@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import type { ReviewComment, ReviewThread } from '@shared/client/types/review'
 import { Button, Textarea } from '@shared/ui'
@@ -10,6 +10,7 @@ import {
   updateReviewComment,
   type ReviewIdentity,
 } from './review-store'
+import { setReviewDraftDirty } from './review-draft-store'
 import { latestThreadSent, threadState } from './review-state'
 
 export interface ReviewThreadCardProps {
@@ -46,6 +47,36 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
   const state = threadState(thread)
   const pendingComments = thread.comments.filter((comment) => commentState(thread, comment) === 'pending')
   const latestSent = latestThreadSent(thread)
+  const editingComment = editingId === null
+    ? undefined
+    : thread.comments.find((comment) => comment.id === editingId)
+  const editDirty = editingId !== null
+    && editDraft.trim() !== (editingComment?.body ?? '').trim()
+  const replyDirty = replyOpen && replyDraft.trim() !== ''
+  const dirtyDraft = editDirty || replyDirty
+
+  useEffect(() => {
+    const key = `edit:${thread.id}`
+    setReviewDraftDirty(key, editDirty)
+    return () => setReviewDraftDirty(key, false)
+  }, [editDirty, thread.id])
+
+  useEffect(() => {
+    const key = `reply:${thread.id}`
+    setReviewDraftDirty(key, replyDirty)
+    return () => setReviewDraftDirty(key, false)
+  }, [replyDirty, thread.id])
+
+  // A thread that leaves pending/sent under an open editor (send/resolve from
+  // another view) closes the editor instead of leaving a stale draft around.
+  useEffect(() => {
+    if (state === 'resolved' || state === 'sent') {
+      setEditingId(null)
+      setEditDraft('')
+      setReplyOpen(false)
+      setReplyDraft('')
+    }
+  }, [state])
 
   let statusLabel = t('Pending review')
   let statusClass = 'bg-warning/10 text-warning'
@@ -185,6 +216,7 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
                   <Textarea
                     autoSize={{ minRows: 2, maxRows: 8 }}
                     value={editDraft}
+                    maxLength={2000}
                     onChange={(event) => setEditDraft(event.target.value)}
                     onKeyDown={(event) => {
                       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
@@ -231,8 +263,8 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
                   {pending ? (
                     <button
                       type="button"
-                      className="shrink-0 text-[10.5px] text-muted hover:text-ink"
-                      disabled={busy !== null}
+                      className="shrink-0 text-[10.5px] text-muted hover:text-ink disabled:opacity-40"
+                      disabled={busy !== null || (editingId !== null && editingId !== comment.id)}
                       onClick={() => beginEdit(comment)}
                     >
                       {t('Edit')}
@@ -255,6 +287,7 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
           <Textarea
             autoSize={{ minRows: 2, maxRows: 8 }}
             value={replyDraft}
+            maxLength={2000}
             onChange={(event) => setReplyDraft(event.target.value)}
             onKeyDown={(event) => {
               if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
@@ -306,7 +339,7 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
             <button
               type="button"
               className="text-muted hover:text-danger disabled:opacity-40"
-              disabled={busy !== null}
+              disabled={busy !== null || dirtyDraft}
               onClick={() => void remove()}
             >
               {busy === 'delete' ? t('Deleting…') : t('Delete')}
@@ -326,7 +359,7 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
               <button
                 type="button"
                 className="text-blue hover:underline disabled:opacity-40"
-                disabled={busy !== null}
+                disabled={busy !== null || dirtyDraft}
                 onClick={() => setReplyOpen(true)}
               >
                 {t('Reply')}
@@ -335,7 +368,7 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
             <button
               type="button"
               className="text-success hover:underline disabled:opacity-40"
-              disabled={busy !== null}
+              disabled={busy !== null || dirtyDraft}
               onClick={() => void resolve()}
             >
               {busy === 'resolve' ? t('Resolving…') : t('Resolve')}
@@ -346,7 +379,7 @@ export function ReviewThreadCard({ identity, thread, outdated = false, className
           <button
             type="button"
             className="text-muted hover:text-ink disabled:opacity-40"
-            disabled={busy !== null}
+            disabled={busy !== null || dirtyDraft}
             onClick={() => void reopen()}
           >
             {busy === 'reopen' ? t('Reopening…') : t('Reopen')}

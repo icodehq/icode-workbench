@@ -33,10 +33,13 @@ import type {
   GitRemote,
 } from '@shared/client/types/scm'
 import { Alert, Button, Checkbox, Dialog, Input, Menu, Select, Textarea } from '@shared/ui'
-import { BranchIcon, MoreIcon, SparklesIcon } from '@shared/workbench/icons'
+import { BranchIcon, MoreIcon, ReviewIcon, SparklesIcon } from '@shared/workbench/icons'
 import type { OpenDiffInput, WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 import { shortRevision } from '@shared/workbench/files/git-revisions'
 import { suggestCommitMessage } from '@shared/workbench/scm/commit-message'
+import { ReviewNotesShelf } from '@shared/workbench/review/ReviewNotesShelf'
+import { threadState } from '@shared/workbench/review/review-state'
+import { useReviewSnapshot } from '@shared/workbench/review/review-store'
 import { translate as tr, useT } from '@shared/i18n'
 
 interface ChangesPanelProps {
@@ -48,6 +51,7 @@ interface ChangesPanelProps {
   onOpenHistory: () => void
   onReviewAll?: (identity: WorktreeTabIdentity) => void
   onGitChanged?: () => void
+  activeSessionId?: string | null
 }
 
 type DiscardRequest = {
@@ -176,10 +180,54 @@ export function ChangesPanel({
   onOpenHistory,
   onReviewAll,
   onGitChanged,
+  activeSessionId = null,
 }: ChangesPanelProps) {
   const t = useT()
   const statusSnapshot = useWorktreeStatus(identity, { includeStats: true, refreshOnMount: true })
   const status = statusSnapshot.status
+  const reviewSnapshot = useReviewSnapshot(identity)
+  const threadCountsByPath = useMemo(() => {
+    const map = new Map<string, { pending: number; sent: number; resolved: number }>()
+    for (const thread of reviewSnapshot.threads) {
+      const keys = new Set([thread.filePath, ...(thread.oldPath !== undefined ? [thread.oldPath] : [])])
+      const state = threadState(thread)
+      for (const key of keys) {
+        const counts = map.get(key) ?? { pending: 0, sent: 0, resolved: 0 }
+        counts[state] += 1
+        map.set(key, counts)
+      }
+    }
+    return map
+  }, [reviewSnapshot.threads])
+
+  function threadBadgeFor(path: string): { count: number; tone: 'pending' | 'sent' | 'resolved'; title: string } | null {
+    const counts = threadCountsByPath.get(path)
+    if (counts === undefined) return null
+    const open = counts.pending + counts.sent
+    if (open > 0) {
+      return {
+        count: open,
+        tone: counts.pending > 0 ? 'pending' : 'sent',
+        title: t('{pending} pending · {sent} sent · {resolved} resolved', {
+          pending: counts.pending,
+          sent: counts.sent,
+          resolved: counts.resolved,
+        }),
+      }
+    }
+    if (counts.resolved > 0) {
+      return {
+        count: counts.resolved,
+        tone: 'resolved',
+        title: t('{pending} pending · {sent} sent · {resolved} resolved', {
+          pending: 0,
+          sent: 0,
+          resolved: counts.resolved,
+        }),
+      }
+    }
+    return null
+  }
   const [operation, setOperation] = useState<GitOperationKind>('')
   const [operationLoading, setOperationLoading] = useState(true)
   const [remotes, setRemotes] = useState<GitRemote[]>([])
@@ -697,6 +745,7 @@ export function ChangesPanel({
           {entries.map((entry) => {
             const conflictedEntry = entry.area === 'conflicted'
             const stagedEntry = entry.area === 'staged'
+            const threadBadge = threadBadgeFor(entry.path)
             return (
               <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors duration-100 ease-out hover:bg-panel-raised/60 active:bg-panel-raised/80">
                 <button
@@ -713,6 +762,22 @@ export function ChangesPanel({
                       ? `${entry.oldPath} → ${entry.path}`
                       : entry.path}
                   </span>
+                  {threadBadge !== null ? (
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[9px] font-medium leading-none ${
+                        threadBadge.tone === 'pending'
+                          ? 'bg-warning/10 text-warning'
+                          : threadBadge.tone === 'sent'
+                            ? 'bg-blue/10 text-blue'
+                            : 'bg-success/10 text-success'
+                      }`}
+                      title={threadBadge.title}
+                      data-review-thread-badge={entry.path}
+                    >
+                      <ReviewIcon className="h-2.5 w-2.5" />
+                      {threadBadge.count}
+                    </span>
+                  ) : null}
                   {entry.binary === true ? (
                     <span className="shrink-0 text-[9px] text-muted">bin</span>
                   ) : (
@@ -854,6 +919,12 @@ export function ChangesPanel({
       ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <ReviewNotesShelf
+          identity={identity}
+          onOpenDiff={onOpenDiff}
+          activeSessionId={activeSessionId}
+          status={status}
+        />
         {loading && status === null ? (
           <div className="space-y-2 p-4" aria-busy="true">
             {[0, 1, 2, 3, 4].map((row) => (

@@ -16,6 +16,19 @@ function baseSession(id = 'ses_e2e') {
   }
 }
 
+const REVIEW_PATCH = [
+  'diff --git a/src/auth/session.ts b/src/auth/session.ts',
+  '--- a/src/auth/session.ts',
+  '+++ b/src/auth/session.ts',
+  '@@ -1,3 +1,5 @@',
+  ' export async function refreshSession(session: Session) {',
+  '+  const pending = refreshInFlight.get(session.refreshToken)',
+  '+  if (pending !== undefined) return pending',
+  '   const now = Date.now()',
+  ' }',
+  '',
+].join('\n')
+
 let state = freshState()
 
 function freshState() {
@@ -61,6 +74,31 @@ function freshState() {
     supportsTaskStop: true,
     subagentTranscripts: {},
     stoppedTaskIds: [],
+    reviewThreads: [],
+    reviewViews: [],
+    reviewSeq: 0,
+    gitStatus: {
+      branch: 'feature/review',
+      headOid: 'abc123',
+      upstream: 'origin/feature/review',
+      ahead: 0,
+      behind: 0,
+      staged: [],
+      unstaged: [{
+        path: 'src/auth/session.ts',
+        code: ' M',
+        area: 'unstaged',
+        status: 'modified',
+        additions: 2,
+        deletions: 0,
+      }],
+      untracked: [],
+      conflicted: [],
+      clean: false,
+      statusLength: 1,
+      revision: 'rev-e2e-1',
+    },
+    gitDiffs: { 'src/auth/session.ts': REVIEW_PATCH },
   }
 }
 
@@ -459,6 +497,139 @@ const server = createServer(async (request, response) => {
       }
       state.sessions.push(terminal)
       json(response, 200, { session: terminal, warnings: null })
+      return
+    }
+  }
+
+  const gitMatch = rest.match(/^\/worktrees\/([^/]+)\/git\/(status|diff|operationState|remotes|applyPatch)$/)
+  if (gitMatch !== null && method === 'POST') {
+    const action = gitMatch[2]
+    const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+    if (action === 'status') {
+      json(response, 200, state.gitStatus)
+      return
+    }
+    if (action === 'diff') {
+      const path = body.path ?? ''
+      const patch = state.gitDiffs?.[path] ?? ''
+      json(response, 200, { patch, truncated: false, additions: 2, deletions: 0 })
+      return
+    }
+    if (action === 'operationState') {
+      json(response, 200, { operation: '' })
+      return
+    }
+    if (action === 'remotes') {
+      json(response, 200, { remotes: [] })
+      return
+    }
+    if (action === 'applyPatch') {
+      json(response, 200, { path: body.path ?? '', mode: body.mode ?? 'stage' })
+      return
+    }
+  }
+
+  const reviewMatch = rest.match(/^\/worktrees\/([^/]+)\/review(\/.*)?$/)
+  if (reviewMatch !== null) {
+    const tail = reviewMatch[2] ?? ''
+    const bodyText = method === 'GET' || method === 'DELETE' ? '' : (await readBody(request)).toString('utf8')
+    const body = bodyText === '' ? {} : JSON.parse(bodyText)
+    if (tail === '' && method === 'GET') {
+      json(response, 200, { threads: state.reviewThreads, views: state.reviewViews })
+      return
+    }
+    if (tail === '/threads' && method === 'POST') {
+      state.reviewSeq += 1
+      const stamp = Date.now()
+      const thread = {
+        id: `rvt_e2e_${state.reviewSeq}`,
+        worktreeId: reviewMatch[1],
+        filePath: body.filePath,
+        ...(body.oldPath !== undefined ? { oldPath: body.oldPath } : {}),
+        side: body.side ?? 'new',
+        line: body.line,
+        excerpt: body.excerpt ?? '',
+        scope: body.scope ?? 'unstaged',
+        comments: [{
+          id: `rvc_e2e_${state.reviewSeq}`,
+          body: body.body,
+          createdAt: stamp,
+          updatedAt: stamp,
+        }],
+        createdAt: stamp,
+        updatedAt: stamp,
+      }
+      state.reviewThreads.push(thread)
+      json(response, 200, { thread })
+      return
+    }
+    const threadMatch = tail.match(/^\/threads\/([^/]+)(\/comments(?:\/([^/]+))?)?$/)
+    if (threadMatch !== null) {
+      const thread = state.reviewThreads.find((entry) => entry.id === decodeURIComponent(threadMatch[1]))
+      if (thread === undefined) {
+        json(response, 404, { error: { code: 'not_found', message: 'thread not found' } })
+        return
+      }
+      const commentId = threadMatch[3] === undefined ? undefined : decodeURIComponent(threadMatch[3])
+      if (commentId === undefined && tail.endsWith('/comments') && method === 'POST') {
+        const stamp = Date.now()
+        thread.comments.push({
+          id: `rvc_e2e_${state.reviewSeq}_${thread.comments.length + 1}`,
+          body: body.body,
+          createdAt: stamp,
+          updatedAt: stamp,
+        })
+        thread.updatedAt = stamp
+        json(response, 200, { thread })
+        return
+      }
+      if (commentId !== undefined && method === 'PATCH') {
+        const comment = thread.comments.find((entry) => entry.id === commentId)
+        if (comment === undefined) {
+          json(response, 404, { error: { code: 'not_found', message: 'comment not found' } })
+          return
+        }
+        comment.body = body.body ?? comment.body
+        comment.updatedAt = Date.now()
+        json(response, 200, { thread })
+        return
+      }
+      if (commentId === undefined && method === 'PATCH') {
+        if (body.resolved === true) thread.resolvedAt = Date.now()
+        else if (body.resolved === false) delete thread.resolvedAt
+        thread.updatedAt = Date.now()
+        json(response, 200, { thread })
+        return
+      }
+      if (commentId === undefined && method === 'DELETE') {
+        state.reviewThreads = state.reviewThreads.filter((entry) => entry.id !== thread.id)
+        json(response, 200, { deleted: true })
+        return
+      }
+    }
+    if (tail === '/mark-sent' && method === 'POST') {
+      const ids = new Set(body.commentIds ?? [])
+      const stamp = Date.now()
+      const touched = new Map()
+      for (const thread of state.reviewThreads) {
+        for (const comment of thread.comments) {
+          if (!ids.has(comment.id)) continue
+          comment.sentAt = stamp
+          comment.sentToSessionId = body.sessionId
+          comment.sentToLabel = body.label
+          touched.set(thread.id, thread)
+        }
+      }
+      json(response, 200, { threads: [...touched.values()] })
+      return
+    }
+    if (tail === '/views' && method === 'POST') {
+      state.reviewViews = state.reviewViews.filter((view) =>
+        !(view.filePath === body.filePath && view.diffHash === body.diffHash))
+      if (body.viewed === true) {
+        state.reviewViews.push({ filePath: body.filePath, diffHash: body.diffHash, viewedAt: Date.now() })
+      }
+      json(response, 200, { views: state.reviewViews })
       return
     }
   }

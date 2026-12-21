@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import { Button } from '@shared/ui'
 import { useT } from '@shared/i18n'
+import { useHasReviewDrafts } from './review-draft-store'
 import type { ReviewCounts } from './review-state'
 
 export interface ReviewBarProps {
@@ -8,6 +10,7 @@ export interface ReviewBarProps {
   viewedFiles?: number
   notice?: string | null
   onFinishReview: () => void
+  notesIndex?: ReactNode
 }
 
 export function ReviewBar({
@@ -16,8 +19,10 @@ export function ReviewBar({
   viewedFiles,
   notice = null,
   onFinishReview,
+  notesIndex = null,
 }: ReviewBarProps) {
   const t = useT()
+  const hasDrafts = useHasReviewDrafts()
   if (counts.openThreads === 0 && counts.resolvedThreads === 0) return null
 
   let tone: 'pending' | 'working' | 'finished' = 'pending'
@@ -76,8 +81,15 @@ export function ReviewBar({
       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
       <span className="shrink-0 font-medium text-ink">{title}</span>
       <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{sub}</span>
+      {notesIndex}
       {counts.pendingComments > 0 ? (
-        <Button size="sm" variant="primary" onClick={onFinishReview}>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={hasDrafts}
+          title={hasDrafts ? t('Save or discard your note edit first.') : undefined}
+          onClick={onFinishReview}
+        >
           {t('Finish review')}
         </Button>
       ) : null}

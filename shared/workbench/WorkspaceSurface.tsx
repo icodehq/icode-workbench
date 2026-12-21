@@ -407,6 +407,17 @@ export function WorkspaceSurface({
                     preferredSessionId={activeSessionId}
                     onChanged={onFilesChanged}
                     onClose={() => onCloseTab(entry.key, tab.key)}
+                    onOpenThread={(thread) => onOpenDiff?.({
+                      hostId: tab.hostId,
+                      repoId: tab.repoId,
+                      worktreeId: tab.worktreeId,
+                    }, {
+                      from: '',
+                      to: '',
+                      scope: thread.scope,
+                      path: thread.filePath,
+                      ...(thread.oldPath !== undefined ? { oldPath: thread.oldPath } : {}),
+                    })}
                   />
                 ) : tab.kind === 'review' ? (
                   <AllChangesPane

@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReviewThread } from '@shared/client/types/review'
 import { ReviewThreadCard } from './ReviewThreadCard'
+import { hasReviewDrafts, resetReviewDraftsForTests } from './review-draft-store'
 import { resetReviewStoreForTests } from './review-store'
 
 const identity = { hostId: 'hst_1', worktreeId: 'wt_1' }
@@ -47,6 +48,7 @@ describe('ReviewThreadCard', () => {
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     resetReviewStoreForTests()
+    resetReviewDraftsForTests()
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -107,6 +109,39 @@ describe('ReviewThreadCard', () => {
       method: 'POST',
       body: { body: 'Follow up' },
     }])
+  })
+
+  it('tracks unsaved edits and blocks destructive actions until saved or cancelled', async () => {
+    const pendingThread: ReviewThread = {
+      ...sentThread,
+      comments: [{ id: 'rvc_1', body: 'Draft note', createdAt: 1, updatedAt: 1 }],
+      updatedAt: 1,
+    }
+    await act(async () => {
+      root.render(createElement(ReviewThreadCard, { identity, thread: pendingThread }))
+    })
+    const edit = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.trim() === 'Edit')
+    await act(async () => {
+      edit?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea')
+    if (!textarea) throw new Error('edit textarea missing')
+    expect(textarea.maxLength).toBe(2000)
+    await act(async () => {
+      setText(textarea, 'Unsaved change')
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    expect(hasReviewDrafts()).toBe(true)
+    const deleteButton = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.trim() === 'Delete')
+    expect(deleteButton?.disabled).toBe(true)
+    const cancel = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.trim() === 'Cancel')
+    await act(async () => {
+      cancel?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(hasReviewDrafts()).toBe(false)
   })
 
   it('edits a pending comment and resolves a sent thread', async () => {

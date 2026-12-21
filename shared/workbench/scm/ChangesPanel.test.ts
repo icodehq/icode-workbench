@@ -2,6 +2,9 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangesPanel, clearChangesPanelStatusCache } from '@shared/workbench/scm/ChangesPanel'
+import type { ReviewThread } from '@shared/client/types/review'
+import { resetReviewOutdatedCacheForTests } from '@shared/workbench/review/review-outdated'
+import { resetReviewStoreForTests } from '@shared/workbench/review/review-store'
 import type { OpenDiffInput, WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 
 function jsonResponse(status: number, value: unknown): Response {
@@ -26,12 +29,16 @@ describe('ChangesPanel', () => {
   let root: Root
   let calls: Array<{ path: string; body: Record<string, unknown> }>
   let staged: boolean
+  let reviewThreads: ReviewThread[]
   let fetchMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     clearChangesPanelStatusCache()
+    resetReviewStoreForTests()
+    resetReviewOutdatedCacheForTests()
     staged = false
+    reviewThreads = []
     calls = []
     fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test.local')
@@ -58,6 +65,9 @@ describe('ChangesPanel', () => {
       }
       if (url.pathname.endsWith('/git/remotes')) {
         return jsonResponse(200, { remotes: [] })
+      }
+      if (url.pathname.endsWith('/review')) {
+        return jsonResponse(200, { threads: reviewThreads, views: [] })
       }
       if (url.pathname.endsWith('/git/stage')) {
         staged = true
@@ -87,13 +97,14 @@ describe('ChangesPanel', () => {
     vi.unstubAllGlobals()
   })
 
-  async function render(): Promise<void> {
+  async function render(activeSessionId: string | null = null): Promise<void> {
     await act(async () => {
       root.render(createElement(ChangesPanel, {
         identity,
         onOpenDiff: (_identity: WorktreeTabIdentity, _input: OpenDiffInput) => undefined,
         onOpenFile: () => undefined,
         onOpenHistory: () => undefined,
+        activeSessionId,
       }))
       await new Promise((resolve) => window.setTimeout(resolve, 0))
       await new Promise((resolve) => window.setTimeout(resolve, 0))
@@ -163,6 +174,28 @@ describe('ChangesPanel', () => {
     expect(commitCall?.body.message).toBe('web commit')
   })
 
+  it('shows the Notes shelf and file thread badge when review threads exist', async () => {
+    reviewThreads = [{
+      id: 'rvt_1',
+      worktreeId: 'wt_1',
+      filePath: 'README.md',
+      side: 'new',
+      line: 1,
+      excerpt: 'hello',
+      scope: 'unstaged',
+      comments: [{ id: 'rvc_1', body: 'Tighten this sentence', createdAt: 1, updatedAt: 1 }],
+      createdAt: 1,
+      updatedAt: 1,
+    }]
+    await render('ses_1')
+    expect(document.querySelector('[data-review-shelf]')).not.toBeNull()
+    expect(document.body.textContent).toContain('Notes')
+    expect(document.body.textContent).toContain('Tighten this sentence')
+    const badge = document.querySelector('[data-review-thread-badge="README.md"]')
+    expect(badge).not.toBeNull()
+    expect(badge?.textContent).toContain('1')
+  })
+
   it('generates a shaped commit message and opts into commit all', async () => {
     await render()
     const message = document.querySelector('textarea[aria-label="Commit message"]') as HTMLTextAreaElement
@@ -220,6 +253,9 @@ describe('ChangesPanel', () => {
       }
       if (url.pathname.endsWith('/git/remotes')) {
         return jsonResponse(200, { remotes: [] })
+      }
+      if (url.pathname.endsWith('/review')) {
+        return jsonResponse(200, { threads: reviewThreads, views: [] })
       }
       return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } })
     })

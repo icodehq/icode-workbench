@@ -20,9 +20,12 @@ import { useT } from '@shared/i18n'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { ReviewBar } from './ReviewBar'
 import { ReviewNoteComposer } from './ReviewNoteComposer'
+import { ReviewNotesIndexButton } from './ReviewNotesIndexButton'
 import { ReviewOutdatedThreads } from './ReviewOutdatedThreads'
+import { ReviewResolvedThreads } from './ReviewResolvedThreads'
+import { revealReviewThread } from './review-reveal'
 import { ReviewThreadCard } from './ReviewThreadCard'
-import { reviewFileSections, threadsForFileSection, type ReviewFileSection } from './review-files'
+import { reviewFileSections, scopeForThread, threadsForFileSections, type ReviewFileSection } from './review-files'
 import { reviewCounts, threadState } from './review-state'
 import { setReviewFileViewed, useReviewSnapshot, type ReviewIdentity } from './review-store'
 import {
@@ -140,6 +143,10 @@ function AllChangesFileSection({
   }, [identity.hostId, identity.worktreeId, refreshKey, retryTick, section.path, section.scope, shouldLoad, t])
 
   const parsed = useMemo(() => (diff === null ? null : parseUnifiedDiff(diff.patch)), [diff])
+  const resolvedThreads = useMemo(
+    () => threads.filter((thread) => thread.resolvedAt !== undefined),
+    [threads],
+  )
   const counts = useMemo(() => {
     if (diff === null) return { additions: 0, deletions: 0 }
     return {
@@ -469,6 +476,9 @@ function AllChangesFileSection({
               })}
             </>
           )}
+          {!loading && error === null ? (
+            <ReviewResolvedThreads identity={reviewIdentity} threads={resolvedThreads} />
+          ) : null}
           {!loading && error === null && parsed !== null && anchoredThreads.outdated.length > 0 ? (
             <ReviewOutdatedThreads identity={reviewIdentity} threads={anchoredThreads.outdated} />
           ) : null}
@@ -517,7 +527,25 @@ export function AllChangesPane({
     () => reviewFileSections(status, snapshot.threads),
     [snapshot.threads, status],
   )
+  const threadsBySection = useMemo(
+    () => threadsForFileSections(sections, snapshot.threads),
+    [sections, snapshot.threads],
+  )
   const counts = useMemo(() => reviewCounts(snapshot.threads), [snapshot.threads])
+  function openIndexedThread(thread: ReviewThread): void {
+    const rendered = [...document.querySelectorAll<HTMLElement>('[data-review-thread]')]
+      .some((card) => card.getAttribute('data-review-thread') === thread.id)
+    if (!rendered && onOpenDiff !== undefined) {
+      onOpenDiff(identity, {
+        from: '',
+        to: '',
+        scope: scopeForThread(status, thread),
+        path: thread.filePath,
+        ...(thread.oldPath !== undefined ? { oldPath: thread.oldPath } : {}),
+      })
+    }
+    revealReviewThread(thread.id, { expandResolved: thread.resolvedAt !== undefined })
+  }
   const uniquePaths = useMemo(() => new Set(sections.map((section) => section.path)), [sections])
   const viewedPaths = useMemo(() => {
     const viewed = new Set<string>()
@@ -574,7 +602,22 @@ export function AllChangesPane({
         viewedFiles={viewedPaths.size}
         notice={notice}
         onFinishReview={() => setFinishOpen(true)}
+        notesIndex={(
+          <ReviewNotesIndexButton
+            threads={snapshot.threads}
+            onOpenThread={openIndexedThread}
+          />
+        )}
       />
+      {snapshot.loaded && counts.openThreads === 0 && counts.resolvedThreads === 0 ? (
+        <div
+          className="flex shrink-0 items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-[10.5px] text-muted"
+          data-review-empty-hint=""
+        >
+          <ReviewIcon className="h-3.5 w-3.5 shrink-0" />
+          <span>{t('No review notes yet — hover a changed line in the diff and click + to add a note.')}</span>
+        </div>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {loadingList ? (
@@ -605,7 +648,7 @@ export function AllChangesPane({
               key={section.key}
               identity={identity}
               section={section}
-              threads={threadsForFileSection(snapshot.threads, section)}
+              threads={threadsBySection.get(section.key) ?? []}
               views={snapshot.views}
               refreshKey={refreshKey + refreshTick}
               onChanged={handleChanged}

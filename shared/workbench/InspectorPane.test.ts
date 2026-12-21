@@ -146,24 +146,24 @@ describe('InspectorPane', () => {
     }
     await act(async () => { root.render(createElement(Harness)) })
     const tabs = [...container.querySelectorAll<HTMLButtonElement>('[data-inspector-tab]')]
-    expect(tabs.map((tab) => tab.getAttribute('data-inspector-tab'))).toEqual(['changes', 'review', 'files', 'history'])
+    expect(tabs.map((tab) => tab.getAttribute('data-inspector-tab'))).toEqual(['changes', 'files', 'history'])
     expect(tabs[0]?.getAttribute('aria-pressed')).toBe('true')
     await act(async () => {
       tabs[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     })
-    expect(container.querySelector('[data-inspector-tab="review"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-inspector-tab="files"]')?.getAttribute('aria-pressed')).toBe('true')
     await act(async () => {
-      container.querySelector('[data-inspector-tab="review"]')?.dispatchEvent(
+      container.querySelector('[data-inspector-tab="files"]')?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
       )
     })
-    expect(container.querySelector('[data-inspector-tab="files"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-inspector-tab="history"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelector('.inspector-pane[data-active="true"]')).not.toBeNull()
     await act(async () => { root.unmount() })
     container.remove()
   })
 
-  it('keeps session controls out of the review panel', () => {
+  it('keeps session controls out of the changes panel and drops the Review tab', () => {
     const ended: Session = {
       ...session,
       state: 'unavailable',
@@ -181,9 +181,9 @@ describe('InspectorPane', () => {
     }))
 
     expect(html).toContain('Changes')
-    expect(html).toContain('Review')
     expect(html).toContain('Files')
     expect(html).toContain('History')
+    expect(html).not.toContain('data-inspector-tab="review"')
     expect(html).not.toContain('Session stopped.')
     expect(html).not.toContain('Host restarted')
     expect(html).not.toContain('Restart fresh')

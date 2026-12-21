@@ -26,7 +26,10 @@ import {
 import { FinishReviewDialog } from '@shared/workbench/review/FinishReviewDialog'
 import { ReviewBar } from '@shared/workbench/review/ReviewBar'
 import { ReviewNoteComposer } from '@shared/workbench/review/ReviewNoteComposer'
+import { ReviewNotesIndexButton } from '@shared/workbench/review/ReviewNotesIndexButton'
 import { ReviewOutdatedThreads } from '@shared/workbench/review/ReviewOutdatedThreads'
+import { ReviewResolvedThreads } from '@shared/workbench/review/ReviewResolvedThreads'
+import { revealReviewThread } from '@shared/workbench/review/review-reveal'
 import { ReviewThreadCard } from '@shared/workbench/review/ReviewThreadCard'
 import { reviewCounts } from '@shared/workbench/review/review-state'
 import { useReviewSnapshot } from '@shared/workbench/review/review-store'
@@ -48,6 +51,8 @@ interface DiffPaneProps {
   preferredSessionId?: string | null
   onChanged?: () => void
   onClose?: () => void
+  /** Open/focus another file's diff from the ReviewBar notes index. */
+  onOpenThread?: (thread: ReviewThread) => void
 }
 
 /**
@@ -67,6 +72,7 @@ export function DiffPane({
   preferredSessionId = null,
   onChanged,
   onClose,
+  onOpenThread,
 }: DiffPaneProps) {
   const t = useT()
   const [diff, setDiff] = useState<GitDiff | null>(null)
@@ -160,6 +166,15 @@ export function DiffPane({
     () => reviewCounts(reviewSnapshot.threads),
     [reviewSnapshot.threads],
   )
+  const resolvedThreadsForFile = useMemo(
+    () => fileReviewThreads.filter((thread) => thread.resolvedAt !== undefined),
+    [fileReviewThreads],
+  )
+
+  function openIndexedThread(thread: ReviewThread): void {
+    if (!threadMatchesPath(thread, path)) onOpenThread?.(thread)
+    revealReviewThread(thread.id, { expandResolved: thread.resolvedAt !== undefined })
+  }
 
   function renderDiffLine(line: DiffLine, key: string) {
     const anchor = scope !== undefined ? anchorForDiffLine(line) : null
@@ -275,6 +290,12 @@ export function DiffPane({
           counts={worktreeReviewCounts}
           notice={reviewNotice}
           onFinishReview={() => setFinishOpen(true)}
+          notesIndex={(
+            <ReviewNotesIndexButton
+              threads={reviewSnapshot.threads}
+              onOpenThread={openIndexedThread}
+            />
+          )}
         />
       ) : null}
 
@@ -408,6 +429,9 @@ export function DiffPane({
           })}
         </>
         )}
+        {!loading && error === null ? (
+          <ReviewResolvedThreads identity={reviewIdentity} threads={resolvedThreadsForFile} />
+        ) : null}
         {!loading && error === null && parsed !== null && anchoredThreads.outdated.length > 0 ? (
           <ReviewOutdatedThreads identity={reviewIdentity} threads={anchoredThreads.outdated} />
         ) : null}

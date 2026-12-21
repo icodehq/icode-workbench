@@ -24,10 +24,9 @@ import type { FileImportController } from './files/file-import-controller'
 import { SearchPanel } from './files/SearchPanel'
 import { HistoryPanel, type HistoryFocus } from './files/HistoryPanel'
 import { ChangesPanel } from './scm/ChangesPanel'
-import { ReviewPanel } from './review/ReviewPanel'
 import { useT } from '@shared/i18n'
 
-export type InspectorMode = 'files' | 'search' | 'changes' | 'review' | 'history' | 'context'
+export type InspectorMode = 'files' | 'search' | 'changes' | 'history' | 'context'
 
 interface InspectorPaneProps {
   selection: WorkbenchSelection | null
@@ -68,7 +67,7 @@ const HARNESS_LABELS: Record<string, string> = {
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
-const INSPECTOR_TABS = ['changes', 'review', 'files', 'history'] as const
+const INSPECTOR_TABS = ['changes', 'files', 'history'] as const
 type InspectorTab = (typeof INSPECTOR_TABS)[number]
 
 const INSPECTOR_MIN_WIDTH = 300
@@ -398,7 +397,7 @@ export function InspectorPane({
   }, [filesIdentity?.hostId, filesIdentity?.repoId, filesIdentity?.worktreeId])
 
   const activeTab: InspectorTab | null =
-    mode === 'search' ? 'files' : mode === 'changes' || mode === 'review' || mode === 'files' || mode === 'history' ? mode : null
+    mode === 'search' ? 'files' : mode === 'changes' || mode === 'files' || mode === 'history' ? mode : null
 
   useIsomorphicLayoutEffect(() => {
     const container = tabsRef.current
@@ -682,9 +681,7 @@ export function InspectorPane({
               ? t('Files')
               : entry === 'changes'
                 ? t('Changes')
-                : entry === 'review'
-                  ? t('Review')
-                  : t('History')
+                : t('History')
             return (
               <button
                 key={entry}
@@ -812,27 +809,10 @@ export function InspectorPane({
               onOpenHistory={() => onModeChange('history')}
               onReviewAll={onReviewAll}
               onGitChanged={onFilesChanged}
-            />
-          </div>
-        ) : null
-      ) : mode === 'review' ? (
-        filesIdentity === null ? (
-          <InspectorEmptyState
-            icon={<SessionIcon className="h-4 w-4" />}
-            title={t('Select a worktree')}
-            body={t('Choose a worktree or session to review its diff notes.')}
-          />
-        ) : (
-          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
-            <ReviewPanel
-              key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-              identity={filesIdentity}
-              onOpenDiff={onOpenDiff}
-              onReviewAll={onReviewAll}
               activeSessionId={selection !== null && selection.kind === 'session' ? selection.session.id : null}
             />
           </div>
-        )
+        ) : null
       ) : mode === 'history' ? (
         filesIdentity === null ? (
           <InspectorEmptyState

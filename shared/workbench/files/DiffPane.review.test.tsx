@@ -133,7 +133,8 @@ describe('DiffPane review integration', () => {
     expect(container.textContent).toContain('Review in progress · 1 comment')
     expect(container.textContent).toContain('Keep this context line')
 
-    const finish = container.querySelector<HTMLButtonElement>('[data-review-bar] button')
+    const finish = [...container.querySelectorAll<HTMLButtonElement>('[data-review-bar] button')]
+      .find((button) => button.textContent?.trim() === 'Finish review')
     await act(async () => {
       finish?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await flush()
