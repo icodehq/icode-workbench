@@ -29,7 +29,7 @@
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.85.2" src="https://img.shields.io/badge/version-v0.85.2-08C?style=flat">
+  <img alt="Version: v0.86.0" src="https://img.shields.io/badge/version-v0.86.0-08C?style=flat">
   <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
@@ -74,11 +74,11 @@ real harness sessions inside it. Each session is the agent's own TUI in a real
 PTY: it keeps its credentials, its prompts, and its terminal behavior. iCode
 adds the environment around it — one host tree for local, WSL, and remote
 machines; persistent terminals that outlive the window; a worktree-scoped
-inspector for Changes, Review, Files, and History; a real editor and previews in the
+inspector for Changes, Files, and History; a real editor and previews in the
 same checkout; and attention signals that come from the harness instead of
 screen scraping.
 
-**Status: v0.85.2.** The desktop app is the primary client and runs on Windows,
+**Status: v0.86.0.** The desktop app is the primary client and runs on Windows,
 Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
 (preview)** adds a native Expo companion for Android and iOS for paired desktops: live attention
 across hosts, inline permission and question approvals, native session chat,
@@ -106,13 +106,14 @@ its TUI, credentials, and prompts; you keep the decisions.
   own TUI in a real PTY, with scrollback, colors, links, and permission prompts
   intact. A detached host owns the process, so closing the window or quitting
   the app does not stop an agent.
-- **Review where the agent worked.** The inspector holds Changes, Review, Files,
-  and History for the active worktree. Annotate changed diff lines, collect a
-  pending review across files, and send one Request changes prompt to a live
-  agent session in the same worktree; threads stay for re-review until you
-  resolve them. Diffs open as center tabs beside the terminal; stage, unstage,
-  discard, commit, amend, pull, push, publish, and resolve conflicts without
-  leaving the workbench.
+- **Review where the agent worked.** The inspector holds Changes, Files, and
+  History for the active worktree. A persistent **Notes** shelf appears at the
+  top of Changes whenever threads exist, while line-anchored comments stay
+  inline in diffs. Collect a pending review across files and send one Request
+  changes prompt to a live agent session in the same worktree; threads stay as
+  Pending, Sent, Resolved, or Outdated for re-review. Diffs open as center tabs
+  beside the terminal; stage, unstage, discard, commit, amend, pull, push,
+  publish, and resolve conflicts without leaving the workbench.
 - **A real editor and previews in the same checkout.** Monaco edits files in
   place; Markdown, HTML Design Mode, CSV, Office, PDF, images, audio, and video
   preview without opening another app. Nothing is a mockup of the file viewer
@@ -199,16 +200,20 @@ jumping to their line in the editor.
 The persistent inspector is scoped to the active worktree:
 
 - **Changes** — status, staged/unstaged groups, per-file additions and deletions,
-  a commit composer with amend, and operations for fetch, pull, push, publish,
-  merge, and conflicted merges. Checkout state is reported as it is, including
-  in-progress operations.
-- **Review** — line-anchored threads on working-tree diffs, collected as one
-  pending review and delivered with **Finish review → Request changes** as a
-  single prompt to a chosen live agent session in the worktree. Chat sessions
-  queue while busy; terminal agents receive a bracketed-paste submission when
-  idle. Threads persist as Pending, Sent, Outdated, or Resolved for re-review.
-  **All changes** stacks every changed file with per-file Viewed markers that
-  reset when a file's diff changes.
+  thread count badges, a commit composer with amend, and operations for fetch,
+  pull, push, publish, merge, and conflicted merges. Checkout state is reported
+  as it is, including in-progress operations.
+  - **Notes shelf** — appears above the file list whenever the worktree has
+    review threads, independent of any closable editor tab. It groups open
+    threads by file, folds Resolved and Outdated threads, copies or clears
+    notes, and hosts **Finish review → Request changes** for a chosen live
+    agent session in the worktree. Chat sessions queue while busy; terminal
+    agents receive a bracketed-paste submission when idle. Threads persist as
+    Pending, Sent, Outdated, or Resolved for re-review.
+  - **Inline review + All changes** — line-anchored threads stay on diff lines
+    with the ReviewBar notes index, while **All changes** stacks every changed
+    file with per-file Viewed markers that reset when a file's diff changes.
+    Closing All changes keeps every thread and the Notes shelf intact.
 - **Files** — a live worktree tree with inline filtering, compact single-child
   folder chains, name/type/modified sorting, folder scope breadcrumbs, ignored
   and dotfile toggles, paged folders, and remembered tree state. Copy files to

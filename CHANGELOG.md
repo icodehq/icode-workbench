@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-22
+
+### Changed
+
+- **Review notes now live in Changes instead of a separate Review tab.** The
+  inspector is back to **Changes**, **Files**, and **History**. Whenever a
+  worktree has review threads, a collapsible **Notes** shelf appears at the top
+  of Changes with pending/sent/resolved/outdated counts, open threads grouped by
+  file, folded Resolved and Outdated sections, Copy all, Clear all with
+  confirmation, and **Finish review**. File rows show thread-count badges, and
+  the shelf stays available after closing **All changes** or switching tabs.
+- **Review controls stay contextual on diffs.** Single-file diffs and **All
+  changes** keep inline thread cards, add a **Notes** index popover on the
+  ReviewBar for jumping to any thread, fold Resolved threads at the bottom of
+  each file, and show an empty-state hint when no notes exist. Clicking a shelf
+  or index row scrolls to and highlights the matching inline thread.
+- **Outdated threads are classified in the shelf.** Anchor checks run in the
+  background with bounded concurrency and caching; truncated or binary diffs
+  never mark threads outdated. Outdated threads stay out of Finish review and
+  can be resolved or deleted from their folded section.
+- **Unsaved note edits are guarded.** While an inline edit or reply contains
+  unsaved text, Finish review, Resolve, Reopen, Delete, and Clear all are
+  disabled until the draft is saved or discarded; edit and reply inputs share
+  the 2000-character limit.
+- **Review E2E coverage.** Added a Playwright review harness and fixture routes
+  covering the Changes Notes shelf, diff annotation, Finish review delivery,
+  Sent/Resolved/Reopen, All changes Viewed state, dirty-draft blocking, and
+  Outdated classification.
+
+### Fixed
+
+- **Review threads follow files across staging changes.** Thread assignment now
+  falls back to the file's current staged/unstaged/untracked/conflict scope
+  instead of creating duplicate thread-only sections, and shelf navigation opens
+  the scope where the file currently lives.
+
 ## [0.85.2] - 2026-12-21
 
 ### Changed
