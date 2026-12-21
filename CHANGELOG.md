@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.85.1] - 2026-12-21
+
 ### Fixed
 
 - **Android release APK no longer crashes immediately on launch.** Disable R8
