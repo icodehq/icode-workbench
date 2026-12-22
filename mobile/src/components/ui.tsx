@@ -13,7 +13,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native'
-import Animated from 'react-native-reanimated'
+import Animated, { cubicBezier } from 'react-native-reanimated'
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
 import { useReducedMotion, useTheme } from '../theme/ThemeProvider'
@@ -23,11 +23,12 @@ export const monoFont = Platform.select({ ios: 'Menlo', android: 'monospace', de
 
 // Press feedback is a CSS transition on transform — 120ms, 3% scale.
 // Reanimated's Animated.View reads these CSS props at runtime; its style
-// types don't expose them yet, so cast through ViewStyle.
+// types don't expose them yet, so cast through ViewStyle. Use Reanimated's
+// cubicBezier() helper because native CSS transitions reject raw CSS strings.
 const pressTransition = {
   transitionProperty: 'transform',
   transitionDuration: '120ms',
-  transitionTimingFunction: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
 } as unknown as ViewStyle
 
 export function PressableScale({

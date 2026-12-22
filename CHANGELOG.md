@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Android no longer crashes on the Inbox screen.** Pressable controls used a
+  raw CSS `cubic-bezier(...)` timing string that Reanimated rejects in native
+  CSS transitions, throwing on the first rendered Button. The press transition
+  now uses Reanimated's `cubicBezier()` helper; verified on Android 12 (API 31)
+  and Android 16 (API 36).
+
 ## [0.86.1] - 2026-12-22
 
 ### Fixed
