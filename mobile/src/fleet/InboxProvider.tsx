@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
+import { router, useRootNavigationState } from 'expo-router'
 import { AppState } from 'react-native'
 import { dispatchChatEvents } from '@shared/chat/events'
 import type { ChatHistory, ChatRequest } from '@shared/client/types/chat'
@@ -251,6 +251,11 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const activeSessionRef = useRef<string | null>(null)
   const notifiedRef = useRef<Set<string>>(new Set())
   const onlineEntriesRef = useRef<Array<{ instanceId: string; hostId: string; hostName: string }>>([])
+  const rootNavigationState = useRootNavigationState()
+  const navigationReady = rootNavigationState?.key !== undefined
+  const navigationReadyRef = useRef(navigationReady)
+  navigationReadyRef.current = navigationReady
+  const pendingNotificationRef = useRef<Record<string, unknown> | null>(null)
 
   const clients = useMemo(() => hosts.map((host) => hostClientFor(host)), [hosts])
   const meQueries = useQueries({
@@ -621,8 +626,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, [onlineSignature, queryClient])
 
   useEffect(() => {
-    configureNotifications()
-    return onNotificationTap((data) => {
+    const openNotification = (data: Record<string, unknown>): void => {
       const instanceId = typeof data.instanceId === 'string' ? data.instanceId : ''
       const hostId = typeof data.hostId === 'string' ? data.hostId : ''
       const sessionId = typeof data.sessionId === 'string' ? data.sessionId : ''
@@ -631,8 +635,33 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         pathname: '/session/[instanceId]/[hostId]/[sessionId]',
         params: { instanceId, hostId, sessionId },
       })
+    }
+    configureNotifications()
+    return onNotificationTap((data) => {
+      // A cold-start notification can resolve before the root navigator is
+      // mounted; pushing then is dropped, so wait for navigation to be ready.
+      if (!navigationReadyRef.current) {
+        pendingNotificationRef.current = data
+        return
+      }
+      openNotification(data)
     })
   }, [])
+
+  useEffect(() => {
+    if (!navigationReady) return
+    const pending = pendingNotificationRef.current
+    if (pending === null) return
+    pendingNotificationRef.current = null
+    const instanceId = typeof pending.instanceId === 'string' ? pending.instanceId : ''
+    const hostId = typeof pending.hostId === 'string' ? pending.hostId : ''
+    const sessionId = typeof pending.sessionId === 'string' ? pending.sessionId : ''
+    if (instanceId === '' || hostId === '' || sessionId === '') return
+    router.push({
+      pathname: '/session/[instanceId]/[hostId]/[sessionId]',
+      params: { instanceId, hostId, sessionId },
+    })
+  }, [navigationReady])
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {

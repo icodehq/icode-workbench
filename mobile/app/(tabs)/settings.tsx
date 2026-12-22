@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { KeyRound } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, AppState, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SegmentedControl, type SegmentOption } from '../../src/components/SegmentedControl'
 import { AppBar, Button, Notice, Screen, SectionLabel, Surface } from '../../src/components/ui'
 import { impactHaptic } from '../../src/haptics'
@@ -207,11 +207,19 @@ function NotificationControl() {
   const [status, setStatus] = useState<'loading' | 'granted' | 'denied' | 'undetermined'>('loading')
   useEffect(() => {
     let alive = true
-    void refreshNotificationPermission().then((next) => {
-      if (alive) setStatus(next)
+    const refresh = () => {
+      void refreshNotificationPermission().then((next) => {
+        if (alive) setStatus(next)
+      })
+    }
+    refresh()
+    // Users often grant/revoke notifications in system settings and come back.
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh()
     })
     return () => {
       alive = false
+      subscription.remove()
     }
   }, [])
   if (Platform.OS === 'web') {

@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { Menu, type MenuAnchor, type MenuItem } from '../ui'
 import { statFile } from '@shared/client/api/files'
 import type { SessionState } from '@shared/client/types/session'
 import { TerminalLinkPopover } from './TerminalLinkPopover'
-import { installTerminalLinks, type TerminalLinkRequest } from './links/terminal-links'
+import { installTerminalLinks, type TerminalLinkRequest, type TerminalLinks } from './links/terminal-links'
 import type { ResolvedTerminalFileLink } from './links/file-link-paths'
 import {
   TerminalController,
@@ -42,6 +51,8 @@ export interface TerminalPaneProps {
   onInputStateChange?: (input: TerminalStatus['input']) => void
   /** Desktop keeps xterm focused on attach; phones should wait for a tap. */
   autoFocus?: boolean
+  /** Render the mobile shell's direct terminal input bar (Android WebView IME). */
+  mobileInput?: boolean
   /** Keep the terminal palette dark regardless of the surrounding theme. */
   forceDark?: boolean
   /** Optional i18n adapter; defaults to the English source strings. */
@@ -221,6 +232,7 @@ export function TerminalPane({
   onInputReady,
   onInputStateChange,
   autoFocus = true,
+  mobileInput = false,
   forceDark = false,
   translate,
   socketOrigin,
@@ -255,6 +267,7 @@ export function TerminalPane({
   const [findIndex, setFindIndex] = useState(0)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const [linkRequest, setLinkRequest] = useState<TerminalLinkRequest | null>(null)
+  const [mobileInputValue, setMobileInputValue] = useState('')
   const linkTooltipRef = useRef<HTMLDivElement>(null)
   const worktreeIdRef = useRef(worktreeId)
   worktreeIdRef.current = worktreeId
@@ -396,6 +409,55 @@ export function TerminalPane({
     controllerRef.current?.requestControl(false)
   }
 
+  const terminalLinksRef = useRef<TerminalLinks | null>(null)
+  const terminalTapRef = useRef<{ id: number; x: number; y: number } | null>(null)
+
+  function onTerminalPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    focusTerminal()
+    terminalTapRef.current = mobileInput && event.pointerType !== 'mouse'
+      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+      : null
+  }
+
+  function onTerminalPointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
+    const start = terminalTapRef.current
+    terminalTapRef.current = null
+    if (start === null || start.id !== event.pointerId) return
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return
+    // Android WebView touch taps do not drive xterm's hover linkifier, so
+    // resolve URL/file links at the tap point directly.
+    void terminalLinksRef.current?.activateAtPoint(event.clientX, event.clientY).catch(() => undefined)
+  }
+
+  function onTerminalPointerCancel(): void {
+    terminalTapRef.current = null
+  }
+
+  function onMobileInputChange(event: ChangeEvent<HTMLInputElement>): void {
+    const next = event.target.value
+    if (next.startsWith(mobileInputValue)) {
+      const added = next.slice(mobileInputValue.length)
+      if (added !== '') controllerRef.current?.sendInput(added)
+    } else {
+      controllerRef.current?.sendInput(next)
+    }
+    setMobileInputValue(next)
+  }
+
+  function onMobileInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      controllerRef.current?.sendInput('\r')
+      setMobileInputValue('')
+      return
+    }
+    if (event.key === 'Backspace') {
+      event.preventDefault()
+      controllerRef.current?.sendInput('\x7f')
+      setMobileInputValue((current) => current.slice(0, -1))
+    }
+  }
+
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -488,12 +550,20 @@ export function TerminalPane({
       openFile: (target) => {
         onOpenFileRef.current?.(target)
       },
-      openPath: (absolutePath) => {
-        onOpenPathRef.current?.(absolutePath)
-      },
-      revealPath: (absolutePath) => {
-        onRevealPathRef.current?.(absolutePath)
-      },
+      ...(onOpenPathRef.current === undefined
+        ? {}
+        : {
+            openPath: (absolutePath: string) => {
+              onOpenPathRef.current?.(absolutePath)
+            },
+          }),
+      ...(onRevealPathRef.current === undefined
+        ? {}
+        : {
+            revealPath: (absolutePath: string) => {
+              onRevealPathRef.current?.(absolutePath)
+            },
+          }),
       requestAction: (request) => setLinkRequest(request),
       setTooltip: (text) => {
         const element = linkTooltipRef.current
@@ -508,6 +578,7 @@ export function TerminalPane({
       },
       isDisposed: () => disposed,
     })
+    terminalLinksRef.current = terminalLinks
 
     term.attachCustomKeyEventHandler((event) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
@@ -737,6 +808,7 @@ export function TerminalPane({
 
     return () => {
       disposed = true
+      terminalLinksRef.current = null
       terminalLinks.dispose()
       if (frame !== null) cancelAnimationFrame(frame)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -871,7 +943,9 @@ export function TerminalPane({
       <div className="flex min-h-0 flex-1 p-1">
         <div
           ref={containerRef}
-          onPointerDown={focusTerminal}
+          onPointerDown={onTerminalPointerDown}
+          onPointerUp={onTerminalPointerUp}
+          onPointerCancel={onTerminalPointerCancel}
           className={`h-full min-h-0 w-full ${narrow ? 'terminal-host-scroll' : 'overflow-hidden'}`}
           onContextMenu={(event) => {
             event.preventDefault()
@@ -879,6 +953,22 @@ export function TerminalPane({
           }}
         />
       </div>
+      {mobileInput ? (
+        <input
+          className="terminal-mobile-input"
+          value={mobileInputValue}
+          onChange={onMobileInputChange}
+          onKeyDown={onMobileInputKeyDown}
+          placeholder={t('Type in terminal…')}
+          aria-label={t('Terminal input')}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="send"
+          inputMode="text"
+        />
+      ) : null}
       <div
         ref={linkTooltipRef}
         aria-hidden="true"

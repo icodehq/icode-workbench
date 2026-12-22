@@ -80,7 +80,10 @@ class IcodeDeviceModule : Module() {
         val payload = JSONObject()
         for ((key, value) in data) payload.put(key, value?.toString() ?: "")
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // Start a fresh task with the notification intent. If Android killed the
+        // process while the task stayed in recents, SINGLE_TOP/CLEAR_TOP can bring
+        // the old task back with its original launcher intent and drop our extras.
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         launchIntent.putExtra(EXTRA_NOTIFICATION_DATA, payload.toString())
         val requestCode = (System.currentTimeMillis() and 0x7fffffff).toInt()
         val pendingIntent = PendingIntent.getActivity(
@@ -105,6 +108,13 @@ class IcodeDeviceModule : Module() {
     }
 
     AsyncFunction("getInitialNotification") { promise: Promise ->
+      // On a cold start the module may not have received an
+      // OnActivityEntersForeground callback yet, so read the activity intent
+      // that launched the process before reporting no initial notification.
+      if (pendingNotification == null) {
+        val fromIntent = parseNotificationData(appContext.currentActivity?.intent)
+        if (fromIntent != null) pendingNotification = fromIntent
+      }
       val data = pendingNotification
       pendingNotification = null
       if (data == null) {
@@ -114,7 +124,7 @@ class IcodeDeviceModule : Module() {
         for ((key, value) in data) payload[key] = value
         promise.resolve(payload)
       }
-    }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("scanQr") { promise: Promise ->
       val activity = appContext.currentActivity

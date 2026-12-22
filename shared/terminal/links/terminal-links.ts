@@ -11,9 +11,12 @@ import {
 } from './file-link-paths'
 import {
   cellHasOscLink,
+  cellIsInBufferRange,
   findTerminalHttpLinkAtPosition,
   terminalBufferPositionForMouseEvent,
 } from './link-hit-testing'
+import { extractTerminalFileLinks } from './file-link-detection'
+import { buildWrappedLogicalLine, rangeForParsedLink } from './wrapped-line'
 import {
   installTerminalLinkPointerGesture,
   isLinkModifierClick,
@@ -56,7 +59,10 @@ export type TerminalLinksOptions = {
   isDisposed?: () => boolean
 }
 
-export type TerminalLinks = IDisposable
+export type TerminalLinks = IDisposable & {
+  /** Activate the URL or file link under a touch point without requiring hover. */
+  activateAtPoint: (clientX: number, clientY: number) => Promise<boolean>
+}
 
 /**
  * OSC 8 payloads can be any URI. HTTP(S) is routed to the browser, and file
@@ -303,7 +309,73 @@ export function installTerminalLinks(options: TerminalLinksOptions): TerminalLin
     leave: hideTooltip,
   }
 
+  async function activateAtPoint(clientX: number, clientY: number): Promise<boolean> {
+    if (isDisposed()) return false
+    const position = terminalBufferPositionForMouseEvent(term, { clientX, clientY })
+    if (position === null) return false
+    const rawUrl = findTerminalHttpLinkAtPosition(term, position)
+    if (rawUrl !== null) {
+      const decision = classifyExternalUrl(rawUrl)
+      if (decision.kind !== 'http') return false
+      options.requestAction({
+        kind: 'url',
+        destination: decision.url,
+        anchorX: clientX,
+        anchorY: clientY,
+        actions: [
+          {
+            key: 'open',
+            label: translate('Open in browser'),
+            run: () => options.openUrl(decision.url),
+          },
+          {
+            key: 'copy',
+            label: translate('Copy link'),
+            run: () => options.copyText(decision.url),
+          },
+        ],
+      })
+      return true
+    }
+    if (options.openFile === undefined || options.fileExists === undefined) return false
+    const context = options.getFileLinkContext()
+    if (
+      context === null
+      || context.worktreeId === undefined
+      || context.worktreeId === null
+      || context.worktreeId === ''
+    ) {
+      return false
+    }
+    const logicalLine = buildWrappedLogicalLine(term.buffer.active, position.y)
+    if (logicalLine === null) return false
+    for (const parsed of extractTerminalFileLinks(logicalLine.text)) {
+      const range = rangeForParsedLink(logicalLine, parsed.startIndex, parsed.endIndex)
+      if (range === null || !cellIsInBufferRange(position, range)) continue
+      if (cellHasOscLink(term.buffer.active, position)) return false
+      const target = resolveTerminalFileLink(parsed, context)
+      if (target === null) continue
+      let exists = false
+      try {
+        exists = await options.fileExists(target.relativePath)
+      } catch {
+        exists = false
+      }
+      if (!exists) return false
+      options.requestAction({
+        kind: 'file',
+        destination: fileDestination(target),
+        anchorX: clientX,
+        anchorY: clientY,
+        actions: fileActions(target),
+      })
+      return true
+    }
+    return false
+  }
+
   return {
+    activateAtPoint,
     dispose: () => {
       if (disposed) return
       disposed = true

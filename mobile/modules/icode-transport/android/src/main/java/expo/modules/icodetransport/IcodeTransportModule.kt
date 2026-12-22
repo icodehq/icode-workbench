@@ -106,7 +106,10 @@ class IcodeTransportModule : Module() {
           } else if (body != null) {
             builder.method(method, body.toRequestBody(contentType))
           } else {
-            builder.method(method, null)
+            // OkHttp rejects a null body for POST/PATCH/PUT ("method POST must
+            // have a request body"), so bodyless action endpoints such as read,
+            // acknowledge, cancel, and queue resume need an explicit empty body.
+            builder.method(method, ByteArray(0).toRequestBody(contentType))
           }
           client.newCall(builder.build()).execute().use { response ->
             val responseHeaders = mutableMapOf<String, String>()

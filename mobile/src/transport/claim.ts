@@ -93,9 +93,15 @@ export async function claimDevice(
     }
     failures.push(error.message)
   }
+  const lastFailure = failures[failures.length - 1] ?? ''
+  if (/fingerprint mismatch/i.test(lastFailure)) {
+    throw new HostUnreachableError(
+      'Could not reach the desktop. The desktop security key does not match this pairing code.',
+    )
+  }
   throw new HostUnreachableError(
     failures.length > 0
-      ? `Could not reach the desktop. ${failures[failures.length - 1] ?? ''}`.trim()
+      ? `Could not reach the desktop. ${lastFailure}`.trim()
       : undefined,
   )
 }

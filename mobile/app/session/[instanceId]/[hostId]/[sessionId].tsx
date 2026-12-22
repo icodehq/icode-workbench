@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +16,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native'
 import { Ellipsis } from 'lucide-react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { projectChat, type ChatLiveLine, type ChatRow } from '@shared/chat/projection'
 import type { ChatTurn } from '@shared/client/types/chat'
 import { AppBar, Button, IconButton, Notice, PressableScale, Screen } from '../../../../src/components/ui'
@@ -122,6 +124,8 @@ function SessionChat({
   const theme = useTheme()
   const router = useRouter()
   const queryClient = useQueryClient()
+  const insets = useSafeAreaInsets()
+  const [keyboardHeight, setKeyboardHeight] = useState(0)
   const { setActiveSession, hostName, fleetHosts } = useInbox()
   const connection = useHostConnection(host)
   const { store, state } = useChatStore(connection.client, hostId, sessionId)
@@ -194,6 +198,21 @@ function SessionChat({
     return () => setActiveSession(null)
   }, [host.instanceId, hostId, sessionId, setActiveSession])
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    // Edge-to-edge windows no longer resize for the IME, so lift the chat
+    // column by the keyboard height. Android reports the height above the
+    // bottom navigation inset, so do not subtract the inset again.
+    const show = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates.height)
+    })
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0))
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [])
+
   const projection = useMemo(() => projectChat(state), [state])
   const activeTurn = useMemo(() => activeTurnOf(state.turns), [state.turns])
   const lastTurn = state.turns.length > 0 ? state.turns[state.turns.length - 1] : undefined
@@ -256,8 +275,11 @@ function SessionChat({
   const loadOlder = useCallback(() => {
     if (loadingOlder) return
     setLoadingOlder(true)
+    setActionError(null)
     void store.loadOlder()
-      .catch(() => undefined)
+      .catch((cause: unknown) => {
+        setActionError(errorMessage(cause, 'Could not load earlier messages.'))
+      })
       .finally(() => setLoadingOlder(false))
   }, [loadingOlder, store])
 
@@ -449,7 +471,12 @@ function SessionChat({
 
       {tab === 'chat' ? (
         <KeyboardAvoidingView
-          style={styles.flex}
+          style={[
+            styles.flex,
+            Platform.OS === 'android' && keyboardHeight > 0
+              ? { paddingBottom: keyboardHeight }
+              : null,
+          ]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <FlatList
@@ -522,7 +549,14 @@ function SessionChat({
           />
         </KeyboardAvoidingView>
       ) : (
-        <View style={styles.flex}>
+        <View
+          style={[
+            styles.flex,
+            Platform.OS === 'android' && keyboardHeight > 0
+              ? { paddingBottom: keyboardHeight }
+              : null,
+          ]}
+        >
           <ShellView
             client={connection.client}
             config={shellConfig}
@@ -546,7 +580,14 @@ function SessionChat({
           onPress={() => setMenuOpen(false)}
         >
           <Pressable
-            style={[styles.menuSheet, { backgroundColor: theme.panel, borderColor: theme.border }]}
+            style={[
+              styles.menuSheet,
+              {
+                backgroundColor: theme.panel,
+                borderColor: theme.border,
+                paddingBottom: 22 + insets.bottom,
+              },
+            ]}
             onPress={() => undefined}
           >
             <View style={styles.menuGrabberWrap}>

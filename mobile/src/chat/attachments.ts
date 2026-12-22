@@ -1,4 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker'
+import { File } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 
 export interface PickedAttachment {
@@ -63,10 +64,19 @@ export async function pickDocument(): Promise<PickedAttachment | null> {
   if (result.canceled) return null
   const asset = result.assets[0]
   if (asset === undefined) return null
-  if (asset.base64 === null || asset.base64 === undefined || asset.base64 === '') {
+  let base64 = asset.base64 ?? ''
+  if (base64 === '') {
+    // expo-document-picker only fills `base64` on web; native returns a cached
+    // file URI, so read those bytes through expo-file-system instead.
+    try {
+      base64 = await new File(asset.uri).base64()
+    } catch {
+      throw new Error('The file could not be read.')
+    }
+  }
+  if (base64 === '') {
     throw new Error('The file could not be read.')
   }
-  let base64 = asset.base64
   let mime = asset.mimeType || 'application/octet-stream'
   let previewUri: string | undefined
   if (base64.startsWith('data:')) {

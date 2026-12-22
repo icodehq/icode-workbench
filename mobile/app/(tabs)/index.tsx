@@ -73,7 +73,7 @@ export default function InboxScreen() {
 
   const needsYou = items.filter((item) => item.tone !== 'success')
   const done = items.filter((item) => item.tone === 'success')
-  const needsYouHosts = new Set(needsYou.map((item) => item.hostId)).size
+  const needsYouHosts = new Set(needsYou.map((item) => `${item.instanceId}:${item.hostId}`)).size
   const nothingToShow = needsYou.length === 0 && working.length === 0 && done.length === 0
 
   const openItem = useCallback((item: InboxItem) => {

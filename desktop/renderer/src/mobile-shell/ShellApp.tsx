@@ -45,6 +45,8 @@ export function ShellApp({ config }: { config: ShellConfig }) {
           sessionId={config.sessionId}
           title={config.title || 'Session'}
           visible={tab === 'terminal'}
+          autoFocus={false}
+          mobileInput={config.platform === 'android'}
           forceDark
           socketOrigin="https://icode-shell.local"
           worktreeId={config.worktreeId}

@@ -108,6 +108,33 @@ button:disabled {
   overflow: auto;
 }
 
+/* Direct terminal input bar for Android WebView. WebView only raises the IME
+   when the tapped element itself is editable, so this real input sits above
+   the native key rail and forwards typed bytes to the terminal. */
+.terminal-mobile-input {
+  position: absolute;
+  left: 12px;
+  bottom: 8px;
+  width: calc(100% - 24px);
+  height: 34px;
+  z-index: 20;
+  padding: 0 10px;
+  border: 1px solid var(--ic-border-strong, #2e2e2e);
+  border-radius: 6px;
+  background: rgba(20, 20, 20, 0.94);
+  color: var(--ic-text, #ededed);
+  caret-color: var(--ic-text, #ededed);
+  font-family: var(--ic-font-mono, monospace);
+  font-size: 16px;
+  line-height: 32px;
+  outline: none;
+}
+
+.terminal-mobile-input::placeholder {
+  color: var(--ic-muted, #8b949e);
+  opacity: 1;
+}
+
 /* The mobile workbench keeps terminals dark even in the light app theme; the
    shared TerminalPane reads its surrounding tokens, so scope dark tokens here. */
 .shell-terminal-dark {

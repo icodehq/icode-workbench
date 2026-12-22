@@ -118,4 +118,16 @@ describe('claimDevice', () => {
       transport,
     )).rejects.toBeInstanceOf(HostUnreachableError)
   })
+
+  it('explains a certificate fingerprint mismatch without leaking native details', async () => {
+    const { transport } = fakeTransport(() => {
+      throw new Error('javax.net.ssl.SSLPeerUnverifiedException: certificate fingerprint mismatch')
+    })
+    await expect(claimDevice(
+      parsePairingPayload(JSON.stringify(payload), now),
+      identity,
+      { deviceName: 'iPhone', platform: 'ios', appVersion: '0.1.0' },
+      transport,
+    )).rejects.toThrow('The desktop security key does not match this pairing code.')
+  })
 })
