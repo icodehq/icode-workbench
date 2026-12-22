@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.4] - 2026-12-23
+
+### Added
+
+- **Android terminal input and link actions.** The mobile workbench shell now
+  shows a direct terminal input bar so tapping opens the Android keyboard,
+  forwards typed bytes/backspace/Enter, and keeps the terminal and key rail
+  above the IME. Tapping terminal URLs and file paths opens the link action
+  popover on touch; mobile hides host-only open/reveal actions.
+
+### Fixed
+
+- **Android mobile actions with empty bodies.** The pinned OkHttp transport
+  now sends an explicit empty body for bodyless POST endpoints, restoring
+  mark-read, acknowledge, stop-turn, and queue actions.
+- **Android WebView opaque-origin cookie access.** Shell API requests no
+  longer throw when `document.cookie` is unavailable, restoring Terminal and
+  Changes requests.
+- **Chat composer and shell hidden by the Android keyboard.** Edge-to-edge
+  windows now lift chat and terminal content by the reported IME height.
+- **Native document attachments.** Files chosen through the system picker are
+  read through `expo-file-system` so uploads no longer fail with
+  `The file could not be read.`
+- **Notification reliability.** Permission status refreshes when returning
+  from system settings; notification taps open the target session after
+  cold start or process death with a retained task.
+- **Session and Inbox polish.** The session actions sheet respects the bottom
+  safe area, failed "Load earlier messages" requests show an error, and the
+  Inbox "across N hosts" count distinguishes paired desktops.
+- **Pairing error clarity.** TLS certificate fingerprint mismatches now show a
+  readable message instead of a native exception.
+
 ## [0.86.3] - 2026-12-22
 
 ### Fixed
