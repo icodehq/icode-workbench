@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.1] - 2026-12-22
+
 ### Fixed
 
 - **OSC 8 hyperlinks in TUI terminals open the browser again.** The link
