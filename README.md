@@ -29,7 +29,7 @@
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.86.1" src="https://img.shields.io/badge/version-v0.86.1-08C?style=flat">
+  <img alt="Version: v0.86.2" src="https://img.shields.io/badge/version-v0.86.2-08C?style=flat">
   <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
@@ -78,7 +78,7 @@ inspector for Changes, Files, and History; a real editor and previews in the
 same checkout; and attention signals that come from the harness instead of
 screen scraping.
 
-**Status: v0.86.1.** The desktop app is the primary client and runs on Windows,
+**Status: v0.86.2.** The desktop app is the primary client and runs on Windows,
 Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
 (preview)** adds a native Expo companion for Android and iOS for paired desktops: live attention
 across hosts, inline permission and question approvals, native session chat,

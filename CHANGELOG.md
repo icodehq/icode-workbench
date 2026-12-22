@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.2] - 2026-12-22
+
 ### Fixed
 
 - **Android no longer crashes on the Inbox screen.** Pressable controls used a
