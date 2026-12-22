@@ -90,9 +90,9 @@ function activity(patch: Partial<DemoActivity>): DemoActivity {
 }
 
 const HOSTS: DemoHost[] = [
-  { id: 'hst_local', name: 'This PC', online: true, platform: 'windows', arch: 'amd64', version: '0.86.2-dev', revoked: false, lastSeenAt: null },
-  { id: 'hst_wsl', name: 'Ubuntu-26.04 (WSL)', online: true, platform: 'linux', arch: 'amd64', version: '0.86.2-dev', revoked: false, lastSeenAt: null },
-  { id: 'hst_mac', name: 'Studio Mac', online: false, platform: 'darwin', arch: 'arm64', version: '0.86.2-dev', revoked: false, lastSeenAt: null },
+  { id: 'hst_local', name: 'This PC', online: true, platform: 'windows', arch: 'amd64', version: '0.86.3-dev', revoked: false, lastSeenAt: null },
+  { id: 'hst_wsl', name: 'Ubuntu-26.04 (WSL)', online: true, platform: 'linux', arch: 'amd64', version: '0.86.3-dev', revoked: false, lastSeenAt: null },
+  { id: 'hst_mac', name: 'Studio Mac', online: false, platform: 'darwin', arch: 'arm64', version: '0.86.3-dev', revoked: false, lastSeenAt: null },
 ]
 
 const REPOS: Record<string, unknown[]> = {
@@ -326,7 +326,7 @@ function initialChat(sessionId: string): DemoChat {
     chat.turns.push({
       turnId: 'trn_seed_4',
       state: 'completed',
-      prompt: 'Clean up the release notes for 0.86.2.',
+      prompt: 'Clean up the release notes for 0.86.3.',
       startedAt: iso(BASE_NOW - 480_000),
       endedAt: iso(BASE_NOW - 360_000),
       stopReason: 'end_turn',
@@ -1304,7 +1304,7 @@ export function handleDemoRequest(input: HttpRequest): HttpResponse {
       deviceId: 'dev_demo_preview',
       deviceName: 'Web preview',
       platform: 'web',
-      appVersion: '0.86.2',
+      appVersion: '0.86.3',
       apiVersion: 2,
     })
   }

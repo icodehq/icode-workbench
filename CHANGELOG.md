@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.3] - 2026-12-22
+
 ### Fixed
 
 - **Android 12 WebView compatibility for the mobile workbench shell.** The
