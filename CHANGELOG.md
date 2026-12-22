@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Android 12 WebView compatibility for the mobile workbench shell.** The
+  host-delivered shell now builds for ES2019, unwraps Tailwind's cascade layers
+  and includes small `structuredClone`/`Array.prototype.at`-class polyfills so
+  Android 12 AOSP WebViews (Chromium 91) can parse and style Changes, Files, and
+  Terminal instead of failing with a syntax error or an unstyled page.
+- **Android WebView crash when opening Terminal or Changes.** `ShellView` no
+  longer forwards the iOS-only `dataDetectorTypes` prop to Android's Fabric
+  WebView, whose generated prop parser rejected the string and aborted the app.
+
 ## [0.86.2] - 2026-12-22
 
 ### Fixed

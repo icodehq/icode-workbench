@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Component } from 'react'
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { WebView as RawWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview'
 import { useTheme } from '../theme/ThemeProvider'
 import { errorMessage } from '../transport/errors'
@@ -327,7 +327,9 @@ export function ShellView({ client, config, keyEvent, onError }: ShellViewProps)
       bounces={false}
       overScrollMode="never"
       allowsLinkPreview={false}
-      dataDetectorTypes="none"
+      // iOS-only prop: Android Fabric's generated WebView props reject a
+      // string here with a native RawValue cast assertion.
+      {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const } : {})}
       webviewDebuggingEnabled={__DEV__}
       onMessage={handleMessage}
       onLoadEnd={() => callShell({ type: 'shell:tab', tab: configRef.current.tab })}
