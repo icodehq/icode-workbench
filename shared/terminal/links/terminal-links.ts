@@ -10,6 +10,7 @@ import {
   type TerminalFileLinkContext,
 } from './file-link-paths'
 import {
+  cellHasOscLink,
   findTerminalHttpLinkAtPosition,
   terminalBufferPositionForMouseEvent,
 } from './link-hit-testing'
@@ -57,6 +58,47 @@ export type TerminalLinksOptions = {
 
 export type TerminalLinks = IDisposable
 
+/**
+ * OSC 8 payloads can be any URI. HTTP(S) is routed to the browser, and file
+ * URIs or path:line targets become file links; other schemes are ignored.
+ */
+function isUnsupportedOscScheme(value: string): boolean {
+  if (/^file:/iu.test(value)) return false
+  if (/^[A-Za-z]:[\\/]/u.test(value)) return false
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value)) return false
+  // `Makefile:12` / `foo.ts:12:3` are paths with line/column suffixes.
+  return !/^[A-Za-z][A-Za-z0-9+.-]*:\d+(?::\d+)?$/u.test(value)
+}
+
+type LinkifierHoverState = {
+  _lastBufferCell?: unknown
+}
+
+type LinkifierHost = {
+  linkifier?: LinkifierHoverState
+  _core?: {
+    linkifier?: LinkifierHoverState
+    _linkifier?: { value?: LinkifierHoverState }
+  }
+}
+
+/**
+ * xterm keeps its last hovered buffer cell across mouseleave, so re-entering
+ * the terminal on the same cell skips hover and leaves the link inactive.
+ * Clearing that cache lets a link reopen right after its popover closes.
+ */
+export function resetTerminalLinkHover(term: Terminal): void {
+  try {
+    const host = term as unknown as LinkifierHost
+    const linkifier = host.linkifier
+      ?? host._core?.linkifier
+      ?? host._core?._linkifier?.value
+    if (linkifier !== undefined) linkifier._lastBufferCell = undefined
+  } catch {
+    // Private xterm state; ignore if a future version changes it.
+  }
+}
+
 function fileDestination(target: ResolvedTerminalFileLink): string {
   const base = target.relativePath
   if (target.line === null) return base
@@ -89,7 +131,9 @@ export function installTerminalLinks(options: TerminalLinksOptions): TerminalLin
     const screen = term.element?.querySelector('.xterm-screen')
     if (screen?.classList.contains('xterm-cursor-pointer') === true) return true
     const position = terminalBufferPositionForMouseEvent(term, event)
-    return position !== null && findTerminalHttpLinkAtPosition(term, position) !== null
+    if (position === null) return false
+    return findTerminalHttpLinkAtPosition(term, position) !== null
+      || cellHasOscLink(term.buffer.active, position)
   }
 
   const gesture = installTerminalLinkPointerGesture(term, {
@@ -98,6 +142,9 @@ export function installTerminalLinks(options: TerminalLinksOptions): TerminalLin
       return hasLinkUnderPointer(event)
     },
   })
+  const linkScreen = term.element?.querySelector<HTMLElement>('.xterm-screen') ?? null
+  const onLinkScreenLeave = (): void => resetTerminalLinkHover(term)
+  linkScreen?.addEventListener('mouseleave', onLinkScreenLeave)
 
   function showTooltip(text: string): void {
     hovered = true
@@ -197,25 +244,19 @@ export function installTerminalLinks(options: TerminalLinksOptions): TerminalLin
     if (isDisposed() || event === undefined) return
     const value = rawText.trim()
     if (value === '') return
-    if (
-      /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value) &&
-      !/^[A-Za-z]:[\\/]/u.test(value) &&
-      !value.startsWith('file://')
-    ) {
-      return
-    }
     const urlDecision = classifyExternalUrl(value)
     if (urlDecision.kind === 'http') {
       activateUrl(event, urlDecision.url)
       return
     }
+    if (isUnsupportedOscScheme(value)) return
     if (options.openFile === undefined) return
     const context = options.getFileLinkContext()
     if (context === null || context.worktreeId === undefined || context.worktreeId === null || context.worktreeId === '') {
       return
     }
     let parsed: ParsedTerminalFileLink | null = null
-    if (value.startsWith('file://')) {
+    if (/^file:/iu.test(value)) {
       parsed = parseFileUriLink(value)
     } else {
       const location = parseFileLinkLocation(value)
@@ -272,6 +313,7 @@ export function installTerminalLinks(options: TerminalLinksOptions): TerminalLin
       urlProviderDisposable.dispose()
       fileProviderDisposable?.dispose()
       gesture.dispose()
+      linkScreen?.removeEventListener('mouseleave', onLinkScreenLeave)
       if (term.options.linkHandler !== null) term.options.linkHandler = null
     },
   }

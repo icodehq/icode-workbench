@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **OSC 8 hyperlinks in TUI terminals open the browser again.** The link
+  handler no longer discards `http(s)` OSC 8 payloads, which tools emit when
+  `FORCE_HYPERLINK=1` is set, while still ignoring unsupported URI schemes and
+  preserving file and `path:line` links. Re-entering the same link cell after
+  its action popover closes now re-arms hover, and OSC hyperlink cells are
+  recognized when withholding a click from a mouse-aware TUI.
+
 ## [0.86.0] - 2026-12-22
 
 ### Changed

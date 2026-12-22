@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Terminal } from '@xterm/xterm'
 import {
+  cellHasOscLink,
   cellIsInBufferRange,
   findTerminalHttpLinkAtPosition
 } from './link-hit-testing'
@@ -65,5 +66,25 @@ describe('terminal link hit testing', () => {
     expect(cellIsInBufferRange({ x: 4, y: 4 }, range)).toBe(false)
     expect(cellIsInBufferRange({ x: 3, y: 4 }, range)).toBe(true)
     expect(cellIsInBufferRange({ x: 5, y: 5 }, range)).toBe(false)
+  })
+
+  it('detects OSC 8 hyperlink cells', () => {
+    const oscLine = {
+      isWrapped: false,
+      length: 4,
+      translateToString: () => 'link',
+      getCell: (x: number) => x === 1
+        ? {
+            getWidth: () => 1,
+            getChars: () => 'n',
+            hasExtendedAttrs: () => true,
+            extended: { urlId: 1 },
+          }
+        : { getWidth: () => 1, getChars: () => 'l' },
+    } as unknown as TerminalLinkBufferLine
+    const buf = buffer([oscLine])
+    expect(cellHasOscLink(buf, { x: 1, y: 1 })).toBe(false)
+    expect(cellHasOscLink(buf, { x: 2, y: 1 })).toBe(true)
+    expect(cellHasOscLink(buf, { x: 3, y: 1 })).toBe(false)
   })
 })

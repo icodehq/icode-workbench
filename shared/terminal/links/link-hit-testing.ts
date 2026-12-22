@@ -58,6 +58,17 @@ export function findTerminalHttpLinkAtPosition(
 }
 
 
+/** True when a 1-based active-buffer cell is part of an OSC 8 hyperlink. */
+export function cellHasOscLink(
+  buffer: { getLine(y: number): unknown },
+  position: TerminalBufferPosition
+): boolean {
+  return bufferRangeHasOscLink(buffer, {
+    start: { x: position.x, y: position.y },
+    end: { x: position.x, y: position.y },
+  })
+}
+
 /** True when any cell in the range carries an OSC 8 hyperlink id (xterm's internal provider owns it). */
 export function bufferRangeHasOscLink(
   buffer: { getLine(y: number): unknown },
