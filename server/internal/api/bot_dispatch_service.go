@@ -71,6 +71,7 @@ type workerStartInput struct {
 type botDispatchService struct {
 	s        *Server
 	interval time.Duration
+	now      func() time.Time
 
 	opMu   sync.Mutex
 	ctx    context.Context
@@ -83,7 +84,7 @@ func newBotDispatchService(s *Server, interval time.Duration) *botDispatchServic
 	if interval <= 0 {
 		interval = time.Second
 	}
-	return &botDispatchService{s: s, interval: interval, done: make(chan struct{})}
+	return &botDispatchService{s: s, interval: interval, now: s.opts.Now, done: make(chan struct{})}
 }
 
 func (d *botDispatchService) Start() {
@@ -109,8 +110,8 @@ func (d *botDispatchService) Stop() {
 
 func (d *botDispatchService) run() {
 	defer close(d.done)
-	cutoff := d.s.opts.Now().Add(-10 * time.Minute)
-	_ = d.s.store.failStaleStartingBotDispatches(d.ctx, cutoff, d.s.opts.Now())
+	cutoff := d.now().Add(-10 * time.Minute)
+	_ = d.s.store.failStaleStartingBotDispatches(d.ctx, cutoff, d.now())
 	d.pollActiveWorkers(d.ctx)
 	d.deliverPendingMail(d.ctx)
 	ticker := time.NewTicker(d.interval)
@@ -347,7 +348,7 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrWorkerLimit,
 			fmt.Sprintf("this bot already has %d active workers; wait for one to finish or stop one first", maxActiveBotWorkers))
 	}
-	now := d.s.opts.Now().UTC()
+	now := d.now().UTC()
 	rec := BotDispatch{
 		ID: "wrk_" + randomHex(16), BotHostID: auth.HostID, BotID: auth.BotID, BotChatID: auth.ChatID,
 		TargetHostID: hostID, RepoID: repo.ID, RepoName: repo.Name, Title: title, Prompt: prompt,
@@ -370,13 +371,13 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 	if err := d.callHost(opCtx, hostID, protocol.MethodWorkerStart, started, &startedResult, 150*time.Second); err != nil {
 		if ambiguousHostError(err) {
 			_ = d.s.store.failBotDispatchStarting(context.Background(), rec.ID,
-				"worker start was interrupted: "+err.Error(), d.s.opts.Now().UTC())
+				"worker start was interrupted: "+err.Error(), d.now().UTC())
 		} else {
 			_ = d.s.store.deleteBotDispatch(context.Background(), rec.ID)
 		}
 		return WorkerSnapshot{}, err
 	}
-	now = d.s.opts.Now().UTC()
+	now = d.now().UTC()
 	if err := d.s.store.markBotDispatchRunning(opCtx, rec.ID,
 		startedResult.Worktree.ID, startedResult.Worktree.Path, startedResult.Worktree.Branch,
 		startedResult.Session.ID, startedResult.TurnID, now); err != nil {
@@ -426,7 +427,7 @@ func (d *botDispatchService) send(ctx context.Context, botHostID, botID, workerI
 		protocol.WorkerSendParams{SessionID: rec.SessionID, Prompt: prompt}, &result, 150*time.Second); err != nil {
 		return WorkerSnapshot{}, err
 	}
-	now := d.s.opts.Now().UTC()
+	now := d.now().UTC()
 	updated, err := d.s.store.markBotDispatchSend(opCtx, rec.ID, result.TurnID, now)
 	if err != nil {
 		return WorkerSnapshot{}, err
@@ -467,7 +468,7 @@ func (d *botDispatchService) stop(ctx context.Context, botHostID, botID, workerI
 			return WorkerSnapshot{}, err
 		}
 	}
-	now := d.s.opts.Now().UTC()
+	now := d.now().UTC()
 	stopped, err := d.s.store.stopBotDispatch(opCtx, rec.ID, now)
 	if err != nil {
 		return WorkerSnapshot{}, err
@@ -496,7 +497,7 @@ func (d *botDispatchService) cleanupBot(ctx context.Context, botHostID, botID st
 			cancel()
 		}
 	}
-	_ = d.s.store.deleteBotDispatchData(context.Background(), botHostID, botID, d.s.opts.Now().UTC())
+	_ = d.s.store.deleteBotDispatchData(context.Background(), botHostID, botID, d.now().UTC())
 }
 
 func (d *botDispatchService) cleanupHost(ctx context.Context, hostID string) {
@@ -514,7 +515,7 @@ func (d *botDispatchService) cleanupHost(ctx context.Context, hostID string) {
 			cancel()
 		}
 	}
-	_ = d.s.store.deleteBotDispatchDataForHost(context.Background(), hostID, d.s.opts.Now().UTC())
+	_ = d.s.store.deleteBotDispatchDataForHost(context.Background(), hostID, d.now().UTC())
 }
 
 func (d *botDispatchService) repoList(ctx context.Context) ([]BotRepoHost, error) {
@@ -630,7 +631,7 @@ func (d *botDispatchService) pollWorker(ctx context.Context, rec BotDispatch) {
 		return
 	}
 	if rec.Status == botDispatchWaiting {
-		now := d.s.opts.Now().UTC()
+		now := d.now().UTC()
 		_ = d.s.store.markBotDispatchActive(context.Background(), rec.ID, now)
 		_ = d.s.store.dropPendingBotMailForDispatchKind(context.Background(), rec.ID, "worker_waiting", "worker resumed", now)
 	}
@@ -731,7 +732,7 @@ func limitUTF8(value string, max int) string {
 }
 
 func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch, report string) {
-	now := d.s.opts.Now().UTC()
+	now := d.now().UTC()
 	ok, err := d.s.store.finishBotDispatch(ctx, rec.ID, botDispatchCompleted, report, "", now)
 	if err != nil || !ok {
 		return
@@ -746,7 +747,7 @@ func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch
 }
 
 func (d *botDispatchService) failWorker(ctx context.Context, rec BotDispatch, message, report string, notify bool) {
-	now := d.s.opts.Now().UTC()
+	now := d.now().UTC()
 	ok, err := d.s.store.finishBotDispatch(ctx, rec.ID, botDispatchFailed, report, message, now)
 	if err != nil || !ok {
 		return
@@ -763,7 +764,7 @@ func (d *botDispatchService) failWorker(ctx context.Context, rec BotDispatch, me
 }
 
 func (d *botDispatchService) markWorkerWaiting(ctx context.Context, rec BotDispatch, reason string) {
-	now := d.s.opts.Now().UTC()
+	now := d.now().UTC()
 	sameEpisode := rec.Status == botDispatchWaiting && rec.WaitReason == reason
 	if sameEpisode && rec.WaitNotified {
 		return
@@ -804,7 +805,7 @@ func (d *botDispatchService) enqueueMail(ctx context.Context, rec BotDispatch, k
 	if err := d.s.store.insertBotMail(ctx, BotMail{
 		ID: "mail_" + randomHex(16), DispatchID: rec.ID, BotHostID: rec.BotHostID,
 		BotID: rec.BotID, ChatID: rec.BotChatID, Kind: kind, Body: body,
-		State: botMailPending, CreatedAt: d.s.opts.Now().UTC(),
+		State: botMailPending, CreatedAt: d.now().UTC(),
 	}); err != nil {
 		d.s.logger.Error("worker mail could not be stored", "worker", rec.ID, "error", err)
 	}
@@ -872,7 +873,7 @@ func (d *botDispatchService) deliverPendingMail(ctx context.Context) {
 			BotID: mail.BotID, ChatID: mail.ChatID, Text: mail.Body,
 			Origin: "worker", OriginRef: mail.DispatchID,
 		}, &result, 30*time.Second)
-		now := d.s.opts.Now().UTC()
+		now := d.now().UTC()
 		if err != nil {
 			code := rpcErrorCode(err)
 			if code == protocol.ErrBotNotFound || code == protocol.ErrSessionNotFound || code == protocol.ErrForbidden {
