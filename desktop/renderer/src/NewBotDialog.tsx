@@ -9,6 +9,7 @@ import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import { BotAvatarEditor } from '@shared/bot/BotAvatar'
 import { Alert, Button, Dialog, Field, Input, Select, Textarea } from '@shared/ui'
+import { FolderPicker } from '@shared/workbench/actions/FolderPicker'
 import type { BotEntry } from './use-bot-directory'
 import {
   defaultBotProviderId,
@@ -79,6 +80,7 @@ export function NewBotDialog({
   const [providers, setProviders] = useState<Provider[]>([])
   const [pathTouched, setPathTouched] = useState(false)
   const [pathInput, setPathInput] = useState('')
+  const [browsing, setBrowsing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -95,6 +97,7 @@ export function NewBotDialog({
     setProviderId('')
     setPathTouched(false)
     setPathInput('')
+    setBrowsing(false)
     setError(null)
     setSaving(false)
     setHarnessError(null)
@@ -327,6 +330,7 @@ export function NewBotDialog({
                 setHostId(event.target.value)
                 setPathTouched(false)
                 setPathInput('')
+                setBrowsing(false)
               }}
               disabled={saving || hosts.length === 0}
             >
@@ -343,17 +347,41 @@ export function NewBotDialog({
             hint={t('Leave blank to use the default folder on this host.')}
             className="sm:col-span-2"
           >
-            <Input
-              size="small"
-              value={pathValue}
-              onChange={(event) => {
-                setPathTouched(true)
-                setPathInput(event.target.value)
-              }}
-              placeholder={pathPlaceholder}
-              autoComplete="off"
-              disabled={saving}
-            />
+            {browsing && selectedHost !== undefined ? (
+              <FolderPicker
+                hostId={selectedHost.id}
+                hostName={selectedHost.name}
+                initialPath={pathTouched ? pathInput.trim() : ''}
+                onSelect={(path) => {
+                  setPathTouched(true)
+                  setPathInput(path)
+                  setBrowsing(false)
+                }}
+                onCancel={() => setBrowsing(false)}
+              />
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  size="small"
+                  value={pathValue}
+                  onChange={(event) => {
+                    setPathTouched(true)
+                    setPathInput(event.target.value)
+                  }}
+                  placeholder={pathPlaceholder}
+                  autoComplete="off"
+                  disabled={saving}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setBrowsing(true)}
+                  disabled={saving || selectedHost?.online !== true}
+                >
+                  {t('Browse…')}
+                </Button>
+              </div>
+            )}
           </Field>
           <Field
             label={t('Instructions')}

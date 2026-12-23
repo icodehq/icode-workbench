@@ -10,6 +10,7 @@ import type { Provider } from '@shared/client/types/provider'
 import { BotAvatar, BotAvatarEditor } from '@shared/bot/BotAvatar'
 import { deriveBotStatus, findHomeChat } from '@shared/bot/bot-status'
 import { permissionModeLabel } from '@shared/session/chat/composer/permission-modes'
+import { FolderPicker } from '@shared/workbench/actions/FolderPicker'
 import { Alert, Button, Field, Input, Select, Textarea } from '@shared/ui'
 import {
   ALL_PERMISSION_MODES,
@@ -115,6 +116,7 @@ export function BotSettingsPage({
   const [model, setModel] = useState(bot.model)
   const [instructions, setInstructions] = useState(bot.instructions)
   const [workspacePath, setWorkspacePath] = useState(bot.workspacePath)
+  const [browsing, setBrowsing] = useState(false)
   const [providerId, setProviderId] = useState(bot.providerId)
   const [harnesses, setHarnesses] = useState<Harness[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
@@ -189,6 +191,7 @@ export function BotSettingsPage({
     setModel(next.model)
     setInstructions(next.instructions)
     setWorkspacePath(next.workspacePath)
+    setBrowsing(false)
     setProviderId(next.providerId)
   }
 
@@ -406,13 +409,40 @@ export function BotSettingsPage({
                 description={t('Where {name} keeps its private files. iCode manages the contents; project work stays in repo worktrees.', { name: bot.name })}
               >
                 <Field label={t('Folder path')} hint={workspaceHint}>
-                  <Input
-                    size="small"
-                    value={workspacePath}
-                    onChange={(event) => setWorkspacePath(event.target.value)}
-                    autoComplete="off"
-                    disabled={saving || !workspaceEditable}
-                  />
+                  {browsing && workspaceEditable ? (
+                    <FolderPicker
+                      hostId={host.id}
+                      hostName={host.name}
+                      initialPath={workspacePath.trim()}
+                      onSelect={(path) => {
+                        setWorkspacePath(path)
+                        setBrowsing(false)
+                        setNotice(null)
+                        setError(null)
+                      }}
+                      onCancel={() => setBrowsing(false)}
+                    />
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        size="small"
+                        value={workspacePath}
+                        onChange={(event) => setWorkspacePath(event.target.value)}
+                        autoComplete="off"
+                        disabled={saving || !workspaceEditable}
+                      />
+                      {workspaceEditable ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setBrowsing(true)}
+                          disabled={saving || !host.online}
+                        >
+                          {t('Browse…')}
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
                 </Field>
               </Card>
 

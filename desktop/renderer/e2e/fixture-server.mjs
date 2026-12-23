@@ -342,6 +342,27 @@ const server = createServer(async (request, response) => {
     return
   }
 
+  if (rest === '/fs/browse' && method === 'POST') {
+    const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+    const current = typeof body.path === 'string' && body.path !== '' ? body.path : '/home/e2e'
+    let entries = []
+    if (current === '/home/e2e') {
+      entries = [
+        { name: 'work', path: '/home/e2e/work', hasGit: false },
+        { name: 'projects', path: '/home/e2e/projects', hasGit: true },
+      ]
+    } else if (current === '/home') {
+      entries = [{ name: 'e2e', path: '/home/e2e', hasGit: false }]
+    } else if (current === '/') {
+      entries = [{ name: 'home', path: '/home', hasGit: false }]
+    }
+    const parent = current === '/' ? '' : (current.slice(0, current.lastIndexOf('/')) || '/')
+    json(response, 200, {
+      path: current, parent, home: '/home/e2e', entries, truncated: false,
+    })
+    return
+  }
+
   if (rest === '/harnesses' && method === 'GET') {
     json(response, 200, {
       harnesses: [
