@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.87.1] - 2026-12-23
+
+### Fixed
+
+- **Bot workspace folder picker.** New bot and editable Bot settings now include
+  a Browse button backed by the host directory browser, so a Bot workspace can
+  be chosen from real host folders instead of typed manually. Workspace paths
+  stay read-only once the Bot has chats.
+
 ## [0.87.0] - 2026-12-23
 
 ### Added
