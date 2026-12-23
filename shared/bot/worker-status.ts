@@ -1,5 +1,6 @@
-import type { BadgeStatus } from '@shared/ui'
 import type { BotWorker, BotWorkerStatus } from '@shared/client/types/worker'
+
+export type WorkerStatusTone = 'success' | 'processing' | 'warning' | 'error' | 'default'
 
 export const ACTIVE_WORKER_STATUSES: readonly BotWorkerStatus[] = ['starting', 'running', 'waiting']
 
@@ -29,7 +30,7 @@ export function activeWorkerCount(workers: readonly BotWorker[]): number {
   return workers.filter(isActiveWorker).length
 }
 
-export function workerStatusTone(status: BotWorkerStatus): BadgeStatus {
+export function workerStatusTone(status: BotWorkerStatus): WorkerStatusTone {
   switch (status) {
     case 'starting':
     case 'running':
