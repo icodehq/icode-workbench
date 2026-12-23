@@ -33,11 +33,19 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	if req.WorktreeID == "" || req.Harness == "" {
-		return LaunchResult{}, fmt.Errorf("%w: WorktreeID and Harness are required", ErrInvalidRequest)
+	if req.Harness == "" || (req.WorktreeID == "" && req.BotID == "") {
+		return LaunchResult{}, fmt.Errorf("%w: Harness and one of WorktreeID or BotID are required", ErrInvalidRequest)
+	}
+	if req.WorktreeID != "" && req.BotID != "" {
+		return LaunchResult{}, fmt.Errorf("%w: WorktreeID and BotID are mutually exclusive", ErrInvalidRequest)
 	}
 	approvalMode := approval.Normalize(req.ApprovalMode)
 	kind := normalizeChatKind(req.Kind)
+	if req.BotID != "" {
+		if kind != KindChat || req.Harness == ShellHarness {
+			return LaunchResult{}, fmt.Errorf("%w: bot sessions must be chat sessions", ErrInvalidRequest)
+		}
+	}
 	permissionMode := normalizeChatPermission(req.PermissionMode)
 	if req.Harness == ShellHarness {
 		return s.createShell(ctx, req, kind, approvalMode)
@@ -68,12 +76,29 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 			return LaunchResult{}, fmt.Errorf("%w: %s does not support starting without prompts", ErrInvalidRequest, req.Harness)
 		}
 	}
-	target, err := s.opts.Worktrees.ResolveForSession(ctx, req.WorktreeID)
-	if err != nil {
-		return LaunchResult{}, err
-	}
-	if target.ID == "" || target.Path == "" || !filepath.IsAbs(target.Path) {
-		return LaunchResult{}, fmt.Errorf("%w: invalid worktree target", ErrInvalidRequest)
+	target := WorktreeTarget{}
+	var instructions string
+	if req.BotID != "" {
+		if s.opts.Bots == nil {
+			return LaunchResult{}, fmt.Errorf("%w: bot workspace resolver is unavailable", ErrInvalidRequest)
+		}
+		botTarget, err := s.opts.Bots.ResolveBotWorkspace(ctx, req.BotID)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+		if botTarget.Path == "" || !filepath.IsAbs(botTarget.Path) {
+			return LaunchResult{}, fmt.Errorf("%w: invalid bot workspace path", ErrInvalidRequest)
+		}
+		target = WorktreeTarget{ID: req.BotID, Path: botTarget.Path}
+		instructions = botTarget.Instructions
+	} else {
+		target, err = s.opts.Worktrees.ResolveForSession(ctx, req.WorktreeID)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+		if target.ID == "" || target.Path == "" || !filepath.IsAbs(target.Path) {
+			return LaunchResult{}, fmt.Errorf("%w: invalid worktree target", ErrInvalidRequest)
+		}
 	}
 	def, detection, err := s.detect(ctx, req.Harness)
 	if err != nil {
@@ -131,19 +156,27 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	title = truncateTitle(title)
 	now := s.now()
 	rec := hostdata.Session{
-		ID: sessionID, WorktreeID: target.ID, Title: title, Kind: kind, Harness: req.Harness,
+		ID: sessionID, BotID: req.BotID, BotHome: req.BotHome,
+		Title: title, Kind: kind, Harness: req.Harness,
 		ProviderID: req.ProviderID, ApprovalMode: approvalMode,
 		State:         hostdata.SessionStateStarting,
 		IncarnationID: incarnationID, ResumeToken: resumeToken,
 		CreatedAt: now, UpdatedAt: now,
 	}
+	if req.BotID == "" {
+		rec.WorktreeID = target.ID
+	}
 	if err := store.WithTx(ctx, func(tx *hostdata.Tx) error {
-		if _, err := tx.CreateSessionIfWorktreeReady(ctx, rec); err != nil {
+		if req.BotID != "" {
+			if _, err := tx.CreateBotSession(ctx, rec); err != nil {
+				return err
+			}
+		} else if _, err := tx.CreateSessionIfWorktreeReady(ctx, rec); err != nil {
 			return err
 		}
 		if kind == KindChat {
 			return tx.Chat().InsertChatSession(ctx, hostdata.ChatSession{
-				SessionID: sessionID, PermissionMode: permissionMode,
+				SessionID: sessionID, PermissionMode: permissionMode, Model: req.Model,
 			})
 		}
 		return nil
@@ -151,6 +184,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		switch {
 		case errors.Is(err, hostdata.ErrWorktreeNotReady):
 			return LaunchResult{}, fmt.Errorf("%w: %v", ErrWorktreeNotReady, err)
+		case errors.Is(err, hostdata.ErrNotFound) && req.BotID != "":
+			return LaunchResult{}, ErrBotNotFound
 		case errors.Is(err, hostdata.ErrNotFound):
 			return LaunchResult{}, ErrWorktreeNotFound
 		default:
@@ -159,11 +194,11 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	}
 	cols, rows := defaultDimensions(req.Cols, req.Rows)
 	if kind == KindChat {
-		model := ""
-		if req.ProviderID != "" {
+		model := strings.TrimSpace(req.Model)
+		if model == "" && req.ProviderID != "" {
 			model = providerCfg.Model
 		}
-		return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, model, permissionMode, "", cols, rows)
+		return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, model, permissionMode, "", instructions, cols, rows)
 	}
 	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, createArgs, cols, rows)
 }

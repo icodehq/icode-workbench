@@ -13,6 +13,8 @@ export interface ChatTerminalBannerProps {
   pendingAction: SessionActionKind | 'close' | null
   labels: SessionStatusLabels
   translate: SessionTranslate
+  allowRestart?: boolean
+  allowRemove?: boolean
   onAction: (action: SessionStatusAction) => void
 }
 
@@ -23,6 +25,8 @@ export function ChatTerminalBanner({
   pendingAction,
   labels,
   translate,
+  allowRestart = true,
+  allowRemove = true,
   onAction,
 }: ChatTerminalBannerProps) {
   if (!terminal) return null
@@ -36,6 +40,8 @@ export function ChatTerminalBanner({
           pendingAction={pendingAction}
           labels={labels}
           translate={translate}
+          allowRestart={allowRestart}
+          allowRemove={allowRemove}
           onAction={onAction}
         />
       ) : null}

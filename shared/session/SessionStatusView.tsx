@@ -53,6 +53,9 @@ export interface SessionActionButtonsProps {
   onAction: (action: SessionStatusAction) => void
   includeClose?: boolean
   includeStop?: boolean
+  /** Bot chats only ever Stop or Resume; no fresh restart or per-chat removal. */
+  allowRestart?: boolean
+  allowRemove?: boolean
 }
 
 /** Lifecycle buttons shared by the status page, inspector, and notice row. */
@@ -66,6 +69,8 @@ export function SessionActionButtons({
   onAction,
   includeClose = false,
   includeStop = false,
+  allowRestart = true,
+  allowRemove = true,
 }: SessionActionButtonsProps) {
   const availability = sessionActionAvailability(session, { isAdmin })
   const busy = pendingAction !== null
@@ -96,7 +101,7 @@ export function SessionActionButtons({
           {labels.resume}
         </Button>
       ) : null}
-      {availability.restart ? (
+      {availability.restart && allowRestart ? (
         <Button
           size="sm"
           variant={availability.resume ? 'ghost' : 'primary'}
@@ -118,7 +123,7 @@ export function SessionActionButtons({
           {labels.closeTab}
         </Button>
       ) : null}
-      {availability.remove ? (
+      {availability.remove && allowRemove ? (
         <>
           <Button
             size="sm"

@@ -9,6 +9,7 @@ export interface DialogProps {
   footer?: ReactNode
   onClose: () => void
   closeLabel?: string
+  size?: 'sm' | 'md' | 'lg'
   className?: string
 }
 
@@ -35,6 +36,7 @@ export function Dialog({
   footer,
   onClose,
   closeLabel = 'Close',
+  size = 'md',
   className = '',
 }: DialogProps) {
   const titleId = useId()
@@ -105,7 +107,9 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description !== undefined ? descriptionId : undefined}
-        className={`dialog-enter dialog-panel flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-line bg-panel outline-none ${className}`}
+        className={`dialog-enter dialog-panel flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-lg border border-line bg-panel outline-none ${
+          size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-[720px]' : 'max-w-md'
+        } ${className}`}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()

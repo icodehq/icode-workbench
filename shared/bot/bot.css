@@ -1,0 +1,398 @@
+/* Bot identities and chat workspace chrome. Avatars are one silhouette plus
+   two capsule eyes; shape × color identify a bot, while eye state mirrors the
+   chat runtime (needs you, working, idle, stopped). */
+
+:root {
+  --bot-avatar-ink-eye: #fafaf8;
+}
+
+:root[data-theme='dark'] {
+  --bot-avatar-ink-eye: #101012;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bot-avatar-ink-eye: #101012;
+  }
+}
+
+.bot-avatar {
+  display: inline-flex;
+  flex: none;
+  --avatar-color: var(--ic-text);
+  --avatar-eye-color: var(--bot-avatar-ink-eye);
+}
+
+.bot-avatar-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.bot-avatar-body {
+  fill: var(--avatar-color);
+}
+
+.bot-avatar-eye {
+  fill: var(--avatar-eye-color);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bot-avatar-blink 5.8s var(--ic-ease) infinite;
+  animation-delay: var(--avatar-blink-delay, 0s);
+}
+
+.bot-avatar-eye-tilt {
+  transform: rotate(-20deg);
+  transform-origin: 0 0;
+  transition: transform 200ms var(--ic-ease-out);
+  transition-property: transform;
+}
+
+.bot-avatar-eyes {
+  animation: bot-avatar-gaze 7.4s ease-in-out infinite alternate;
+  animation-delay: var(--avatar-blink-delay, 0s);
+}
+
+@keyframes bot-avatar-blink {
+  0%, 93%, 100% { transform: scaleY(1); }
+  95.5%, 97% { transform: scaleY(0.12); }
+  98.5% { transform: scaleY(1); }
+}
+
+@keyframes bot-avatar-gaze {
+  from { transform: translateX(-0.35px); }
+  to { transform: translateX(0.35px); }
+}
+
+.bot-avatar.is-needs .bot-avatar-eye {
+  animation: none;
+  transform: scaleY(1.12);
+}
+
+.bot-avatar.is-needs .bot-avatar-eye-tilt {
+  transform: rotate(-13deg);
+}
+
+.bot-avatar.is-working .bot-avatar-eye {
+  animation: none;
+  transform: scaleY(0.64);
+}
+
+.bot-avatar.is-working .bot-avatar-eye-tilt {
+  transform: rotate(-25deg);
+}
+
+.bot-avatar.is-working .bot-avatar-eyes {
+  animation: none;
+}
+
+.bot-avatar.is-stopped {
+  opacity: 0.55;
+}
+
+.bot-row:hover .bot-avatar-eye-tilt,
+.bot-avatar-preview:hover .bot-avatar-eye-tilt,
+.bot-avatar-shape:hover .bot-avatar-eye-tilt {
+  transform: rotate(-7deg);
+}
+
+html[data-motion='reduced'] .bot-avatar-eye,
+html[data-motion='reduced'] .bot-avatar-eyes {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion='full'] .bot-avatar-eye {
+    animation: bot-avatar-blink 5.8s var(--ic-ease) infinite;
+    animation-delay: var(--avatar-blink-delay, 0s);
+  }
+  html[data-motion='full'] .bot-avatar-eyes {
+    animation: bot-avatar-gaze 7.4s ease-in-out infinite alternate;
+    animation-delay: var(--avatar-blink-delay, 0s);
+  }
+}
+
+.bot-row {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ic-text);
+  font-size: 13px;
+  text-align: left;
+  transition: background-color var(--ic-t-fast) var(--ic-ease);
+}
+
+.bot-row:hover {
+  background: color-mix(in srgb, var(--ic-raised) 70%, transparent);
+}
+
+.bot-row[data-selected='true'] {
+  background: color-mix(in srgb, var(--ic-accent) 13%, transparent);
+  box-shadow: inset 2px 0 0 var(--ic-accent);
+}
+
+.bot-row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--ic-ring);
+}
+
+.bot-row-avatar {
+  width: 28px;
+  height: 28px;
+}
+
+.bot-row-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.bot-state-row {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.bot-state-row[data-activity='needs'] {
+  color: var(--ic-orange);
+}
+
+.bot-state-row[data-activity='working'] {
+  color: var(--ic-blue);
+}
+
+.bot-state-row[data-activity='stopped'] {
+  color: var(--ic-faint);
+}
+
+.bot-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ic-faint);
+}
+
+.bot-dot[data-tone='success'] {
+  background: var(--ic-green);
+}
+
+.bot-dot[data-tone='warning'] {
+  background: var(--ic-orange);
+}
+
+.bot-dot[data-tone='info'] {
+  background: var(--ic-blue);
+}
+
+.bot-avatar-editor {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--ic-border);
+  border-radius: 10px;
+  background: var(--ic-canvas);
+  --avatar-color: var(--ic-text);
+  --avatar-eye-color: var(--bot-avatar-ink-eye);
+}
+
+.bot-avatar-editor.is-compact {
+  padding: 10px 12px;
+  gap: 16px;
+}
+
+.bot-avatar-preview {
+  width: 88px;
+  height: 88px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ic-border);
+  border-radius: 14px;
+  background: var(--ic-bg);
+}
+
+.bot-avatar-preview .bot-avatar-svg {
+  width: 72px;
+  height: 72px;
+}
+
+.bot-avatar-editor.is-compact .bot-avatar-preview {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+}
+
+.bot-avatar-editor.is-compact .bot-avatar-preview .bot-avatar-svg {
+  width: 58px;
+  height: 58px;
+}
+
+.bot-avatar-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bot-avatar-control-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bot-avatar-control-label {
+  width: 42px;
+  flex: none;
+  color: var(--ic-muted);
+  font-size: 11px;
+}
+
+.bot-avatar-shapes,
+.bot-avatar-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bot-avatar-shape {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color var(--ic-t-fast) var(--ic-ease), transform var(--ic-t-fast) var(--ic-ease);
+}
+
+.bot-avatar-shape .bot-avatar-svg {
+  width: 30px;
+  height: 30px;
+}
+
+.bot-avatar-shape .bot-avatar-eye {
+  animation: none;
+}
+
+.bot-avatar-shape:hover {
+  background: var(--ic-hover);
+}
+
+.bot-avatar-shape:active {
+  transform: scale(0.94);
+}
+
+.bot-avatar-shape[aria-checked='true'] {
+  background: var(--ic-bg);
+  box-shadow: inset 0 0 0 1px var(--ic-border-strong);
+}
+
+.bot-avatar-shape:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ic-ring);
+}
+
+.bot-avatar-color {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.bot-avatar-color-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dot, var(--ic-text));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+  transition: transform var(--ic-t-fast) var(--ic-ease);
+}
+
+:root[data-theme='dark'] .bot-avatar-color-dot {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .bot-avatar-color-dot {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+  }
+}
+
+.bot-avatar-color:hover .bot-avatar-color-dot {
+  transform: scale(1.14);
+}
+
+.bot-avatar-color:active .bot-avatar-color-dot {
+  transform: scale(0.96);
+}
+
+.bot-avatar-color[aria-checked='true'] .bot-avatar-color-dot {
+  outline: 2px solid var(--ic-text);
+  outline-offset: 2px;
+}
+
+.bot-avatar-color:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ic-ring);
+}
+
+.bot-sidebar-empty {
+  margin: 4px 4px 8px;
+  padding: 12px;
+  border: 1px dashed var(--ic-border);
+  border-radius: 6px;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.bot-workspace-add-tab {
+  height: 28px;
+  width: 28px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ic-muted);
+  transition: background-color var(--ic-t-fast) var(--ic-ease), color var(--ic-t-fast) var(--ic-ease);
+}
+
+.bot-workspace-add-tab:hover:not(:disabled) {
+  background: var(--ic-hover);
+  color: var(--ic-text);
+}
+
+.bot-workspace-add-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--ic-ring);
+}

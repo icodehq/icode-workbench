@@ -18,6 +18,7 @@ import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import { listProviders } from '@shared/client/api/providers'
 import { listHosts, revokeHost } from '@shared/client/api/hosts'
+import { deleteBot } from '@shared/client/api/bots'
 import { removeSession } from '@shared/client/api/sessions'
 import { ApiError } from '@shared/client/api/client'
 import { describeSessionActionError, runSessionLifecycle } from '@shared/session/session-lifecycle'
@@ -51,6 +52,13 @@ import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
 import { useUpdates } from './use-updates'
 import { useRuntimeInfo } from './useRuntimeInfo'
+import { BotSidebar } from './BotSidebar'
+import { BotWorkspace } from './BotWorkspace'
+import { BotSettingsPage } from './BotSettingsPage'
+import { NewBotDialog } from './NewBotDialog'
+import { DeleteBotDialog } from './DeleteBotDialog'
+import { useBotDirectory, type BotEntry } from './use-bot-directory'
+import { describeBotError } from './bot/form'
 
 const RAIL_MIN_WIDTH = 220
 const RAIL_MAX_WIDTH = 420
@@ -136,6 +144,22 @@ export function DesktopWorkbench() {
   } | null>(null)
   const [sessionRemovalError, setSessionRemovalError] = useState<string | null>(null)
   const [sessionRemoving, setSessionRemoving] = useState(false)
+  const bots = useBotDirectory()
+  const [botView, setBotView] = useState<{
+    hostId: string
+    botId: string
+    settings: boolean
+  } | null>(null)
+  const [newBotOpen, setNewBotOpen] = useState(false)
+  const [botRemoval, setBotRemoval] = useState<BotEntry | null>(null)
+  const [botRemoving, setBotRemoving] = useState(false)
+  const [botRemovalError, setBotRemovalError] = useState<string | null>(null)
+
+  const selectedBotEntry = botView === null
+    ? null
+    : bots.entries.find((entry) => (
+        entry.host.id === botView.hostId && entry.bot.id === botView.botId
+      )) ?? null
 
   const needsYou = attentionItems.filter((item) => item.tone !== 'success')
   const finished = attentionItems.filter((item) => item.tone === 'success')
@@ -288,6 +312,7 @@ export function DesktopWorkbench() {
     function onKeyDown(event: KeyboardEvent): void {
       const command = event.metaKey || event.ctrlKey
       if (!command || event.altKey) return
+      if (botView !== null) return
       const key = event.key.toLowerCase()
       if (!event.shiftKey) {
         if (key === 'k') {
@@ -333,7 +358,7 @@ export function DesktopWorkbench() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [watchHostId, watchWorktreeId, workspace.state, t])
+  }, [botView, watchHostId, watchWorktreeId, workspace.state, t])
 
   useEffect(() => () => {
     if (inspectorCloseTimer.current !== null) {
@@ -685,6 +710,50 @@ export function DesktopWorkbench() {
     handleHostRevokedId(host.id)
   }
 
+  function openBot(entry: BotEntry): void {
+    setSettingsOpen(false)
+    setBotView({ hostId: entry.host.id, botId: entry.bot.id, settings: false })
+  }
+
+  function openBotSettings(entry: BotEntry): void {
+    setSettingsOpen(false)
+    setBotView({ hostId: entry.host.id, botId: entry.bot.id, settings: true })
+  }
+
+  function handleBotCreated(hostId: string, bot: BotEntry['bot']): void {
+    bots.addBot(hostId, bot)
+    setNewBotOpen(false)
+    setSettingsOpen(false)
+    setBotView({ hostId, botId: bot.id, settings: false })
+  }
+
+  function requestBotDelete(entry: BotEntry): void {
+    setBotRemovalError(null)
+    setBotRemoval(entry)
+  }
+
+  async function confirmBotDelete(): Promise<void> {
+    if (botRemoval === null || botRemoving) return
+    const target = botRemoval
+    setBotRemoving(true)
+    setBotRemovalError(null)
+    try {
+      await deleteBot(target.host.id, target.bot.id)
+    } catch (cause) {
+      if (!(cause instanceof ApiError && cause.code === 'bot_not_found')) {
+        setBotRemovalError(describeBotError(cause, t('The bot could not be deleted.'), t))
+        setBotRemoving(false)
+        return
+      }
+    }
+    bots.removeBot(target.host.id, target.bot.id)
+    if (botView !== null && botView.hostId === target.host.id && botView.botId === target.bot.id) {
+      setBotView(null)
+    }
+    setBotRemoving(false)
+    setBotRemoval(null)
+  }
+
   async function revokeHostAction(host: Host): Promise<void> {
     const shellWsl = typeof window === 'undefined' ? undefined : window.icodeShell?.wsl
     if (shellWsl !== undefined) {
@@ -694,9 +763,11 @@ export function DesktopWorkbench() {
     await revokeHost(host.id)
   }
 
-  const railHostLabel = activeSelection === null
-    ? 'Local'
-    : `Local · ${activeSelection.host.name}`
+  const railHostLabel = selectedBotEntry !== null
+    ? `Local · ${selectedBotEntry.host.name}`
+    : activeSelection === null
+      ? 'Local'
+      : `Local · ${activeSelection.host.name}`
 
   const commands: CommandAction[] = [
     {
@@ -835,19 +906,21 @@ export function DesktopWorkbench() {
                 </span>
               ) : null}
             </button>
-            <button
-              type="button"
-              aria-label={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
-              aria-pressed={inspectorOpen}
-              title={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
-              onClick={() => {
-                if (inspectorOpen) closeInspector()
-                else showInspector()
-              }}
-              className="grid h-7 w-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-            >
-              <PanelRightIcon className="h-4 w-4" collapsed={!inspectorOpen} />
-            </button>
+            {botView === null ? (
+              <button
+                type="button"
+                aria-label={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
+                aria-pressed={inspectorOpen}
+                title={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
+                onClick={() => {
+                  if (inspectorOpen) closeInspector()
+                  else showInspector()
+                }}
+                className="grid h-7 w-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              >
+                <PanelRightIcon className="h-4 w-4" collapsed={!inspectorOpen} />
+              </button>
+            ) : null}
           </>
         )}
       />
@@ -858,9 +931,22 @@ export function DesktopWorkbench() {
         >
           <aside className="flex min-h-0 w-full flex-col overflow-hidden">
           <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+            <BotSidebar
+              entries={bots.entries}
+              loading={bots.loading}
+              error={bots.error}
+              selectedKey={selectedBotEntry?.key ?? null}
+              onRetry={() => { void bots.refresh() }}
+              onSelectBot={openBot}
+              onOpenSettings={openBotSettings}
+              onNewBot={() => setNewBotOpen(true)}
+              onRequestDelete={requestBotDelete}
+              onSessionUpdated={bots.updateSession}
+            />
+            <div className="mx-2 my-2 h-px bg-line" aria-hidden="true" />
             <HostTree
-              selectedKey={selectedKey}
-              activeSessionId={activeSessionId}
+              selectedKey={botView !== null ? null : selectedKey}
+              activeSessionId={botView !== null ? null : activeSessionId}
               isAdmin={false}
               onSessionAction={handleSessionAction}
               onWorktreeRemoved={handleWorktreeRemoved}
@@ -878,6 +964,7 @@ export function DesktopWorkbench() {
               attentionActionsRef={attentionActionsRef}
               onSelect={(next) => {
                 setSettingsOpen(false)
+                setBotView(null)
                 if (next === null) {
                   setSelectedKey(null)
                   return
@@ -1029,6 +1116,34 @@ export function DesktopWorkbench() {
               onHostsChanged={() => hostTreeApiRef.current?.refresh()}
               onHostRemoved={handleHostRevokedId}
             />
+          ) : botView !== null ? (
+            selectedBotEntry === null ? (
+              <section className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 rounded-md border border-line bg-panel p-6 text-center">
+                <strong className="text-[13px] font-semibold text-ink">{t('This bot is no longer available.')}</strong>
+                <Button size="sm" onClick={() => setBotView(null)}>{t('Back to workbench')}</Button>
+              </section>
+            ) : botView.settings ? (
+              <BotSettingsPage
+                key={selectedBotEntry.key}
+                host={selectedBotEntry.host}
+                bot={selectedBotEntry.bot}
+                chats={selectedBotEntry.chats}
+                workspaceRoot={bots.workspaceRootByHost[selectedBotEntry.host.id]}
+                localHostId={runtimeInfo?.localHostId ?? null}
+                onOpenChat={() => setBotView({ ...botView, settings: false })}
+                onUpdated={(bot) => bots.updateBot(selectedBotEntry.host.id, bot)}
+                onRequestDelete={() => requestBotDelete(selectedBotEntry)}
+              />
+            ) : (
+              <BotWorkspace
+                key={selectedBotEntry.key}
+                host={selectedBotEntry.host}
+                bot={selectedBotEntry.bot}
+                chats={selectedBotEntry.chats}
+                onChatsChanged={bots.setBotChats}
+                onSessionUpdated={bots.updateSession}
+              />
+            )
           ) : (
             <>
               <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
@@ -1185,6 +1300,26 @@ export function DesktopWorkbench() {
           setProviderOptions({})
           setSettingsRefresh((value) => value + 1)
         }}
+      />
+      <NewBotDialog
+        open={newBotOpen}
+        hosts={bots.hosts}
+        entries={bots.entries}
+        workspaceRootByHost={bots.workspaceRootByHost}
+        localHostId={runtimeInfo?.localHostId ?? null}
+        onClose={() => setNewBotOpen(false)}
+        onCreated={handleBotCreated}
+      />
+      <DeleteBotDialog
+        entry={botRemoval}
+        busy={botRemoving}
+        error={botRemovalError}
+        onClose={() => {
+          if (botRemoving) return
+          setBotRemoval(null)
+          setBotRemovalError(null)
+        }}
+        onConfirm={() => { void confirmBotDelete() }}
       />
       <CommandPalette
         open={commandOpen}

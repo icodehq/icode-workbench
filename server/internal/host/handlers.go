@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/bot"
 	"github.com/icodehq/icode-workbench/server/internal/execx"
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
@@ -331,6 +332,22 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireLaunch(result), nil
+	case protocol.MethodBotList:
+		return a.handleBotList(ctx)
+	case protocol.MethodBotGet:
+		return a.handleBotGet(ctx, params)
+	case protocol.MethodBotCreate:
+		return a.handleBotCreate(ctx, params)
+	case protocol.MethodBotUpdate:
+		return a.handleBotUpdate(ctx, params)
+	case protocol.MethodBotDelete:
+		return a.handleBotDelete(ctx, params)
+	case protocol.MethodBotChats:
+		return a.handleBotChats(ctx, params)
+	case protocol.MethodBotChatHome:
+		return a.handleBotChatHome(ctx, params)
+	case protocol.MethodBotChatCreate:
+		return a.handleBotChatCreate(ctx, params)
 	case protocol.MethodSessionUpdate:
 		var request protocol.SessionUpdateParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {
@@ -1788,6 +1805,16 @@ func hostRPCError(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, bot.ErrNotFound), errors.Is(err, session.ErrBotNotFound):
+		return protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+	case errors.Is(err, bot.ErrWorkspaceChange):
+		return protocol.Errorf(protocol.ErrBotConflict, "the workspace path cannot change after chats exist")
+	case errors.Is(err, bot.ErrWorkspaceInUse), errors.Is(err, bot.ErrConflict):
+		return protocol.Errorf(protocol.ErrBotConflict, "that workspace path is already used by another bot")
+	case errors.Is(err, bot.ErrInvalidRequest):
+		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
+	case errors.Is(err, bot.ErrSessionsUnavailable):
+		return protocol.Errorf(protocol.ErrChatUnavailable, err.Error())
 	case errors.Is(err, session.ErrSessionNotFound):
 		return protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
 	case errors.Is(err, session.ErrLiveSession):

@@ -509,6 +509,9 @@ export function HostTree({
       case 'session.activity': {
         const session = event.session
         if (session === null) return
+        // Bot chats live in their own sidebar and workspace; the project tree
+        // and attention queue only track worktree sessions.
+        if (session.botId !== undefined && session.botId !== '') return
         setSessionsByWorktree((current) => upsertSessionSnapshot(current, session))
         setFleetSessions((current) => upsertFleetSession(current, hostId, session))
         return

@@ -43,18 +43,19 @@ type AdapterDescription struct {
 }
 
 type Capabilities struct {
-	Prompt      bool `json:"prompt"`
-	Steer       bool `json:"steer"`
-	Cancel      bool `json:"cancel"`
-	Permissions bool `json:"permissions"`
-	Questions   bool `json:"questions"`
-	Images      bool `json:"images"`
-	Models      bool `json:"models"`
-	Resume      bool `json:"resume"`
-	Usage       bool `json:"usage"`
-	Compaction  bool `json:"compaction"`
-	Subagents   bool `json:"subagents"`
-	Commands    bool `json:"commands"`
+	Prompt       bool `json:"prompt"`
+	Steer        bool `json:"steer"`
+	Cancel       bool `json:"cancel"`
+	Permissions  bool `json:"permissions"`
+	Questions    bool `json:"questions"`
+	Images       bool `json:"images"`
+	Models       bool `json:"models"`
+	Resume       bool `json:"resume"`
+	Usage        bool `json:"usage"`
+	Compaction   bool `json:"compaction"`
+	Subagents    bool `json:"subagents"`
+	Commands     bool `json:"commands"`
+	Instructions bool `json:"instructions,omitempty"`
 }
 
 type InitializeResult struct {
@@ -71,6 +72,7 @@ type SessionCreateParams struct {
 	Model          string         `json:"model,omitempty"`
 	Effort         string         `json:"effort,omitempty"`
 	PermissionMode PermissionMode `json:"permissionMode,omitempty"`
+	Instructions   string         `json:"instructions,omitempty"`
 }
 
 type SessionResumeParams struct {

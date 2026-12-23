@@ -10,6 +10,7 @@ export interface HarnessCapabilities {
   chatImages?: boolean
   chatModels?: boolean
   chatCommands?: boolean
+  chatInstructions?: boolean
 }
 
 export interface Harness {

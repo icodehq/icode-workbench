@@ -144,6 +144,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads/{threadId}/comments/{commentId}", s.user(s.handleReviewCommentUpdate))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/mark-sent", s.user(s.handleReviewMarkSent))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/views", s.user(s.handleReviewViewSet))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots", s.user(s.handleBotsList))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots", s.user(s.handleBotCreate))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}", s.user(s.handleBotGet))
+	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/bots/{botId}", s.user(s.handleBotUpdate))
+	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}/bots/{botId}", s.user(s.handleBotDelete))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/chats", s.user(s.handleBotChats))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots/{botId}/chats", s.user(s.handleBotChatCreate))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots/{botId}/chats/home", s.user(s.handleBotChatHome))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/sessions", s.user(s.handleSessionCreate))
 
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/sessions", s.user(s.handleSessions))
@@ -2725,6 +2733,8 @@ func (s *Server) callHost(ctx context.Context, conn *HostConn, method string, pa
 	return conn.Call(callCtx, method, params, result)
 }
 
+var errRequestBodyEmpty = errors.New("request body is empty")
+
 func decodeJSON(r *http.Request, value any) error {
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody+1))
 	if err != nil {
@@ -2734,7 +2744,7 @@ func decodeJSON(r *http.Request, value any) error {
 		return fmt.Errorf("%w: exceeds %d bytes", errRequestBodyTooLarge, maxRequestBody)
 	}
 	if len(strings.TrimSpace(string(data))) == 0 {
-		return fmt.Errorf("request body is empty")
+		return errRequestBodyEmpty
 	}
 	if err := json.Unmarshal(data, value); err != nil {
 		return fmt.Errorf("invalid JSON: %w", err)
@@ -2864,7 +2874,8 @@ func statusForCode(code string) int {
 		return http.StatusServiceUnavailable
 	case protocol.ErrRateLimited, protocol.ErrUploadLimit:
 		return http.StatusTooManyRequests
-	case protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
+	case protocol.ErrBotNotFound,
+		protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
 		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
 		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound,
 		protocol.ErrTrashEntryMissing, protocol.ErrRevisionNotFound,
@@ -2872,7 +2883,8 @@ func statusForCode(code string) int {
 		protocol.ErrChatAttachmentNotFound, protocol.ErrUploadNotFound,
 		protocol.ErrReviewNotFound:
 		return http.StatusNotFound
-	case protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
+	case protocol.ErrBotConflict,
+		protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,
 		protocol.ErrNonFastForward, protocol.ErrNoGitOperation,

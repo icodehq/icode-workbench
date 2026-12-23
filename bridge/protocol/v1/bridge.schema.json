@@ -229,6 +229,9 @@
         },
         "commands": {
           "type": "boolean"
+        },
+        "instructions": {
+          "type": "boolean"
         }
       }
     },
@@ -369,6 +372,9 @@
         },
         "options": {
           "type": "object"
+        },
+        "instructions": {
+          "type": "string"
         }
       }
     },

@@ -46,6 +46,7 @@ type ChatAdapterInfo struct {
 	Images                bool
 	Models                bool
 	Commands              bool
+	Instructions          bool
 }
 
 // ChatLaunchSpec is the provider launch overlay prepared by session.
@@ -78,6 +79,9 @@ type ChatOpenRequest struct {
 	Effort         string
 	PermissionMode ChatPermissionMode
 	ProviderHandle string
+	// Instructions is the Bot's operator instructions, appended to the
+	// harness's own system prompt. Empty for worktree chats.
+	Instructions string
 }
 
 // ChatTurn is one host-owned prompt.
@@ -195,6 +199,7 @@ var (
 	ErrChatAttachmentInvalid     = errors.New("session: chat attachment is invalid")
 	ErrChatCommandsUnsupported   = errors.New("session: chat commands are not supported")
 	ErrChatHandoffUnavailable    = errors.New("session: chat conversation cannot be handed off")
+	ErrBotNotFound               = errors.New("session: bot not found")
 )
 
 func normalizeChatPermission(mode ChatPermissionMode) ChatPermissionMode {

@@ -111,6 +111,9 @@ func (s *Store) Sessions() SessionStore { return SessionStore{q: s.db} }
 // Chat returns the chat store backed by the database.
 func (s *Store) Chat() ChatStore { return ChatStore{q: s.db} }
 
+// Bots returns the global Bot store backed by the database.
+func (s *Store) Bots() BotStore { return BotStore{q: s.db} }
+
 // Preparations returns the repository preparation store backed by the database.
 func (s *Store) Preparations() PreparationStore { return PreparationStore{q: s.db} }
 
@@ -213,7 +216,47 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if version < 11 {
+		return s.migrateV11()
+	}
+	return nil
+}
+
+// migrateV11 rebuilds sessions while chat tables reference it. SQLite cannot
+// change PRAGMA foreign_keys inside a transaction, so the rebuild runs in its
+// own transaction with FKs disabled before re-enabling them.
+func (s *Store) migrateV11() error {
+	if _, err := s.db.Exec("PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+	restore := true
+	defer func() {
+		if restore {
+			_, _ = s.db.Exec("PRAGMA foreign_keys=ON")
+		}
+	}()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV11); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 11"); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		return err
+	}
+	restore = false
+	return nil
 }
 
 type dbtx interface {

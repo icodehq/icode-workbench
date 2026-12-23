@@ -150,10 +150,31 @@ type WorktreeDirectory struct {
 	Path       string
 }
 
-// Session is one agent runtime attached to a worktree.
+// Bot is one global assistant identity with a private workspace on this host.
+type Bot struct {
+	ID               string
+	Name             string
+	Role             string
+	AvatarShape      string
+	AvatarColor      string
+	Harness          string
+	ProviderID       string
+	PermissionMode   string
+	Model            string
+	Instructions     string
+	WorkspacePath    string
+	WorkspacePathKey string
+	WorkspaceManaged bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// Session is one agent runtime attached to a worktree or a Bot workspace.
 type Session struct {
 	ID            string
 	WorktreeID    string
+	BotID         string
+	BotHome       bool
 	Title         string
 	Kind          SessionKind
 	Harness       string
@@ -189,6 +210,7 @@ type ChatSession struct {
 	SessionID      string
 	ProviderHandle string
 	PermissionMode ChatPermissionMode
+	Model          string
 }
 
 // ChatTurn is one prompt and its durable outcome.

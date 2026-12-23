@@ -107,6 +107,7 @@ export interface Capabilities {
   compaction: boolean
   subagents: boolean
   commands: boolean
+  instructions?: boolean
   [k: string]: unknown
 }
 export interface LaunchSpec {
@@ -130,6 +131,7 @@ export interface SessionCreateParams {
   options?: {
     [k: string]: unknown
   }
+  instructions?: string
   [k: string]: unknown
 }
 export interface PromptInput {

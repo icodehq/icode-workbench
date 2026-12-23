@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -58,12 +59,16 @@ func runFakeBridge() {
 				"bridgeVersion": "test", "protocol": 1,
 				"adapters": []any{map[string]any{
 					"harness": "claude", "adapterVersion": "test",
-					"capabilities":          map[string]any{"prompt": true, "cancel": true, "permissions": true, "questions": true, "resume": true},
+					"capabilities":          map[string]any{"prompt": true, "cancel": true, "permissions": true, "questions": true, "resume": true, "instructions": true},
 					"permissionModes":       []string{"ask", "accept-edits", "auto", "full-access"},
 					"permissionModeControl": "adapter",
 				}},
 			}})
 		case "session.create", "session.resume":
+			if out := os.Getenv("GO_WANT_HELPER_BRIDGE_OUT"); out != "" {
+				data, _ := json.Marshal(map[string]any{"method": method, "params": params})
+				_ = os.WriteFile(out, data, 0o600)
+			}
 			write(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{
 				"sessionId": sessionID, "providerHandle": "handle-1",
 				"capabilities": map[string]any{"prompt": true},
@@ -186,4 +191,43 @@ func TestSupervisorOpenPromptAndPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextEvent(t, chat.Events(), "turn.completed")
+}
+
+func TestSupervisorForwardsBotInstructionsAndCapability(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "create.json")
+	command, env := helperCommand()
+	env = append(env, "GO_WANT_HELPER_BRIDGE_OUT="+out)
+	supervisor := New(Options{Command: command, Env: env})
+	t.Cleanup(func() { _ = supervisor.Close(context.Background()) })
+	if err := supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	adapters := supervisor.Adapters()
+	if len(adapters) != 1 || !adapters[0].Instructions {
+		t.Fatalf("adapters = %+v", adapters)
+	}
+	chat, err := supervisor.Open(context.Background(), session.ChatOpenRequest{
+		SessionID: "ses_bot", IncarnationID: "inc_bot", WorktreePath: t.TempDir(),
+		Harness: "claude", PermissionMode: session.ChatPermissionAsk,
+		Model: "claude-opus-4-1", Instructions: "Always be concise.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = chat.Close(context.Background())
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded struct {
+		Method string         `json:"method"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded.Method != "session.create" || recorded.Params["instructions"] != "Always be concise." ||
+		recorded.Params["model"] != "claude-opus-4-1" || recorded.Params["permissionMode"] != "ask" {
+		t.Fatalf("recorded create = %s", raw)
+	}
 }

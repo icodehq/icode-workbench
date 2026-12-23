@@ -31,6 +31,71 @@ const REVIEW_PATCH = [
 
 let state = freshState()
 
+const BOT_WORKSPACE_ROOT = '/home/e2e/.icode/bots'
+
+function makeBotSession(id, bot, home, sessionState, title, activityState = 'idle') {
+  return {
+    id, worktreeId: '', botId: bot.id, botHome: home, title, kind: 'chat', harness: bot.harness,
+    providerId: '', permissionMode: bot.permissionMode, state: sessionState,
+    exitCode: null, exitRequested: sessionState === 'exited', error: null, resumeAvailable: true,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: now(),
+    activity: {
+      state: sessionState === 'live' ? activityState : 'unknown',
+      toolName: null, unread: false, outcome: null, since: 1767225600000, source: 'hook',
+      prompt: null, message: null,
+      attentionKind: sessionState === 'live' && activityState === 'waiting' ? 'permission' : null,
+      subagents: [],
+    },
+  }
+}
+
+function makeBot(id, name, role, shape, color, permissionMode) {
+  return {
+    id, name, role, avatarShape: shape, avatarColor: color, harness: 'claude', providerId: '',
+    permissionMode, model: '', instructions: '',
+    workspacePath: `${BOT_WORKSPACE_ROOT}/${id}`, workspaceManaged: true,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }
+}
+
+function freshBotState() {
+  const nova = makeBot('bot_nova', 'Nova', 'Chief of Staff', 'orb', 'ink', 'ask')
+  const patch = makeBot('bot_patch', 'Patch', 'Maintainer', 'hex', 'cobalt', 'accept-edits')
+  const forge = makeBot('bot_forge', 'Forge', 'Builder', 'squircle', 'amber', 'full-access')
+  const novaHome = makeBotSession('ses_bot_nova_home', nova, true, 'live', 'Nova')
+  const novaSide = makeBotSession('ses_bot_nova_side', nova, false, 'live', 'Release checklist')
+  const patchHome = makeBotSession('ses_bot_patch_home', patch, true, 'live', 'Patch')
+  const forgeHome = makeBotSession('ses_bot_forge_home', forge, true, 'exited', 'Forge')
+  return {
+    host: {
+      id: 'hst_e2e', name: 'E2E Desktop', online: true, platform: 'linux', arch: 'amd64',
+      version: 'test', revoked: false, lastSeenAt: now(),
+    },
+    bots: [nova, patch, forge],
+    chatsByBot: {
+      bot_nova: [novaHome, novaSide],
+      bot_patch: [patchHome],
+      bot_forge: [forgeHome],
+    },
+    sessions: [novaHome, novaSide, patchHome, forgeHome],
+    seq: 0,
+  }
+}
+
+let botState = freshBotState()
+
+function botFor(id) {
+  return botState.bots.find((entry) => entry.id === id) ?? null
+}
+
+function botSessionFor(id) {
+  return botState.sessions.find((entry) => entry.id === id) ?? null
+}
+
+function botChats(botId) {
+  return botState.chatsByBot[botId] ?? []
+}
+
 function freshState() {
   seq = 0
   ordinal = 100
@@ -155,7 +220,7 @@ function readBody(request) {
 
 function sessionFor(id) {
   if (id === state.session.id) return state.session
-  return state.sessions.find((entry) => entry.id === id) ?? null
+  return state.sessions.find((entry) => entry.id === id) ?? botSessionFor(id)
 }
 
 function simulateTurn(sessionId, text, attachments) {
@@ -213,6 +278,7 @@ const server = createServer(async (request, response) => {
     const body = await readBody(request)
     const override = body.length === 0 ? {} : JSON.parse(body.toString('utf8'))
     state = freshState()
+    botState = freshBotState()
     for (const [key, value] of Object.entries(override)) {
       if (key in state) state[key] = value
     }
@@ -251,23 +317,153 @@ const server = createServer(async (request, response) => {
     return
   }
 
+  if (path === '/v1/hosts' && method === 'GET') {
+    json(response, 200, { hosts: [botState.host] })
+    return
+  }
+
+  if (path === '/v1/providers' && method === 'GET') {
+    json(response, 200, {
+      providers: [{
+        id: 'prov_e2e', harness: 'claude', name: 'E2E Provider',
+        baseUrl: 'https://example.invalid', model: 'claude-sonnet-4-5',
+        authStyle: '', hasKey: true,
+      }],
+    })
+    return
+  }
+
   const rest = path.replace(/^\/v1\/hosts\/[^/]+/, '')
   const hostMatch = path.match(/^\/v1\/hosts\/([^/]+)/)
   const hostId = hostMatch?.[1] ?? 'hst_e2e'
 
+  if (rest === '/repos' && method === 'GET') {
+    json(response, 200, { repositories: [], truncated: false })
+    return
+  }
+
   if (rest === '/harnesses' && method === 'GET') {
     json(response, 200, {
-      harnesses: [{
-        id: 'codex', label: 'Codex', group: 'primary', status: 'available',
-        capabilities: {
-          hook: false, program: false, title: false, plugin: false, chat: true,
-          chatPermissionModes: ['ask', 'auto', 'full-access'], chatSteer: true,
-          chatQuestions: true, chatImages: true, chatCommands: true,
+      harnesses: [
+        {
+          id: 'claude', label: 'Claude Code', group: 'primary', status: 'available',
+          version: '2.1.0',
+          capabilities: {
+            hook: true, program: true, title: true, plugin: true, chat: true,
+            chatPermissionModes: ['ask', 'accept-edits', 'auto', 'full-access'],
+            chatSteer: true, chatQuestions: true, chatImages: true, chatCommands: true,
+            chatInstructions: true,
+          },
         },
-      }],
+        {
+          id: 'codex', label: 'Codex', group: 'primary', status: 'available',
+          capabilities: {
+            hook: false, program: false, title: false, plugin: false, chat: true,
+            chatPermissionModes: ['ask', 'auto', 'full-access'], chatSteer: true,
+            chatQuestions: true, chatImages: true, chatCommands: true,
+          },
+        },
+      ],
       truncated: false,
     })
     return
+  }
+
+  if (rest === '/bots' && method === 'GET') {
+    json(response, 200, {
+      bots: botState.bots,
+      workspaceRoot: BOT_WORKSPACE_ROOT,
+    })
+    return
+  }
+
+  if (rest === '/bots' && method === 'POST') {
+    const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+    const slug = String(body.name ?? 'bot').trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'bot'
+    let id = `bot_${slug}`
+    let suffix = 2
+    while (botFor(id) !== null) {
+      id = `bot_${slug}_${suffix}`
+      suffix += 1
+    }
+    botState.seq += 1
+    const bot = {
+      ...makeBot(id, String(body.name ?? 'Bot').trim(), body.role ?? '', body.avatarShape ?? 'orb',
+        body.avatarColor ?? 'ink', body.permissionMode ?? 'ask'),
+      harness: body.harness ?? 'claude',
+      providerId: body.providerId ?? '',
+      model: body.model ?? '',
+      instructions: body.instructions ?? '',
+      workspacePath: body.workspacePath ?? `${BOT_WORKSPACE_ROOT}/${id}`,
+      workspaceManaged: body.workspacePath === undefined,
+      createdAt: now(), updatedAt: now(),
+    }
+    botState.bots.push(bot)
+    botState.chatsByBot[id] = []
+    json(response, 200, { bot })
+    return
+  }
+
+  const botMatch = rest.match(/^\/bots\/([^/]+)(\/chats(?:\/home)?)?$/)
+  if (botMatch !== null) {
+    const botId = decodeURIComponent(botMatch[1])
+    const tail = botMatch[2] ?? ''
+    const bot = botFor(botId)
+    if (bot === null) {
+      json(response, 404, { error: { code: 'bot_not_found', message: 'bot not found' } })
+      return
+    }
+    if (tail === '' && method === 'GET') {
+      json(response, 200, { bot })
+      return
+    }
+    if (tail === '' && method === 'PATCH') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      for (const key of [
+        'name', 'role', 'avatarShape', 'avatarColor', 'harness', 'providerId',
+        'permissionMode', 'model', 'instructions', 'workspacePath',
+      ]) {
+        if (body[key] !== undefined) bot[key] = body[key]
+      }
+      bot.updatedAt = now()
+      json(response, 200, { bot })
+      return
+    }
+    if (tail === '' && method === 'DELETE') {
+      botState.bots = botState.bots.filter((entry) => entry.id !== botId)
+      botState.sessions = botState.sessions.filter((entry) => entry.botId !== botId)
+      delete botState.chatsByBot[botId]
+      json(response, 200, { deleted: true })
+      return
+    }
+    if (tail === '/chats' && method === 'GET') {
+      json(response, 200, { sessions: botChats(botId), truncated: false })
+      return
+    }
+    if (tail === '/chats' && method === 'POST') {
+      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      botState.seq += 1
+      const session = makeBotSession(
+        `ses_bot_${botId}_${botState.seq}`, bot, false, 'live', body.title ?? 'New chat',
+      )
+      botState.chatsByBot[botId].push(session)
+      botState.sessions.push(session)
+      json(response, 200, { session, warnings: null })
+      return
+    }
+    if (tail === '/chats/home' && method === 'POST') {
+      const chats = botState.chatsByBot[botId]
+      let home = chats.find((entry) => entry.botHome === true)
+      if (home === undefined) {
+        botState.seq += 1
+        home = makeBotSession(`ses_bot_${botId}_home_${botState.seq}`, bot, true, 'live', bot.name)
+        chats.unshift(home)
+        botState.sessions.push(home)
+      }
+      json(response, 200, { session: home, warnings: null })
+      return
+    }
   }
 
   if (rest === '/sessions' && method === 'GET') {
@@ -300,6 +496,13 @@ const server = createServer(async (request, response) => {
       return
     }
     if (tail === '/chat/history' && method === 'GET') {
+      if (botSessionFor(sessionId) !== null) {
+        json(response, 200, {
+          turns: [], items: [], requests: [], streaming: null,
+          hasMore: false, supportsTaskStop: true,
+        })
+        return
+      }
       if (state.failHistory > 0) {
         state.failHistory -= 1
         json(response, 500, { error: { code: 'internal', message: 'fixture history failure' } })
@@ -435,7 +638,35 @@ const server = createServer(async (request, response) => {
       json(response, 200, { ok: true })
       return
     }
+    if (tail === '/stop' && method === 'POST') {
+      if (session === null) return json(response, 404, { error: { code: 'session_not_found', message: 'missing' } })
+      session.state = 'exited'
+      session.exitRequested = true
+      session.error = null
+      session.updatedAt = now()
+      if (session.activity !== undefined) {
+        session.activity = { ...session.activity, state: 'unknown', attentionKind: null, unread: false }
+      }
+      json(response, 200, { session })
+      return
+    }
+    if (tail === '/resume' && method === 'POST') {
+      if (session === null) return json(response, 404, { error: { code: 'session_not_found', message: 'missing' } })
+      session.state = 'live'
+      session.exitRequested = false
+      session.error = null
+      session.updatedAt = now()
+      if (session.activity !== undefined) {
+        session.activity = { ...session.activity, state: 'idle', attentionKind: null, unread: false }
+      }
+      json(response, 200, { session, warnings: null })
+      return
+    }
     if (tail === '/attachments' && method === 'GET') {
+      if (botSessionFor(sessionId) !== null) {
+        json(response, 200, { attachments: [] })
+        return
+      }
       json(response, 200, { attachments: state.attachments })
       return
     }

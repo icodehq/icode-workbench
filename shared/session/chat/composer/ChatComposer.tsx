@@ -35,6 +35,8 @@ export interface ChatComposerProps {
   busy: boolean
   needsYou: boolean
   terminal: boolean
+  /** Override the terminal hint when this surface has no restart action. */
+  terminalPlaceholder?: string
   visible: boolean
   attachments: ChatAttachment[]
   store: ChatSessionStore
@@ -51,6 +53,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   busy,
   needsYou,
   terminal,
+  terminalPlaceholder,
   visible,
   attachments,
   store,
@@ -66,6 +69,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
     busy,
     needsYou,
     terminal,
+    terminalPlaceholder,
     visible,
     attachments,
     store,
@@ -93,7 +97,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const disabledReason = needsYou
     ? translate('Answer the request above to continue')
     : terminal
-      ? translate('Resume or restart to continue')
+      ? translate(composer.placeholder)
       : session === null
         ? translate('Start a session to send a message')
         : session.state === 'starting'

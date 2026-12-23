@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 10
+const schemaVersion = 11
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -306,4 +306,82 @@ CREATE TABLE review_file_views (
   viewed_at   INTEGER NOT NULL,
   PRIMARY KEY (worktree_id, file_path)
 ) STRICT;
+`
+
+// schemaV11 adds global Bots and lets chat sessions target a Bot workspace
+// instead of a repo worktree. SQLite rebuilds sessions because worktree_id
+// becomes nullable and a CHECK keeps exactly one target set.
+const schemaV11 = `
+CREATE TABLE bots (
+  id                 TEXT PRIMARY KEY NOT NULL,
+  name               TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+  role               TEXT NOT NULL DEFAULT '',
+  avatar_shape       TEXT NOT NULL DEFAULT 'orb',
+  avatar_color       TEXT NOT NULL DEFAULT 'ink',
+  harness            TEXT NOT NULL,
+  provider_id        TEXT CHECK (provider_id IS NULL OR length(trim(provider_id)) > 0),
+  permission_mode    TEXT NOT NULL DEFAULT 'ask'
+                     CHECK (permission_mode IN ('ask','accept-edits','auto','full-access')),
+  model              TEXT NOT NULL DEFAULT '',
+  instructions       TEXT NOT NULL DEFAULT '',
+  workspace_path     TEXT NOT NULL,
+  workspace_path_key TEXT NOT NULL UNIQUE,
+  workspace_managed  INTEGER NOT NULL DEFAULT 1 CHECK (workspace_managed IN (0,1)),
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE sessions_v11 (
+  id             TEXT PRIMARY KEY NOT NULL,
+  worktree_id    TEXT REFERENCES worktrees(id) ON DELETE RESTRICT,
+  bot_id         TEXT REFERENCES bots(id) ON DELETE RESTRICT,
+  bot_home       INTEGER NOT NULL DEFAULT 0 CHECK (bot_home IN (0,1)),
+  title          TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 200),
+  kind           TEXT NOT NULL DEFAULT 'terminal' CHECK (kind IN ('terminal','chat')),
+  harness        TEXT NOT NULL,
+  provider_id    TEXT CHECK (provider_id IS NULL OR length(trim(provider_id)) > 0),
+  approval_mode  TEXT NOT NULL DEFAULT 'default'
+                 CHECK (approval_mode IN ('default','unattended')),
+  cwd            TEXT NOT NULL DEFAULT '',
+  state          TEXT NOT NULL CHECK (state IN ('starting','live','exited','failed','unavailable')),
+  incarnation_id TEXT,
+  exit_code      INTEGER,
+  exit_requested INTEGER NOT NULL DEFAULT 0 CHECK (exit_requested IN (0,1)),
+  error_code     TEXT,
+  error_message  TEXT,
+  resume_token   TEXT,
+  attention_acked_at INTEGER,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  started_at     INTEGER,
+  exited_at      INTEGER,
+  CHECK (
+    (worktree_id IS NOT NULL AND bot_id IS NULL AND bot_home = 0) OR
+    (worktree_id IS NULL AND bot_id IS NOT NULL)
+  )
+) STRICT;
+
+INSERT INTO sessions_v11 (
+  id, worktree_id, bot_id, bot_home, title, kind, harness, provider_id,
+  approval_mode, cwd, state, incarnation_id, exit_code, exit_requested,
+  error_code, error_message, resume_token, attention_acked_at,
+  created_at, updated_at, started_at, exited_at
+)
+SELECT id, worktree_id, NULL, 0, title, kind, harness, provider_id,
+       approval_mode, cwd, state, incarnation_id, exit_code, exit_requested,
+       error_code, error_message, resume_token, attention_acked_at,
+       created_at, updated_at, started_at, exited_at
+FROM sessions;
+
+DROP TABLE sessions;
+ALTER TABLE sessions_v11 RENAME TO sessions;
+
+CREATE INDEX sessions_worktree_idx ON sessions(worktree_id, created_at, id);
+CREATE INDEX sessions_state_idx ON sessions(state);
+CREATE UNIQUE INDEX sessions_incarnation_idx
+  ON sessions(incarnation_id) WHERE incarnation_id IS NOT NULL;
+CREATE INDEX sessions_bot_idx ON sessions(bot_id, bot_home, created_at, id);
+CREATE UNIQUE INDEX sessions_bot_home_idx ON sessions(bot_id) WHERE bot_home = 1;
+
+ALTER TABLE chat_sessions ADD COLUMN model TEXT NOT NULL DEFAULT '';
 `

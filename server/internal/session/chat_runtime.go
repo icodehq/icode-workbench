@@ -38,7 +38,7 @@ func (s *Service) relaunchChat(ctx context.Context, rec hostdata.Session, resume
 	if err := s.chat.Start(ctx); err != nil {
 		return LaunchResult{}, fmt.Errorf("%w: %v", ErrChatUnavailable, err)
 	}
-	target, err := s.resolveWorktree(ctx, rec)
+	target, err := s.resolveTarget(ctx, rec)
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -111,12 +111,12 @@ func (s *Service) relaunchChat(ctx context.Context, rec hostdata.Session, resume
 		}
 		s.setRuntime(rec.ID, nil)
 	}
-	model := ""
-	if rec.ProviderID != "" {
+	model := strings.TrimSpace(chatSession.Model)
+	if model == "" && rec.ProviderID != "" {
 		model = providerCfg.Model
 	}
 	return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan,
-		model, permissionMode, providerHandle, 0, 0)
+		model, permissionMode, providerHandle, target.Instructions, 0, 0)
 }
 
 func (s *Service) launchChat(
@@ -130,6 +130,7 @@ func (s *Service) launchChat(
 	model string,
 	permissionMode ChatPermissionMode,
 	resumeHandle string,
+	instructions string,
 	cols, rows uint16,
 ) (LaunchResult, error) {
 	_ = cols
@@ -189,6 +190,7 @@ func (s *Service) launchChat(
 		Model:          model,
 		PermissionMode: permissionMode,
 		ProviderHandle: resumeHandle,
+		Instructions:   instructions,
 	}
 	var (
 		chat ChatSession
@@ -863,6 +865,9 @@ func (s *Service) HandoffChatToTerminal(ctx context.Context, sessionID string) (
 	}
 	if rec.Kind != KindChat {
 		return LaunchResult{}, ErrNotChatSession
+	}
+	if rec.BotID != "" {
+		return LaunchResult{}, ErrChatHandoffUnavailable
 	}
 	store, err := s.mustStore()
 	if err != nil {

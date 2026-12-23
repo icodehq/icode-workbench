@@ -10,7 +10,7 @@ import (
 
 func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 	return protocol.SessionSnapshot{
-		ID: value.ID, WorktreeID: value.WorktreeID, Title: value.Title,
+		ID: value.ID, WorktreeID: value.WorktreeID, BotID: value.BotID, BotHome: value.BotHome, Title: value.Title,
 		Kind: string(value.Kind), Harness: value.Harness, ProviderID: value.ProviderID,
 		ApprovalMode: value.ApprovalMode, PermissionMode: string(value.PermissionMode),
 		Cwd: value.Cwd, State: string(value.State), IncarnationID: value.IncarnationID,
@@ -119,6 +119,7 @@ func toWireHarness(value HarnessInfo) protocol.HarnessSnapshot {
 			ChatImages:             value.ChatImages,
 			ChatModels:             value.ChatModels,
 			ChatCommands:           value.ChatCommands,
+			ChatInstructions:       value.ChatInstructions,
 			ResumeMode:             def.Capabilities.ResumeMode,
 			TerminalTaskCompletion: def.Capabilities.TerminalTaskCompletion,
 		},

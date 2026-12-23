@@ -51,6 +51,8 @@ export interface UseChatComposerOptions {
   busy: boolean
   needsYou: boolean
   terminal: boolean
+  /** Override the terminal composer hint (Bot chats have no restart). */
+  terminalPlaceholder?: string
   visible: boolean
   attachments: ChatAttachment[]
   store: ChatSessionStore
@@ -66,6 +68,7 @@ export function useChatComposer({
   busy,
   needsYou,
   terminal,
+  terminalPlaceholder,
   visible,
   attachments,
   store,
@@ -624,7 +627,7 @@ export function useChatComposer({
     : busy
       ? 'Queue a message for after this turn'
       : terminal
-        ? 'Resume or restart to continue'
+        ? (terminalPlaceholder ?? 'Resume or restart to continue')
         : 'Ask for changes, @ to mention files, / for commands'
 
   return {

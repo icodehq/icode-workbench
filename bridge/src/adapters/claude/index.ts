@@ -45,6 +45,7 @@ const capabilities: Capabilities = {
   compaction: false,
   subagents: true,
   commands: true,
+  instructions: true,
 }
 
 const permissionModes: readonly PermissionMode[] = [
@@ -144,6 +145,16 @@ class ClaudeSession implements AgentSession {
         : {}),
       ...(model === undefined ? {} : { model }),
       ...(resume === undefined ? {} : { resume }),
+      ...(params.instructions === undefined || params.instructions.trim() === ''
+        ? {}
+        : {
+            systemPrompt: {
+              type: 'preset' as const,
+              preset: 'claude_code' as const,
+              append: params.instructions,
+              snapshot: true,
+            },
+          }),
       forwardSubagentText: true,
       perTaskStopAffordance: true,
       // A bundled bridge cannot resolve the SDK's platform package relative to

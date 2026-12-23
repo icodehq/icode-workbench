@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/agentbridge"
+	"github.com/icodehq/icode-workbench/server/internal/bot"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
 	"github.com/icodehq/icode-workbench/server/internal/harness/trust"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -63,6 +64,7 @@ type Agent struct {
 	store     *hostdata.Store
 	workspace *workspace.Service
 	service   *session.Service
+	bot       *bot.Service
 	resolver  *remoteResolver
 	lock      *lockfile.Lock
 
@@ -194,10 +196,18 @@ func New(opts Options) (*Agent, error) {
 			Logger:  opts.Logger,
 		})
 	}
+	botService, err := bot.New(bot.Options{Store: store, DataDir: opts.DataDir})
+	if err != nil {
+		_ = workspaceService.Close()
+		_ = store.Close()
+		closeLock()
+		return nil, err
+	}
 	service, err := session.New(session.Options{
 		DataDir:          opts.DataDir,
 		Store:            store,
 		Worktrees:        workspaceService,
+		Bots:             botService,
 		ProviderRoot:     filepath.Join(opts.DataDir, "providers"),
 		AgentSessionRoot: filepath.Join(opts.DataDir, "agent-sessions"),
 		ProviderResolver: agent.resolver,
@@ -215,9 +225,11 @@ func New(opts Options) (*Agent, error) {
 		closeLock()
 		return nil, err
 	}
+	botService.AttachSessions(service)
 	agent.store = store
 	agent.workspace = workspaceService
 	agent.service = service
+	agent.bot = botService
 	agent.backend = serviceBackend{service: service, workspace: workspaceService, detector: detector}
 	return agent, nil
 }

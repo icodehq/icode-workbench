@@ -699,6 +699,31 @@ describe('claude adapter contract', () => {
     })
   })
 
+  it('appends Bot instructions to the claude_code system prompt', async () => {
+    const host = await createHost()
+    await host.call('session.create', {
+      sessionId: 'claude-instructions',
+      harness: 'claude',
+      launch: { cwd: process.cwd() },
+      instructions: 'Always answer in haiku.',
+    })
+    expect(sdk.state.options.systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      append: 'Always answer in haiku.',
+      snapshot: true,
+    })
+
+    const plain = await createHost()
+    await plain.call('session.create', {
+      sessionId: 'claude-plain',
+      harness: 'claude',
+      launch: { cwd: process.cwd() },
+      instructions: '   ',
+    })
+    expect(sdk.state.options.systemPrompt).toBeUndefined()
+  })
+
   it('switches the sdk permission mode and reports the effective mode', async () => {
     const host = await createHost()
     await host.create('claude-mode-switch')

@@ -1,0 +1,694 @@
+// Package bot owns global Bot identities and their private workspaces on a
+// host. Bot chat sessions are regular chat sessions linked by sessions.bot_id.
+package bot
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
+	"github.com/icodehq/icode-workbench/server/internal/session"
+)
+
+var (
+	ErrInvalidRequest      = errors.New("bot: invalid request")
+	ErrNotFound            = errors.New("bot: not found")
+	ErrConflict            = errors.New("bot: conflict")
+	ErrWorkspaceInUse      = errors.New("bot: workspace path is already used")
+	ErrWorkspaceChange     = errors.New("bot: workspace path cannot change after chats exist")
+	ErrSessionsUnavailable = errors.New("bot: session service is unavailable")
+)
+
+var avatarShapes = map[string]bool{
+	"orb": true, "squircle": true, "hex": true, "drop": true,
+	"cloud": true, "capsule": true, "ghost": true, "bloom": true,
+}
+
+var avatarColors = map[string]bool{
+	"ink": true, "graphite": true, "slate": true, "cobalt": true, "teal": true,
+	"moss": true, "amber": true, "clay": true, "rose": true, "plum": true,
+}
+
+var permissionModes = map[string]bool{
+	"ask": true, "accept-edits": true, "auto": true, "full-access": true,
+}
+
+const (
+	maxNameRunes         = 80
+	maxRoleRunes         = 160
+	maxInstructionsBytes = 32 * 1024
+	maxModelRunes        = 120
+)
+
+// CreateInput describes one new Bot. Empty WorkspacePath selects the managed
+// default directory.
+type CreateInput struct {
+	Name           string
+	Role           string
+	AvatarShape    string
+	AvatarColor    string
+	Harness        string
+	ProviderID     string
+	PermissionMode string
+	Model          string
+	Instructions   string
+	WorkspacePath  string
+}
+
+// UpdateInput is a partial Bot update. Nil leaves the field unchanged.
+type UpdateInput struct {
+	Name           *string
+	Role           *string
+	AvatarShape    *string
+	AvatarColor    *string
+	Harness        *string
+	ProviderID     *string
+	PermissionMode *string
+	Model          *string
+	Instructions   *string
+	WorkspacePath  *string
+}
+
+// SessionControl is the session service subset the Bot service needs.
+type SessionControl interface {
+	Create(ctx context.Context, req session.CreateRequest) (session.LaunchResult, error)
+	ListByBot(ctx context.Context, botID string) ([]session.Snapshot, error)
+	Stop(ctx context.Context, id string) (session.Snapshot, error)
+	Remove(ctx context.Context, id string) (session.RemoveResult, error)
+	UpdateChatPermissionMode(ctx context.Context, id string, mode session.ChatPermissionMode) (session.ChatPermissionMode, error)
+}
+
+type Options struct {
+	Store *hostdata.Store
+	// DataDir is the host data directory. Default workspace root is
+	// <DataDir>/bots.
+	DataDir       string
+	WorkspaceRoot string
+	Now           func() time.Time
+	// NewID is optional; tests can make IDs deterministic.
+	NewID func(prefix string) string
+}
+
+type Service struct {
+	opts Options
+
+	mu       sync.Mutex
+	sessions SessionControl
+}
+
+func New(opts Options) (*Service, error) {
+	if opts.Store == nil {
+		return nil, fmt.Errorf("%w: store is required", ErrInvalidRequest)
+	}
+	if opts.DataDir == "" && opts.WorkspaceRoot == "" {
+		return nil, fmt.Errorf("%w: data dir or workspace root is required", ErrInvalidRequest)
+	}
+	if opts.WorkspaceRoot == "" {
+		opts.WorkspaceRoot = filepath.Join(opts.DataDir, "bots")
+	}
+	if !filepath.IsAbs(opts.WorkspaceRoot) {
+		return nil, fmt.Errorf("%w: workspace root must be absolute", ErrInvalidRequest)
+	}
+	opts.WorkspaceRoot = filepath.Clean(opts.WorkspaceRoot)
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.NewID == nil {
+		opts.NewID = randomID
+	}
+	return &Service{opts: opts}, nil
+}
+
+// AttachSessions connects the session service after construction (the session
+// service resolves Bot workspaces through this service).
+func (s *Service) AttachSessions(sessions SessionControl) {
+	s.mu.Lock()
+	s.sessions = sessions
+	s.mu.Unlock()
+}
+
+func (s *Service) WorkspaceRoot() string { return s.opts.WorkspaceRoot }
+
+// ResolveBotWorkspace implements session.BotWorkspaceResolver.
+func (s *Service) ResolveBotWorkspace(ctx context.Context, botID string) (session.BotWorkspaceTarget, error) {
+	rec, err := s.opts.Store.Bots().Get(ctx, botID)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return session.BotWorkspaceTarget{}, session.ErrBotNotFound
+		}
+		return session.BotWorkspaceTarget{}, err
+	}
+	return session.BotWorkspaceTarget{Path: rec.WorkspacePath, Instructions: rec.Instructions}, nil
+}
+
+// List returns every Bot on this host.
+func (s *Service) List(ctx context.Context) ([]hostdata.Bot, error) {
+	return s.opts.Store.Bots().List(ctx)
+}
+
+func (s *Service) Get(ctx context.Context, id string) (hostdata.Bot, error) {
+	rec, err := s.opts.Store.Bots().Get(ctx, id)
+	if errors.Is(err, hostdata.ErrNotFound) {
+		return hostdata.Bot{}, ErrNotFound
+	}
+	return rec, err
+}
+
+// Create validates inputs, prepares the workspace directory, and inserts the
+// Bot row.
+func (s *Service) Create(ctx context.Context, input CreateInput) (hostdata.Bot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.opts.Now().UTC()
+	name := strings.TrimSpace(input.Name)
+	role := strings.TrimSpace(input.Role)
+	if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
+		return hostdata.Bot{}, fmt.Errorf("%w: name must be 1-%d characters", ErrInvalidRequest, maxNameRunes)
+	}
+	if utf8.RuneCountInString(role) > maxRoleRunes {
+		return hostdata.Bot{}, fmt.Errorf("%w: role is too long", ErrInvalidRequest)
+	}
+	shape := strings.TrimSpace(input.AvatarShape)
+	if shape == "" {
+		shape = "orb"
+	}
+	color := strings.TrimSpace(input.AvatarColor)
+	if color == "" {
+		color = "ink"
+	}
+	if !avatarShapes[shape] || !avatarColors[color] {
+		return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar", ErrInvalidRequest)
+	}
+	harness := strings.TrimSpace(input.Harness)
+	if harness == "" {
+		return hostdata.Bot{}, fmt.Errorf("%w: harness is required", ErrInvalidRequest)
+	}
+	mode := strings.TrimSpace(input.PermissionMode)
+	if mode == "" {
+		mode = "ask"
+	}
+	if !permissionModes[mode] {
+		return hostdata.Bot{}, fmt.Errorf("%w: unknown permission mode", ErrInvalidRequest)
+	}
+	model := strings.TrimSpace(input.Model)
+	if utf8.RuneCountInString(model) > maxModelRunes {
+		return hostdata.Bot{}, fmt.Errorf("%w: model is too long", ErrInvalidRequest)
+	}
+	if len(input.Instructions) > maxInstructionsBytes {
+		return hostdata.Bot{}, fmt.Errorf("%w: instructions are too long", ErrInvalidRequest)
+	}
+	botID, err := s.uniqueBotID(ctx, name)
+	if err != nil {
+		return hostdata.Bot{}, err
+	}
+	workspacePath, managed, createdDir, err := s.prepareWorkspace(ctx, botID, input.WorkspacePath)
+	if err != nil {
+		return hostdata.Bot{}, err
+	}
+	rec := hostdata.Bot{
+		ID: botID, Name: name, Role: role, AvatarShape: shape, AvatarColor: color,
+		Harness: harness, ProviderID: strings.TrimSpace(input.ProviderID),
+		PermissionMode: mode, Model: model, Instructions: input.Instructions,
+		WorkspacePath: workspacePath, WorkspacePathKey: hostdata.PathKey(workspacePath),
+		WorkspaceManaged: managed, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.opts.Store.Bots().Insert(ctx, rec); err != nil {
+		if createdDir {
+			_ = os.RemoveAll(workspacePath)
+		}
+		if errors.Is(err, hostdata.ErrConflict) {
+			return hostdata.Bot{}, ErrWorkspaceInUse
+		}
+		return hostdata.Bot{}, err
+	}
+	return rec, nil
+}
+
+// Update applies a partial Bot update and returns the stored record.
+func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hostdata.Bot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.opts.Store.Bots().Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return hostdata.Bot{}, ErrNotFound
+		}
+		return hostdata.Bot{}, err
+	}
+	if input.Name != nil {
+		name := strings.TrimSpace(*input.Name)
+		if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
+			return hostdata.Bot{}, fmt.Errorf("%w: name must be 1-%d characters", ErrInvalidRequest, maxNameRunes)
+		}
+		rec.Name = name
+	}
+	if input.Role != nil {
+		role := strings.TrimSpace(*input.Role)
+		if utf8.RuneCountInString(role) > maxRoleRunes {
+			return hostdata.Bot{}, fmt.Errorf("%w: role is too long", ErrInvalidRequest)
+		}
+		rec.Role = role
+	}
+	if input.AvatarShape != nil {
+		shape := strings.TrimSpace(*input.AvatarShape)
+		if !avatarShapes[shape] {
+			return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar shape", ErrInvalidRequest)
+		}
+		rec.AvatarShape = shape
+	}
+	if input.AvatarColor != nil {
+		color := strings.TrimSpace(*input.AvatarColor)
+		if !avatarColors[color] {
+			return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar color", ErrInvalidRequest)
+		}
+		rec.AvatarColor = color
+	}
+	if input.Harness != nil {
+		harness := strings.TrimSpace(*input.Harness)
+		if harness == "" {
+			return hostdata.Bot{}, fmt.Errorf("%w: harness is required", ErrInvalidRequest)
+		}
+		rec.Harness = harness
+	}
+	if input.ProviderID != nil {
+		rec.ProviderID = strings.TrimSpace(*input.ProviderID)
+	}
+	if input.PermissionMode != nil {
+		mode := strings.TrimSpace(*input.PermissionMode)
+		if !permissionModes[mode] {
+			return hostdata.Bot{}, fmt.Errorf("%w: unknown permission mode", ErrInvalidRequest)
+		}
+		rec.PermissionMode = mode
+	}
+	if input.Model != nil {
+		model := strings.TrimSpace(*input.Model)
+		if utf8.RuneCountInString(model) > maxModelRunes {
+			return hostdata.Bot{}, fmt.Errorf("%w: model is too long", ErrInvalidRequest)
+		}
+		rec.Model = model
+	}
+	if input.Instructions != nil {
+		if len(*input.Instructions) > maxInstructionsBytes {
+			return hostdata.Bot{}, fmt.Errorf("%w: instructions are too long", ErrInvalidRequest)
+		}
+		rec.Instructions = *input.Instructions
+	}
+	if input.WorkspacePath != nil {
+		wanted := strings.TrimSpace(*input.WorkspacePath)
+		if wanted == "" {
+			wanted = filepath.Join(s.opts.WorkspaceRoot, rec.ID)
+		}
+		expanded, err := s.expandWorkspacePath(wanted)
+		if err != nil {
+			return hostdata.Bot{}, err
+		}
+		if hostdata.PathKey(expanded) != rec.WorkspacePathKey {
+			chats, listErr := s.chatsLocked(ctx, id)
+			if listErr != nil {
+				return hostdata.Bot{}, listErr
+			}
+			if len(chats) > 0 {
+				return hostdata.Bot{}, ErrWorkspaceChange
+			}
+			defaultPath := filepath.Clean(filepath.Join(s.opts.WorkspaceRoot, rec.ID))
+			managed := filepath.Clean(expanded) == defaultPath
+			if !managed && pathsOverlap(expanded, s.opts.WorkspaceRoot) {
+				return hostdata.Bot{}, fmt.Errorf("%w: workspace path must not overlap the bots folder", ErrInvalidRequest)
+			}
+			validated, createdDir, err := s.validateAndPreparePath(ctx, expanded, id)
+			if err != nil {
+				return hostdata.Bot{}, err
+			}
+			oldManaged := rec.WorkspaceManaged
+			oldPath := rec.WorkspacePath
+			rec.WorkspacePath = validated
+			rec.WorkspacePathKey = hostdata.PathKey(validated)
+			rec.WorkspaceManaged = managed
+			// Update first; only remove the old managed directory after commit.
+			if err := s.updateStored(ctx, rec, input.PermissionMode); err != nil {
+				if createdDir {
+					_ = os.RemoveAll(validated)
+				}
+				return hostdata.Bot{}, err
+			}
+			if oldManaged {
+				_ = os.Remove(oldPath)
+			}
+			return rec, nil
+		}
+	}
+	if err := s.updateStored(ctx, rec, input.PermissionMode); err != nil {
+		return hostdata.Bot{}, err
+	}
+	return rec, nil
+}
+
+func (s *Service) updateStored(ctx context.Context, rec hostdata.Bot, permissionMode *string) error {
+	rec.UpdatedAt = s.opts.Now().UTC()
+	if err := s.opts.Store.Bots().Update(ctx, rec); err != nil {
+		if errors.Is(err, hostdata.ErrConflict) {
+			return ErrWorkspaceInUse
+		}
+		return err
+	}
+	if permissionMode != nil && s.sessions != nil {
+		chats, err := s.sessions.ListByBot(ctx, rec.ID)
+		if err == nil {
+			for _, chat := range chats {
+				if chat.State.Active() {
+					_, _ = s.sessions.UpdateChatPermissionMode(ctx, chat.ID, session.ChatPermissionMode(rec.PermissionMode))
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Delete stops and removes the Bot's chats, deletes the row, and removes only
+// an iCode-managed workspace directory.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.opts.Store.Bots().Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if s.sessions == nil {
+		return ErrSessionsUnavailable
+	}
+	chats, err := s.sessions.ListByBot(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, chat := range chats {
+		if chat.State.Active() {
+			if _, err := s.sessions.Stop(ctx, chat.ID); err != nil {
+				return err
+			}
+		}
+		if _, err := s.sessions.Remove(ctx, chat.ID); err != nil {
+			return err
+		}
+	}
+	if err := s.opts.Store.Bots().Delete(ctx, id); err != nil {
+		return err
+	}
+	if rec.WorkspaceManaged {
+		if err := s.removeManagedWorkspace(rec.WorkspacePath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Chats lists a Bot's chat sessions, Home first.
+func (s *Service) Chats(ctx context.Context, botID string) ([]session.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.chatsLocked(ctx, botID)
+}
+
+func (s *Service) chatsLocked(ctx context.Context, botID string) ([]session.Snapshot, error) {
+	if s.sessions == nil {
+		return nil, ErrSessionsUnavailable
+	}
+	return s.sessions.ListByBot(ctx, botID)
+}
+
+// EnsureHomeChat returns the Bot's Home chat, creating and launching it when
+// it does not exist yet. An existing stopped chat stays stopped until Resume.
+func (s *Service) EnsureHomeChat(ctx context.Context, botID string) (session.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.opts.Store.Bots().Get(ctx, botID)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return session.Snapshot{}, ErrNotFound
+		}
+		return session.Snapshot{}, err
+	}
+	if s.sessions == nil {
+		return session.Snapshot{}, ErrSessionsUnavailable
+	}
+	chats, err := s.sessions.ListByBot(ctx, botID)
+	if err != nil {
+		return session.Snapshot{}, err
+	}
+	for _, chat := range chats {
+		if chat.BotHome {
+			return chat, nil
+		}
+	}
+	result, err := s.sessions.Create(ctx, createRequest(rec, true, rec.Name))
+	if err != nil {
+		return session.Snapshot{}, err
+	}
+	return result.Session, nil
+}
+
+// CreateChat creates and launches a side chat for a Bot.
+func (s *Service) CreateChat(ctx context.Context, botID, title string) (session.LaunchResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.opts.Store.Bots().Get(ctx, botID)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return session.LaunchResult{}, ErrNotFound
+		}
+		return session.LaunchResult{}, err
+	}
+	if s.sessions == nil {
+		return session.LaunchResult{}, ErrSessionsUnavailable
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "New chat"
+	}
+	return s.sessions.Create(ctx, createRequest(rec, false, title))
+}
+
+func createRequest(rec hostdata.Bot, home bool, title string) session.CreateRequest {
+	return session.CreateRequest{
+		BotID: rec.ID, BotHome: home, Title: title, Kind: session.KindChat,
+		Harness: rec.Harness, ProviderID: rec.ProviderID,
+		PermissionMode: session.ChatPermissionMode(rec.PermissionMode), Model: rec.Model,
+	}
+}
+
+func (s *Service) uniqueBotID(ctx context.Context, name string) (string, error) {
+	base := "bot_" + slugify(name)
+	if len(base) > 56 {
+		base = base[:56]
+	}
+	for attempt := 0; attempt < 1000; attempt++ {
+		candidate := base
+		if attempt > 0 {
+			candidate = fmt.Sprintf("%s_%d", base, attempt+1)
+		}
+		if _, err := s.opts.Store.Bots().Get(ctx, candidate); errors.Is(err, hostdata.ErrNotFound) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return s.opts.NewID("bot_"), nil
+}
+
+func (s *Service) prepareWorkspace(ctx context.Context, botID, raw string) (string, bool, bool, error) {
+	defaultPath := filepath.Join(s.opts.WorkspaceRoot, botID)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return s.prepareManagedWorkspace(ctx, defaultPath)
+	}
+	expanded, err := s.expandWorkspacePath(raw)
+	if err != nil {
+		return "", false, false, err
+	}
+	if filepath.Clean(expanded) == filepath.Clean(defaultPath) {
+		return s.prepareManagedWorkspace(ctx, defaultPath)
+	}
+	if pathsOverlap(expanded, s.opts.WorkspaceRoot) {
+		return "", false, false, fmt.Errorf("%w: workspace path must not overlap the bots folder", ErrInvalidRequest)
+	}
+	created, err := s.ensureDir(expanded)
+	if err != nil {
+		return "", false, false, err
+	}
+	if err := s.ensurePathFree(ctx, expanded, ""); err != nil {
+		if created {
+			_ = os.RemoveAll(expanded)
+		}
+		return "", false, false, err
+	}
+	return expanded, false, created, nil
+}
+
+func (s *Service) prepareManagedWorkspace(ctx context.Context, path string) (string, bool, bool, error) {
+	created, err := s.ensureDir(path)
+	if err != nil {
+		return "", false, false, err
+	}
+	if err := s.ensurePathFree(ctx, path, ""); err != nil {
+		if created {
+			_ = os.RemoveAll(path)
+		}
+		return "", false, false, err
+	}
+	return path, true, created, nil
+}
+
+func (s *Service) validateAndPreparePath(ctx context.Context, path, selfID string) (string, bool, error) {
+	created, err := s.ensureDir(path)
+	if err != nil {
+		return "", false, err
+	}
+	if err := s.ensurePathFree(ctx, path, selfID); err != nil {
+		if created {
+			_ = os.RemoveAll(path)
+		}
+		return "", false, err
+	}
+	return path, created, nil
+}
+
+func (s *Service) ensureDir(path string) (bool, error) {
+	if path == "" || !filepath.IsAbs(path) {
+		return false, fmt.Errorf("%w: workspace path must be absolute", ErrInvalidRequest)
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case err == nil:
+		if info.Mode()&os.ModeSymlink != 0 {
+			return false, fmt.Errorf("%w: workspace path must not be a symlink", ErrInvalidRequest)
+		}
+		if !info.IsDir() {
+			return false, fmt.Errorf("%w: workspace path must be a directory", ErrInvalidRequest)
+		}
+		return false, nil
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			return false, err
+		}
+		return true, nil
+	default:
+		return false, err
+	}
+}
+
+func (s *Service) ensurePathFree(ctx context.Context, path, selfID string) error {
+	bots, err := s.opts.Store.Bots().List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, existing := range bots {
+		if existing.ID != selfID && pathsOverlap(existing.WorkspacePath, path) {
+			return ErrWorkspaceInUse
+		}
+	}
+	return nil
+}
+
+func pathsOverlap(left, right string) bool {
+	leftKey := hostdata.PathKey(left)
+	rightKey := hostdata.PathKey(right)
+	if leftKey == rightKey {
+		return true
+	}
+	inside := func(parent, child string) bool {
+		rel, err := filepath.Rel(parent, child)
+		if err != nil {
+			return false
+		}
+		return rel != "" && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	return inside(leftKey, rightKey) || inside(rightKey, leftKey)
+}
+
+func (s *Service) expandWorkspacePath(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.IndexByte(raw, 0) >= 0 || strings.ContainsAny(raw, "\r\n") {
+		return "", fmt.Errorf("%w: invalid workspace path", ErrInvalidRequest)
+	}
+	if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		if raw == "~" {
+			raw = home
+		} else {
+			raw = filepath.Join(home, raw[2:])
+		}
+	}
+	if !filepath.IsAbs(raw) {
+		return "", fmt.Errorf("%w: workspace path must be absolute", ErrInvalidRequest)
+	}
+	return filepath.Clean(raw), nil
+}
+
+func (s *Service) removeManagedWorkspace(path string) error {
+	cleanRoot := filepath.Clean(s.opts.WorkspaceRoot)
+	cleanPath := filepath.Clean(path)
+	rel, err := filepath.Rel(cleanRoot, cleanPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%w: refusing to remove unmanaged workspace path", ErrInvalidRequest)
+	}
+	info, err := os.Lstat(cleanPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: refusing to remove symlinked workspace", ErrInvalidRequest)
+	}
+	return os.RemoveAll(cleanPath)
+}
+
+func slugify(value string) string {
+	var b strings.Builder
+	lastUnderscore := false
+	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
+		add := false
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			add = true
+		}
+		if !add && !lastUnderscore && b.Len() > 0 {
+			b.WriteByte('_')
+		}
+		lastUnderscore = !add
+	}
+	out := strings.Trim(b.String(), "_")
+	if out == "" {
+		return "bot"
+	}
+	if len(out) > 32 {
+		out = strings.Trim(out[:32], "_")
+	}
+	if out == "" {
+		out = "bot"
+	}
+	return out
+}
+
+func randomID(prefix string) string {
+	buf := make([]byte, 6)
+	if _, err := rand.Read(buf); err != nil {
+		return prefix + fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return prefix + hex.EncodeToString(buf)
+}

@@ -49,6 +49,7 @@ export interface Capabilities {
   compaction: boolean
   subagents: boolean
   commands: boolean
+  instructions?: boolean
 }
 
 export interface AdapterDescription {
@@ -87,6 +88,8 @@ export interface SessionCreateParams {
   model?: string
   effort?: string
   permissionMode?: PermissionMode
+  /** Operator instructions appended to the harness's own system prompt. */
+  instructions?: string
   options?: Record<string, unknown>
 }
 

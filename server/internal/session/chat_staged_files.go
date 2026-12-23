@@ -36,7 +36,7 @@ func (s *Service) StageChatFile(ctx context.Context, sessionID, name string, dat
 	if err != nil {
 		return StagedFile{}, err
 	}
-	target, err := s.resolveWorktree(ctx, rec)
+	target, err := s.resolveTarget(ctx, rec)
 	if err != nil {
 		return StagedFile{}, err
 	}
@@ -58,19 +58,22 @@ func (s *Service) StageChatFile(ctx context.Context, sessionID, name string, dat
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return StagedFile{}, fmt.Errorf("%w: drop folder escapes the worktree", ErrChatAttachmentInvalid)
 	}
-	// Why: `*` also ignores this .gitignore, so the drop folder never dirties git status.
-	gitignore := filepath.Join(dir, ".gitignore")
-	if file, err := os.OpenFile(gitignore, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
-		_, writeErr := file.WriteString("*\n")
-		closeErr := file.Close()
-		if writeErr != nil {
-			return StagedFile{}, writeErr
+	// Why: `*` also ignores this .gitignore, so the drop folder never dirties
+	// git status. Bot workspaces have no repo, so skip the git-specific file.
+	if rec.WorktreeID != "" {
+		gitignore := filepath.Join(dir, ".gitignore")
+		if file, err := os.OpenFile(gitignore, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+			_, writeErr := file.WriteString("*\n")
+			closeErr := file.Close()
+			if writeErr != nil {
+				return StagedFile{}, writeErr
+			}
+			if closeErr != nil {
+				return StagedFile{}, closeErr
+			}
+		} else if !errors.Is(err, os.ErrExist) {
+			return StagedFile{}, err
 		}
-		if closeErr != nil {
-			return StagedFile{}, closeErr
-		}
-	} else if !errors.Is(err, os.ErrExist) {
-		return StagedFile{}, err
 	}
 	fileName := safeName
 	for attempt := 0; ; attempt++ {

@@ -16,9 +16,9 @@ type ChatStore struct {
 // InsertChatSession creates the chat-specific half of a session row.
 func (s ChatStore) InsertChatSession(ctx context.Context, session ChatSession) error {
 	_, err := s.q.ExecContext(ctx, `
-INSERT INTO chat_sessions (session_id, provider_handle, permission_mode)
-VALUES (?, ?, ?)`,
-		session.SessionID, nullString(session.ProviderHandle), chatPermissionOrDefault(session.PermissionMode))
+INSERT INTO chat_sessions (session_id, provider_handle, permission_mode, model)
+VALUES (?, ?, ?, ?)`,
+		session.SessionID, nullString(session.ProviderHandle), chatPermissionOrDefault(session.PermissionMode), session.Model)
 	return mapSQLError(err)
 }
 
@@ -30,9 +30,9 @@ func (s ChatStore) GetChatSession(ctx context.Context, sessionID string) (ChatSe
 		mode    string
 	)
 	err := s.q.QueryRowContext(ctx, `
-SELECT session_id, provider_handle, permission_mode
+SELECT session_id, provider_handle, permission_mode, model
 FROM chat_sessions WHERE session_id = ?`, sessionID).Scan(
-		&session.SessionID, &handle, &mode)
+		&session.SessionID, &handle, &mode, &session.Model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChatSession{}, notFound("chat session", sessionID)
 	}

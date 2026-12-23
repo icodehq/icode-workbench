@@ -36,6 +36,8 @@ type WorktreeSnapshot struct {
 type SessionSnapshot struct {
 	ID             string `json:"id"`
 	WorktreeID     string `json:"worktreeId"`
+	BotID          string `json:"botId,omitempty"`
+	BotHome        bool   `json:"botHome,omitempty"`
 	Title          string `json:"title"`
 	Kind           string `json:"kind"`
 	Harness        string `json:"harness"`
@@ -112,6 +114,7 @@ type HarnessCapabilities struct {
 	ChatImages             bool     `json:"chatImages,omitempty"`
 	ChatModels             bool     `json:"chatModels,omitempty"`
 	ChatCommands           bool     `json:"chatCommands,omitempty"`
+	ChatInstructions       bool     `json:"chatInstructions,omitempty"`
 	ResumeMode             string   `json:"resumeMode"`
 	TerminalTaskCompletion bool     `json:"terminalTaskCompletion"`
 }

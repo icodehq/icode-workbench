@@ -13,6 +13,8 @@ const (
 	ErrAPIBusy                       = "api_busy"
 	ErrAPIOffline                    = "api_offline"
 	ErrInvalidRequest                = "invalid_request"
+	ErrBotNotFound                   = "bot_not_found"
+	ErrBotConflict                   = "bot_conflict"
 	ErrSessionNotFound               = "session_not_found"
 	ErrSessionLive                   = "session_live"
 	ErrSessionStarting               = "session_starting"

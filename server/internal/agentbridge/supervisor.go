@@ -124,6 +124,7 @@ func (s *Supervisor) ensureStarted(ctx context.Context) (*bridgewire.Client, err
 			Images:                adapter.Capabilities.Images,
 			Models:                adapter.Capabilities.Models,
 			Commands:              adapter.Capabilities.Commands,
+			Instructions:          adapter.Capabilities.Instructions,
 		})
 	}
 	s.mu.Lock()
@@ -233,6 +234,7 @@ func (s *Supervisor) create(
 		Model:          req.Model,
 		Effort:         req.Effort,
 		PermissionMode: bridgewire.PermissionMode(req.PermissionMode),
+		Instructions:   req.Instructions,
 	}
 	var result bridgewire.SessionCreatedResult
 	if resume {

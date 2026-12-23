@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
 import { listHarnesses } from '@shared/client/api/harnesses'
@@ -37,6 +37,13 @@ export interface ChatSessionPaneProps {
   /** Lifecycle state known by the open workspace tab (updated immediately by session actions). */
   sessionState?: Session['state']
   pendingAction?: SessionActionKind | 'close' | null
+  /** Bot chats only Stop or Resume; no fresh restart or per-chat removal. */
+  allowRestart?: boolean
+  allowRemove?: boolean
+  /** Translation key for the terminal composer hint. */
+  terminalPlaceholder?: string
+  /** Override the new-conversation empty state (Bot workspaces). */
+  emptyContent?: ReactNode
   labels: SessionStatusLabels
   translate: SessionTranslate
   onSessionSnapshot?: (session: Session) => void
@@ -51,6 +58,10 @@ export function ChatSessionPane({
   isAdmin,
   sessionState,
   pendingAction = null,
+  allowRestart = true,
+  allowRemove = true,
+  terminalPlaceholder,
+  emptyContent,
   labels,
   translate,
   onSessionSnapshot,
@@ -292,6 +303,8 @@ export function ChatSessionPane({
         pendingAction={pendingAction}
         labels={labels}
         translate={translate}
+        allowRestart={allowRestart}
+        allowRemove={allowRemove}
         onAction={onAction}
       />
 
@@ -323,6 +336,7 @@ export function ChatSessionPane({
           onOpenSubagent={openSubagent}
           scrollMessageToTop={scroll.scrollRowToTop}
           onQuote={canQuote ? quoteToComposer : undefined}
+          emptyContent={emptyContent}
           translate={translate}
         />
       </div>
@@ -410,6 +424,7 @@ export function ChatSessionPane({
             busy={busy}
             needsYou={needsYou}
             terminal={terminal}
+            terminalPlaceholder={terminalPlaceholder}
             visible={visible}
             attachments={state.attachments}
             store={store}

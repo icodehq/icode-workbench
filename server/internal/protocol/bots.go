@@ -1,0 +1,71 @@
+package protocol
+
+import "time"
+
+// BotSnapshot is one global Bot on a host.
+type BotSnapshot struct {
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	Role             string    `json:"role"`
+	AvatarShape      string    `json:"avatarShape"`
+	AvatarColor      string    `json:"avatarColor"`
+	Harness          string    `json:"harness"`
+	ProviderID       string    `json:"providerId"`
+	PermissionMode   string    `json:"permissionMode"`
+	Model            string    `json:"model"`
+	Instructions     string    `json:"instructions"`
+	WorkspacePath    string    `json:"workspacePath"`
+	WorkspaceManaged bool      `json:"workspaceManaged"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
+}
+
+type BotListResult struct {
+	Bots          []BotSnapshot `json:"bots"`
+	WorkspaceRoot string        `json:"workspaceRoot"`
+}
+
+type BotIDParams struct {
+	BotID string `json:"botId"`
+}
+
+type BotCreateParams struct {
+	Name           string `json:"name"`
+	Role           string `json:"role,omitempty"`
+	AvatarShape    string `json:"avatarShape,omitempty"`
+	AvatarColor    string `json:"avatarColor,omitempty"`
+	Harness        string `json:"harness"`
+	ProviderID     string `json:"providerId,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Instructions   string `json:"instructions,omitempty"`
+	WorkspacePath  string `json:"workspacePath,omitempty"`
+}
+
+type BotUpdateParams struct {
+	BotID          string  `json:"botId"`
+	Name           *string `json:"name,omitempty"`
+	Role           *string `json:"role,omitempty"`
+	AvatarShape    *string `json:"avatarShape,omitempty"`
+	AvatarColor    *string `json:"avatarColor,omitempty"`
+	Harness        *string `json:"harness,omitempty"`
+	ProviderID     *string `json:"providerId,omitempty"`
+	PermissionMode *string `json:"permissionMode,omitempty"`
+	Model          *string `json:"model,omitempty"`
+	Instructions   *string `json:"instructions,omitempty"`
+	WorkspacePath  *string `json:"workspacePath,omitempty"`
+}
+
+type BotDeleteResult struct {
+	Deleted bool `json:"deleted"`
+}
+
+type BotChatsResult struct {
+	Sessions  []SessionSnapshot `json:"sessions"`
+	Truncated bool              `json:"truncated"`
+}
+
+type BotChatCreateParams struct {
+	BotID string `json:"botId"`
+	Title string `json:"title,omitempty"`
+}

@@ -28,6 +28,18 @@ type SessionError = hostdata.SessionError
 // WorktreeTarget is the narrow reference the session runtime needs.
 type WorktreeTarget = hostdata.WorktreeTarget
 
+// BotWorkspaceTarget is the Bot workspace path and latest instructions.
+type BotWorkspaceTarget struct {
+	Path         string
+	Instructions string
+}
+
+// BotWorkspaceResolver resolves a Bot workspace and its Instructions. It is
+// implemented by the bot service and injected by the host.
+type BotWorkspaceResolver interface {
+	ResolveBotWorkspace(ctx context.Context, botID string) (BotWorkspaceTarget, error)
+}
+
 // WorktreeResolver validates a worktree and resolves directories inside it.
 // It is implemented by workspace and injected by the host.
 type WorktreeResolver interface {
@@ -45,6 +57,8 @@ type TrustPreparer interface {
 type Snapshot struct {
 	ID              string             `json:"id"`
 	WorktreeID      string             `json:"worktreeId"`
+	BotID           string             `json:"botId,omitempty"`
+	BotHome         bool               `json:"botHome,omitempty"`
 	Title           string             `json:"title"`
 	Kind            Kind               `json:"kind"`
 	Harness         string             `json:"harness"`
@@ -68,9 +82,12 @@ type Snapshot struct {
 	Activity       activity.Summary `json:"activity"`
 }
 
-// CreateRequest describes one session attached to an existing worktree.
+// CreateRequest describes one session attached to an existing worktree or Bot
+// workspace. Exactly one of WorktreeID and BotID must be set.
 type CreateRequest struct {
 	WorktreeID string
+	BotID      string
+	BotHome    bool
 	Title      string
 	Kind       Kind
 	Harness    string
@@ -78,6 +95,8 @@ type CreateRequest struct {
 	ProviderID     string
 	ApprovalMode   string
 	PermissionMode ChatPermissionMode
+	// Model overrides the provider's default model for chat sessions.
+	Model string
 	// Cwd is an optional worktree-relative starting directory. It is supported
 	// for shell terminal sessions; empty means the worktree root.
 	Cwd  string
@@ -135,6 +154,8 @@ type Options struct {
 	Store *hostdata.Store
 	// Worktrees resolves a worktree ID to its checkout.
 	Worktrees WorktreeResolver
+	// Bots resolves Bot workspace targets for Bot chat sessions.
+	Bots BotWorkspaceResolver
 	// ProviderRoot defaults to <DataDir>/providers.
 	ProviderRoot string
 	// ActivityRoot defaults to <DataDir>/activity.

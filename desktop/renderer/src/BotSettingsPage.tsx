@@ -1,0 +1,442 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { listHarnesses } from '@shared/client/api/harnesses'
+import { listProviders } from '@shared/client/api/providers'
+import { updateBot } from '@shared/client/api/bots'
+import type { Bot, BotAvatarColor, BotAvatarShape, BotUpdateInput } from '@shared/client/types/bot'
+import type { ChatPermissionMode, Session } from '@shared/client/types/session'
+import type { Harness } from '@shared/client/types/harness'
+import type { Host } from '@shared/client/types/host'
+import type { Provider } from '@shared/client/types/provider'
+import { BotAvatar, BotAvatarEditor } from '@shared/bot/BotAvatar'
+import { deriveBotStatus, findHomeChat } from '@shared/bot/bot-status'
+import { permissionModeLabel } from '@shared/session/chat/composer/permission-modes'
+import { Alert, Button, Field, Input, Select, Textarea } from '@shared/ui'
+import {
+  ALL_PERMISSION_MODES,
+  defaultBotProviderId,
+  defaultPermissionMode,
+  describeBotError,
+  joinWorkspacePath,
+  modelOptionsFor,
+  permissionModesFor,
+  supportsInstructions,
+} from './bot/form'
+import { useT } from './i18n'
+
+export interface BotSettingsPageProps {
+  host: Host
+  bot: Bot
+  chats: Session[]
+  workspaceRoot: string | undefined
+  localHostId: string | null
+  onOpenChat: () => void
+  onUpdated: (bot: Bot) => void
+  onRequestDelete: () => void
+}
+
+function Card({
+  title,
+  description,
+  children,
+}: {
+  title: string
+  description?: string
+  children: ReactNode
+}) {
+  return (
+    <section className="rounded-[12px] border border-line bg-panel-raised/35 p-4">
+      <div className="min-w-0">
+        <h2 className="text-[13px] font-semibold tracking-[-0.005em] text-ink">{title}</h2>
+        {description !== undefined ? (
+          <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{description}</p>
+        ) : null}
+      </div>
+      <div className="mt-3">{children}</div>
+    </section>
+  )
+}
+
+function lifecycleMeta(
+  home: Session | undefined,
+  t: (key: string) => string,
+): { title: string; meta: string; dot: string } {
+  if (home === undefined) {
+    return {
+      title: t('Stopped'),
+      meta: t('No live chat process · Open chat to start'),
+      dot: 'bg-line-strong',
+    }
+  }
+  if (home.state === 'live' || home.state === 'starting') {
+    if (home.state === 'starting') {
+      return { title: t('Active'), meta: t('Starting in Chat'), dot: 'bg-blue' }
+    }
+    if (home.activity?.state === 'waiting') {
+      return {
+        title: t('Active'),
+        meta: t('Responding in Chat · waiting on your input'),
+        dot: 'bg-warning',
+      }
+    }
+    if (home.activity?.state === 'working') {
+      return { title: t('Active'), meta: t('Working in Chat'), dot: 'bg-blue' }
+    }
+    return {
+      title: t('Active'),
+      meta: t('Idle in Chat · ready for a message'),
+      dot: 'bg-success',
+    }
+  }
+  return {
+    title: t('Stopped'),
+    meta: t('No live chat process · Resume from Chat'),
+    dot: 'bg-line-strong',
+  }
+}
+
+export function BotSettingsPage({
+  host,
+  bot,
+  chats,
+  workspaceRoot,
+  localHostId,
+  onOpenChat,
+  onUpdated,
+  onRequestDelete,
+}: BotSettingsPageProps) {
+  const t = useT()
+  const [baseline, setBaseline] = useState(bot)
+  const [name, setName] = useState(bot.name)
+  const [role, setRole] = useState(bot.role)
+  const [shape, setShape] = useState<BotAvatarShape>(bot.avatarShape)
+  const [color, setColor] = useState<BotAvatarColor>(bot.avatarColor)
+  const [harness, setHarness] = useState(bot.harness)
+  const [permissionMode, setPermissionMode] = useState<ChatPermissionMode>(bot.permissionMode)
+  const [model, setModel] = useState(bot.model)
+  const [instructions, setInstructions] = useState(bot.instructions)
+  const [workspacePath, setWorkspacePath] = useState(bot.workspacePath)
+  const [providerId, setProviderId] = useState(bot.providerId)
+  const [harnesses, setHarnesses] = useState<Harness[]>([])
+  const [providers, setProviders] = useState<Provider[]>([])
+  const [metaError, setMetaError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setMetaError(null)
+    Promise.all([listHarnesses(host.id), listProviders()])
+      .then(([harnessResult, providerResult]) => {
+        if (cancelled) return
+        setHarnesses(harnessResult.harnesses)
+        setProviders(providerResult.providers)
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return
+        setMetaError(describeBotError(cause, t('Unable to load agents and providers.'), t))
+      })
+    return () => { cancelled = true }
+  }, [host.id, t])
+
+  const selectedHarness = harnesses.find((entry) => entry.id === harness)
+  const selectableHarnesses = harnesses.filter((entry) => (
+    entry.capabilities.chat === true
+    && (entry.status === 'available' || entry.id === bot.harness)
+  ))
+  const permissionChoices = selectedHarness === undefined
+    ? ALL_PERMISSION_MODES
+    : permissionModesFor(selectedHarness)
+  const models = modelOptionsFor(providers, harness, model)
+  const instructionsSupported = selectedHarness === undefined || supportsInstructions(selectedHarness)
+  const instructionsOk = instructions.trim() === '' || instructionsSupported
+  const workspaceEditable = chats.length === 0
+  const nameValid = name.trim() !== '' && name.trim().length <= 80
+  const home = findHomeChat(chats)
+  const lifecycle = lifecycleMeta(home, t)
+
+  const dirty = name !== baseline.name
+    || role !== baseline.role
+    || shape !== baseline.avatarShape
+    || color !== baseline.avatarColor
+    || harness !== baseline.harness
+    || permissionMode !== baseline.permissionMode
+    || model !== baseline.model
+    || instructions !== baseline.instructions
+    || (workspaceEditable && workspacePath !== baseline.workspacePath)
+    || providerId !== baseline.providerId
+  const canSave = dirty && !saving && nameValid && instructionsOk
+
+  function chooseHarness(next: string): void {
+    setHarness(next)
+    setNotice(null)
+    setError(null)
+    const entry = harnesses.find((item) => item.id === next)
+    if (entry === undefined) return
+    const modes = permissionModesFor(entry)
+    if (!modes.includes(permissionMode)) setPermissionMode(defaultPermissionMode(entry))
+    setProviderId(defaultBotProviderId(providers, next))
+  }
+
+  function applyBot(next: Bot): void {
+    setBaseline(next)
+    setName(next.name)
+    setRole(next.role)
+    setShape(next.avatarShape)
+    setColor(next.avatarColor)
+    setHarness(next.harness)
+    setPermissionMode(next.permissionMode)
+    setModel(next.model)
+    setInstructions(next.instructions)
+    setWorkspacePath(next.workspacePath)
+    setProviderId(next.providerId)
+  }
+
+  async function save(): Promise<void> {
+    if (!canSave) return
+    setSaving(true)
+    setError(null)
+    setNotice(null)
+    const input: BotUpdateInput = {
+      name: name.trim(),
+      role: role.trim(),
+      avatarShape: shape,
+      avatarColor: color,
+      harness,
+      permissionMode,
+      model: model.trim(),
+      instructions,
+      ...(providerId !== baseline.providerId ? { providerId } : {}),
+      ...(workspaceEditable ? { workspacePath: workspacePath.trim() } : {}),
+    }
+    try {
+      const result = await updateBot(host.id, bot.id, input)
+      applyBot(result.bot)
+      setNotice(t('Saved.'))
+      onUpdated(result.bot)
+    } catch (cause) {
+      setError(describeBotError(cause, t('The bot could not be saved.'), t))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const workspaceHint = workspaceEditable
+    ? workspaceRoot !== undefined && workspaceRoot !== ''
+      ? t('Leave blank to use {path}.', { path: joinWorkspacePath(workspaceRoot, bot.id) })
+      : t('Leave blank to use the default folder on this host.')
+    : t('The workspace path is fixed once this bot has chats.')
+
+  const hostLabel = `${host.name}${host.id === localHostId ? ` · ${t('Local')}` : ''}${!host.online ? ` · ${t('Offline')}` : ''}`
+
+  return (
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel" aria-label={t('Bot settings')}>
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-5">
+        <BotAvatar
+          shape={shape}
+          color={color}
+          state={deriveBotStatus(chats).avatarState}
+          seed={bot.id}
+          className="h-11 w-11 shrink-0"
+        />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">{t('Bot settings')}</h1>
+          <p className="truncate text-[11px] text-muted">
+            {bot.role.trim() !== ''
+              ? `${bot.name} · ${bot.role} · ${t('global identity and private workspace')}`
+              : `${bot.name} · ${t('global identity and private workspace')}`}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onOpenChat} disabled={saving}>
+          {t('Back to chat')}
+        </Button>
+        <Button size="sm" variant="primary" loading={saving} disabled={!canSave} onClick={() => void save()}>
+          {t('Save changes')}
+        </Button>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[1100px] px-6 py-6">
+          {error !== null ? (
+            <div className="mb-4">
+              <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} />
+            </div>
+          ) : null}
+          {notice !== null ? (
+            <div className="mb-4">
+              <Alert type="info" showIcon message={notice} closable onClose={() => setNotice(null)} />
+            </div>
+          ) : null}
+          {metaError !== null ? (
+            <div className="mb-4">
+              <Alert type="warning" showIcon message={metaError} />
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="flex min-w-0 flex-col gap-4">
+              <Card
+                title={t('Identity')}
+                description={t('How {name} appears across iCode and which agent runs it.', { name: bot.name })}
+              >
+                <div className="space-y-3">
+                  <Field label={t('Avatar')}>
+                    <BotAvatarEditor
+                      compact
+                      shape={shape}
+                      color={color}
+                      disabled={saving}
+                      onChange={(next) => {
+                        setShape(next.shape)
+                        setColor(next.color)
+                      }}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label={t('Name')} required>
+                      <Input
+                        size="small"
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        maxLength={80}
+                        disabled={saving}
+                      />
+                    </Field>
+                    <Field label={t('Role')}>
+                      <Input
+                        size="small"
+                        value={role}
+                        onChange={(event) => setRole(event.target.value)}
+                        maxLength={160}
+                        disabled={saving}
+                      />
+                    </Field>
+                    <Field label={t('Harness')}>
+                      <Select
+                        size="small"
+                        value={harness}
+                        onChange={(event) => chooseHarness(event.target.value)}
+                        disabled={saving || selectableHarnesses.length === 0}
+                      >
+                        {!selectableHarnesses.some((entry) => entry.id === harness) ? (
+                          <option value={harness}>{selectedHarness?.label ?? harness}</option>
+                        ) : null}
+                        {selectableHarnesses.map((entry) => (
+                          <option key={entry.id} value={entry.id}>{entry.label}</option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label={t('Permission mode')}>
+                      <Select
+                        size="small"
+                        value={permissionMode}
+                        onChange={(event) => setPermissionMode(event.target.value as ChatPermissionMode)}
+                        disabled={saving}
+                      >
+                        {!permissionChoices.includes(permissionMode) ? (
+                          <option value={permissionMode}>{permissionModeLabel(permissionMode, t)}</option>
+                        ) : null}
+                        {permissionChoices.map((mode) => (
+                          <option key={mode} value={mode}>{permissionModeLabel(mode, t)}</option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field
+                      label={t('Run on')}
+                      hint={t('Bots run on the host that owns their workspace.')}
+                    >
+                      <div
+                        className="flex h-9 w-full items-center gap-2 rounded-md border border-line bg-panel-raised/50 px-2.5 text-[12px] text-muted"
+                        title={hostLabel}
+                      >
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${host.online ? 'bg-success' : 'bg-line-strong'}`} aria-hidden="true" />
+                        <span className="min-w-0 truncate">{hostLabel}</span>
+                      </div>
+                    </Field>
+                    <Field label={t('Model')} hint={t('Harness default follows the selected agent and provider.')}>
+                      <Select
+                        size="small"
+                        value={model}
+                        onChange={(event) => setModel(event.target.value)}
+                        disabled={saving}
+                      >
+                        <option value="">{t('Harness default')}</option>
+                        {models.map((entry) => (
+                          <option key={entry} value={entry}>{entry}</option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+                </div>
+              </Card>
+
+              <Card
+                title={t('Instructions')}
+                description={t('Applies to every chat this bot starts.')}
+              >
+                <Field
+                  label={t('Operating instructions')}
+                  hint={instructionsSupported
+                    ? undefined
+                    : t('This agent does not support custom instructions.')}
+                >
+                  <Textarea
+                    size="sm"
+                    rows={5}
+                    className="min-h-[112px]"
+                    value={instructions}
+                    onChange={(event) => setInstructions(event.target.value)}
+                    disabled={saving}
+                  />
+                </Field>
+                {!instructionsOk ? (
+                  <div className="mt-3">
+                    <Alert
+                      type="warning"
+                      showIcon
+                      message={t('Choose an agent that supports instructions or clear the instructions field.')}
+                    />
+                  </div>
+                ) : null}
+              </Card>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-4">
+              <Card
+                title={t('Workspace')}
+                description={t('Where {name} keeps its private files. iCode manages the contents; project work stays in repo worktrees.', { name: bot.name })}
+              >
+                <Field label={t('Folder path')} hint={workspaceHint}>
+                  <Input
+                    size="small"
+                    value={workspacePath}
+                    onChange={(event) => setWorkspacePath(event.target.value)}
+                    autoComplete="off"
+                    disabled={saving || !workspaceEditable}
+                  />
+                </Field>
+              </Card>
+
+              <Card
+                title={t('Lifecycle')}
+                description={t('Remove this bot and its workspace from this host.')}
+              >
+                <div className="flex items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium text-ink">{lifecycle.title}</div>
+                    <div className="mt-0.5 text-[10.5px] leading-snug text-muted">{lifecycle.meta}</div>
+                  </div>
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${lifecycle.dot}`} aria-hidden="true" />
+                </div>
+                <div className="mt-3">
+                  <Button size="sm" variant="ghost" tone="danger" onClick={onRequestDelete} disabled={saving}>
+                    {t('Delete bot…')}
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}

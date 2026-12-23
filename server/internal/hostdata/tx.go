@@ -25,6 +25,9 @@ func (t *Tx) Sessions() SessionStore { return SessionStore{q: t.tx} }
 // Chat returns the chat store backed by the transaction.
 func (t *Tx) Chat() ChatStore { return ChatStore{q: t.tx} }
 
+// Bots returns the Bot store backed by the transaction.
+func (t *Tx) Bots() BotStore { return BotStore{q: t.tx} }
+
 // Preparations returns the repository preparation store backed by the transaction.
 func (t *Tx) Preparations() PreparationStore { return PreparationStore{q: t.tx} }
 
@@ -71,6 +74,24 @@ func (t *Tx) CreateSessionIfWorktreeReady(ctx context.Context, session Session) 
 	}
 	if worktree.State != WorktreeStateReady {
 		return Session{}, fmt.Errorf("%w: worktree %s is %s", ErrWorktreeNotReady, worktree.ID, worktree.State)
+	}
+	if err := t.Sessions().Insert(ctx, session); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
+// CreateBotSession inserts a starting chat session attached to a Bot. The Bot
+// must exist; the caller resolves and validates the workspace first.
+func (t *Tx) CreateBotSession(ctx context.Context, session Session) (Session, error) {
+	if session.State != SessionStateStarting {
+		return Session{}, fmt.Errorf("%w: new session must be starting", ErrInvalidState)
+	}
+	if session.BotID == "" || session.WorktreeID != "" || session.Kind != SessionKindChat {
+		return Session{}, fmt.Errorf("%w: bot session must be a chat attached to a bot", ErrInvalidState)
+	}
+	if _, err := t.Bots().Get(ctx, session.BotID); err != nil {
+		return Session{}, err
 	}
 	if err := t.Sessions().Insert(ctx, session); err != nil {
 		return Session{}, err

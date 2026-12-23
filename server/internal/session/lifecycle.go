@@ -49,6 +49,29 @@ func (s *Service) List(ctx context.Context, worktreeID string) ([]Snapshot, erro
 	}
 	out := make([]Snapshot, 0, len(records))
 	for _, rec := range records {
+		if worktreeID == "" && rec.BotID != "" {
+			continue
+		}
+		out = append(out, s.snapshot(rec))
+	}
+	return out, nil
+}
+
+// ListByBot returns a Bot's chat sessions, Home first.
+func (s *Service) ListByBot(ctx context.Context, botID string) ([]Snapshot, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	store, err := s.mustStore()
+	if err != nil {
+		return nil, err
+	}
+	records, err := store.Sessions().ListByBot(ctx, botID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Snapshot, 0, len(records))
+	for _, rec := range records {
 		out = append(out, s.snapshot(rec))
 	}
 	return out, nil
@@ -205,6 +228,9 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	if rec.Kind == KindChat {
 		return s.relaunchChat(ctx, rec, resume)
 	}
+	if rec.BotID != "" {
+		return LaunchResult{}, fmt.Errorf("%w: bot sessions are chat only", ErrInvalidRequest)
+	}
 	if rt := s.runtimeFor(id); rt != nil && rt.pty != nil && rt.pty.State() == ptyx.StateRunning {
 		return LaunchResult{}, ErrStopIncomplete
 	}
@@ -293,6 +319,36 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	}
 	cols, rows := defaultDimensions(0, 0)
 	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, extra, cols, rows)
+}
+
+// resolveTarget resolves a session's workspace: a Bot workspace or a repo
+// worktree, depending on which target the row carries.
+func (s *Service) resolveTarget(ctx context.Context, rec hostdata.Session) (WorkspaceTarget, error) {
+	if rec.BotID != "" {
+		if s.opts.Bots == nil {
+			return WorkspaceTarget{}, fmt.Errorf("%w: bot workspace resolver is unavailable", ErrInvalidRequest)
+		}
+		target, err := s.opts.Bots.ResolveBotWorkspace(ctx, rec.BotID)
+		if err != nil {
+			return WorkspaceTarget{}, err
+		}
+		if target.Path == "" || !filepath.IsAbs(target.Path) {
+			return WorkspaceTarget{}, fmt.Errorf("%w: invalid bot workspace path", ErrInvalidRequest)
+		}
+		return WorkspaceTarget{ID: rec.BotID, Path: target.Path, Instructions: target.Instructions}, nil
+	}
+	target, err := s.resolveWorktree(ctx, rec)
+	if err != nil {
+		return WorkspaceTarget{}, err
+	}
+	return WorkspaceTarget{ID: target.ID, Path: target.Path}, nil
+}
+
+// WorkspaceTarget is the resolved cwd and Bot instructions for one session.
+type WorkspaceTarget struct {
+	ID           string
+	Path         string
+	Instructions string
 }
 
 func (s *Service) resolveWorktree(ctx context.Context, rec hostdata.Session) (WorktreeTarget, error) {

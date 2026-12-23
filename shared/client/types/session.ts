@@ -41,6 +41,9 @@ export type ChatPermissionMode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
 export interface Session {
   id: string
   worktreeId: string
+  /** Set for Bot chat sessions; worktreeId is empty in that case. */
+  botId?: string
+  botHome?: boolean
   title: string
   kind?: SessionKind
   harness: string

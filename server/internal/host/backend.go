@@ -38,6 +38,7 @@ type HarnessInfo struct {
 	ChatImages          bool
 	ChatModels          bool
 	ChatCommands        bool
+	ChatInstructions    bool
 }
 
 // Backend is the host runtime interface used by RPC handlers. The production
@@ -501,6 +502,7 @@ func (b serviceBackend) Harnesses(ctx context.Context) ([]HarnessInfo, error) {
 			info.ChatImages = chat.Images
 			info.ChatModels = chat.Models
 			info.ChatCommands = chat.Commands
+			info.ChatInstructions = chat.Instructions
 			for _, mode := range chat.PermissionModes {
 				info.ChatPermissionModes = append(info.ChatPermissionModes, string(mode))
 			}
