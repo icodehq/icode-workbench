@@ -14,6 +14,8 @@ import {
 } from '@shared/workbench/tree-model'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
+import type { BotWorker } from '@shared/client/types/worker'
+import { workerHasSession } from '@shared/bot/worker-status'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import { listProviders } from '@shared/client/api/providers'
@@ -727,6 +729,20 @@ export function DesktopWorkbench() {
     setBotView({ hostId, botId: bot.id, settings: false })
   }
 
+  async function openBotWorker(worker: BotWorker): Promise<void> {
+    if (!workerHasSession(worker) || worker.worktreeId === undefined || worker.sessionId === undefined) return
+    const api = hostTreeApiRef.current
+    if (api === null) throw new Error(t('Could not open the worker session.'))
+    setSettingsOpen(false)
+    await api.openSession({
+      hostId: worker.hostId,
+      repoId: worker.repoId,
+      worktreeId: worker.worktreeId,
+      sessionId: worker.sessionId,
+    })
+    setBotView(null)
+  }
+
   function requestBotDelete(entry: BotEntry): void {
     setBotRemovalError(null)
     setBotRemoval(entry)
@@ -1140,8 +1156,11 @@ export function DesktopWorkbench() {
                 host={selectedBotEntry.host}
                 bot={selectedBotEntry.bot}
                 chats={selectedBotEntry.chats}
+                workers={selectedBotEntry.workers}
                 onChatsChanged={bots.setBotChats}
                 onSessionUpdated={bots.updateSession}
+                onWorkersChanged={bots.setBotWorkers}
+                onOpenWorker={openBotWorker}
               />
             )
           ) : (

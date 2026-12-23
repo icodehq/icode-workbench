@@ -348,6 +348,14 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleBotChatHome(ctx, params)
 	case protocol.MethodBotChatCreate:
 		return a.handleBotChatCreate(ctx, params)
+	case protocol.MethodBotWake:
+		return a.handleBotWake(ctx, params)
+	case protocol.MethodWorkerStart:
+		return a.handleWorkerStart(ctx, params)
+	case protocol.MethodWorkerSend:
+		return a.handleWorkerSend(ctx, params)
+	case protocol.MethodWorkerStop:
+		return a.handleWorkerStop(ctx, params)
 	case protocol.MethodSessionUpdate:
 		var request protocol.SessionUpdateParams
 		if err := protocol.Decode(params, &request); err != nil || request.SessionID == "" {

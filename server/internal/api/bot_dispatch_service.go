@@ -1,0 +1,896 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+)
+
+const (
+	maxActiveBotWorkers = 4
+	maxWorkerPrompt     = 1 << 20
+	maxWorkerReport     = 128 << 10
+	maxWorkerTitleRunes = 200
+)
+
+// WorkerSnapshot is the API/UI/CLI view of one Bot-dispatched repository worker.
+type WorkerSnapshot struct {
+	ID           string     `json:"id"`
+	BotHostID    string     `json:"botHostId"`
+	BotID        string     `json:"botId"`
+	BotChatID    string     `json:"botChatId"`
+	HostID       string     `json:"hostId"`
+	HostName     string     `json:"hostName"`
+	HostOnline   bool       `json:"hostOnline"`
+	RepoID       string     `json:"repoId"`
+	RepoName     string     `json:"repoName"`
+	WorktreeID   string     `json:"worktreeId,omitempty"`
+	WorktreePath string     `json:"worktreePath,omitempty"`
+	Branch       string     `json:"branch,omitempty"`
+	SessionID    string     `json:"sessionId,omitempty"`
+	TurnID       string     `json:"turnId,omitempty"`
+	Title        string     `json:"title"`
+	Prompt       string     `json:"prompt"`
+	Harness      string     `json:"harness,omitempty"`
+	Model        string     `json:"model,omitempty"`
+	Status       string     `json:"status"`
+	Report       string     `json:"report,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	WaitReason   string     `json:"waitReason,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	EndedAt      *time.Time `json:"endedAt,omitempty"`
+}
+
+// BotRepoHost is one host's repositories in the Bot CLI repo list.
+type BotRepoHost struct {
+	HostID string                  `json:"hostId"`
+	Host   string                  `json:"hostName"`
+	Online bool                    `json:"online"`
+	Repos  []protocol.RepoSnapshot `json:"repos"`
+	Error  string                  `json:"error,omitempty"`
+}
+
+type workerStartInput struct {
+	HostID  string `json:"hostId"`
+	RepoID  string `json:"repoId"`
+	Title   string `json:"title"`
+	Prompt  string `json:"prompt"`
+	Branch  string `json:"branch,omitempty"`
+	BaseRef string `json:"baseRef,omitempty"`
+}
+
+type botDispatchService struct {
+	s        *Server
+	interval time.Duration
+
+	opMu   sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+func newBotDispatchService(s *Server, interval time.Duration) *botDispatchService {
+	if interval <= 0 {
+		interval = time.Second
+	}
+	return &botDispatchService{s: s, interval: interval, done: make(chan struct{})}
+}
+
+func (d *botDispatchService) Start() {
+	if d.cancel != nil {
+		return
+	}
+	d.ctx, d.cancel = context.WithCancel(context.Background())
+	go d.run()
+}
+
+func (d *botDispatchService) Stop() {
+	d.once.Do(func() {
+		if d.cancel != nil {
+			d.cancel()
+		}
+		if d.ctx != nil {
+			<-d.done
+		} else {
+			close(d.done)
+		}
+	})
+}
+
+func (d *botDispatchService) run() {
+	defer close(d.done)
+	cutoff := d.s.opts.Now().Add(-10 * time.Minute)
+	_ = d.s.store.failStaleStartingBotDispatches(d.ctx, cutoff, d.s.opts.Now())
+	d.pollActiveWorkers(d.ctx)
+	d.deliverPendingMail(d.ctx)
+	ticker := time.NewTicker(d.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case <-ticker.C:
+			d.pollActiveWorkers(d.ctx)
+			d.deliverPendingMail(d.ctx)
+		}
+	}
+}
+
+func (d *botDispatchService) callHost(ctx context.Context, hostID, method string, params, result any, timeout time.Duration) error {
+	conn, ok := d.s.hosts.Connection(hostID)
+	if !ok {
+		return protocol.Errorf(protocol.ErrHostOffline, "host is offline")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return conn.Call(callCtx, method, params, result)
+}
+
+func rpcErrorCode(err error) string {
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) {
+		return ""
+	}
+	if rpc.Data != nil && rpc.Data.Code != "" {
+		return rpc.Data.Code
+	}
+	if rpc.Code == protocol.CodeMethodNotFound {
+		return protocol.ErrHostUnsupported
+	}
+	return ""
+}
+
+func (d *botDispatchService) hostMap(ctx context.Context) map[string]HostInfo {
+	out := make(map[string]HostInfo)
+	hosts, err := d.s.hosts.List(ctx)
+	if err != nil {
+		return out
+	}
+	for _, host := range hosts {
+		out[host.ID] = host
+	}
+	return out
+}
+
+func (d *botDispatchService) snapshot(rec BotDispatch, hosts map[string]HostInfo) WorkerSnapshot {
+	host := hosts[rec.TargetHostID]
+	name := host.Name
+	if name == "" {
+		name = rec.TargetHostID
+	}
+	return WorkerSnapshot{
+		ID: rec.ID, BotHostID: rec.BotHostID, BotID: rec.BotID, BotChatID: rec.BotChatID,
+		HostID: rec.TargetHostID, HostName: name, HostOnline: host.Online,
+		RepoID: rec.RepoID, RepoName: rec.RepoName,
+		WorktreeID: rec.WorktreeID, WorktreePath: rec.WorktreePath, Branch: rec.Branch,
+		SessionID: rec.SessionID, TurnID: rec.TurnID, Title: rec.Title, Prompt: rec.Prompt,
+		Harness: rec.Harness, Model: rec.Model, Status: rec.Status,
+		Report: rec.Report, Error: rec.Error, WaitReason: rec.WaitReason,
+		CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, EndedAt: rec.EndedAt,
+	}
+}
+
+func clipText(value string, max int) string {
+	if len(value) <= max {
+		return value
+	}
+	cut := value[:max]
+	for len(cut) > 0 && !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return cut + "…"
+}
+
+func (d *botDispatchService) list(ctx context.Context, botHostID, botID string, limit int) ([]WorkerSnapshot, error) {
+	records, err := d.s.store.listBotDispatchesForBot(ctx, botHostID, botID, limit)
+	if err != nil {
+		return nil, err
+	}
+	hosts := d.hostMap(ctx)
+	out := make([]WorkerSnapshot, 0, len(records))
+	for _, rec := range records {
+		// Lists are polled by the UI and directory; keep them light. Single
+		// worker reads return the full prompt and report.
+		snap := d.snapshot(rec, hosts)
+		snap.Prompt = clipText(snap.Prompt, 600)
+		snap.Report = clipText(snap.Report, 1000)
+		out = append(out, snap)
+	}
+	return out, nil
+}
+
+func (d *botDispatchService) getScoped(ctx context.Context, botHostID, botID, workerID string) (BotDispatch, WorkerSnapshot, error) {
+	rec, err := d.s.store.getBotDispatch(ctx, workerID)
+	if err != nil {
+		return BotDispatch{}, WorkerSnapshot{}, err
+	}
+	if rec.BotHostID != botHostID || rec.BotID != botID {
+		return BotDispatch{}, WorkerSnapshot{}, ErrNotFound
+	}
+	hosts := d.hostMap(ctx)
+	return rec, d.snapshot(rec, hosts), nil
+}
+
+func trimOrError(value, field string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", protocol.Errorf(protocol.ErrInvalidRequest, field+" is required")
+	}
+	return trimmed, nil
+}
+
+func validateWorkerTitle(title string) (string, error) {
+	title, err := trimOrError(title, "title")
+	if err != nil {
+		return "", err
+	}
+	if utf8.RuneCountInString(title) > maxWorkerTitleRunes {
+		return "", protocol.Errorf(protocol.ErrInvalidRequest, "title is too long")
+	}
+	return title, nil
+}
+
+func validateWorkerPrompt(prompt string) (string, error) {
+	prompt, err := trimOrError(prompt, "prompt")
+	if err != nil {
+		return "", err
+	}
+	if len(prompt) > maxWorkerPrompt {
+		return "", protocol.Errorf(protocol.ErrInvalidRequest, "prompt is too large")
+	}
+	return prompt, nil
+}
+
+func (d *botDispatchService) grantProvider(ctx context.Context, conn *HostConn, providerID string) error {
+	if providerID == "" {
+		return nil
+	}
+	if _, err := d.s.providers.Get(ctx, providerID); err != nil {
+		return protocol.Errorf(protocol.ErrProviderResolve,
+			"The provider this worker uses is no longer available. Re-add it in Settings → Providers.")
+	}
+	conn.Grant(providerID)
+	return nil
+}
+
+func ambiguousHostError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	switch rpcErrorCode(err) {
+	case protocol.ErrHostOffline, protocol.ErrHostTimeout, protocol.ErrAPIOffline, protocol.ErrHostBusy:
+		return true
+	}
+	return false
+}
+
+func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input workerStartInput) (WorkerSnapshot, error) {
+	hostID, err := trimOrError(input.HostID, "hostId")
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	repoID, err := trimOrError(input.RepoID, "repoId")
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	title, err := validateWorkerTitle(input.Title)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	prompt, err := validateWorkerPrompt(input.Prompt)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+
+	targetConn, ok := d.s.hosts.Connection(hostID)
+	if !ok {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
+	}
+	if _, ok := d.s.hosts.Connection(auth.HostID); !ok {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "the bot's host is offline")
+	}
+	var bot protocol.BotSnapshot
+	if err := d.callHost(ctx, auth.HostID, protocol.MethodBotGet,
+		protocol.BotIDParams{BotID: auth.BotID}, &bot, 15*time.Second); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	var chats protocol.BotChatsResult
+	if err := d.callHost(ctx, auth.HostID, protocol.MethodBotChats,
+		protocol.BotIDParams{BotID: auth.BotID}, &chats, 15*time.Second); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	chatFound := false
+	for _, chat := range chats.Sessions {
+		if chat.ID == auth.ChatID {
+			chatFound = true
+			break
+		}
+	}
+	if !chatFound {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrSessionNotFound, "bot chat was not found")
+	}
+	var repo protocol.RepoSnapshot
+	if err := d.callHost(ctx, hostID, protocol.MethodRepoGet,
+		protocol.RepoIDParams{RepoID: repoID}, &repo, 15*time.Second); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if repo.Preparation != nil && repo.Preparation.State != "ready" {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrRepoNotReady, "repository is still preparing")
+	}
+	if !repo.Available {
+		message := "repository is unavailable"
+		if repo.Problem != "" {
+			message = repo.Problem
+		}
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrRepoUnavailable, message)
+	}
+	if err := d.grantProvider(ctx, targetConn, bot.ProviderID); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	count, err := d.s.store.countActiveBotDispatches(ctx, auth.HostID, auth.BotID)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if count >= maxActiveBotWorkers {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrWorkerLimit,
+			fmt.Sprintf("this bot already has %d active workers; wait for one to finish or stop one first", maxActiveBotWorkers))
+	}
+	now := d.s.opts.Now().UTC()
+	rec := BotDispatch{
+		ID: "wrk_" + randomHex(16), BotHostID: auth.HostID, BotID: auth.BotID, BotChatID: auth.ChatID,
+		TargetHostID: hostID, RepoID: repo.ID, RepoName: repo.Name, Title: title, Prompt: prompt,
+		Harness: bot.Harness, ProviderID: bot.ProviderID, PermissionMode: bot.PermissionMode, Model: bot.Model,
+		Status: botDispatchStarting, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := d.s.store.insertBotDispatch(ctx, rec); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	started := protocol.WorkerStartParams{
+		RepoID: repo.ID, Branch: strings.TrimSpace(input.Branch), BaseRef: strings.TrimSpace(input.BaseRef),
+		Title: title, Prompt: prompt, Harness: bot.Harness, ProviderID: bot.ProviderID,
+		PermissionMode: bot.PermissionMode, Model: bot.Model,
+	}
+	// Worker start mutates host state. Once dispatched, finish it on a detached
+	// timeout so a dropped CLI connection cannot orphan the worker untracked.
+	opCtx, opCancel := context.WithTimeout(context.Background(), 170*time.Second)
+	defer opCancel()
+	var startedResult protocol.WorkerStartResult
+	if err := d.callHost(opCtx, hostID, protocol.MethodWorkerStart, started, &startedResult, 150*time.Second); err != nil {
+		if ambiguousHostError(err) {
+			_ = d.s.store.failBotDispatchStarting(context.Background(), rec.ID,
+				"worker start was interrupted: "+err.Error(), d.s.opts.Now().UTC())
+		} else {
+			_ = d.s.store.deleteBotDispatch(context.Background(), rec.ID)
+		}
+		return WorkerSnapshot{}, err
+	}
+	now = d.s.opts.Now().UTC()
+	if err := d.s.store.markBotDispatchRunning(opCtx, rec.ID,
+		startedResult.Worktree.ID, startedResult.Worktree.Path, startedResult.Worktree.Branch,
+		startedResult.Session.ID, startedResult.TurnID, now); err != nil {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = d.callHost(stopCtx, hostID, protocol.MethodWorkerStop,
+			protocol.WorkerStopParams{SessionID: startedResult.Session.ID}, nil, 10*time.Second)
+		cancel()
+		_ = d.s.store.failBotDispatchStarting(context.Background(), rec.ID, "worker state could not be saved", now)
+		return WorkerSnapshot{}, err
+	}
+	rec, err = d.s.store.getBotDispatch(opCtx, rec.ID)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	return d.snapshot(rec, d.hostMap(opCtx)), nil
+}
+
+func (d *botDispatchService) send(ctx context.Context, botHostID, botID, workerID, prompt string) (WorkerSnapshot, error) {
+	prompt, err := validateWorkerPrompt(prompt)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	rec, _, err := d.getScoped(ctx, botHostID, botID, workerID)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	switch rec.Status {
+	case botDispatchStarting, botDispatchRunning, botDispatchWaiting:
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker is still active")
+	}
+	if rec.SessionID == "" {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no session to continue")
+	}
+	targetConn, ok := d.s.hosts.Connection(rec.TargetHostID)
+	if !ok {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
+	}
+	opCtx, opCancel := context.WithTimeout(context.Background(), 170*time.Second)
+	defer opCancel()
+	if err := d.grantProvider(opCtx, targetConn, rec.ProviderID); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	var result protocol.WorkerSendResult
+	if err := d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorkerSend,
+		protocol.WorkerSendParams{SessionID: rec.SessionID, Prompt: prompt}, &result, 150*time.Second); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	now := d.s.opts.Now().UTC()
+	updated, err := d.s.store.markBotDispatchSend(opCtx, rec.ID, result.TurnID, now)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if !updated {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker changed state while sending")
+	}
+	_ = d.s.store.dropPendingBotMailForDispatch(opCtx, rec.ID, "worker continued", now)
+	rec, err = d.s.store.getBotDispatch(opCtx, rec.ID)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	rec.Prompt = prompt
+	_ = d.s.store.updateBotDispatchPrompt(opCtx, rec.ID, prompt, now)
+	return d.snapshot(rec, d.hostMap(opCtx)), nil
+}
+
+func (d *botDispatchService) stop(ctx context.Context, botHostID, botID, workerID string) (WorkerSnapshot, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	rec, snap, err := d.getScoped(ctx, botHostID, botID, workerID)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	switch rec.Status {
+	case botDispatchCompleted, botDispatchFailed, botDispatchStopped:
+		return snap, nil
+	}
+	opCtx, opCancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer opCancel()
+	if rec.SessionID != "" {
+		if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
+			return WorkerSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
+		}
+		err := d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorkerStop,
+			protocol.WorkerStopParams{SessionID: rec.SessionID}, nil, 30*time.Second)
+		if err != nil && rpcErrorCode(err) != protocol.ErrSessionNotFound {
+			return WorkerSnapshot{}, err
+		}
+	}
+	now := d.s.opts.Now().UTC()
+	stopped, err := d.s.store.stopBotDispatch(opCtx, rec.ID, now)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if !stopped {
+		rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
+		return snap, err
+	}
+	_ = d.s.store.dropPendingBotMailForDispatch(opCtx, rec.ID, "worker stopped", now)
+	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
+	return snap, err
+}
+
+func (d *botDispatchService) cleanupBot(ctx context.Context, botHostID, botID string) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	active, err := d.s.store.listActiveBotDispatches(ctx)
+	if err == nil {
+		for _, rec := range active {
+			if rec.BotHostID != botHostID || rec.BotID != botID || rec.SessionID == "" {
+				continue
+			}
+			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = d.callHost(stopCtx, rec.TargetHostID, protocol.MethodWorkerStop,
+				protocol.WorkerStopParams{SessionID: rec.SessionID}, nil, 5*time.Second)
+			cancel()
+		}
+	}
+	_ = d.s.store.deleteBotDispatchData(context.Background(), botHostID, botID, d.s.opts.Now().UTC())
+}
+
+func (d *botDispatchService) cleanupHost(ctx context.Context, hostID string) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	active, err := d.s.store.listActiveBotDispatches(ctx)
+	if err == nil {
+		for _, rec := range active {
+			if rec.BotHostID != hostID || rec.SessionID == "" {
+				continue
+			}
+			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = d.callHost(stopCtx, rec.TargetHostID, protocol.MethodWorkerStop,
+				protocol.WorkerStopParams{SessionID: rec.SessionID}, nil, 5*time.Second)
+			cancel()
+		}
+	}
+	_ = d.s.store.deleteBotDispatchDataForHost(context.Background(), hostID, d.s.opts.Now().UTC())
+}
+
+func (d *botDispatchService) repoList(ctx context.Context) ([]BotRepoHost, error) {
+	hosts, err := d.s.hosts.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BotRepoHost, 0, len(hosts))
+	for _, host := range hosts {
+		if host.Revoked {
+			continue
+		}
+		entry := BotRepoHost{HostID: host.ID, Host: host.Name, Online: host.Online, Repos: []protocol.RepoSnapshot{}}
+		if !host.Online {
+			entry.Error = "host is offline"
+			out = append(out, entry)
+			continue
+		}
+		var result protocol.RepoListResult
+		if err := d.callHost(ctx, host.ID, protocol.MethodRepoList, struct{}{}, &result, 15*time.Second); err != nil {
+			entry.Error = err.Error()
+		} else if result.Repositories != nil {
+			entry.Repos = result.Repositories
+		}
+		out = append(out, entry)
+	}
+	return out, nil
+}
+
+// pollActiveWorkers reconciles active dispatches against their worker sessions.
+func (d *botDispatchService) pollActiveWorkers(ctx context.Context) {
+	records, err := d.s.store.listActiveBotDispatches(ctx)
+	if err != nil || len(records) == 0 {
+		return
+	}
+	for _, rec := range records {
+		if ctx.Err() != nil {
+			return
+		}
+		if rec.Status == botDispatchStarting {
+			continue
+		}
+		d.pollWorker(ctx, rec)
+	}
+}
+
+func (d *botDispatchService) pollWorker(ctx context.Context, rec BotDispatch) {
+	if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
+		return
+	}
+	var snap protocol.SessionSnapshot
+	if err := d.callHost(ctx, rec.TargetHostID, protocol.MethodSessionGet,
+		protocol.SessionIDParams{SessionID: rec.SessionID}, &snap, 10*time.Second); err != nil {
+		if rpcErrorCode(err) == protocol.ErrSessionNotFound {
+			d.failWorker(context.Background(), rec, "worker session was removed", "", true)
+		} else if ctx.Err() == nil {
+			d.s.logger.Debug("worker poll: session unavailable",
+				"worker", rec.ID, "error", err.Error())
+		}
+		return
+	}
+	var history protocol.SessionChatHistoryResult
+	if err := d.callHost(ctx, rec.TargetHostID, protocol.MethodSessionChatHistory,
+		protocol.SessionChatHistoryParams{SessionID: rec.SessionID, Limit: 500}, &history, 15*time.Second); err != nil {
+		if rpcErrorCode(err) == protocol.ErrSessionNotFound || rpcErrorCode(err) == protocol.ErrNotChatSession {
+			d.failWorker(context.Background(), rec, "worker transcript is no longer available", "", true)
+		}
+		return
+	}
+	turn, turnFound := findWorkerTurn(history.Turns, rec.TurnID)
+	terminalSession := snap.State == "exited" || snap.State == "failed" || snap.State == "unavailable"
+	if turnFound {
+		switch turn.State {
+		case "completed":
+			report := d.workerReport(ctx, rec, &history)
+			d.completeWorker(context.Background(), rec, report)
+			return
+		case "failed":
+			report := d.workerReport(ctx, rec, &history)
+			message := strings.TrimSpace(turn.ErrorMessage)
+			if message == "" {
+				message = strings.TrimSpace(turn.ErrorCode)
+			}
+			if message == "" {
+				message = "the worker turn failed"
+			}
+			d.failWorker(context.Background(), rec, message, report, true)
+			return
+		case "cancelled":
+			report := d.workerReport(ctx, rec, &history)
+			d.failWorker(context.Background(), rec, "the worker was stopped before finishing", report, true)
+			return
+		case "waiting_input":
+			d.markWorkerWaiting(context.Background(), rec, waitingReason(history, rec.TurnID, snap))
+			return
+		}
+	}
+	if snap.Activity.State == "waiting" {
+		d.markWorkerWaiting(context.Background(), rec, waitingReason(history, rec.TurnID, snap))
+		return
+	}
+	if terminalSession {
+		if turnFound {
+			// An active-looking turn in a terminal session will not advance.
+			d.failWorker(context.Background(), rec, "the worker session ended before the turn finished", "", true)
+			return
+		}
+		message := "the worker session ended unexpectedly"
+		if snap.Error != nil && snap.Error.Message != "" {
+			message = snap.Error.Message
+		}
+		d.failWorker(context.Background(), rec, message, "", true)
+		return
+	}
+	if rec.Status == botDispatchWaiting {
+		now := d.s.opts.Now().UTC()
+		_ = d.s.store.markBotDispatchActive(context.Background(), rec.ID, now)
+		_ = d.s.store.dropPendingBotMailForDispatchKind(context.Background(), rec.ID, "worker_waiting", "worker resumed", now)
+	}
+}
+
+func findWorkerTurn(turns []protocol.ChatTurnSnapshot, turnID string) (protocol.ChatTurnSnapshot, bool) {
+	for _, turn := range turns {
+		if turn.TurnID == turnID {
+			return turn, true
+		}
+	}
+	return protocol.ChatTurnSnapshot{}, false
+}
+
+func waitingReason(history protocol.SessionChatHistoryResult, turnID string, snap protocol.SessionSnapshot) string {
+	for _, request := range history.Requests {
+		if request.State != "pending" {
+			continue
+		}
+		if request.TurnID != "" && request.TurnID != turnID {
+			continue
+		}
+		if request.Kind == "question" {
+			return "question"
+		}
+		if request.Kind == "permission" {
+			return "permission"
+		}
+	}
+	if snap.Activity.AttentionKind != nil && *snap.Activity.AttentionKind != "" {
+		return *snap.Activity.AttentionKind
+	}
+	return "input"
+}
+
+func (d *botDispatchService) workerReport(ctx context.Context, rec BotDispatch, history *protocol.SessionChatHistoryResult) string {
+	type messagePart struct {
+		ordinal int64
+		text    string
+	}
+	parts := make(map[int64]string)
+	collect := func(items []protocol.ChatItemSnapshot) {
+		for _, item := range items {
+			if item.TurnID != rec.TurnID || item.AgentID != "" || item.Kind != "message.completed" {
+				continue
+			}
+			var payload struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(item.Payload, &payload) != nil {
+				continue
+			}
+			text := strings.TrimSpace(payload.Text)
+			if text != "" {
+				parts[item.Ordinal] = text
+			}
+		}
+	}
+	collect(history.Items)
+	hasMore := history.HasMore
+	items := history.Items
+	for page := 0; page < 4 && len(parts) == 0 && hasMore && len(items) > 0; page++ {
+		var older protocol.SessionChatHistoryResult
+		if err := d.callHost(ctx, rec.TargetHostID, protocol.MethodSessionChatHistory,
+			protocol.SessionChatHistoryParams{
+				SessionID: rec.SessionID, BeforeOrdinal: items[0].Ordinal, Limit: 500,
+			}, &older, 15*time.Second); err != nil {
+			break
+		}
+		collect(older.Items)
+		hasMore = older.HasMore
+		items = older.Items
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	ordered := make([]messagePart, 0, len(parts))
+	for ordinal, text := range parts {
+		ordered = append(ordered, messagePart{ordinal: ordinal, text: text})
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ordinal < ordered[j].ordinal })
+	texts := make([]string, 0, len(ordered))
+	for _, part := range ordered {
+		texts = append(texts, part.text)
+	}
+	return limitUTF8(strings.Join(texts, "\n\n"), maxWorkerReport)
+}
+
+func limitUTF8(value string, max int) string {
+	if len(value) <= max {
+		return value
+	}
+	cut := value[:max]
+	for len(cut) > 0 && !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return cut + "\n\n[report truncated]"
+}
+
+func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch, report string) {
+	now := d.s.opts.Now().UTC()
+	ok, err := d.s.store.finishBotDispatch(ctx, rec.ID, botDispatchCompleted, report, "", now)
+	if err != nil || !ok {
+		return
+	}
+	rec.Status = botDispatchCompleted
+	rec.Report = report
+	rec.Error = ""
+	rec.EndedAt = &now
+	_ = d.s.store.dropPendingBotMailForDispatchKind(ctx, rec.ID, "worker_waiting", "worker finished", now)
+	d.enqueueMail(ctx, rec, "worker_completed", d.mailBody(rec, "worker_completed", report, "", ""))
+	d.stopCompletedSession(ctx, rec)
+}
+
+func (d *botDispatchService) failWorker(ctx context.Context, rec BotDispatch, message, report string, notify bool) {
+	now := d.s.opts.Now().UTC()
+	ok, err := d.s.store.finishBotDispatch(ctx, rec.ID, botDispatchFailed, report, message, now)
+	if err != nil || !ok {
+		return
+	}
+	rec.Status = botDispatchFailed
+	rec.Report = report
+	rec.Error = message
+	rec.EndedAt = &now
+	_ = d.s.store.dropPendingBotMailForDispatchKind(ctx, rec.ID, "worker_waiting", "worker finished", now)
+	if notify {
+		d.enqueueMail(ctx, rec, "worker_failed", d.mailBody(rec, "worker_failed", report, message, ""))
+	}
+	d.stopCompletedSession(ctx, rec)
+}
+
+func (d *botDispatchService) markWorkerWaiting(ctx context.Context, rec BotDispatch, reason string) {
+	now := d.s.opts.Now().UTC()
+	sameEpisode := rec.Status == botDispatchWaiting && rec.WaitReason == reason
+	if sameEpisode && rec.WaitNotified {
+		return
+	}
+	// The conditional update confirms the dispatch is still active, so a
+	// concurrent Bot delete or Stop cannot leave a waiting mail behind.
+	updated, err := d.s.store.markBotDispatchWaiting(ctx, rec.ID, reason, now)
+	if err != nil || !updated {
+		return
+	}
+	if err := d.s.store.insertBotMail(ctx, BotMail{
+		ID: "mail_" + randomHex(16), DispatchID: rec.ID, BotHostID: rec.BotHostID,
+		BotID: rec.BotID, ChatID: rec.BotChatID, Kind: "worker_waiting",
+		Body: d.mailBody(rec, "worker_waiting", "", "", reason), State: botMailPending, CreatedAt: now,
+	}); err != nil {
+		return
+	}
+	_ = d.s.store.markBotDispatchWaitNotified(ctx, rec.ID, now)
+}
+
+func (d *botDispatchService) stopCompletedSession(ctx context.Context, rec BotDispatch) {
+	if rec.SessionID == "" {
+		return
+	}
+	if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
+		return
+	}
+	stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = d.callHost(stopCtx, rec.TargetHostID, protocol.MethodWorkerStop,
+		protocol.WorkerStopParams{SessionID: rec.SessionID}, nil, 15*time.Second)
+}
+
+func (d *botDispatchService) enqueueMail(ctx context.Context, rec BotDispatch, kind, body string) {
+	if strings.TrimSpace(body) == "" {
+		return
+	}
+	if err := d.s.store.insertBotMail(ctx, BotMail{
+		ID: "mail_" + randomHex(16), DispatchID: rec.ID, BotHostID: rec.BotHostID,
+		BotID: rec.BotID, ChatID: rec.BotChatID, Kind: kind, Body: body,
+		State: botMailPending, CreatedAt: d.s.opts.Now().UTC(),
+	}); err != nil {
+		d.s.logger.Error("worker mail could not be stored", "worker", rec.ID, "error", err)
+	}
+}
+
+func (d *botDispatchService) mailBody(rec BotDispatch, kind, report, errText, waitReason string) string {
+	var b strings.Builder
+	switch kind {
+	case "worker_completed":
+		fmt.Fprintf(&b, "[Worker report]\nWorker: %s — %s\n", rec.ID, rec.Title)
+		fmt.Fprintf(&b, "Repo: %s/%s · branch %s\n", rec.TargetHostID, rec.RepoName, nonEmpty(rec.Branch, "?"))
+		fmt.Fprintf(&b, "Worktree: %s\nStatus: completed\n\n", nonEmpty(rec.WorktreePath, "?"))
+		if strings.TrimSpace(report) == "" {
+			b.WriteString("(The worker finished without a final message.)\n")
+		} else {
+			b.WriteString(strings.TrimSpace(report))
+			b.WriteString("\n")
+		}
+	case "worker_failed":
+		fmt.Fprintf(&b, "[Worker report]\nWorker: %s — %s\n", rec.ID, rec.Title)
+		fmt.Fprintf(&b, "Repo: %s/%s · branch %s\n", rec.TargetHostID, rec.RepoName, nonEmpty(rec.Branch, "?"))
+		fmt.Fprintf(&b, "Worktree: %s\nStatus: failed\n", nonEmpty(rec.WorktreePath, "?"))
+		fmt.Fprintf(&b, "Error: %s\n\n", nonEmpty(errText, "the worker failed"))
+		if strings.TrimSpace(report) != "" {
+			b.WriteString(strings.TrimSpace(report))
+			b.WriteString("\n")
+		}
+	case "worker_waiting":
+		fmt.Fprintf(&b, "[Worker needs input]\nWorker: %s — %s\n", rec.ID, rec.Title)
+		fmt.Fprintf(&b, "Repo: %s/%s · branch %s\n", rec.TargetHostID, rec.RepoName, nonEmpty(rec.Branch, "?"))
+		fmt.Fprintf(&b, "Worktree: %s\nStatus: waiting (%s)\n\n", nonEmpty(rec.WorktreePath, "?"), nonEmpty(waitReason, "input"))
+		b.WriteString("The worker is paused until a person responds in its session. Tell the person which worker needs attention; do not poll in a loop.\n")
+	}
+	fmt.Fprintf(&b, "\nUse `$ICODE_CLI_COMMAND worker read %s` for details, `$ICODE_CLI_COMMAND worker send %s --prompt \"...\"` to follow up, or `$ICODE_CLI_COMMAND worker stop %s` to stop it.\n", rec.ID, rec.ID, rec.ID)
+	return b.String()
+}
+
+func nonEmpty(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func (d *botDispatchService) deliverPendingMail(ctx context.Context) {
+	mails, err := d.s.store.listPendingBotMail(ctx, 50)
+	if err != nil || len(mails) == 0 {
+		return
+	}
+	blockedChats := make(map[string]bool)
+	for _, mail := range mails {
+		if ctx.Err() != nil {
+			return
+		}
+		chatKey := mail.BotHostID + "\x00" + mail.BotID + "\x00" + mail.ChatID
+		if blockedChats[chatKey] {
+			continue
+		}
+		if _, ok := d.s.hosts.Connection(mail.BotHostID); !ok {
+			blockedChats[chatKey] = true
+			continue
+		}
+		var result protocol.BotWakeResult
+		err := d.callHost(ctx, mail.BotHostID, protocol.MethodBotWake, protocol.BotWakeParams{
+			BotID: mail.BotID, ChatID: mail.ChatID, Text: mail.Body,
+			Origin: "worker", OriginRef: mail.DispatchID,
+		}, &result, 30*time.Second)
+		now := d.s.opts.Now().UTC()
+		if err != nil {
+			code := rpcErrorCode(err)
+			if code == protocol.ErrBotNotFound || code == protocol.ErrSessionNotFound || code == protocol.ErrForbidden {
+				_ = d.s.store.markBotMailDropped(context.Background(), mail.ID, "bot chat is no longer available", now)
+			} else {
+				d.s.logger.Debug("worker mail wake deferred", "mail", mail.ID, "error", err.Error())
+			}
+			blockedChats[chatKey] = true
+			continue
+		}
+		if result.Delivered {
+			_ = d.s.store.markBotMailDelivered(context.Background(), mail.ID, result.TurnID, now)
+			blockedChats[chatKey] = true
+			continue
+		}
+		if result.Reason == "missing" {
+			_ = d.s.store.markBotMailDropped(context.Background(), mail.ID, "bot chat no longer exists", now)
+		}
+		blockedChats[chatKey] = true
+	}
+}

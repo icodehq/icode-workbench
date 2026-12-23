@@ -4,6 +4,9 @@ import type {
   ChatSubagent,
   ChatTurn,
 } from '@shared/client/types/chat'
+import type { BotWorkerStatus } from '@shared/client/types/worker'
+import { parseWorkerReportPrompt } from '@shared/bot/worker-report'
+import { normalizeWorkerStatus } from '@shared/bot/worker-status'
 import {
   deriveEditToolChanges,
   fileChangesFromEventPayload,
@@ -69,6 +72,20 @@ export interface ChatBackgroundTaskRowData {
   task: ChatBackgroundTask
 }
 
+export interface ChatWorkerReportRowData {
+  kind: 'worker-report'
+  id: string
+  workerId: string
+  title: string
+  repo: string
+  branch: string
+  status: BotWorkerStatus
+  waitReason?: string
+  error?: string
+  report: string
+  timestamp?: number
+}
+
 export interface ChatSubagentGroupRowData {
   kind: 'subagent-group'
   id: string
@@ -100,6 +117,7 @@ export type ChatRow =
   | ChatWorkRowData
   | ChatSubagentGroupRowData
   | ChatBackgroundTaskRowData
+  | ChatWorkerReportRowData
   | { kind: 'turn-fold'; id: string; rows: ChatFoldableRow[]; durationMs?: number }
   | {
       kind: 'file'
@@ -437,7 +455,28 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   for (const turn of turns) {
     const turnRows: ChatRow[] = []
     const attachments = turnAttachments(turn)
-    if (turn.prompt !== '' || (attachments !== undefined && attachments.length > 0)) {
+    if (turn.origin === 'worker') {
+      // Worker report wakes are host-initiated: render a report card instead
+      // of a user message, while keeping the Bot's reply as an ordinary turn.
+      const parsed = parseWorkerReportPrompt(turn.prompt)
+      const timestamp = timestampOfIso(turn.startedAt)
+      const fallbackReport = parsed.workerId === '' ? turn.prompt.trim() : ''
+      turnRows.push({
+        kind: 'worker-report',
+        id: 'worker:' + turn.turnId,
+        workerId: (turn.originRef !== undefined && turn.originRef !== '')
+          ? turn.originRef
+          : parsed.workerId,
+        title: parsed.title,
+        repo: parsed.repo,
+        branch: parsed.branch,
+        status: normalizeWorkerStatus(parsed.status),
+        ...(parsed.waitReason === undefined ? {} : { waitReason: parsed.waitReason }),
+        ...(parsed.error === undefined ? {} : { error: parsed.error }),
+        report: parsed.report !== '' ? parsed.report : fallbackReport,
+        ...(timestamp === undefined ? {} : { timestamp }),
+      })
+    } else if (turn.prompt !== '' || (attachments !== undefined && attachments.length > 0)) {
       const timestamp = timestampOfIso(turn.startedAt)
       turnRows.push({
         kind: 'user',

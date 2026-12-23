@@ -12,6 +12,7 @@ import { ChatToolsRow } from './tools/ChatToolsRow'
 import { ChatWorkRow } from './tools/ChatWorkRow'
 import { ChatBackgroundTaskRow } from '../work/ChatBackgroundTaskRow'
 import { ChatSubagentGroupRow } from '../work/ChatSubagentGroupRow'
+import { ChatWorkerReportRow } from './rows/ChatWorkerReportRow'
 
 const noopOpenSubagent = (): void => undefined
 
@@ -86,6 +87,7 @@ export const ChatRowView = memo(function ChatRowView({
   if (row.kind === 'work') return <ChatWorkRow row={row} />
   if (row.kind === 'turn-fold') return <ChatTurnFoldRow row={row} />
   if (row.kind === 'background-task') return <ChatBackgroundTaskRow row={row} />
+  if (row.kind === 'worker-report') return <ChatWorkerReportRow row={row} />
   if (row.kind === 'subagent-group') {
     return (
       <ChatSubagentGroupRow

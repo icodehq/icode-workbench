@@ -21,7 +21,8 @@ func toWireChatHistory(page session.ChatHistoryPage) protocol.SessionChatHistory
 			TurnID: turn.TurnID, State: turn.State, Prompt: turn.Prompt,
 			Attachments: attachments, AttachmentRefs: attachmentRefs,
 			StopReason: turn.StopReason, ErrorCode: turn.ErrorCode, ErrorMessage: turn.ErrorMessage,
-			Usage: rawJSON(turn.UsageJSON), StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
+			Usage: rawJSON(turn.UsageJSON), Origin: turn.Origin, OriginRef: turn.OriginRef,
+			StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
 		})
 	}
 	for _, item := range page.Items {

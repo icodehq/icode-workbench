@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 11
+const schemaVersion = 12
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -384,4 +384,11 @@ CREATE INDEX sessions_bot_idx ON sessions(bot_id, bot_home, created_at, id);
 CREATE UNIQUE INDEX sessions_bot_home_idx ON sessions(bot_id) WHERE bot_home = 1;
 
 ALTER TABLE chat_sessions ADD COLUMN model TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV12 records who originated a chat turn. Ordinary prompts are untagged;
+// Bot wake turns carry origin='worker' and origin_ref=<worker dispatch id>.
+const schemaV12 = `
+ALTER TABLE chat_turns ADD COLUMN origin TEXT NOT NULL DEFAULT '';
+ALTER TABLE chat_turns ADD COLUMN origin_ref TEXT NOT NULL DEFAULT '';
 `

@@ -33,6 +33,9 @@ type Options struct {
 	// restored from saved preferences on StartMobile.
 	MobileListen string
 	MobileTLS    *tls.Config
+	// DispatchPollInterval controls how often Bot workers are reconciled and
+	// pending reports are delivered. Zero uses one second.
+	DispatchPollInterval time.Duration
 }
 
 // Server is the icode-api control plane.
@@ -50,6 +53,7 @@ type Server struct {
 	limiter      *loginLimiter
 	htmlPreviews *htmlPreviewGrantStore
 	mobile       *mobileGateway
+	dispatches   *botDispatchService
 	lock         *lockfile.Lock
 	logger       *slog.Logger
 	mux          *http.ServeMux
@@ -114,8 +118,10 @@ func New(opts Options) (*Server, error) {
 	s.limiter = newLoginLimiter(opts.Now)
 	s.htmlPreviews = newHTMLPreviewGrantStore(opts.Now)
 	s.mobile = newMobileGateway(s, opts.MobileListen, opts.MobileTLS, opts.Now)
+	s.dispatches = newBotDispatchService(s, opts.DispatchPollInterval)
 	s.lock = lock
 	s.routes()
+	s.dispatches.Start()
 	return s, nil
 }
 
@@ -175,6 +181,9 @@ func (s *Server) AdminToken() string { return s.adminToken }
 
 // Close closes host connections, the database, and the process lock.
 func (s *Server) Close() error {
+	if s.dispatches != nil {
+		s.dispatches.Stop()
+	}
 	if s.mobile != nil {
 		s.mobile.Close()
 	}

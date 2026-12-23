@@ -540,6 +540,10 @@ func (b serviceBackend) PromptChatWithAttachments(ctx context.Context, sessionID
 	return b.service.PromptChatWithAttachments(ctx, sessionID, text, attachments)
 }
 
+func (b serviceBackend) PromptChatWithOrigin(ctx context.Context, sessionID, text, origin, originRef string) (string, error) {
+	return b.service.PromptChatWithOrigin(ctx, sessionID, text, nil, origin, originRef)
+}
+
 func (b serviceBackend) SendChatPrompt(ctx context.Context, sessionID, text string, attachments []string, queueIfActive bool) (session.PromptOutcome, error) {
 	return b.service.SendChatPrompt(ctx, sessionID, text, attachments, queueIfActive)
 }

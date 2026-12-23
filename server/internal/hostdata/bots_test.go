@@ -175,8 +175,8 @@ func TestMigrateV10ToV11PreservesSessionsAndChats(t *testing.T) {
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 11 {
-		t.Fatalf("user_version = %d, want 11", version)
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
 	if err := store.db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
 		t.Fatal(err)
@@ -200,6 +200,17 @@ func TestMigrateV10ToV11PreservesSessionsAndChats(t *testing.T) {
 	}
 	if _, err := store.Bots().List(context.Background()); err != nil {
 		t.Fatalf("bots table missing: %v", err)
+	}
+	if err := store.Chat().CreateTurn(context.Background(), ChatTurn{
+		TurnID: "trn_origin", SessionID: "ses_old", IncarnationID: "inc_old",
+		State: "completed", Prompt: "p", AttachmentsJSON: "[]",
+		Origin: "worker", OriginRef: "wrk_1", StartedAt: testClock,
+	}); err != nil {
+		t.Fatalf("chat_turns origin columns missing: %v", err)
+	}
+	turns, err := store.Chat().Turns(context.Background(), "ses_old")
+	if err != nil || len(turns) != 1 || turns[0].Origin != "worker" || turns[0].OriginRef != "wrk_1" {
+		t.Fatalf("migrated turns = %+v, %v", turns, err)
 	}
 	// The rebuilt sessions table accepts Bot targets and keeps foreign keys live.
 	bot := testBot("bot_after")

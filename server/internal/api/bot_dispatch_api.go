@@ -1,0 +1,137 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+)
+
+func (s *Server) handleBotCLIRepos(w http.ResponseWriter, r *http.Request) {
+	hosts, err := s.dispatches.repoList(r.Context())
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts})
+}
+
+func (s *Server) handleBotCLIWorkersList(w http.ResponseWriter, r *http.Request) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	workers, err := s.dispatches.list(r.Context(), auth.HostID, auth.BotID, limit)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workers": workers})
+}
+
+func (s *Server) handleBotCLIWorkerGet(w http.ResponseWriter, r *http.Request) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	_, snap, err := s.dispatches.getScoped(r.Context(), auth.HostID, auth.BotID, r.PathValue("workerId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+func (s *Server) handleBotCLIWorkerStart(w http.ResponseWriter, r *http.Request) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	var input workerStartInput
+	if err := decodeJSON(r, &input); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.dispatches.start(r.Context(), auth, input)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+func (s *Server) handleBotCLIWorkerSend(w http.ResponseWriter, r *http.Request) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	var body struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.dispatches.send(r.Context(), auth.HostID, auth.BotID, r.PathValue("workerId"), body.Prompt)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+func (s *Server) handleBotCLIWorkerStop(w http.ResponseWriter, r *http.Request) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	snap, err := s.dispatches.stop(r.Context(), auth.HostID, auth.BotID, r.PathValue("workerId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+func (s *Server) handleBotWorkers(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	workers, err := s.dispatches.list(r.Context(), r.PathValue("hostId"), r.PathValue("botId"), limit)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workers": workers})
+}
+
+func (s *Server) handleBotWorkerStop(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.dispatches.stop(r.Context(), r.PathValue("hostId"), r.PathValue("botId"), r.PathValue("workerId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+// cleanupDeletedBot stops active workers before their tracking rows disappear.
+// It runs on a background budget so a client disconnect cannot leave workers
+// running forever without their Bot.
+func (s *Server) cleanupDeletedBot(hostID, botID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s.dispatches.cleanupBot(ctx, hostID, botID)
+}
+
+func (s *Server) cleanupRevokedHost(hostID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s.dispatches.cleanupHost(ctx, hostID)
+	_ = s.store.revokeBotCLITokensForHost(context.Background(), hostID, s.opts.Now().UTC())
+}

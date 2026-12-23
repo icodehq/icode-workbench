@@ -4,6 +4,7 @@ package protocol
 const (
 	MethodHostHello       = "host.hello"
 	MethodProviderResolve = "provider.resolve"
+	MethodHostBotCLIToken = "host.botCLIToken"
 )
 
 // Host -> API notification methods.
@@ -55,6 +56,10 @@ const (
 	MethodBotChats                   = "bot.chatList"
 	MethodBotChatHome                = "bot.chatHome"
 	MethodBotChatCreate              = "bot.chatCreate"
+	MethodBotWake                    = "bot.wake"
+	MethodWorkerStart                = "orchestration.workerStart"
+	MethodWorkerSend                 = "orchestration.workerSend"
+	MethodWorkerStop                 = "orchestration.workerStop"
 	MethodFileList                   = "file.list"
 	MethodFileIndex                  = "file.index"
 	MethodFileRead                   = "file.read"

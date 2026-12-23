@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/botcli"
 	"github.com/icodehq/icode-workbench/server/internal/host"
 	"github.com/icodehq/icode-workbench/server/internal/legacy"
 	"github.com/icodehq/icode-workbench/server/internal/storage"
@@ -40,6 +41,8 @@ func main() {
 		runWSLBridge(os.Args[2:])
 	case "wsl-list":
 		runWSLList(os.Args[2:])
+	case "bot-cli":
+		os.Exit(botcli.Run(version, os.Args[2:], os.Getenv, os.Stdin, os.Stdout, os.Stderr))
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "--help", "-h":

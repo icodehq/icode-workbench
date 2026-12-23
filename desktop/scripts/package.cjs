@@ -90,6 +90,11 @@ run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icod
   GOOS: goos,
   GOARCH: goarch,
 })
+run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icodectl${extension}`), './cmd/icodectl'], server, {
+  ...process.env,
+  GOOS: goos,
+  GOARCH: goarch,
+})
 
 if (goos === 'windows') {
   const wslRuntime = path.join(runtime, 'wsl')

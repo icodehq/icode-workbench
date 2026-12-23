@@ -26,6 +26,9 @@ export interface ChatTurn {
   errorCode?: string
   errorMessage?: string
   usage?: unknown
+  /** Host-initiated turns are tagged; 'worker' marks a Bot worker report. */
+  origin?: string
+  originRef?: string
   startedAt: string
   endedAt?: string | null
 }

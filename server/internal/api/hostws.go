@@ -96,6 +96,15 @@ func (s *Server) handleHostRequest(ctx context.Context, hc *HostConn, host Host,
 			ConnectionID:        randomHex(8),
 			HeartbeatIntervalMS: 20_000,
 		}, nil
+	case protocol.MethodHostBotCLIToken:
+		var request protocol.BotCLITokenParams
+		if err := protocol.Decode(params, &request); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot CLI token request")
+		}
+		if strings.TrimSpace(request.BotID) == "" || strings.TrimSpace(request.ChatID) == "" {
+			return nil, protocol.InvalidParamsError("bot and chat are required")
+		}
+		return s.mintBotCLIToken(ctx, host.ID, request.BotID, request.ChatID)
 	case protocol.MethodProviderResolve:
 		var request protocol.ProviderResolveParams
 		if err := protocol.Decode(params, &request); err != nil || request.ProviderID == "" {

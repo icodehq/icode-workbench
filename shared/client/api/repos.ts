@@ -9,6 +9,12 @@ export function listRepos(hostId: string): Promise<{ repositories: Repo[] }> {
   return request<{ repositories: Repo[] }>(`/v1/hosts/${encodeURIComponent(hostId)}/repos`)
 }
 
+export function getRepo(hostId: string, repoId: string): Promise<{ repo: Repo }> {
+  return request<{ repo: Repo }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/repos/${encodeURIComponent(repoId)}`,
+  )
+}
+
 export function browseDirectories(
   hostId: string,
   options: { path?: string; showHidden?: boolean; signal?: AbortSignal } = {},

@@ -220,7 +220,12 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if version < 11 {
-		return s.migrateV11()
+		if err := s.migrateV11(); err != nil {
+			return err
+		}
+	}
+	if version < 12 {
+		return s.migrateV12()
 	}
 	return nil
 }
@@ -257,6 +262,22 @@ func (s *Store) migrateV11() error {
 	}
 	restore = false
 	return nil
+}
+
+// migrateV12 adds chat-turn origin tags used by Bot worker reports.
+func (s *Store) migrateV12() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV12); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 12"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type dbtx interface {

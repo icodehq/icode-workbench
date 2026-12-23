@@ -120,6 +120,7 @@ func (s *Server) handleBotDelete(w http.ResponseWriter, r *http.Request) {
 		writeMappedError(w, r, err)
 		return
 	}
+	s.cleanupDeletedBot(r.PathValue("hostId"), params.BotID)
 	writeJSON(w, http.StatusOK, result)
 }
 

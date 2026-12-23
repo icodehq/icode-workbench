@@ -1,6 +1,8 @@
 import type { Session } from '@shared/client/types/session'
+import type { BotWorker } from '@shared/client/types/worker'
 import { sessionActionAvailability } from '@shared/session/session-status'
 import type { BotAvatarState } from './BotAvatar'
+import { isActiveWorker, isWaitingWorker } from './worker-status'
 
 export type BotActivity = 'needs' | 'working' | 'idle' | 'stopped'
 
@@ -65,7 +67,19 @@ function activityOfHome(session: Session): BotActivity {
  * line up with the Chat tab, banner, composer, and Lifecycle card. Side chats
  * carry their own tab dot. A Bot that has never opened a chat is Idle.
  */
-export function deriveBotActivity(chats: readonly Session[]): BotActivity {
+export function deriveBotActivity(
+  chats: readonly Session[],
+  workers: readonly BotWorker[] = [],
+): BotActivity {
+  const base = deriveChatActivity(chats)
+  // A waiting worker needs a person even when the Bot chat is idle.
+  if (workers.some(isWaitingWorker)) return 'needs'
+  if (base === 'needs' || base === 'working') return base
+  if (workers.some(isActiveWorker)) return 'working'
+  return base
+}
+
+function deriveChatActivity(chats: readonly Session[]): BotActivity {
   if (chats.length === 0) return 'idle'
   const home = findHomeChat(chats)
   if (home !== undefined) return activityOfHome(home)
@@ -83,8 +97,11 @@ export function deriveBotActivity(chats: readonly Session[]): BotActivity {
   return 'idle'
 }
 
-export function deriveBotStatus(chats: readonly Session[]): BotStatus {
-  return STATUS[deriveBotActivity(chats)]
+export function deriveBotStatus(
+  chats: readonly Session[],
+  workers: readonly BotWorker[] = [],
+): BotStatus {
+  return STATUS[deriveBotActivity(chats, workers)]
 }
 
 /**

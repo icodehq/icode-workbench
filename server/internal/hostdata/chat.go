@@ -74,11 +74,11 @@ func (s ChatStore) CreateTurn(ctx context.Context, turn ChatTurn) error {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO chat_turns (
   turn_id, session_id, incarnation_id, state, prompt, attachments_json, stop_reason,
-  error_code, error_message, usage_json, started_at, ended_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  error_code, error_message, usage_json, origin, origin_ref, started_at, ended_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		turn.TurnID, turn.SessionID, turn.IncarnationID, turn.State, turn.Prompt,
 		rawAttachmentsJSON(turn.AttachmentsJSON), nullString(turn.StopReason), nullString(turn.ErrorCode), nullString(turn.ErrorMessage),
-		nullString(turn.UsageJSON), epochMillis(turn.StartedAt), nullTime(turn.EndedAt))
+		nullString(turn.UsageJSON), turn.Origin, turn.OriginRef, epochMillis(turn.StartedAt), nullTime(turn.EndedAt))
 	return mapSQLError(err)
 }
 
@@ -328,12 +328,12 @@ func (s ChatStore) EnsureTurn(ctx context.Context, turn ChatTurn) (bool, error) 
 	result, err := s.q.ExecContext(ctx, `
 INSERT OR IGNORE INTO chat_turns (
   turn_id, session_id, incarnation_id, state, prompt, attachments_json, stop_reason,
-  error_code, error_message, usage_json, started_at, ended_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  error_code, error_message, usage_json, origin, origin_ref, started_at, ended_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		turn.TurnID, turn.SessionID, turn.IncarnationID, turn.State, turn.Prompt,
 		rawAttachmentsJSON(turn.AttachmentsJSON), nullString(turn.StopReason),
 		nullString(turn.ErrorCode), nullString(turn.ErrorMessage), nullString(turn.UsageJSON),
-		epochMillis(turn.StartedAt), nullTime(turn.EndedAt))
+		turn.Origin, turn.OriginRef, epochMillis(turn.StartedAt), nullTime(turn.EndedAt))
 	if err != nil {
 		return false, mapSQLError(err)
 	}
@@ -458,7 +458,7 @@ func chatWorkStateActive(state string) bool {
 func (s ChatStore) Turns(ctx context.Context, sessionID string) ([]ChatTurn, error) {
 	rows, err := s.q.QueryContext(ctx, `
 SELECT turn_id, session_id, incarnation_id, state, prompt, attachments_json, stop_reason,
-       error_code, error_message, usage_json, started_at, ended_at
+       error_code, error_message, usage_json, origin, origin_ref, started_at, ended_at
 FROM chat_turns WHERE session_id = ? ORDER BY started_at, turn_id`, sessionID)
 	if err != nil {
 		return nil, mapSQLError(err)
@@ -527,7 +527,8 @@ func scanChatTurn(row rowScanner) (ChatTurn, error) {
 		endedAt                         sql.NullInt64
 	)
 	if err := row.Scan(&turn.TurnID, &turn.SessionID, &turn.IncarnationID, &turn.State,
-		&turn.Prompt, &turn.AttachmentsJSON, &stopReason, &errorCode, &errorMsg, &usage, &startedAt, &endedAt); err != nil {
+		&turn.Prompt, &turn.AttachmentsJSON, &stopReason, &errorCode, &errorMsg, &usage,
+		&turn.Origin, &turn.OriginRef, &startedAt, &endedAt); err != nil {
 		return ChatTurn{}, err
 	}
 	turn.StopReason = stopReason.String
@@ -781,7 +782,7 @@ func scanChatQueueItem(row interface{ Scan(...any) error }) (ChatQueueItem, erro
 func (s ChatStore) ActiveTurn(ctx context.Context, sessionID string) (ChatTurn, bool, error) {
 	row := s.q.QueryRowContext(ctx, `
 SELECT turn_id, session_id, incarnation_id, state, prompt, attachments_json, stop_reason,
-       error_code, error_message, usage_json, started_at, ended_at
+       error_code, error_message, usage_json, origin, origin_ref, started_at, ended_at
 FROM chat_turns
 WHERE session_id = ? AND state IN ('pending','streaming','waiting_input')
 ORDER BY started_at DESC, turn_id DESC LIMIT 1`, sessionID)

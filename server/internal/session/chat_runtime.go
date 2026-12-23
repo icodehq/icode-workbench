@@ -154,9 +154,22 @@ func (s *Service) launchChat(
 		}
 	}
 
-	env := make(map[string]string, len(providerSpec.Env)+1)
+	env := make(map[string]string, len(providerSpec.Env)+4)
 	for key, value := range providerSpec.Env {
 		env[key] = value
+	}
+	if rec.BotID != "" && s.opts.BotEnv != nil {
+		botEnv, botErr := s.opts.BotEnv(ctx, rec.BotID, rec.ID)
+		if botErr != nil {
+			if s.opts.Warnf != nil {
+				s.opts.Warnf("bot cli environment: %v", botErr)
+			}
+		} else if len(botEnv) > 0 {
+			for key, value := range botEnv {
+				env[key] = value
+			}
+			instructions = combineInstructions(instructions, s.opts.BotWorkGuide)
+		}
 	}
 	if def.SessionDirEnv != "" {
 		dir := s.agentSessionDir(rec)
@@ -724,6 +737,18 @@ func cappedChatPayload(raw json.RawMessage) string {
 	return string(marker)
 }
 
+func combineInstructions(base, extra string) string {
+	base = strings.TrimSpace(base)
+	extra = strings.TrimSpace(extra)
+	if extra == "" {
+		return base
+	}
+	if base == "" {
+		return extra
+	}
+	return base + "\n\n" + extra
+}
+
 func chatItemKey(event ChatEvent, data map[string]any) string {
 	switch event.Type {
 	case "message.completed":
@@ -787,7 +812,13 @@ func (s *Service) PromptChat(ctx context.Context, sessionID, text string) (strin
 
 // PromptChatWithAttachments sends one chat prompt and returns the host-owned turn ID.
 func (s *Service) PromptChatWithAttachments(ctx context.Context, sessionID, text string, attachments []string) (string, error) {
-	outcome, err := s.SendChatPrompt(ctx, sessionID, text, attachments, false)
+	return s.PromptChatWithOrigin(ctx, sessionID, text, attachments, "", "")
+}
+
+// PromptChatWithOrigin sends one chat prompt tagged with an origin so the
+// transcript can present host-initiated turns (for example a worker report).
+func (s *Service) PromptChatWithOrigin(ctx context.Context, sessionID, text string, attachments []string, origin, originRef string) (string, error) {
+	outcome, err := s.sendChatPrompt(ctx, sessionID, text, attachments, false, origin, originRef)
 	if err != nil {
 		return "", err
 	}
@@ -796,7 +827,7 @@ func (s *Service) PromptChatWithAttachments(ctx context.Context, sessionID, text
 
 // startChatTurn creates a durable turn and hands it to the bridge. It is shared
 // by direct prompts and host queue dispatch.
-func (s *Service) startChatTurn(ctx context.Context, rec hostdata.Session, rt *sessionRuntime, text string, attachmentIDs []string) (string, error) {
+func (s *Service) startChatTurn(ctx context.Context, rec hostdata.Session, rt *sessionRuntime, text string, attachmentIDs []string, origin, originRef string) (string, error) {
 	turnID := s.opts.NewID("trn_")
 	if err := validateGeneratedID("trn_", turnID); err != nil {
 		return "", err
@@ -828,7 +859,8 @@ func (s *Service) startChatTurn(ctx context.Context, rec hostdata.Session, rt *s
 	}
 	if err := store.Chat().CreateTurn(ctx, hostdata.ChatTurn{
 		TurnID: turnID, SessionID: rec.ID, IncarnationID: rec.IncarnationID,
-		State: "pending", Prompt: text, AttachmentsJSON: attachmentJSON, StartedAt: s.now(),
+		State: "pending", Prompt: text, AttachmentsJSON: attachmentJSON,
+		Origin: origin, OriginRef: originRef, StartedAt: s.now(),
 	}); err != nil {
 		return "", err
 	}

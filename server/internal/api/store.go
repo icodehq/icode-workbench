@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -101,6 +101,70 @@ CREATE TABLE mobile_devices (
 ) STRICT;
 
 CREATE INDEX mobile_devices_revoked_at ON mobile_devices(revoked_at);
+`
+
+const schemaV4 = `
+CREATE TABLE bot_cli_tokens (
+  id         TEXT PRIMARY KEY NOT NULL,
+  host_id    TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  bot_id     TEXT NOT NULL,
+  chat_id    TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER
+) STRICT;
+
+CREATE INDEX bot_cli_tokens_chat_idx ON bot_cli_tokens(host_id, bot_id, chat_id, revoked_at);
+
+CREATE TABLE bot_dispatches (
+  id              TEXT PRIMARY KEY NOT NULL,
+  bot_host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  bot_id          TEXT NOT NULL,
+  bot_chat_id     TEXT NOT NULL,
+  target_host_id  TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  repo_id         TEXT NOT NULL,
+  repo_name       TEXT NOT NULL DEFAULT '',
+  worktree_id     TEXT NOT NULL DEFAULT '',
+  worktree_path   TEXT NOT NULL DEFAULT '',
+  branch          TEXT NOT NULL DEFAULT '',
+  session_id      TEXT NOT NULL DEFAULT '',
+  turn_id         TEXT NOT NULL DEFAULT '',
+  title           TEXT NOT NULL,
+  prompt          TEXT NOT NULL,
+  harness         TEXT NOT NULL DEFAULT '',
+  provider_id     TEXT NOT NULL DEFAULT '',
+  permission_mode TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL CHECK (status IN ('starting','running','waiting','completed','failed','stopped')),
+  report          TEXT NOT NULL DEFAULT '',
+  error           TEXT NOT NULL DEFAULT '',
+  wait_reason     TEXT NOT NULL DEFAULT '',
+  wait_notified   INTEGER NOT NULL DEFAULT 0 CHECK (wait_notified IN (0,1)),
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL,
+  ended_at        INTEGER
+) STRICT;
+
+CREATE INDEX bot_dispatches_bot_idx ON bot_dispatches(bot_host_id, bot_id, created_at DESC, id DESC);
+CREATE INDEX bot_dispatches_status_idx ON bot_dispatches(status);
+
+CREATE TABLE bot_mail (
+  id            TEXT PRIMARY KEY NOT NULL,
+  dispatch_id   TEXT NOT NULL REFERENCES bot_dispatches(id) ON DELETE CASCADE,
+  bot_host_id   TEXT NOT NULL,
+  bot_id        TEXT NOT NULL,
+  chat_id       TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  body          TEXT NOT NULL,
+  state         TEXT NOT NULL CHECK (state IN ('pending','delivered','dropped')),
+  error         TEXT NOT NULL DEFAULT '',
+  created_at    INTEGER NOT NULL,
+  delivered_at  INTEGER,
+  wake_turn_id  TEXT NOT NULL DEFAULT ''
+) STRICT;
+
+CREATE INDEX bot_mail_pending_idx ON bot_mail(state, created_at, id);
+CREATE INDEX bot_mail_dispatch_idx ON bot_mail(dispatch_id, state);
 `
 
 // Host is one enrolled execution node.
@@ -232,6 +296,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 3"); err != nil {
+			return err
+		}
+	}
+	if version < 4 {
+		if _, err := tx.Exec(schemaV4); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 4"); err != nil {
 			return err
 		}
 	}

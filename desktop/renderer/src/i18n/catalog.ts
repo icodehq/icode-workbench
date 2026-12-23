@@ -1545,4 +1545,22 @@ export const zhCN: Record<string, string> = {
 
   '{name}, {status}': '{name}，{status}',
 
+  // Bot workers
+  'Workers': 'Worker',
+  'Close workers panel': '关闭 Worker 面板',
+  '{active} active': '{active} 个进行中',
+  '{active} active · {waiting} waiting': '{active} 个进行中 · {waiting} 个等待',
+  'No workers yet': '还没有 Worker',
+  'When {name} dispatches repository work, workers appear here.': '{name} 派发仓库任务后，Worker 会显示在这里。',
+  'Open session': '打开会话',
+  'Worker report': 'Worker 报告',
+  'Needs answer': '需要回答',
+  'Needs input': '需要输入',
+  'Workers could not be loaded.': '无法加载 Worker。',
+  'The worker could not be stopped.': '无法停止该 Worker。',
+  'Could not open the worker session.': '无法打开 Worker 会话。',
+  'The worker session is no longer available.': 'Worker 会话已不可用。',
+  'The worker finished without a final message.': 'Worker 已结束，但没有最终回复。',
+  'The session could not be opened.': '无法打开会话。',
+  'Live chat and worker processes are stopped first; project worktrees and sessions are not touched.': '先停止运行中的聊天和 Worker 进程；项目 worktree 和会话不会被改动。',
 }

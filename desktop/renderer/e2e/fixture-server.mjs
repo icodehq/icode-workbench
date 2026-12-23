@@ -78,6 +78,8 @@ function freshBotState() {
       bot_forge: [forgeHome],
     },
     sessions: [novaHome, novaSide, patchHome, forgeHome],
+    workersByBot: {},
+    histories: {},
     seq: 0,
   }
 }
@@ -104,6 +106,9 @@ function freshState() {
   return {
     session,
     sessions: [session],
+    repos: [],
+    worktrees: [],
+    workerNav: null,
     turns: [{
       turnId: 'trn_default', state: 'completed', prompt: 'Fix the rule',
       startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:03.000Z',
@@ -220,6 +225,7 @@ function readBody(request) {
 
 function sessionFor(id) {
   if (id === state.session.id) return state.session
+  if (state.workerNav?.session?.id === id) return state.workerNav.session
   return state.sessions.find((entry) => entry.id === id) ?? botSessionFor(id)
 }
 
@@ -286,6 +292,15 @@ const server = createServer(async (request, response) => {
       state.session = { ...baseSession(), ...override.session }
       state.sessions = override.sessions ?? [state.session]
     }
+    if (Array.isArray(override.extraSessions)) {
+      state.sessions.push(...override.extraSessions)
+    }
+    if (override.botWorkers !== undefined) {
+      botState.workersByBot = override.botWorkers
+    }
+    if (override.botHistories !== undefined) {
+      botState.histories = override.botHistories
+    }
     json(response, 200, { ok: true })
     return
   }
@@ -338,7 +353,43 @@ const server = createServer(async (request, response) => {
   const hostId = hostMatch?.[1] ?? 'hst_e2e'
 
   if (rest === '/repos' && method === 'GET') {
-    json(response, 200, { repositories: [], truncated: false })
+    json(response, 200, { repositories: state.repos ?? [], truncated: false })
+    return
+  }
+
+  const repoMatch = rest.match(/^\/repos\/([^/]+)(\/worktrees)?$/)
+  if (repoMatch !== null && method === 'GET') {
+    const repoId = decodeURIComponent(repoMatch[1])
+    const nav = state.workerNav
+    const repo = (state.repos ?? []).find((entry) => entry.id === repoId)
+      ?? (nav?.repo?.id === repoId ? nav.repo : undefined)
+    if (repo === undefined) {
+      json(response, 404, { error: { code: 'repo_not_found', message: 'repo not found' } })
+      return
+    }
+    if (repoMatch[2] === '/worktrees') {
+      const worktrees = (state.worktrees ?? []).filter((entry) => entry.repoId === repoId)
+      if (nav?.worktree?.repoId === repoId && !worktrees.some((entry) => entry.id === nav.worktree.id)) {
+        worktrees.push(nav.worktree)
+      }
+      json(response, 200, { worktrees, truncated: false })
+      return
+    }
+    json(response, 200, { repo })
+    return
+  }
+
+  const worktreeMatch = rest.match(/^\/worktrees\/([^/]+)$/)
+  if (worktreeMatch !== null && method === 'GET') {
+    const worktreeId = decodeURIComponent(worktreeMatch[1])
+    const nav = state.workerNav
+    const worktree = (state.worktrees ?? []).find((entry) => entry.id === worktreeId)
+      ?? (nav?.worktree?.id === worktreeId ? nav.worktree : undefined)
+    if (worktree === undefined) {
+      json(response, 404, { error: { code: 'worktree_not_found', message: 'worktree not found' } })
+      return
+    }
+    json(response, 200, { worktree })
     return
   }
 
@@ -426,6 +477,32 @@ const server = createServer(async (request, response) => {
     return
   }
 
+  const workerMatch = rest.match(/^\/bots\/([^/]+)\/workers(?:\/([^/]+)\/stop)?$/)
+  if (workerMatch !== null) {
+    const botId = decodeURIComponent(workerMatch[1])
+    if (botFor(botId) === null) {
+      json(response, 404, { error: { code: 'bot_not_found', message: 'bot not found' } })
+      return
+    }
+    const workers = botState.workersByBot[botId] ?? []
+    if (workerMatch[2] === undefined && method === 'GET') {
+      json(response, 200, { workers })
+      return
+    }
+    if (workerMatch[2] !== undefined && method === 'POST') {
+      const workerId = decodeURIComponent(workerMatch[2])
+      const worker = workers.find((entry) => entry.id === workerId)
+      if (worker === undefined) {
+        json(response, 404, { error: { code: 'not_found', message: 'worker not found' } })
+        return
+      }
+      worker.status = 'stopped'
+      worker.updatedAt = now()
+      json(response, 200, { worker })
+      return
+    }
+  }
+
   const botMatch = rest.match(/^\/bots\/([^/]+)(\/chats(?:\/home)?)?$/)
   if (botMatch !== null) {
     const botId = decodeURIComponent(botMatch[1])
@@ -455,6 +532,7 @@ const server = createServer(async (request, response) => {
       botState.bots = botState.bots.filter((entry) => entry.id !== botId)
       botState.sessions = botState.sessions.filter((entry) => entry.botId !== botId)
       delete botState.chatsByBot[botId]
+      delete botState.workersByBot[botId]
       json(response, 200, { deleted: true })
       return
     }
@@ -488,6 +566,16 @@ const server = createServer(async (request, response) => {
   }
 
   if (rest === '/sessions' && method === 'GET') {
+    const worktreeId = url.searchParams.get('worktreeId')
+    if (worktreeId !== null && worktreeId !== '') {
+      const sessions = state.sessions.filter((entry) => entry.worktreeId === worktreeId)
+      const nav = state.workerNav
+      if (nav?.session?.worktreeId === worktreeId && !sessions.some((entry) => entry.id === nav.session.id)) {
+        sessions.push(nav.session)
+      }
+      json(response, 200, { sessions, truncated: false })
+      return
+    }
     json(response, 200, { sessions: state.sessions, truncated: false })
     return
   }
@@ -518,9 +606,14 @@ const server = createServer(async (request, response) => {
     }
     if (tail === '/chat/history' && method === 'GET') {
       if (botSessionFor(sessionId) !== null) {
+        const history = botState.histories[sessionId] ?? {}
         json(response, 200, {
-          turns: [], items: [], requests: [], streaming: null,
-          hasMore: false, supportsTaskStop: true,
+          turns: history.turns ?? [],
+          items: history.items ?? [],
+          requests: history.requests ?? [],
+          streaming: null,
+          hasMore: false,
+          supportsTaskStop: true,
         })
         return
       }

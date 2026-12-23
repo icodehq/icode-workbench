@@ -51,6 +51,9 @@ type Options struct {
 	// disables chat while leaving terminal sessions available.
 	BridgeCommand []string
 	BridgeEnv     []string
+	// CLICommand overrides the command injected as ICODE_CLI_COMMAND for Bot
+	// chats. Empty resolves a sibling icodectl or this binary's bot-cli.
+	CLICommand string
 }
 
 // Agent runs the host runtime and its outbound control connection.
@@ -215,6 +218,8 @@ func New(opts Options) (*Agent, error) {
 		HarnessDetector:  detector,
 		WorkspaceTrust:   trustPreparer,
 		Chat:             chat,
+		BotEnv:           agent.botChatEnv,
+		BotWorkGuide:     session.BotWorkGuide,
 		Warnf: func(format string, args ...any) {
 			opts.Logger.Warn("session warning", "message", fmt.Sprintf(format, args...))
 		},

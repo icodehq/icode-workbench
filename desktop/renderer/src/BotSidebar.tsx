@@ -159,7 +159,7 @@ export function BotSidebar({
   }
 
   function statusFor(entry: BotEntry): BotStatus {
-    return entry.host.online ? deriveBotStatus(entry.chats) : offlineStatus()
+    return entry.host.online ? deriveBotStatus(entry.chats, entry.workers) : offlineStatus()
   }
 
   return (

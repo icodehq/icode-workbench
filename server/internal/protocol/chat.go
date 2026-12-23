@@ -119,6 +119,8 @@ type ChatTurnSnapshot struct {
 	ErrorCode      string                       `json:"errorCode,omitempty"`
 	ErrorMessage   string                       `json:"errorMessage,omitempty"`
 	Usage          json.RawMessage              `json:"usage,omitempty"`
+	Origin         string                       `json:"origin,omitempty"`
+	OriginRef      string                       `json:"originRef,omitempty"`
 	StartedAt      time.Time                    `json:"startedAt"`
 	EndedAt        *time.Time                   `json:"endedAt,omitempty"`
 }

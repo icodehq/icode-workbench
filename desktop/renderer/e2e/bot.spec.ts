@@ -137,3 +137,133 @@ test('edits Bot settings and creates and deletes a bot', async ({ page }) => {
   await expect(deleteDialog).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Relay/ })).toHaveCount(0)
 })
+
+test('shows Bot worker status, report card, and stops a waiting worker', async ({ page, request }) => {
+  const createdAt = '2026-12-24T10:00:00.000Z'
+  const baseWorker = {
+    botHostId: 'hst_e2e',
+    botId: 'bot_nova',
+    botChatId: 'ses_bot_nova_home',
+    hostId: 'hst_e2e',
+    hostName: 'E2E Desktop',
+    hostOnline: true,
+    repoId: 'repo_e2e',
+    repoName: 'iCode',
+    worktreeId: 'wt_worker',
+    worktreePath: '/home/e2e/worktrees/wt_worker',
+    branch: 'icode/wt_worker',
+    sessionId: 'ses_worker',
+    turnId: 'trn_worker',
+    harness: 'claude',
+    createdAt,
+    updatedAt: createdAt,
+  }
+  const waitingWorker = {
+    ...baseWorker,
+    id: 'wrk_wait',
+    title: 'Review PR',
+    prompt: 'Review the open pull request.',
+    status: 'waiting',
+    waitReason: 'permission',
+    updatedAt: '2026-12-24T10:02:00.000Z',
+  }
+  const doneWorker = {
+    ...baseWorker,
+    id: 'wrk_done',
+    title: 'Fix login',
+    prompt: 'Fix the login redirect.',
+    status: 'completed',
+    report: 'Changed the redirect and added a test.',
+    updatedAt: '2026-12-24T10:03:00.000Z',
+  }
+  const workerPrompt = [
+    '[Worker report]',
+    'Worker: wrk_done — Fix login',
+    'Repo: hst_e2e/iCode · branch icode/wt_done',
+    'Worktree: /home/e2e/worktrees/wt_done',
+    'Status: completed',
+    '',
+    'Changed the redirect and added a test.',
+    '',
+    'Use `$ICODE_CLI_COMMAND worker read wrk_done` for details, `$ICODE_CLI_COMMAND worker send wrk_done --prompt "..."` to follow up, or `$ICODE_CLI_COMMAND worker stop wrk_done` to stop it.',
+  ].join('\n')
+  await resetFixture(request, {
+    botWorkers: { bot_nova: [waitingWorker, doneWorker] },
+    botHistories: {
+      ses_bot_nova_home: {
+        turns: [
+          {
+            turnId: 'trn_wake', state: 'completed', prompt: workerPrompt,
+            origin: 'worker', originRef: 'wrk_done',
+            startedAt: '2026-12-24T10:03:01.000Z', endedAt: '2026-12-24T10:03:05.000Z',
+          },
+        ],
+        items: [{
+          ordinal: 1, turnId: 'trn_wake', kind: 'message.completed',
+          payload: { messageId: 'm_worker', text: 'On it — the redirect is fixed.' },
+          createdAt: '2026-12-24T10:03:02.000Z', updatedAt: '2026-12-24T10:03:02.000Z',
+        }],
+        requests: [],
+      },
+    },
+    workerNav: {
+      repo: {
+        id: 'repo_e2e', name: 'iCode', path: '/home/e2e/projects/icode',
+        defaultBranch: 'main', available: true, createdAt, updatedAt: createdAt,
+      },
+      worktree: {
+        id: 'wt_worker', repoId: 'repo_e2e', kind: 'managed',
+        path: '/home/e2e/worktrees/wt_worker', branch: 'icode/wt_worker',
+        baseRef: 'main', baseOid: '0123456789abcdef0123456789abcdef01234567',
+        state: 'ready', locked: false, createdAt, updatedAt: createdAt,
+      },
+      session: {
+        id: 'ses_worker', worktreeId: 'wt_worker', title: 'Fix login', kind: 'chat',
+        harness: 'claude', providerId: '', permissionMode: 'ask', state: 'live',
+        exitCode: null, exitRequested: false, error: null, resumeAvailable: true,
+        createdAt, updatedAt: createdAt,
+        activity: {
+          state: 'idle', toolName: null, unread: false, outcome: null,
+          since: 1766560000000, source: 'chat', prompt: null, message: null,
+          attentionKind: null, subagents: [],
+        },
+      },
+    },
+  })
+
+  await gotoBotWorkbench(page)
+  // A waiting worker makes the idle Bot row say Needs you.
+  const botRow = page.getByRole('button', { name: 'Nova, Needs you' })
+  await expect(botRow).toBeVisible()
+  await botRow.click()
+
+  const dock = page.locator('aside[aria-label="Workers"]')
+  await expect(dock).toBeVisible()
+  await expect(dock.getByText('1 active · 1 waiting')).toBeVisible()
+  await expect(dock.getByText('Review PR')).toBeVisible()
+  await expect(dock.getByText('Needs permission')).toBeVisible()
+  await expect(dock.getByText('Fix login')).toBeVisible()
+
+  // The worker wake turn renders as a report card, not a user bubble.
+  const card = page.locator('.chat-worker-report')
+  await expect(card).toBeVisible()
+  await expect(card.getByText('Worker report')).toBeVisible()
+  await expect(card.getByText('Fix login')).toBeVisible()
+  await expect(card.getByText('Changed the redirect and added a test.')).toBeVisible()
+  await expect(page.locator('.chat-user', { hasText: '[Worker report]' })).toHaveCount(0)
+  await expect(page.getByText('On it — the redirect is fixed.')).toBeVisible()
+
+  // Stopping the waiting worker updates its card and clears Needs you.
+  const waitingCard = dock.locator('[data-worker-id="wrk_wait"]')
+  await waitingCard.getByRole('button', { name: 'Stop' }).click()
+  await expect(waitingCard).toHaveAttribute('data-worker-status', 'stopped')
+  await expect(waitingCard.getByText('Stopped')).toBeVisible()
+  await expect(waitingCard.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+
+  // Opening a finished worker switches to its worktree session tab.
+  const doneCard = dock.locator('[data-worker-id="wrk_done"]')
+  await doneCard.getByRole('button', { name: 'Open session' }).click()
+  await expect(page.getByRole('tab', { name: 'Fix login, Running' })).toBeVisible()
+  await expect(page.locator('aside[aria-label="Workers"]')).toHaveCount(0)
+})

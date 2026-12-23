@@ -225,6 +225,8 @@ type ChatTurn struct {
 	ErrorCode       string
 	ErrorMessage    string
 	UsageJSON       string
+	Origin          string
+	OriginRef       string
 	StartedAt       time.Time
 	EndedAt         *time.Time
 }

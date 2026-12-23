@@ -104,6 +104,7 @@ module.exports = {
     binaries: [
       'Contents/Resources/runtime/bin/icode-api',
       'Contents/Resources/runtime/bin/icodelet',
+      'Contents/Resources/runtime/bin/icodectl',
     ],
     artifactName: '${productName}-${version}-mac-${arch}.${ext}',
   },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import { listHosts } from '@shared/client/api/hosts'
-import { listRepos } from '@shared/client/api/repos'
+import { getRepo, listRepos } from '@shared/client/api/repos'
 import { getWorktree, listWorktrees } from '@shared/client/api/worktrees'
 import {
   acknowledgeSession,
@@ -85,11 +85,20 @@ import { WorkbenchDialogs } from './actions/WorkbenchDialogs'
 import type { WorkbenchDialog } from './actions/dialog-types'
 import { PlusIcon, ServerIcon } from '@shared/workbench/icons'
 
+export interface OpenSessionIdentity {
+  hostId: string
+  repoId: string
+  worktreeId: string
+  sessionId: string
+}
+
 export interface HostTreeApi {
   openAddProject: () => void
   refresh: () => void
   /** Create a shell terminal tab rooted at a worktree-relative folder. */
   openTerminal: (identity: WorktreeTabIdentity, cwd: string) => Promise<void>
+  /** Open an existing worktree session by identity (used from Bot worker cards). */
+  openSession: (identity: OpenSessionIdentity) => Promise<void>
 }
 
 interface HostTreeProps {
@@ -312,6 +321,9 @@ export function HostTree({
   const openTerminalRef = useRef<(identity: WorktreeTabIdentity, cwd: string) => Promise<void>>(async () => {
     throw new Error(tr('The terminal could not be opened.'))
   })
+  const openSessionRef = useRef<(identity: OpenSessionIdentity) => Promise<void>>(async () => {
+    throw new Error(tr('The session could not be opened.'))
+  })
   const onSelectionChangeRef = useRef(onSelectionChange)
   onSelectionChangeRef.current = onSelectionChange
   const callbacksRef = useRef({
@@ -397,6 +409,7 @@ export function HostTree({
         void loadHosts(false, true)
       },
       openTerminal: (identity, cwd) => openTerminalRef.current(identity, cwd),
+      openSession: (identity) => openSessionRef.current(identity),
     }
     return () => {
       apiRef.current = null
@@ -692,6 +705,55 @@ export function HostTree({
       throw cause
     }
   }, [sessionsByWorktree])
+
+  openSessionRef.current = async (identity: OpenSessionIdentity): Promise<void> => {
+    try {
+      const [hostsResult, repoResult, worktreeResult, sessionsResult] = await Promise.all([
+        listHosts(),
+        getRepo(identity.hostId, identity.repoId),
+        getWorktree(identity.hostId, identity.worktreeId),
+        listSessions(identity.hostId, identity.worktreeId),
+      ])
+      const host = hostsResult.hosts.find((entry) => entry.id === identity.hostId)
+      const repo = repoResult.repo
+      const worktree = worktreeResult.worktree
+      const session = sessionsResult.sessions.find((entry) => entry.id === identity.sessionId)
+      if (host === undefined || session === undefined) {
+        throw new Error(tr('The worker session is no longer available.'))
+      }
+      setHosts(hostsResult.hosts)
+      setReposByHost((current) => ({
+        ...current,
+        [host.id]: addRepoToList(current[host.id] ?? [], repo),
+      }))
+      const rKey = repoKey(host.id, repo.id)
+      setWorktreesByRepo((current) => ({
+        ...current,
+        [rKey]: addWorktreeToList(current[rKey] ?? [], worktree),
+      }))
+      const wKey = worktreeKey(host.id, repo.id, worktree.id)
+      setSessionsByWorktree((current) => {
+        const existing = current[wKey] ?? []
+        return {
+          ...current,
+          [wKey]: existing.some((entry) => entry.id === session.id)
+            ? existing.map((entry) => (entry.id === session.id ? session : entry))
+            : [...existing, session],
+        }
+      })
+      setExpandedKeys((current) => {
+        const next = new Set(current)
+        next.add(hostKey(host.id))
+        next.add(rKey)
+        next.add(wKey)
+        return [...next]
+      })
+      void markSessionRead(host.id, session.id).catch(() => undefined)
+      onSelect({ kind: 'session', host, repo, worktree, session })
+    } catch (cause) {
+      throw cause instanceof Error ? cause : new Error(tr('The worker session is no longer available.'))
+    }
+  }
 
   // On the single-host desktop rail, open the first project and worktree once
   // so the tree reads like the workbench baseline instead of a collapsed list.

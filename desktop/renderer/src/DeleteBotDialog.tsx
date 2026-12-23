@@ -42,7 +42,7 @@ export function DeleteBotDialog({ entry, busy, error, onClose, onConfirm }: Dele
               ? t('gets removed with its workspace at {path}.', { path: entry.bot.workspacePath })
               : t('gets removed. Its folder at {path} is kept because you chose it.', { path: entry.bot.workspacePath })}
             {' '}
-            {t('Live chat processes are stopped first; project worktrees and sessions are not touched.')}
+            {t('Live chat and worker processes are stopped first; project worktrees and sessions are not touched.')}
           </div>
           <p className="text-[11px] text-muted">{t('This cannot be undone.')}</p>
           {error !== null ? <Alert type="error" showIcon message={error} /> : null}

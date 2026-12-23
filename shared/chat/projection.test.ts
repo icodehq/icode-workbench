@@ -861,3 +861,59 @@ describe('context compaction rows', () => {
     ])
   })
 })
+
+describe('worker report turns', () => {
+  it('renders a worker report card instead of the wake prompt user bubble', () => {
+    const workerPrompt = [
+      '[Worker report]',
+      'Worker: wrk_1 — Fix login',
+      'Repo: host_2/iCode · branch icode/wt_1',
+      'Worktree: /work/wt_1',
+      'Status: completed',
+      '',
+      'Changed the redirect.',
+    ].join('\n')
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [
+        {
+          turnId: 'trn_wake', state: 'completed', prompt: workerPrompt,
+          origin: 'worker', originRef: 'wrk_1',
+          startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:05.000Z',
+        },
+      ],
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_wake', kind: 'message.completed',
+          payload: { messageId: 'm1', text: 'On it — the redirect is fixed.' },
+          createdAt: '2026-01-01T00:00:02.000Z', updatedAt: '2026-01-01T00:00:02.000Z',
+        },
+      ],
+    })
+    expect(projection.rows[0]).toMatchObject({
+      kind: 'worker-report',
+      workerId: 'wrk_1',
+      title: 'Fix login',
+      repo: 'host_2/iCode',
+      branch: 'icode/wt_1',
+      status: 'completed',
+      report: 'Changed the redirect.',
+    })
+    expect(projection.rows.some((row) => row.kind === 'user')).toBe(false)
+    // The Bot's own reply still renders as an assistant message.
+    expect(projection.rows[1]).toMatchObject({
+      kind: 'assistant',
+      text: 'On it — the redirect is fixed.',
+    })
+  })
+
+  it('keeps ordinary prompts as user rows', () => {
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+    })
+    expect(projection.rows[0]).toMatchObject({ kind: 'user', text: 'Fix the shipping rule' })
+  })
+})

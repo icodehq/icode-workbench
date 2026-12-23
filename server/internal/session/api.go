@@ -156,6 +156,13 @@ type Options struct {
 	Worktrees WorktreeResolver
 	// Bots resolves Bot workspace targets for Bot chat sessions.
 	Bots BotWorkspaceResolver
+	// BotEnv returns extra environment variables for a Bot chat launch (the
+	// CLI command, API URL/CA, bot-scoped token, and identity). Nil skips
+	// injection. Errors are logged and the chat still launches without them.
+	BotEnv func(ctx context.Context, botID, sessionID string) (map[string]string, error)
+	// BotWorkGuide is appended to a Bot's instructions when BotEnv injects the
+	// repository worker CLI.
+	BotWorkGuide string
 	// ProviderRoot defaults to <DataDir>/providers.
 	ProviderRoot string
 	// ActivityRoot defaults to <DataDir>/activity.

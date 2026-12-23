@@ -139,6 +139,16 @@ func (s *Service) SendChatPrompt(
 	attachments []string,
 	queueIfActive bool,
 ) (PromptOutcome, error) {
+	return s.sendChatPrompt(ctx, sessionID, text, attachments, queueIfActive, "", "")
+}
+
+func (s *Service) sendChatPrompt(
+	ctx context.Context,
+	sessionID, text string,
+	attachments []string,
+	queueIfActive bool,
+	origin, originRef string,
+) (PromptOutcome, error) {
 	if ctx == nil {
 		return PromptOutcome{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
@@ -178,7 +188,7 @@ func (s *Service) SendChatPrompt(
 	if rt == nil || rt.incarnationID != rec.IncarnationID || rt.chat == nil {
 		return PromptOutcome{}, ErrChatUnavailable
 	}
-	turnID, err := s.startChatTurn(ctx, rec, rt, text, attachments)
+	turnID, err := s.startChatTurn(ctx, rec, rt, text, attachments, origin, originRef)
 	if err != nil {
 		return PromptOutcome{}, err
 	}
@@ -385,7 +395,7 @@ func (s *Service) SendQueuedChat(ctx context.Context, sessionID, queueID string)
 		return "", err
 	}
 	_ = store.Chat().ClearQueuePause(ctx, sessionID)
-	turnID, err := s.startChatTurn(ctx, rec, rt, item.Text, item.Attachments)
+	turnID, err := s.startChatTurn(ctx, rec, rt, item.Text, item.Attachments, "", "")
 	if err != nil {
 		_ = store.Chat().RestoreSubmittedPrompt(ctx, sessionID, queueID, s.now())
 		_ = store.Chat().SetQueuePause(ctx, sessionID, "failed", s.now())
@@ -465,7 +475,7 @@ func (s *Service) dispatchNextQueued(ctx context.Context, sessionID, incarnation
 		s.holdFailedDispatch(ctx, sessionID, item)
 		return "", false, nil
 	}
-	turnID, err := s.startChatTurn(ctx, rec, rt, item.Text, item.Attachments)
+	turnID, err := s.startChatTurn(ctx, rec, rt, item.Text, item.Attachments, "", "")
 	if err != nil {
 		s.holdFailedDispatch(ctx, sessionID, item)
 		return "", false, err

@@ -7,9 +7,12 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { createBotChat, ensureBotHomeChat, listBotChats } from '@shared/client/api/bots'
+import { listBotWorkers, stopBotWorker } from '@shared/client/api/workers'
 import type { Bot } from '@shared/client/types/bot'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
+import type { BotWorker } from '@shared/client/types/worker'
+import { activeWorkerCount, isWaitingWorker } from '@shared/bot/worker-status'
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import { botChatAction } from '@shared/bot/bot-status'
 import { ChatSessionPane } from '@shared/session/chat/ChatSessionPane'
@@ -23,6 +26,7 @@ import { Alert, Badge, Button, Menu, type MenuAnchor, type MenuItem } from '@sha
 import { sessionStateLabel, sessionStateTone } from '@shared/workbench/tree-model'
 import { CloseIcon, PlusIcon, ResumeIcon, StopIcon } from '@shared/workbench/icons'
 import { describeBotError } from './bot/form'
+import { BotWorkersDock } from './BotWorkersDock'
 import { useT } from './i18n'
 
 export interface BotWorkspaceProps {
@@ -30,8 +34,12 @@ export interface BotWorkspaceProps {
   bot: Bot
   /** Directory chat snapshots, used to reflect row actions (Stop/Resume) instantly. */
   chats: Session[]
+  /** Directory worker snapshots, refreshed here while the workspace is open. */
+  workers: BotWorker[]
   onChatsChanged: (hostId: string, botId: string, chats: Session[]) => void
   onSessionUpdated: (hostId: string, botId: string, session: Session) => void
+  onWorkersChanged: (hostId: string, botId: string, workers: BotWorker[]) => void
+  onOpenWorker: (worker: BotWorker) => Promise<void>
 }
 
 interface BotChatTab {
@@ -64,12 +72,22 @@ function tabTitle(tab: BotChatTab, translate: SessionTranslate): string {
   return tab.home ? translate('Chat') : tab.title
 }
 
+function workersSignature(workers: readonly BotWorker[]): string {
+  return workers.map((worker) => [
+    worker.id, worker.status, worker.waitReason ?? '', worker.updatedAt,
+    worker.report ?? '', worker.error ?? '', worker.sessionId ?? '', worker.worktreeId ?? '',
+  ].join('\u0000')).join('\u0001')
+}
+
 export function BotWorkspace({
   host,
   bot,
   chats,
+  workers,
   onChatsChanged,
   onSessionUpdated,
+  onWorkersChanged,
+  onOpenWorker,
 }: BotWorkspaceProps) {
   const t = useT()
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -80,11 +98,22 @@ export function BotWorkspace({
   const [pending, setPending] = useState<{ sessionId: string; action: 'stop' | 'resume' } | null>(null)
   const [creating, setCreating] = useState(false)
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
+  const [workersOpen, setWorkersOpen] = useState(false)
+  const [workersError, setWorkersError] = useState<string | null>(null)
+  const [workerRefreshNonce, setWorkerRefreshNonce] = useState(0)
+  const [stoppingWorkerId, setStoppingWorkerId] = useState<string | null>(null)
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; anchor: MenuAnchor } | null>(null)
   const tabRefs = useRef(new Map<string, HTMLDivElement>())
   const requestRef = useRef(0)
   const tabsRef = useRef<BotChatTab[]>([])
   tabsRef.current = tabs
+  const workersRef = useRef<BotWorker[]>(workers)
+  workersRef.current = workers
+  const onWorkersChangedRef = useRef(onWorkersChanged)
+  onWorkersChangedRef.current = onWorkersChanged
+  const autoOpenedWorkers = useRef(false)
+  const activeWorkers = activeWorkerCount(workers)
+  const waitingWorkers = workers.filter(isWaitingWorker).length
 
   const sessionLabels = useMemo<SessionStatusLabels>(() => ({
     loading: t('Loading session…'),
@@ -159,6 +188,42 @@ export function BotWorkspace({
       return changed ? next : current
     })
   }, [chats, phase])
+
+  useEffect(() => {
+    let cancelled = false
+    function apply(list: BotWorker[]): void {
+      if (workersSignature(list) !== workersSignature(workersRef.current)) {
+        onWorkersChangedRef.current(host.id, bot.id, list)
+      }
+    }
+    async function refresh(): Promise<void> {
+      try {
+        const result = await listBotWorkers(host.id, bot.id)
+        if (cancelled) return
+        apply(result.workers)
+        setWorkersError(null)
+      } catch (cause) {
+        if (cancelled) return
+        setWorkersError(cause instanceof Error && cause.message !== '' ? cause.message : t('Workers could not be loaded.'))
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      void refresh()
+    }, 2000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [bot.id, host.id, t, workerRefreshNonce])
+
+  useEffect(() => {
+    if (!autoOpenedWorkers.current && workers.length > 0) {
+      autoOpenedWorkers.current = true
+      setWorkersOpen(true)
+    }
+  }, [workers.length])
 
   useEffect(() => {
     if (activeId === null) return
@@ -250,6 +315,42 @@ export function BotWorkspace({
       })
     } finally {
       setCreating(false)
+    }
+  }
+
+  async function openWorker(worker: BotWorker): Promise<void> {
+    setFeedback(null)
+    try {
+      await onOpenWorker(worker)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: cause instanceof Error && cause.message !== ''
+          ? cause.message
+          : t('Could not open the worker session.'),
+      })
+    }
+  }
+
+  async function stopWorker(worker: BotWorker): Promise<void> {
+    if (stoppingWorkerId !== null) return
+    setStoppingWorkerId(worker.id)
+    setFeedback(null)
+    try {
+      const result = await stopBotWorker(host.id, bot.id, worker.id)
+      const next = workersRef.current.map((entry) => (entry.id === result.worker.id ? result.worker : entry))
+      workersRef.current = next
+      onWorkersChangedRef.current(host.id, bot.id, next)
+      setWorkerRefreshNonce((value) => value + 1)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: cause instanceof Error && cause.message !== ''
+          ? cause.message
+          : t('The worker could not be stopped.'),
+      })
+    } finally {
+      setStoppingWorkerId(null)
     }
   }
 
@@ -454,6 +555,34 @@ export function BotWorkspace({
                 <PlusIcon className="h-3.5 w-3.5" />
               </button>
             </div>
+            <button
+              type="button"
+              aria-pressed={workersOpen}
+              aria-label={t('Workers')}
+              title={t('Workers')}
+              onClick={() => setWorkersOpen((open) => !open)}
+              className={`mr-3 inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                workersOpen ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+              }`}
+            >
+              <span>{t('Workers')}</span>
+              {workers.length > 0 ? (
+                <span
+                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[9px] tabular-nums ${
+                    waitingWorkers > 0
+                      ? 'bg-warning/15 text-warning'
+                      : activeWorkers > 0
+                        ? 'bg-brand/15 text-ink'
+                        : 'bg-panel-raised text-muted'
+                  }`}
+                >
+                  {activeWorkers > 0 ? activeWorkers : workers.length}
+                </span>
+              ) : null}
+              {waitingWorkers > 0 ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              ) : null}
+            </button>
           </div>
           {feedback !== null ? (
             <div className="shrink-0 px-3 py-1.5">
@@ -466,8 +595,9 @@ export function BotWorkspace({
               />
             </div>
           ) : null}
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            {tabs.map((tab) => {
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+              {tabs.map((tab) => {
               const visible = tab.sessionId === activeId
               return (
                 <div
@@ -497,7 +627,20 @@ export function BotWorkspace({
                   />
                 </div>
               )
-            })}
+              })}
+            </div>
+            {workersOpen ? (
+              <BotWorkersDock
+                botName={bot.name}
+                workers={workers}
+                error={workersError}
+                stoppingId={stoppingWorkerId}
+                onClose={() => setWorkersOpen(false)}
+                onOpenWorker={(worker) => { void openWorker(worker) }}
+                onStopWorker={(worker) => { void stopWorker(worker) }}
+                onRetry={() => setWorkerRefreshNonce((value) => value + 1)}
+              />
+            ) : null}
           </div>
         </>
       )}

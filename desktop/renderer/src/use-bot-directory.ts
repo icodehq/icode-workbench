@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listHosts } from '@shared/client/api/hosts'
 import { listBotChats, listBots } from '@shared/client/api/bots'
+import { listBotWorkers } from '@shared/client/api/workers'
 import type { Bot } from '@shared/client/types/bot'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
+import type { BotWorker } from '@shared/client/types/worker'
 
 export interface BotEntry {
   key: string
   host: Host
   bot: Bot
   chats: Session[]
+  workers: BotWorker[]
 }
 
 interface BotDirectoryState {
@@ -17,6 +20,7 @@ interface BotDirectoryState {
   botsByHost: Record<string, Bot[]>
   workspaceRootByHost: Record<string, string>
   chatsByBot: Record<string, Session[]>
+  workersByBot: Record<string, BotWorker[]>
   loading: boolean
   error: string | null
 }
@@ -39,6 +43,7 @@ export interface BotDirectory extends BotDirectoryState {
   updateBot: (hostId: string, bot: Bot) => void
   removeBot: (hostId: string, botId: string) => void
   setBotChats: (hostId: string, botId: string, chats: Session[]) => void
+  setBotWorkers: (hostId: string, botId: string, workers: BotWorker[]) => void
   addSession: (hostId: string, botId: string, session: Session) => void
   updateSession: (hostId: string, botId: string, session: Session) => void
 }
@@ -54,6 +59,7 @@ export function useBotDirectory(): BotDirectory {
     botsByHost: {},
     workspaceRootByHost: {},
     chatsByBot: {},
+    workersByBot: {},
     loading: true,
     error: null,
   })
@@ -110,12 +116,24 @@ export function useBotDirectory(): BotDirectory {
         }
       }))
       if (!mountedRef.current || request !== requestRef.current) return
+      const workerResults = await Promise.all(chatTargets.map(async (target) => {
+        try {
+          const result = await listBotWorkers(target.hostId, target.botId)
+          return { key: keyFor(target.hostId, target.botId), workers: result.workers }
+        } catch {
+          return null
+        }
+      }))
+      if (!mountedRef.current || request !== requestRef.current) return
       const loadedChats = chatResults.filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-      if (loadedChats.length > 0) {
+      const loadedWorkers = workerResults.filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+      if (loadedChats.length > 0 || loadedWorkers.length > 0) {
         setState((current) => {
           const chatsByBot = { ...current.chatsByBot }
           for (const entry of loadedChats) chatsByBot[entry.key] = entry.sessions
-          return { ...current, chatsByBot }
+          const workersByBot = { ...current.workersByBot }
+          for (const entry of loadedWorkers) workersByBot[entry.key] = entry.workers
+          return { ...current, chatsByBot, workersByBot }
         })
       }
     } catch (cause) {
@@ -162,6 +180,7 @@ export function useBotDirectory(): BotDirectory {
         ...current,
         botsByHost: { ...current.botsByHost, [hostId]: bots },
         chatsByBot: { ...current.chatsByBot, [keyFor(hostId, bot.id)]: current.chatsByBot[keyFor(hostId, bot.id)] ?? [] },
+        workersByBot: { ...current.workersByBot, [keyFor(hostId, bot.id)]: current.workersByBot[keyFor(hostId, bot.id)] ?? [] },
       }
     })
   }, [])
@@ -186,7 +205,9 @@ export function useBotDirectory(): BotDirectory {
       }
       const chatsByBot = { ...current.chatsByBot }
       delete chatsByBot[keyFor(hostId, botId)]
-      return { ...current, botsByHost, chatsByBot }
+      const workersByBot = { ...current.workersByBot }
+      delete workersByBot[keyFor(hostId, botId)]
+      return { ...current, botsByHost, chatsByBot, workersByBot }
     })
   }, [])
 
@@ -194,6 +215,13 @@ export function useBotDirectory(): BotDirectory {
     setState((current) => ({
       ...current,
       chatsByBot: { ...current.chatsByBot, [keyFor(hostId, botId)]: chats },
+    }))
+  }, [])
+
+  const setBotWorkers = useCallback((hostId: string, botId: string, workers: BotWorker[]): void => {
+    setState((current) => ({
+      ...current,
+      workersByBot: { ...current.workersByBot, [keyFor(hostId, botId)]: workers },
     }))
   }, [])
 
@@ -228,11 +256,15 @@ export function useBotDirectory(): BotDirectory {
     for (const host of state.hosts) {
       for (const bot of state.botsByHost[host.id] ?? []) {
         const key = keyFor(host.id, bot.id)
-        out.push({ key, host, bot, chats: state.chatsByBot[key] ?? [] })
+        out.push({
+          key, host, bot,
+          chats: state.chatsByBot[key] ?? [],
+          workers: state.workersByBot[key] ?? [],
+        })
       }
     }
     return out
-  }, [state.hosts, state.botsByHost, state.chatsByBot])
+  }, [state.hosts, state.botsByHost, state.chatsByBot, state.workersByBot])
 
   return {
     ...state,
@@ -242,6 +274,7 @@ export function useBotDirectory(): BotDirectory {
     updateBot,
     removeBot,
     setBotChats,
+    setBotWorkers,
     addSession,
     updateSession,
   }

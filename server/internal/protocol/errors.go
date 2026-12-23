@@ -15,6 +15,7 @@ const (
 	ErrInvalidRequest                = "invalid_request"
 	ErrBotNotFound                   = "bot_not_found"
 	ErrBotConflict                   = "bot_conflict"
+	ErrWorkerLimit                   = "worker_limit"
 	ErrSessionNotFound               = "session_not_found"
 	ErrSessionLive                   = "session_live"
 	ErrSessionStarting               = "session_starting"
