@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-23
+
+### Added
+
+- **Bots with private workspaces.** Global Bots on each host now have their own
+  configurable workspace, visual identity (8 shapes × 10 colors), Name, Role,
+  Harness, permission mode, host, model, and operating instructions. The
+  desktop sidebar lists Bots beside projects with live Home-chat status and a
+  row menu for Open chat, Stop/Resume, Bot settings, Copy workspace path, and
+  Delete bot.
+- **Bot Chat and instruction injection.** Bots open into the existing Chat UI
+  with a Home chat plus side chats. Instructions are appended to every Bot
+  chat's harness system prompt when the harness advertises support, Model is
+  persisted per chat, and lifecycle is limited to Stop/Resume with a stopped
+  banner, disabled composer, and synced tab, sidebar, and Lifecycle state.
+  Deleting a Bot stops its chats and removes its managed workspace without
+  touching project worktrees or sessions.
+- **Bot storage and APIs.** Host schema v11 adds global Bot records, Bot-targeted
+  chat sessions, and per-chat model persistence with automatic migration,
+  exposed through host RPC, HTTP endpoints, and the desktop client.
+
 ## [0.86.4] - 2026-12-23
 
 ### Added
