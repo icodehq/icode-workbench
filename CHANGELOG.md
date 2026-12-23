@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-24
+
+### Added
+
+- **Bot repository workers across hosts.** Bots can now dispatch coding work
+  to any repository on any connected host with `icodectl`. `repo list` discovers
+  repositories, while `worker start/list/show/read/send/stop` runs workers in
+  their own managed Git worktrees and normal Chat sessions using the Bot's
+  harness, provider, model, and permission mode. Up to four workers can be
+  active per Bot; completed workers stop automatically and follow-ups resume
+  the same session.
+- **Automatic worker reports and wakes.** Each Bot chat receives the worker CLI
+  and a short usage guide. Workers that finish, fail, or wait for
+  permission/input send a report back to the dispatching Bot chat, waking it
+  when live and idle and holding mail while the chat is busy or stopped.
+  Waiting and failed workers surface on the Bot row.
+- **Workers dock and report cards.** Bot workspaces now include a Workers panel
+  with live status, branch, host/repo, report preview, Stop, and Open session.
+  Worker reports render as compact transcript cards with title, status,
+  repo/branch, and Markdown body; Open session jumps to the worker's worktree
+  chat.
+- **Bot-scoped CLI credentials.** Hosts mint signed, revocable Bot CLI tokens
+  scoped to host, Bot, and chat; tokens are revoked when a Bot is deleted or its
+  host is removed. The CLI is packaged as `icodectl` with a built-in
+  `icodelet bot-cli` fallback for WSL and remote hosts.
+- **Storage migrations.** Host schema v12 records chat-turn origin and worker
+  reference; API schema v4 stores Bot CLI tokens, worker dispatches, and pending
+  mail. Deleting a Bot or revoking its host stops active workers and cleans up
+  tracking while preserving project worktrees and sessions.
+
+### Changed
+
+- Bot workspaces load worker summaries alongside chats, and sidebar status
+  aggregates running and waiting workers as Working or Needs you.
+
 ## [0.87.1] - 2026-12-23
 
 ### Fixed
