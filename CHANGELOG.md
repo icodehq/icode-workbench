@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-24
+
+### Added
+
+- **Worker approvals and questions in Bot chat.** Waiting workers now pin their
+  pending permission or question above the originating Bot chat composer, with
+  Allow once / Allow for session / Deny and option-plus-free-text answers.
+  Requests shown in the wrong chat stay visible through tab status dots, the
+  Bot row, and the Workers panel.
+- **Coordinator handling for workers.** Questions can be answered by the Bot
+  from the task brief or handed back to the person with `worker defer`;
+  permission requests can be denied with a reason, and single-action approvals
+  are available only when the new per-Bot Coordinator approvals setting is on.
+  `Allow for session` and person-only prompts always require a person, and the
+  first answer wins.
+- **Durable worker receipts.** Answers, denials, deferrals, and stops append
+  compact receipt events to both the originating Bot chat and the worker
+  session. Receipts are deduplicated and retried if a host is temporarily
+  offline, and stale coordinator wakes are hidden from the transcript.
+- **Worker-focused Bot workspace.** The Workers panel is hidden by default and
+  opens from the tab strip, grouped into Needs you, Working, and Finished with
+  whole-row open and hover Stop. Active workers for the current chat appear in a
+  compact strip above the composer, and Bot chat tabs reflect worker status.
+- **Origin chat navigation and report review.** Opening a worker remains a
+  normal worktree session, while clicking the Bot row returns to the chat that
+  dispatched it. Worker report cards now show elapsed time and changed-file
+  stats, with Open worker and Review changes actions into the worktree session
+  and its All changes tab.
+- **Worker coordinator CLI and storage.** `icodectl` gains `worker answer`,
+  `worker approve`, `worker deny`, and `worker defer`, and worker reads include
+  pending request details. Host schema v13 stores the per-Bot Coordinator
+  approvals switch; API schema v5 stores pending request snapshots, report
+  stats, and worker receipts.
+
+### Changed
+
+- Bot worker wake prompts include request details, task context, and the
+  coordinator actions allowed for the current approvals setting.
+- Completed worker report wakes now include duration and changed-file summary
+  lines instead of only the final message.
+
 ## [0.88.0] - 2026-12-24
 
 ### Added
