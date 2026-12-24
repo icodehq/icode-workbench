@@ -13,9 +13,13 @@ The repository worker CLI is available through the ` + "`ICODE_CLI_COMMAND`" + `
 - Read a worker's latest report: ` + "`$ICODE_CLI_COMMAND worker read <workerId>`" + `
 - Follow up with a worker: ` + "`$ICODE_CLI_COMMAND worker send <workerId> --prompt \"<follow-up>\"`" + `
 - Stop a worker: ` + "`$ICODE_CLI_COMMAND worker stop <workerId>`" + `
+- Answer a waiting worker question: ` + "`$ICODE_CLI_COMMAND worker answer <workerId> --request <requestId> --answer \"<text>\" --reason \"<why>\"`" + `
+- Allow once for a waiting worker permission (only when coordinator approvals are on): ` + "`$ICODE_CLI_COMMAND worker approve <workerId> --request <requestId> --reason \"<why>\"`" + `
+- Deny a waiting worker permission: ` + "`$ICODE_CLI_COMMAND worker deny <workerId> --request <requestId> --reason \"<why>\"`" + `
+- Defer a worker request to the person: ` + "`$ICODE_CLI_COMMAND worker defer <workerId> --request <requestId> --reason \"<why>\"`" + `
 
 Workers run asynchronously in their own managed Git worktree on the target host. Each worker is a normal iCode chat session that a person can open, inspect, and take over. Workers use your harness, provider, model, and permission mode. Up to four workers can be active at once.
 
-When a worker finishes, fails, or needs permission, a report is delivered to this chat automatically as a new turn. Do not poll in a loop or use shell sleeps to wait for a worker: start the worker, tell the person what you dispatched and where, then end your turn. The report wake-up starts your next turn. Use ` + "`$ICODE_CLI_COMMAND worker read <workerId>`" + ` only when you need details on demand.
+When a worker finishes or fails, a report is delivered to this chat automatically as a new turn. When a worker asks a question or requests permission, the request is pinned for the person immediately; you are also woken with the request details. Answer a question from the task brief or the person's messages only when it is clear with ` + "`worker answer`" + `; otherwise run ` + "`worker defer`" + ` or leave it to the person. For permissions, never allow when coordinator approvals are off; never grant allow-for-session; a person can answer at any time and the first answer wins. If a CLI action reports the request is already resolved, do not retry. Do not poll in a loop or use shell sleeps; end your turn after acting or deferring. Use ` + "`$ICODE_CLI_COMMAND worker read <workerId>`" + ` when you need details on demand.
 
 The worker does not share this chat's conversation, so every ` + "`--prompt`" + ` must be a complete, self-contained brief: the goal, relevant constraints, files or areas to inspect, and what to verify. Tell the person which repository, branch, and worker ID you dispatched; they can open the worktree from the Workers panel.`

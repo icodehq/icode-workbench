@@ -23,9 +23,11 @@ export function ChatNoticeRow({ row }: { row: NoticeRow }) {
       </div>
     )
   }
+  const error = row.tone === 'error'
   return (
-    <div className="chat-receipt">
-      <span>✓</span><span>{row.title}</span><span>·</span><span>{row.answer}</span>
+    <div className="chat-receipt" data-tone={row.tone}>
+      <span className={error ? 'chat-receipt-icon-error' : undefined}>{error ? '×' : '✓'}</span>
+      <span>{row.title}</span><span>·</span><span>{row.answer}</span>
       <span className="chat-receipt-by">{row.by}</span>
     </div>
   )

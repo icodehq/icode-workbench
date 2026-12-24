@@ -23,31 +23,35 @@ const (
 
 // WorkerSnapshot is the API/UI/CLI view of one Bot-dispatched repository worker.
 type WorkerSnapshot struct {
-	ID           string     `json:"id"`
-	BotHostID    string     `json:"botHostId"`
-	BotID        string     `json:"botId"`
-	BotChatID    string     `json:"botChatId"`
-	HostID       string     `json:"hostId"`
-	HostName     string     `json:"hostName"`
-	HostOnline   bool       `json:"hostOnline"`
-	RepoID       string     `json:"repoId"`
-	RepoName     string     `json:"repoName"`
-	WorktreeID   string     `json:"worktreeId,omitempty"`
-	WorktreePath string     `json:"worktreePath,omitempty"`
-	Branch       string     `json:"branch,omitempty"`
-	SessionID    string     `json:"sessionId,omitempty"`
-	TurnID       string     `json:"turnId,omitempty"`
-	Title        string     `json:"title"`
-	Prompt       string     `json:"prompt"`
-	Harness      string     `json:"harness,omitempty"`
-	Model        string     `json:"model,omitempty"`
-	Status       string     `json:"status"`
-	Report       string     `json:"report,omitempty"`
-	Error        string     `json:"error,omitempty"`
-	WaitReason   string     `json:"waitReason,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	EndedAt      *time.Time `json:"endedAt,omitempty"`
+	ID             string                `json:"id"`
+	BotHostID      string                `json:"botHostId"`
+	BotID          string                `json:"botId"`
+	BotChatID      string                `json:"botChatId"`
+	HostID         string                `json:"hostId"`
+	HostName       string                `json:"hostName"`
+	HostOnline     bool                  `json:"hostOnline"`
+	RepoID         string                `json:"repoId"`
+	RepoName       string                `json:"repoName"`
+	WorktreeID     string                `json:"worktreeId,omitempty"`
+	WorktreePath   string                `json:"worktreePath,omitempty"`
+	Branch         string                `json:"branch,omitempty"`
+	SessionID      string                `json:"sessionId,omitempty"`
+	TurnID         string                `json:"turnId,omitempty"`
+	Title          string                `json:"title"`
+	Prompt         string                `json:"prompt"`
+	Harness        string                `json:"harness,omitempty"`
+	Model          string                `json:"model,omitempty"`
+	Status         string                `json:"status"`
+	Report         string                `json:"report,omitempty"`
+	Error          string                `json:"error,omitempty"`
+	WaitReason     string                `json:"waitReason,omitempty"`
+	PendingRequest *WorkerPendingRequest `json:"pendingRequest,omitempty"`
+	FilesChanged   int                   `json:"filesChanged,omitempty"`
+	Additions      int                   `json:"additions,omitempty"`
+	Deletions      int                   `json:"deletions,omitempty"`
+	CreatedAt      time.Time             `json:"createdAt"`
+	UpdatedAt      time.Time             `json:"updatedAt"`
+	EndedAt        *time.Time            `json:"endedAt,omitempty"`
 }
 
 // BotRepoHost is one host's repositories in the Bot CLI repo list.
@@ -114,6 +118,7 @@ func (d *botDispatchService) run() {
 	_ = d.s.store.failStaleStartingBotDispatches(d.ctx, cutoff, d.now())
 	d.pollActiveWorkers(d.ctx)
 	d.deliverPendingMail(d.ctx)
+	d.deliverPendingReceipts(d.ctx)
 	ticker := time.NewTicker(d.interval)
 	defer ticker.Stop()
 	for {
@@ -123,6 +128,7 @@ func (d *botDispatchService) run() {
 		case <-ticker.C:
 			d.pollActiveWorkers(d.ctx)
 			d.deliverPendingMail(d.ctx)
+			d.deliverPendingReceipts(d.ctx)
 		}
 	}
 }
@@ -177,6 +183,8 @@ func (d *botDispatchService) snapshot(rec BotDispatch, hosts map[string]HostInfo
 		SessionID: rec.SessionID, TurnID: rec.TurnID, Title: rec.Title, Prompt: rec.Prompt,
 		Harness: rec.Harness, Model: rec.Model, Status: rec.Status,
 		Report: rec.Report, Error: rec.Error, WaitReason: rec.WaitReason,
+		PendingRequest: decodeWorkerPendingRequest(rec.PendingRequest),
+		FilesChanged:   rec.FilesChanged, Additions: rec.Additions, Deletions: rec.Deletions,
 		CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, EndedAt: rec.EndedAt,
 	}
 }
@@ -477,7 +485,11 @@ func (d *botDispatchService) stop(ctx context.Context, botHostID, botID, workerI
 		rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
 		return snap, err
 	}
+	pending := decodeWorkerPendingRequest(rec.PendingRequest)
 	_ = d.s.store.dropPendingBotMailForDispatch(opCtx, rec.ID, "worker stopped", now)
+	if pending != nil {
+		d.recordWorkerStoppedReceipt(opCtx, rec, pending, "you")
+	}
 	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
 	return snap, err
 }
@@ -609,12 +621,12 @@ func (d *botDispatchService) pollWorker(ctx context.Context, rec BotDispatch) {
 			d.failWorker(context.Background(), rec, "the worker was stopped before finishing", report, true)
 			return
 		case "waiting_input":
-			d.markWorkerWaiting(context.Background(), rec, waitingReason(history, rec.TurnID, snap))
+			d.observeWorkerWaiting(context.Background(), rec, &history, snap)
 			return
 		}
 	}
 	if snap.Activity.State == "waiting" {
-		d.markWorkerWaiting(context.Background(), rec, waitingReason(history, rec.TurnID, snap))
+		d.observeWorkerWaiting(context.Background(), rec, &history, snap)
 		return
 	}
 	if terminalSession {
@@ -631,9 +643,10 @@ func (d *botDispatchService) pollWorker(ctx context.Context, rec BotDispatch) {
 		return
 	}
 	if rec.Status == botDispatchWaiting {
+		d.reconcileResolvedWorkerRequest(context.Background(), rec, &history, "you")
 		now := d.now().UTC()
 		_ = d.s.store.markBotDispatchActive(context.Background(), rec.ID, now)
-		_ = d.s.store.dropPendingBotMailForDispatchKind(context.Background(), rec.ID, "worker_waiting", "worker resumed", now)
+		_ = d.s.store.dropPendingBotMailForDispatch(context.Background(), rec.ID, "worker resumed", now)
 	}
 }
 
@@ -732,6 +745,7 @@ func limitUTF8(value string, max int) string {
 }
 
 func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch, report string) {
+	stats := d.workerStats(ctx, rec)
 	now := d.now().UTC()
 	ok, err := d.s.store.finishBotDispatch(ctx, rec.ID, botDispatchCompleted, report, "", now)
 	if err != nil || !ok {
@@ -741,7 +755,11 @@ func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch
 	rec.Report = report
 	rec.Error = ""
 	rec.EndedAt = &now
-	_ = d.s.store.dropPendingBotMailForDispatchKind(ctx, rec.ID, "worker_waiting", "worker finished", now)
+	rec.FilesChanged, rec.Additions, rec.Deletions = stats.files, stats.additions, stats.deletions
+	if stats.files > 0 || stats.additions > 0 || stats.deletions > 0 {
+		_ = d.s.store.setBotDispatchStats(ctx, rec.ID, stats.files, stats.additions, stats.deletions)
+	}
+	_ = d.s.store.dropPendingBotMailForDispatch(ctx, rec.ID, "worker finished", now)
 	d.enqueueMail(ctx, rec, "worker_completed", d.mailBody(rec, "worker_completed", report, "", ""))
 	d.stopCompletedSession(ctx, rec)
 }
@@ -756,29 +774,37 @@ func (d *botDispatchService) failWorker(ctx context.Context, rec BotDispatch, me
 	rec.Report = report
 	rec.Error = message
 	rec.EndedAt = &now
-	_ = d.s.store.dropPendingBotMailForDispatchKind(ctx, rec.ID, "worker_waiting", "worker finished", now)
+	_ = d.s.store.dropPendingBotMailForDispatch(ctx, rec.ID, "worker finished", now)
 	if notify {
 		d.enqueueMail(ctx, rec, "worker_failed", d.mailBody(rec, "worker_failed", report, message, ""))
 	}
 	d.stopCompletedSession(ctx, rec)
 }
 
-func (d *botDispatchService) markWorkerWaiting(ctx context.Context, rec BotDispatch, reason string) {
+func (d *botDispatchService) markWorkerWaiting(ctx context.Context, rec BotDispatch, reason, pendingJSON string, pending *WorkerPendingRequest) {
 	now := d.now().UTC()
-	sameEpisode := rec.Status == botDispatchWaiting && rec.WaitReason == reason
+	sameEpisode := rec.Status == botDispatchWaiting && rec.WaitReason == reason && rec.PendingRequest == pendingJSON
 	if sameEpisode && rec.WaitNotified {
 		return
 	}
 	// The conditional update confirms the dispatch is still active, so a
 	// concurrent Bot delete or Stop cannot leave a waiting mail behind.
-	updated, err := d.s.store.markBotDispatchWaiting(ctx, rec.ID, reason, now)
+	updated, err := d.s.store.markBotDispatchWaiting(ctx, rec.ID, reason, pendingJSON, now)
 	if err != nil || !updated {
 		return
 	}
+	// person-only prompts never go to the Bot coordinator; the human card is
+	// the only surface.
+	if pending != nil && pending.PersonOnly {
+		_ = d.s.store.markBotDispatchWaitNotified(ctx, rec.ID, now)
+		return
+	}
+	_ = d.s.store.dropPendingBotMailForDispatch(ctx, rec.ID, "worker request changed", now)
+	body := d.mailBodyWithPending(ctx, rec, "worker_waiting", "", "", reason, pending)
 	if err := d.s.store.insertBotMail(ctx, BotMail{
 		ID: "mail_" + randomHex(16), DispatchID: rec.ID, BotHostID: rec.BotHostID,
 		BotID: rec.BotID, ChatID: rec.BotChatID, Kind: "worker_waiting",
-		Body: d.mailBody(rec, "worker_waiting", "", "", reason), State: botMailPending, CreatedAt: now,
+		Body: body, State: botMailPending, CreatedAt: now,
 	}); err != nil {
 		return
 	}
@@ -817,7 +843,14 @@ func (d *botDispatchService) mailBody(rec BotDispatch, kind, report, errText, wa
 	case "worker_completed":
 		fmt.Fprintf(&b, "[Worker report]\nWorker: %s — %s\n", rec.ID, rec.Title)
 		fmt.Fprintf(&b, "Repo: %s/%s · branch %s\n", rec.TargetHostID, rec.RepoName, nonEmpty(rec.Branch, "?"))
-		fmt.Fprintf(&b, "Worktree: %s\nStatus: completed\n\n", nonEmpty(rec.WorktreePath, "?"))
+		fmt.Fprintf(&b, "Worktree: %s\nStatus: completed\n", nonEmpty(rec.WorktreePath, "?"))
+		if rec.EndedAt != nil {
+			fmt.Fprintf(&b, "Duration: %s\n", formatWorkerDuration(rec.EndedAt.Sub(rec.CreatedAt)))
+		}
+		if rec.FilesChanged > 0 || rec.Additions > 0 || rec.Deletions > 0 {
+			fmt.Fprintf(&b, "Changes: %d files +%d -%d\n", rec.FilesChanged, rec.Additions, rec.Deletions)
+		}
+		b.WriteString("\n")
 		if strings.TrimSpace(report) == "" {
 			b.WriteString("(The worker finished without a final message.)\n")
 		} else {
@@ -868,10 +901,14 @@ func (d *botDispatchService) deliverPendingMail(ctx context.Context) {
 			blockedChats[chatKey] = true
 			continue
 		}
+		origin := "worker"
+		if mail.Kind == "worker_waiting" || mail.Kind == "worker_request" {
+			origin = "worker_request"
+		}
 		var result protocol.BotWakeResult
 		err := d.callHost(ctx, mail.BotHostID, protocol.MethodBotWake, protocol.BotWakeParams{
 			BotID: mail.BotID, ChatID: mail.ChatID, Text: mail.Body,
-			Origin: "worker", OriginRef: mail.DispatchID,
+			Origin: origin, OriginRef: mail.DispatchID,
 		}, &result, 30*time.Second)
 		now := d.now().UTC()
 		if err != nil {

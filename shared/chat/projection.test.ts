@@ -916,4 +916,39 @@ describe('worker report turns', () => {
     })
     expect(projection.rows[0]).toMatchObject({ kind: 'user', text: 'Fix the shipping rule' })
   })
+  it('renders worker request wakes privately and shows worker event receipts', () => {
+    const requestWake = {
+      turnId: 'trn_req', state: 'completed', prompt: 'private request wake',
+      origin: 'worker_request', originRef: 'wrk_1',
+      startedAt: '2026-01-01T00:00:02.000Z', endedAt: '2026-01-01T00:00:03.000Z',
+    }
+    const receipt = {
+      turnId: 'trn_evt', state: 'completed',
+      prompt: JSON.stringify({
+        kind: 'question_answered', workerId: 'wrk_1', workerTitle: 'Fix login',
+        question: 'Both paths?', answer: 'both paths', actor: 'bot', source: 'task',
+      }),
+      origin: 'worker_event', originRef: 'wrk_1',
+      startedAt: '2026-01-01T00:00:04.000Z', endedAt: '2026-01-01T00:00:04.000Z',
+    }
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [requestWake, receipt],
+      items: [{
+        ordinal: 1, turnId: 'trn_req', kind: 'message.completed',
+        payload: { messageId: 'm_hidden', text: 'hidden reply' },
+        createdAt: '2026-01-01T00:00:02.000Z', updatedAt: '2026-01-01T00:00:02.000Z',
+      }],
+    })
+    expect(projection.rows).toHaveLength(1)
+    expect(projection.rows[0]).toMatchObject({
+      kind: 'receipt',
+      title: 'Worker question · Fix login',
+      answer: 'Both paths? Nova answered from your task: both paths',
+      by: 'Nova',
+      tone: 'success',
+    })
+  })
+
 })

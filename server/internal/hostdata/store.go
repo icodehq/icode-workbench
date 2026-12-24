@@ -225,7 +225,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 12 {
-		return s.migrateV12()
+		if err := s.migrateV12(); err != nil {
+			return err
+		}
+	}
+	if version < 13 {
+		return s.migrateV13()
 	}
 	return nil
 }
@@ -262,6 +267,22 @@ func (s *Store) migrateV11() error {
 	}
 	restore = false
 	return nil
+}
+
+// migrateV13 stores the per-Bot coordinator approvals switch.
+func (s *Store) migrateV13() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV13); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 13"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // migrateV12 adds chat-turn origin tags used by Bot worker reports.

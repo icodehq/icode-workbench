@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/icodehq/icode-workbench/server/internal/fsx"
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
@@ -678,6 +679,10 @@ func (b serviceBackend) Attach(ctx context.Context, id, clientID string) (Termin
 		return nil, err
 	}
 	return terminal, nil
+}
+
+func (b serviceBackend) AppendChatActivity(ctx context.Context, sessionID, originRef string, payload json.RawMessage) error {
+	return b.service.AppendChatActivity(ctx, sessionID, originRef, payload)
 }
 
 func (b serviceBackend) SubscribeSessions(buffer int) (*session.Subscription, error) {

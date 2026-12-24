@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -167,6 +167,28 @@ CREATE INDEX bot_mail_pending_idx ON bot_mail(state, created_at, id);
 CREATE INDEX bot_mail_dispatch_idx ON bot_mail(dispatch_id, state);
 `
 
+const schemaV5 = `
+ALTER TABLE bot_dispatches ADD COLUMN pending_request TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_dispatches ADD COLUMN files_changed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_dispatches ADD COLUMN additions INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_dispatches ADD COLUMN deletions INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE bot_worker_receipts (
+  dispatch_id       TEXT NOT NULL REFERENCES bot_dispatches(id) ON DELETE CASCADE,
+  request_id        TEXT NOT NULL,
+  target_host_id    TEXT NOT NULL,
+  target_session_id TEXT NOT NULL,
+  payload           TEXT NOT NULL,
+  state             TEXT NOT NULL CHECK (state IN ('pending','delivered','dropped')),
+  error             TEXT NOT NULL DEFAULT '',
+  created_at        INTEGER NOT NULL,
+  delivered_at      INTEGER,
+  PRIMARY KEY (dispatch_id, request_id, target_session_id)
+) STRICT;
+
+CREATE INDEX bot_worker_receipts_pending_idx ON bot_worker_receipts(state, created_at, dispatch_id);
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -304,6 +326,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 4"); err != nil {
+			return err
+		}
+	}
+	if version < 5 {
+		if _, err := tx.Exec(schemaV5); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 5"); err != nil {
 			return err
 		}
 	}

@@ -7,6 +7,10 @@ export interface ParsedWorkerReport {
   status: string
   waitReason?: string
   error?: string
+  durationMs?: number
+  filesChanged?: number
+  additions?: number
+  deletions?: number
   report: string
 }
 
@@ -48,6 +52,19 @@ export function parseWorkerReportPrompt(prompt: string): ParsedWorkerReport {
         continue
       }
       if (line.startsWith('Worktree: ')) continue
+      if (line.startsWith('Duration: ')) {
+        result.durationMs = parseDurationMs(line.slice('Duration: '.length).trim())
+        continue
+      }
+      if (line.startsWith('Changes: ')) {
+        const match = /^(\d+)\s+files?\s+\+(\d+)\s+-(\d+)$/u.exec(line.slice('Changes: '.length).trim())
+        if (match !== null) {
+          result.filesChanged = Number(match[1])
+          result.additions = Number(match[2])
+          result.deletions = Number(match[3])
+        }
+        continue
+      }
       if (line.startsWith('Status: ')) {
         const content = line.slice('Status: '.length).trim()
         const match = /^([a-z-]+)(?:\s+\(([^)]+)\))?/u.exec(content)
@@ -71,4 +88,14 @@ export function parseWorkerReportPrompt(prompt: string): ParsedWorkerReport {
   }
   result.report = body.join('\n').trim()
   return result
+}
+
+function parseDurationMs(value: string): number | undefined {
+  const match = /^(?:(\d+)h\s+)?(?:(\d+)m\s+)?(?:(\d+)s)?$/u.exec(value)
+  if (match === null) return undefined
+  const hours = Number(match[1] ?? 0)
+  const minutes = Number(match[2] ?? 0)
+  const seconds = Number(match[3] ?? 0)
+  if (![hours, minutes, seconds].every(Number.isFinite)) return undefined
+  return ((hours * 60 + minutes) * 60 + seconds) * 1000
 }

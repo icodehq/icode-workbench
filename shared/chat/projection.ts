@@ -82,6 +82,10 @@ export interface ChatWorkerReportRowData {
   status: BotWorkerStatus
   waitReason?: string
   error?: string
+  durationMs?: number
+  filesChanged?: number
+  additions?: number
+  deletions?: number
   report: string
   timestamp?: number
 }
@@ -131,7 +135,7 @@ export type ChatRow =
     }
   | { kind: 'plan'; id: string; text: string; steps: string[] }
   | { kind: 'notice'; id: string; level: 'info' | 'warning' | 'error'; title: string; message?: string; details?: string }
-  | { kind: 'receipt'; id: string; title: string; answer: string; by: string }
+  | { kind: 'receipt'; id: string; title: string; answer: string; by: string; tone?: 'success' | 'error' }
 
 /** The active turn's frontier: the live activity line drawn after the rows. */
 export interface ChatLiveLine {
@@ -375,6 +379,59 @@ function receiptFor(request: ChatRequest): ChatRow {
   }
 }
 
+function workerEventReceipt(turn: ChatTurn): Extract<ChatRow, { kind: 'receipt' }> {
+  let payload: Record<string, unknown> = {}
+  try {
+    const parsed = JSON.parse(turn.prompt)
+    if (parsed !== null && typeof parsed === 'object') payload = parsed as Record<string, unknown>
+  } catch {
+    // A malformed receipt still renders as a generic event.
+  }
+  const workerTitle = textOf(payload.workerTitle) || textOf(payload.workerId) || 'Worker'
+  const actor = textOf(payload.actor)
+  let by = actor === 'bot' ? 'Nova' : 'You'
+  const kind = textOf(payload.kind)
+  let title = 'Worker update'
+  let answer = ''
+  let tone: 'success' | 'error' = 'success'
+  if (kind === 'question_answered') {
+    const question = textOf(payload.question)
+    const text = textOf(payload.answer)
+    title = `Worker question · ${workerTitle}`
+    answer = question !== '' && actor === 'bot'
+      ? `${question} Nova answered from your task: ${text}`
+      : question !== '' && text !== ''
+        ? `${question} · ${text}`
+        : text || 'Answered'
+  } else if (kind === 'permission_decided') {
+    const decision = textOf(payload.decision)
+    const label = decision === 'allow_once'
+      ? 'Allow once'
+      : decision === 'allow_session'
+        ? 'Allow for session'
+        : 'Deny'
+    const reason = textOf(payload.reason)
+    title = `Worker approval · ${workerTitle}`
+    answer = reason !== '' ? `${label} · ${reason}` : label
+    by = actor === 'bot' ? 'Nova' : 'You'
+    tone = decision === 'deny' ? 'error' : 'success'
+  } else if (kind === 'worker_stopped') {
+    const requestKind = textOf(payload.requestKind) === 'permission' ? 'approval' : 'question'
+    title = `Worker ${requestKind} · ${workerTitle}`
+    answer = 'Stopped by you'
+    by = 'Cancelled'
+    tone = 'error'
+  }
+  return {
+    kind: 'receipt',
+    id: 'worker-event:' + turn.turnId,
+    title,
+    answer,
+    by,
+    tone,
+  }
+}
+
 function turnAttachments(turn: ChatTurn): ChatUserAttachment[] | undefined {
   if (turn.attachmentRefs !== undefined && turn.attachmentRefs.length > 0) {
     return turn.attachmentRefs.map((ref) => ({
@@ -453,6 +510,15 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
     unplacedWorkRows.push({ ordinal: item.ordinal, row })
   }
   for (const turn of turns) {
+    if (turn.origin === 'worker_request') {
+      // Coordinator request wakes are private prompts; the pinned request card
+      // and the eventual receipt are the visible transcript surfaces.
+      continue
+    }
+    if (turn.origin === 'worker_event') {
+      rows.push(workerEventReceipt(turn))
+      continue
+    }
     const turnRows: ChatRow[] = []
     const attachments = turnAttachments(turn)
     if (turn.origin === 'worker') {
@@ -473,6 +539,10 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         status: normalizeWorkerStatus(parsed.status),
         ...(parsed.waitReason === undefined ? {} : { waitReason: parsed.waitReason }),
         ...(parsed.error === undefined ? {} : { error: parsed.error }),
+        ...(parsed.durationMs === undefined ? {} : { durationMs: parsed.durationMs }),
+        ...(parsed.filesChanged === undefined ? {} : { filesChanged: parsed.filesChanged }),
+        ...(parsed.additions === undefined ? {} : { additions: parsed.additions }),
+        ...(parsed.deletions === undefined ? {} : { deletions: parsed.deletions }),
         report: parsed.report !== '' ? parsed.report : fallbackReport,
         ...(timestamp === undefined ? {} : { timestamp }),
       })

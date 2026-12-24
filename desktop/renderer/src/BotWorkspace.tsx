@@ -12,7 +12,14 @@ import type { Bot } from '@shared/client/types/bot'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
 import type { BotWorker } from '@shared/client/types/worker'
-import { activeWorkerCount, isWaitingWorker } from '@shared/bot/worker-status'
+import {
+  activeWorkerCount,
+  activeWorkersForChat,
+  botChatTabTone,
+  isActiveWorker,
+  isWaitingWorker,
+  workerHasSession,
+} from '@shared/bot/worker-status'
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import { botChatAction } from '@shared/bot/bot-status'
 import { ChatSessionPane } from '@shared/session/chat/ChatSessionPane'
@@ -23,8 +30,11 @@ import {
 import type { SessionTranslate } from '@shared/session/session-status'
 import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/SessionStatusView'
 import { Alert, Badge, Button, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
-import { sessionStateLabel, sessionStateTone } from '@shared/workbench/tree-model'
+import { sessionStateLabel } from '@shared/workbench/tree-model'
 import { CloseIcon, PlusIcon, ResumeIcon, StopIcon } from '@shared/workbench/icons'
+import { ChatWorkerReportActionsContext } from '@shared/session/chat/transcript/rows/ChatWorkerReportRow'
+import { BotWorkerStrip } from './bot/BotWorkerStrip'
+import { BotWorkerRequestStack } from './bot/BotWorkerRequestStack'
 import { describeBotError } from './bot/form'
 import { BotWorkersDock } from './BotWorkersDock'
 import { useT } from './i18n'
@@ -39,7 +49,9 @@ export interface BotWorkspaceProps {
   onChatsChanged: (hostId: string, botId: string, chats: Session[]) => void
   onSessionUpdated: (hostId: string, botId: string, session: Session) => void
   onWorkersChanged: (hostId: string, botId: string, workers: BotWorker[]) => void
-  onOpenWorker: (worker: BotWorker) => Promise<void>
+  onOpenWorker: (worker: BotWorker, view?: 'session' | 'review') => Promise<void>
+  initialChatId?: string | null
+  onActiveChatChange?: (chatId: string) => void
 }
 
 interface BotChatTab {
@@ -88,6 +100,8 @@ export function BotWorkspace({
   onSessionUpdated,
   onWorkersChanged,
   onOpenWorker,
+  initialChatId = null,
+  onActiveChatChange,
 }: BotWorkspaceProps) {
   const t = useT()
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -111,7 +125,8 @@ export function BotWorkspace({
   workersRef.current = workers
   const onWorkersChangedRef = useRef(onWorkersChanged)
   onWorkersChangedRef.current = onWorkersChanged
-  const autoOpenedWorkers = useRef(false)
+  const onActiveChatChangeRef = useRef(onActiveChatChange)
+  onActiveChatChangeRef.current = onActiveChatChange
   const activeWorkers = activeWorkerCount(workers)
   const waitingWorkers = workers.filter(isWaitingWorker).length
 
@@ -156,7 +171,11 @@ export function BotWorkspace({
           session,
         }))
         setTabs(initialTabs)
-        setActiveId(home.id)
+        const preferred = initialChatId !== null && initialChatId !== ''
+          && initialTabs.some((tab) => tab.sessionId === initialChatId)
+          ? initialChatId
+          : home.id
+        setActiveId(preferred)
         setPhase('ready')
         onChatsChanged(host.id, bot.id, ordered)
       } catch (cause) {
@@ -167,7 +186,7 @@ export function BotWorkspace({
     }
     void open()
     return () => { cancelled = true }
-  }, [bot.id, host.id, loadNonce, onChatsChanged, t])
+  }, [bot.id, host.id, initialChatId, loadNonce, onChatsChanged, t])
 
   // Reflect lifecycle changes made from the sidebar row (Stop / Resume) in open tabs.
   useEffect(() => {
@@ -219,14 +238,8 @@ export function BotWorkspace({
   }, [bot.id, host.id, t, workerRefreshNonce])
 
   useEffect(() => {
-    if (!autoOpenedWorkers.current && workers.length > 0) {
-      autoOpenedWorkers.current = true
-      setWorkersOpen(true)
-    }
-  }, [workers.length])
-
-  useEffect(() => {
     if (activeId === null) return
+    onActiveChatChangeRef.current?.(activeId)
     const element = tabRefs.current.get(activeId)
     element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [activeId])
@@ -318,10 +331,10 @@ export function BotWorkspace({
     }
   }
 
-  async function openWorker(worker: BotWorker): Promise<void> {
+  async function openWorker(worker: BotWorker, view: 'session' | 'review' = 'session'): Promise<void> {
     setFeedback(null)
     try {
-      await onOpenWorker(worker)
+      await onOpenWorker(worker, view)
     } catch (cause) {
       setFeedback({
         tone: 'error',
@@ -332,15 +345,22 @@ export function BotWorkspace({
     }
   }
 
+  function applyWorkers(next: BotWorker[]): void {
+    workersRef.current = next
+    onWorkersChangedRef.current(host.id, bot.id, next)
+  }
+
+  function handleWorkerUpdated(worker: BotWorker): void {
+    applyWorkers(workersRef.current.map((entry) => (entry.id === worker.id ? worker : entry)))
+  }
+
   async function stopWorker(worker: BotWorker): Promise<void> {
     if (stoppingWorkerId !== null) return
     setStoppingWorkerId(worker.id)
     setFeedback(null)
     try {
       const result = await stopBotWorker(host.id, bot.id, worker.id)
-      const next = workersRef.current.map((entry) => (entry.id === result.worker.id ? result.worker : entry))
-      workersRef.current = next
-      onWorkersChangedRef.current(host.id, bot.id, next)
+      handleWorkerUpdated(result.worker)
       setWorkerRefreshNonce((value) => value + 1)
     } catch (cause) {
       setFeedback({
@@ -442,6 +462,25 @@ export function BotWorkspace({
     }
   }
 
+  const chatTitles: Record<string, string> = {}
+  for (const tab of tabs) chatTitles[tab.sessionId] = tabTitle(tab, t)
+  const reportActions = {
+    openWorker: (workerId: string, view: 'session' | 'review') => {
+      const worker = workersRef.current.find((entry) => entry.id === workerId)
+      if (worker !== undefined) void openWorker(worker, view)
+    },
+    canOpen: (workerId: string) => {
+      const worker = workersRef.current.find((entry) => entry.id === workerId)
+      return worker !== undefined && workerHasSession(worker)
+    },
+    canReview: (workerId: string) => {
+      const worker = workersRef.current.find((entry) => entry.id === workerId)
+      return worker !== undefined && workerHasSession(worker)
+        && worker.worktreeId !== undefined && worker.worktreeId !== ''
+        && worker.status !== 'starting' && worker.status !== 'running'
+    },
+  }
+
   const emptyContent = (
     <div className="chat-empty">
       <BotAvatar
@@ -457,10 +496,8 @@ export function BotWorkspace({
   )
 
   return (
-    <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel"
-      aria-label={t('Bot workspace')}
-    >
+    <section className="flex min-h-0 min-w-0 flex-1 gap-2" aria-label={t('Bot workspace')}>
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
       {phase === 'loading' ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-[12px] text-muted">
           {t('Opening chat…')}
@@ -484,7 +521,13 @@ export function BotWorkspace({
                 {tabs.map((tab, index) => {
                   const active = tab.sessionId === activeId
                   const title = tabTitle(tab, t)
-                  const stateLabel = sessionStateLabel(tab.session.state)
+                  const tabWorkers = workers.filter((worker) => worker.botChatId === tab.sessionId)
+                  const stateLabel = tabWorkers.some(isWaitingWorker)
+                    ? t('Needs you')
+                    : tabWorkers.some(isActiveWorker)
+                      ? t('Working')
+                      : sessionStateLabel(tab.session.state)
+                  const tone = botChatTabTone(tab.session.state, tabWorkers)
                   const accessibleLabel = t('{title}, {state}', { title, state: stateLabel })
                   return (
                     <div
@@ -516,7 +559,7 @@ export function BotWorkspace({
                       }}
                       onKeyDown={(event) => onTabKeyDown(event, tab, index)}
                     >
-                      <Badge status={sessionStateTone(tab.session.state)} title={stateLabel} />
+                      <Badge status={tone} title={stateLabel} />
                       <span className="max-w-[180px] truncate">{title}</span>
                       {!tab.home ? (
                         <button
@@ -608,42 +651,66 @@ export function BotWorkspace({
                   hidden={!visible}
                   className={visible ? 'absolute inset-0 flex min-h-0 flex-col' : 'hidden'}
                 >
-                  <ChatSessionPane
-                    hostId={host.id}
-                    sessionId={tab.sessionId}
-                    title={tabTitle(tab, t)}
-                    visible={visible}
-                    isAdmin={false}
-                    sessionState={tab.session.state}
-                    pendingAction={pending !== null && pending.sessionId === tab.sessionId ? pending.action : null}
-                    allowRestart={false}
-                    allowRemove={false}
-                    terminalPlaceholder="Resume chat to continue"
-                    emptyContent={emptyContent}
-                    labels={sessionLabels}
-                    translate={t}
-                    onSessionSnapshot={handleSnapshot}
-                    onAction={(action) => handlePaneAction(action, tab)}
-                  />
+                  <ChatWorkerReportActionsContext.Provider value={reportActions}>
+                    <ChatSessionPane
+                      hostId={host.id}
+                      sessionId={tab.sessionId}
+                      title={tabTitle(tab, t)}
+                      visible={visible}
+                      isAdmin={false}
+                      sessionState={tab.session.state}
+                      pendingAction={pending !== null && pending.sessionId === tab.sessionId ? pending.action : null}
+                      allowRestart={false}
+                      allowRemove={false}
+                      terminalPlaceholder="Resume chat to continue"
+                      emptyContent={emptyContent}
+                      preComposer={visible ? (
+                        <>
+                          <BotWorkerStrip
+                            workers={activeWorkersForChat(workers, tab.sessionId)}
+                            stoppingId={stoppingWorkerId}
+                            onOpenWorker={(worker) => { void openWorker(worker) }}
+                            onStopWorker={(worker) => { void stopWorker(worker) }}
+                          />
+                          <BotWorkerRequestStack
+                            hostId={host.id}
+                            botId={bot.id}
+                            botName={bot.name}
+                            coordinatorApprovals={bot.coordinatorApprovals === true}
+                            workers={workers.filter((worker) => worker.botChatId === tab.sessionId)}
+                            onWorkerUpdated={handleWorkerUpdated}
+                            onRefresh={() => setWorkerRefreshNonce((value) => value + 1)}
+                          />
+                        </>
+                      ) : undefined}
+                      labels={sessionLabels}
+                      translate={t}
+                      onSessionSnapshot={handleSnapshot}
+                      onAction={(action) => handlePaneAction(action, tab)}
+                    />
+                  </ChatWorkerReportActionsContext.Provider>
                 </div>
               )
               })}
             </div>
-            {workersOpen ? (
-              <BotWorkersDock
-                botName={bot.name}
-                workers={workers}
-                error={workersError}
-                stoppingId={stoppingWorkerId}
-                onClose={() => setWorkersOpen(false)}
-                onOpenWorker={(worker) => { void openWorker(worker) }}
-                onStopWorker={(worker) => { void stopWorker(worker) }}
-                onRetry={() => setWorkerRefreshNonce((value) => value + 1)}
-              />
-            ) : null}
           </div>
         </>
       )}
+      </section>
+      {phase === 'ready' && workersOpen ? (
+        <BotWorkersDock
+          botName={bot.name}
+          workers={workers}
+          error={workersError}
+          stoppingId={stoppingWorkerId}
+          activeChatId={activeId}
+          chatTitles={chatTitles}
+          onClose={() => setWorkersOpen(false)}
+          onOpenWorker={(worker) => { void openWorker(worker) }}
+          onStopWorker={(worker) => { void stopWorker(worker) }}
+          onRetry={() => setWorkerRefreshNonce((value) => value + 1)}
+        />
+      ) : null}
       <Menu
         open={tabMenu !== null && menuTab !== undefined && menuItems.length > 0}
         anchor={tabMenu?.anchor ?? null}

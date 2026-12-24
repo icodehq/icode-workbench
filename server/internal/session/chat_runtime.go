@@ -1024,6 +1024,58 @@ func (s *Service) respondChat(ctx context.Context, sessionID string, response Ch
 	return nil
 }
 
+// AppendChatActivity writes a compact worker receipt turn into a chat without
+// prompting the model, then publishes a transcript refresh event.
+func (s *Service) AppendChatActivity(ctx context.Context, sessionID, originRef string, payload json.RawMessage) error {
+	if ctx == nil {
+		return fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	if strings.TrimSpace(sessionID) == "" || len(payload) == 0 {
+		return fmt.Errorf("%w: session and payload are required", ErrInvalidRequest)
+	}
+	if len(payload) > maxChatPayloadBytes {
+		return fmt.Errorf("%w: activity payload is too large", ErrInvalidRequest)
+	}
+	rec, err := s.get(ctx, sessionID)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return ErrSessionNotFound
+		}
+		return err
+	}
+	if rec.Kind != KindChat {
+		return ErrNotChatSession
+	}
+	store, err := s.mustStore()
+	if err != nil {
+		return err
+	}
+	if _, err := store.Chat().GetChatSession(ctx, rec.ID); err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return ErrNotChatSession
+		}
+		return err
+	}
+	turnID := s.opts.NewID("trn_")
+	if err := validateGeneratedID("trn_", turnID); err != nil {
+		return err
+	}
+	now := s.now()
+	incarnation := rec.IncarnationID
+	if incarnation == "" {
+		incarnation = "activity"
+	}
+	if err := store.Chat().CreateTurn(ctx, hostdata.ChatTurn{
+		TurnID: turnID, SessionID: rec.ID, IncarnationID: incarnation,
+		State: "completed", Prompt: string(payload), Origin: "worker_event",
+		OriginRef: originRef, StartedAt: now, EndedAt: &now,
+	}); err != nil {
+		return err
+	}
+	s.publishChatEvent(rec.ID, incarnation, ChatEvent{Type: "transcript.changed"}, 0)
+	return nil
+}
+
 // ChatHistory returns a page of durable chat state plus live streaming status.
 func (s *Service) ChatHistory(ctx context.Context, sessionID string, before int64, limit int) (ChatHistoryPage, error) {
 	if ctx == nil {

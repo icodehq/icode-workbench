@@ -1535,3 +1535,9 @@ html[data-motion="reduced"] .chat-task-dock-list {
   font-size: 12px;
   color: var(--ic-muted);
 }
+
+.chat-receipt[data-tone="error"] > span:first-child { color: var(--ic-red); }
+.chat-worker-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--ic-muted); }
+.chat-worker-stats .add { color: var(--ic-green); }
+.chat-worker-stats .del { color: var(--ic-red); }
+.chat-worker-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ic-border); }

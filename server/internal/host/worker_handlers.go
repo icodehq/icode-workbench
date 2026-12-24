@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -16,6 +17,10 @@ import (
 // base Backend interface keep working; production serviceBackend supports it.
 type originPromptBackend interface {
 	PromptChatWithOrigin(ctx context.Context, sessionID, text, origin, originRef string) (string, error)
+}
+
+type chatActivityBackend interface {
+	AppendChatActivity(ctx context.Context, sessionID, originRef string, payload json.RawMessage) error
 }
 
 func (a *Agent) handleWorkerStart(ctx context.Context, params []byte) (any, error) {
@@ -202,4 +207,19 @@ func (a *Agent) handleBotWake(ctx context.Context, params []byte) (any, error) {
 		}
 	}
 	return protocol.BotWakeResult{Delivered: true, TurnID: turnID, Session: &wire}, nil
+}
+
+func (a *Agent) handleSessionChatActivity(ctx context.Context, params []byte) (any, error) {
+	var request protocol.SessionChatActivityParams
+	if err := protocol.Decode(params, &request); err != nil {
+		return nil, protocol.InvalidParamsError("invalid chat activity request")
+	}
+	backend, ok := a.backend.(chatActivityBackend)
+	if !ok {
+		return nil, protocol.Errorf(protocol.ErrHostUnsupported, "chat activity is unavailable on this host")
+	}
+	if err := backend.AppendChatActivity(ctx, request.SessionID, request.OriginRef, request.Payload); err != nil {
+		return nil, hostRPCError(err)
+	}
+	return map[string]any{"ok": true}, nil
 }

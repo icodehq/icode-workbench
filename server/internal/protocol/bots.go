@@ -4,20 +4,21 @@ import "time"
 
 // BotSnapshot is one global Bot on a host.
 type BotSnapshot struct {
-	ID               string    `json:"id"`
-	Name             string    `json:"name"`
-	Role             string    `json:"role"`
-	AvatarShape      string    `json:"avatarShape"`
-	AvatarColor      string    `json:"avatarColor"`
-	Harness          string    `json:"harness"`
-	ProviderID       string    `json:"providerId"`
-	PermissionMode   string    `json:"permissionMode"`
-	Model            string    `json:"model"`
-	Instructions     string    `json:"instructions"`
-	WorkspacePath    string    `json:"workspacePath"`
-	WorkspaceManaged bool      `json:"workspaceManaged"`
-	CreatedAt        time.Time `json:"createdAt"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	ID                   string    `json:"id"`
+	Name                 string    `json:"name"`
+	Role                 string    `json:"role"`
+	AvatarShape          string    `json:"avatarShape"`
+	AvatarColor          string    `json:"avatarColor"`
+	Harness              string    `json:"harness"`
+	ProviderID           string    `json:"providerId"`
+	PermissionMode       string    `json:"permissionMode"`
+	Model                string    `json:"model"`
+	Instructions         string    `json:"instructions"`
+	WorkspacePath        string    `json:"workspacePath"`
+	WorkspaceManaged     bool      `json:"workspaceManaged"`
+	CoordinatorApprovals bool      `json:"coordinatorApprovals"`
+	CreatedAt            time.Time `json:"createdAt"`
+	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
 type BotListResult struct {
@@ -30,30 +31,32 @@ type BotIDParams struct {
 }
 
 type BotCreateParams struct {
-	Name           string `json:"name"`
-	Role           string `json:"role,omitempty"`
-	AvatarShape    string `json:"avatarShape,omitempty"`
-	AvatarColor    string `json:"avatarColor,omitempty"`
-	Harness        string `json:"harness"`
-	ProviderID     string `json:"providerId,omitempty"`
-	PermissionMode string `json:"permissionMode,omitempty"`
-	Model          string `json:"model,omitempty"`
-	Instructions   string `json:"instructions,omitempty"`
-	WorkspacePath  string `json:"workspacePath,omitempty"`
+	Name                 string `json:"name"`
+	Role                 string `json:"role,omitempty"`
+	AvatarShape          string `json:"avatarShape,omitempty"`
+	AvatarColor          string `json:"avatarColor,omitempty"`
+	Harness              string `json:"harness"`
+	ProviderID           string `json:"providerId,omitempty"`
+	PermissionMode       string `json:"permissionMode,omitempty"`
+	Model                string `json:"model,omitempty"`
+	Instructions         string `json:"instructions,omitempty"`
+	WorkspacePath        string `json:"workspacePath,omitempty"`
+	CoordinatorApprovals bool   `json:"coordinatorApprovals,omitempty"`
 }
 
 type BotUpdateParams struct {
-	BotID          string  `json:"botId"`
-	Name           *string `json:"name,omitempty"`
-	Role           *string `json:"role,omitempty"`
-	AvatarShape    *string `json:"avatarShape,omitempty"`
-	AvatarColor    *string `json:"avatarColor,omitempty"`
-	Harness        *string `json:"harness,omitempty"`
-	ProviderID     *string `json:"providerId,omitempty"`
-	PermissionMode *string `json:"permissionMode,omitempty"`
-	Model          *string `json:"model,omitempty"`
-	Instructions   *string `json:"instructions,omitempty"`
-	WorkspacePath  *string `json:"workspacePath,omitempty"`
+	BotID                string  `json:"botId"`
+	Name                 *string `json:"name,omitempty"`
+	Role                 *string `json:"role,omitempty"`
+	AvatarShape          *string `json:"avatarShape,omitempty"`
+	AvatarColor          *string `json:"avatarColor,omitempty"`
+	Harness              *string `json:"harness,omitempty"`
+	ProviderID           *string `json:"providerId,omitempty"`
+	PermissionMode       *string `json:"permissionMode,omitempty"`
+	Model                *string `json:"model,omitempty"`
+	Instructions         *string `json:"instructions,omitempty"`
+	WorkspacePath        *string `json:"workspacePath,omitempty"`
+	CoordinatorApprovals *bool   `json:"coordinatorApprovals,omitempty"`
 }
 
 type BotDeleteResult struct {

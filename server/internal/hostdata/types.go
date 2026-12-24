@@ -152,21 +152,22 @@ type WorktreeDirectory struct {
 
 // Bot is one global assistant identity with a private workspace on this host.
 type Bot struct {
-	ID               string
-	Name             string
-	Role             string
-	AvatarShape      string
-	AvatarColor      string
-	Harness          string
-	ProviderID       string
-	PermissionMode   string
-	Model            string
-	Instructions     string
-	WorkspacePath    string
-	WorkspacePathKey string
-	WorkspaceManaged bool
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                   string
+	Name                 string
+	Role                 string
+	AvatarShape          string
+	AvatarColor          string
+	Harness              string
+	ProviderID           string
+	PermissionMode       string
+	Model                string
+	Instructions         string
+	WorkspacePath        string
+	WorkspacePathKey     string
+	WorkspaceManaged     bool
+	CoordinatorApprovals bool
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 // Session is one agent runtime attached to a worktree or a Bot workspace.

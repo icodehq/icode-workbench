@@ -86,17 +86,21 @@ func botCLIHTTP(t *testing.T, server *httptest.Server, token, method, path strin
 }
 
 type fakeTargetHost struct {
-	mu           sync.Mutex
-	startParams  []protocol.WorkerStartParams
-	sendParams   []protocol.WorkerSendParams
-	stopSessions []string
-	turnID       string
-	turnState    string
-	turnError    string
-	report       string
-	sessionState string
-	activity     string
-	requests     []protocol.ChatRequestSnapshot
+	mu                 sync.Mutex
+	startParams        []protocol.WorkerStartParams
+	sendParams         []protocol.WorkerSendParams
+	stopSessions       []string
+	turnID             string
+	turnState          string
+	turnError          string
+	report             string
+	sessionState       string
+	activity           string
+	requests           []protocol.ChatRequestSnapshot
+	respondPermissions []protocol.SessionRespondPermissionParams
+	respondQuestions   []protocol.SessionRespondQuestionParams
+	activities         []protocol.SessionChatActivityParams
+	gitStatus          protocol.GitStatusResult
 }
 
 func newFakeTargetHost() *fakeTargetHost {
@@ -183,6 +187,35 @@ func (f *fakeTargetHost) handler(_ context.Context, method string, params json.R
 		return f.sessionLocked(), nil
 	case protocol.MethodSessionGet:
 		return f.sessionLocked(), nil
+	case protocol.MethodSessionRespondPermission:
+		var req protocol.SessionRespondPermissionParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, err
+		}
+		f.respondPermissions = append(f.respondPermissions, req)
+		if !f.resolveRequest(req.RequestID, map[string]any{"requestId": req.RequestID, "decision": req.Decision}) {
+			return nil, protocol.Errorf(protocol.ErrChatRequestResolved, "request already resolved")
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionRespondQuestion:
+		var req protocol.SessionRespondQuestionParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, err
+		}
+		f.respondQuestions = append(f.respondQuestions, req)
+		if !f.resolveRequest(req.RequestID, map[string]any{"requestId": req.RequestID, "answers": req.Answers}) {
+			return nil, protocol.Errorf(protocol.ErrChatRequestResolved, "request already resolved")
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodGitStatus:
+		return f.gitStatus, nil
+	case protocol.MethodSessionChatActivity:
+		var req protocol.SessionChatActivityParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, err
+		}
+		f.activities = append(f.activities, req)
+		return map[string]any{"ok": true}, nil
 	case protocol.MethodSessionChatHistory:
 		turn := protocol.ChatTurnSnapshot{
 			TurnID: f.turnID, State: f.turnState, Prompt: "brief",
@@ -235,6 +268,33 @@ func (f *fakeTargetHost) setWaiting(reason string) {
 	}}
 }
 
+func (f *fakeTargetHost) setPendingRequest(kind, payload string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.turnState = "waiting_input"
+	f.sessionState = "live"
+	f.activity = "waiting"
+	f.requests = []protocol.ChatRequestSnapshot{{
+		RequestID: "req_1", TurnID: f.turnID, Kind: kind, State: "pending",
+		Payload: json.RawMessage(payload),
+	}}
+}
+
+func (f *fakeTargetHost) resolveRequest(requestID string, response map[string]any) bool {
+	for index := range f.requests {
+		if f.requests[index].RequestID != requestID || f.requests[index].State != "pending" {
+			continue
+		}
+		raw, _ := json.Marshal(response)
+		f.requests[index].State = "answered"
+		f.requests[index].Response = raw
+		f.turnState = "streaming"
+		f.activity = "working"
+		return true
+	}
+	return false
+}
+
 func (f *fakeTargetHost) setRunning() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -251,11 +311,13 @@ func (f *fakeTargetHost) statusSnapshot() (string, string, []string) {
 }
 
 type fakeBotHost struct {
-	mu          sync.Mutex
-	wakeParams  []protocol.BotWakeParams
-	wakeResults []protocol.BotWakeResult
-	deleteCalls int
-	botGets     int
+	mu                   sync.Mutex
+	wakeParams           []protocol.BotWakeParams
+	wakeResults          []protocol.BotWakeResult
+	deleteCalls          int
+	botGets              int
+	coordinatorApprovals bool
+	activities           []protocol.SessionChatActivityParams
 }
 
 func (f *fakeBotHost) handler(_ context.Context, method string, params json.RawMessage) (any, error) {
@@ -267,7 +329,15 @@ func (f *fakeBotHost) handler(_ context.Context, method string, params json.RawM
 		return protocol.BotSnapshot{
 			ID: "bot_nova", Name: "Nova", Harness: "claude", PermissionMode: "ask",
 			Model: "claude-sonnet-4-5", WorkspacePath: "/data/bots/bot_nova",
+			CoordinatorApprovals: f.coordinatorApprovals,
 		}, nil
+	case protocol.MethodSessionChatActivity:
+		var req protocol.SessionChatActivityParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, err
+		}
+		f.activities = append(f.activities, req)
+		return map[string]any{"ok": true}, nil
 	case protocol.MethodBotChats:
 		return protocol.BotChatsResult{Sessions: []protocol.SessionSnapshot{{
 			ID: "ses_home", BotID: "bot_nova", BotHome: true, Title: "Nova",

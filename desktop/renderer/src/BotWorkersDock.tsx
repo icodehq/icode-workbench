@@ -2,57 +2,37 @@ import { useMemo } from 'react'
 import { Alert, Badge, Button } from '@shared/ui'
 import {
   activeWorkerCount,
+  formatWorkerDuration,
+  groupBotWorkers,
   isActiveWorker,
   isWaitingWorker,
+  workerElapsedMs,
   workerHasSession,
   workerStatusLabel,
   workerStatusTone,
+  type BotWorkerSections,
 } from '@shared/bot/worker-status'
 import type { BotWorker } from '@shared/client/types/worker'
-import { CloseIcon, SessionIcon, StopIcon } from '@shared/workbench/icons'
+import { CloseIcon } from '@shared/workbench/icons'
+import { useNow } from '@shared/session/chat/use-now'
 import { useT } from './i18n'
+import type { ReactNode } from 'react'
 
 export interface BotWorkersDockProps {
   botName: string
   workers: BotWorker[]
   error: string | null
   stoppingId: string | null
+  activeChatId: string | null
+  chatTitles: Record<string, string>
   onClose: () => void
   onOpenWorker: (worker: BotWorker) => void
   onStopWorker: (worker: BotWorker) => void
   onRetry: () => void
 }
 
-function sortWorkers(workers: readonly BotWorker[]): BotWorker[] {
-  const rank = (worker: BotWorker): number => {
-    if (worker.status === 'waiting') return 0
-    if (worker.status === 'running' || worker.status === 'starting') return 1
-    if (worker.status === 'failed') return 2
-    if (worker.status === 'completed') return 3
-    return 4
-  }
-  return [...workers].sort((left, right) => {
-    const difference = rank(left) - rank(right)
-    if (difference !== 0) return difference
-    return right.updatedAt.localeCompare(left.updatedAt)
-  })
-}
-
-function formatWorkerTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const now = new Date()
-  if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  }
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
-}
-
-function reportPreview(report: string | undefined): string {
-  if (report === undefined) return ''
-  const compact = report.replace(/\s+/gu, ' ').trim()
-  if (compact === '') return ''
-  return compact.length > 220 ? `${compact.slice(0, 220)}…` : compact
+function sortGroup(workers: BotWorker[]): BotWorker[] {
+  return [...workers].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }
 
 export function BotWorkersDock({
@@ -60,27 +40,112 @@ export function BotWorkersDock({
   workers,
   error,
   stoppingId,
+  activeChatId,
+  chatTitles,
   onClose,
   onOpenWorker,
   onStopWorker,
   onRetry,
 }: BotWorkersDockProps) {
   const t = useT()
-  const sorted = useMemo(() => sortWorkers(workers), [workers])
+  const sections = useMemo(() => {
+    const grouped = groupBotWorkers(workers)
+    return {
+      needsYou: sortGroup(grouped.needsYou),
+      working: sortGroup(grouped.working),
+      finished: sortGroup(grouped.finished),
+    }
+  }, [workers])
   const active = activeWorkerCount(workers)
   const waiting = workers.filter(isWaitingWorker).length
+  const now = useNow(active > 0)
+
+  function renderRow(worker: BotWorker): ReactNode {
+    const statusLabel = t(workerStatusLabel(worker))
+    const canOpen = workerHasSession(worker)
+    const activeWorker = isActiveWorker(worker)
+    const stopping = stoppingId === worker.id
+    const chatTitle = chatTitles[worker.botChatId]
+    const origin = worker.botChatId !== activeChatId && chatTitle !== undefined && chatTitle !== ''
+      ? ` · ${chatTitle}`
+      : ''
+    const detail = worker.status === 'failed' && worker.error !== undefined && worker.error !== ''
+      ? `${statusLabel} · ${worker.error}`
+      : `${statusLabel}${origin}`
+    const elapsed = formatWorkerDuration(workerElapsedMs(worker, now))
+    return (
+      <article
+        key={worker.id}
+        className="group relative flex min-w-0 items-center rounded-md border border-line bg-panel transition-colors hover:border-line-strong hover:bg-panel-raised/40"
+        data-worker-id={worker.id}
+        data-worker-status={worker.status}
+      >
+        <button
+          type="button"
+          disabled={!canOpen}
+          aria-label={t('Open worker {title} · {status}', { title: worker.title, status: statusLabel })}
+          onClick={() => onOpenWorker(worker)}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-2 pr-16 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default"
+        >
+          <Badge status={workerStatusTone(worker.status)} />
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={worker.title}>
+                {worker.title}
+              </span>
+              <span className="shrink-0 tabular-nums text-[10px] text-faint group-hover:invisible">
+                {elapsed}
+              </span>
+            </span>
+            <span className="mt-0.5 block truncate text-[10.5px] text-muted" title={detail}>
+              {detail}
+            </span>
+          </span>
+        </button>
+        {activeWorker ? (
+          <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+            <Button
+              size="xs"
+              variant="ghost"
+              tone="danger"
+              loading={stopping}
+              disabled={stoppingId !== null && !stopping}
+              onClick={() => onStopWorker(worker)}
+            >
+              {stopping ? t('Stopping…') : t('Stop')}
+            </Button>
+          </span>
+        ) : null}
+      </article>
+    )
+  }
+
+  const renderSection = (key: keyof BotWorkerSections, label: string, rows: BotWorker[]) => {
+    if (rows.length === 0) return null
+    return (
+      <section key={key} className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2 px-1 pt-1">
+          <span className="font-mono text-[9.5px] font-medium uppercase tracking-[0.1em] text-muted">
+            {label}
+          </span>
+          <span className="text-[10px] tabular-nums text-faint">{rows.length}</span>
+        </div>
+        {rows.map(renderRow)}
+      </section>
+    )
+  }
 
   return (
     <aside
       aria-label={t('Workers')}
-      className="flex w-[288px] shrink-0 flex-col overflow-hidden border-l border-line bg-panel"
+      className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel"
     >
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
           {t('Workers')}
         </span>
         {active > 0 ? (
-          <span className="text-[10.5px] tabular-nums text-muted">
+          <span className={`text-[10.5px] tabular-nums ${waiting > 0 ? 'text-warning' : 'text-muted'}`}>
             {waiting > 0
               ? t('{active} active · {waiting} waiting', { active, waiting })
               : t('{active} active', { active })}
@@ -106,7 +171,7 @@ export function BotWorkersDock({
           />
         </div>
       ) : null}
-      {sorted.length === 0 ? (
+      {workers.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
           <strong className="text-[12px] font-medium text-ink">{t('No workers yet')}</strong>
           <p className="text-[11px] leading-relaxed text-muted">
@@ -114,78 +179,10 @@ export function BotWorkersDock({
           </p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          <ul className="flex flex-col gap-2">
-            {sorted.map((worker) => {
-              const statusLabel = t(workerStatusLabel(worker))
-              const canOpen = workerHasSession(worker)
-              const activeWorker = isActiveWorker(worker)
-              const stopping = stoppingId === worker.id
-              const preview = reportPreview(worker.report)
-              const time = formatWorkerTime(worker.updatedAt)
-              return (
-                <li
-                  key={worker.id}
-                  className="rounded-md border border-line bg-canvas/40 p-2.5"
-                  data-worker-id={worker.id}
-                  data-worker-status={worker.status}
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Badge status={workerStatusTone(worker.status)} />
-                    <span className="truncate text-[12px] font-medium text-ink" title={worker.title}>
-                      {worker.title}
-                    </span>
-                    {time !== '' ? (
-                      <span className="ml-auto shrink-0 text-[10px] tabular-nums text-faint">{time}</span>
-                    ) : null}
-                  </div>
-                  <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted">
-                    <span className={worker.status === 'waiting' ? 'text-warning' : undefined}>{statusLabel}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="min-w-0 truncate" title={`${worker.hostName} · ${worker.repoName}`}>
-                      {worker.hostName} · {worker.repoName || worker.repoId}
-                    </span>
-                  </div>
-                  {worker.branch !== undefined && worker.branch !== '' ? (
-                    <div className="mt-0.5 truncate font-mono text-[10px] text-faint" title={worker.branch}>
-                      {worker.branch}
-                    </div>
-                  ) : null}
-                  {worker.status === 'failed' && worker.error !== undefined && worker.error !== '' ? (
-                    <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-danger">{worker.error}</p>
-                  ) : preview !== '' ? (
-                    <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted">{preview}</p>
-                  ) : null}
-                  <div className="mt-2 flex items-center gap-1.5">
-                    {canOpen ? (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        icon={<SessionIcon className="h-3 w-3" />}
-                        onClick={() => onOpenWorker(worker)}
-                      >
-                        {t('Open session')}
-                      </Button>
-                    ) : null}
-                    {activeWorker ? (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        tone="danger"
-                        icon={<StopIcon />}
-                        loading={stopping}
-                        disabled={stoppingId !== null && !stopping}
-                        onClick={() => onStopWorker(worker)}
-                        className="ml-auto"
-                      >
-                        {stopping ? t('Stopping…') : t('Stop')}
-                      </Button>
-                    ) : null}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2">
+          {renderSection('needsYou', t('Needs you'), sections.needsYou)}
+          {renderSection('working', t('Working'), sections.working)}
+          {renderSection('finished', t('Finished'), sections.finished)}
         </div>
       )}
     </aside>

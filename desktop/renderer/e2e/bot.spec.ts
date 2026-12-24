@@ -237,11 +237,14 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
   await expect(botRow).toBeVisible()
   await botRow.click()
 
+  // The Workers panel starts closed and opens from the tab-strip button.
   const dock = page.locator('aside[aria-label="Workers"]')
+  await expect(dock).toHaveCount(0)
+  await page.getByRole('button', { name: 'Workers' }).click()
   await expect(dock).toBeVisible()
   await expect(dock.getByText('1 active · 1 waiting')).toBeVisible()
   await expect(dock.getByText('Review PR')).toBeVisible()
-  await expect(dock.getByText('Needs permission')).toBeVisible()
+  await expect(dock.getByText(/Needs permission/)).toBeVisible()
   await expect(dock.getByText('Fix login')).toBeVisible()
 
   // The worker wake turn renders as a report card, not a user bubble.
@@ -255,15 +258,283 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
 
   // Stopping the waiting worker updates its card and clears Needs you.
   const waitingCard = dock.locator('[data-worker-id="wrk_wait"]')
-  await waitingCard.getByRole('button', { name: 'Stop' }).click()
+  await waitingCard.hover()
+  await waitingCard.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(waitingCard).toHaveAttribute('data-worker-status', 'stopped')
   await expect(waitingCard.getByText('Stopped')).toBeVisible()
-  await expect(waitingCard.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(waitingCard.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
 
   // Opening a finished worker switches to its worktree session tab.
   const doneCard = dock.locator('[data-worker-id="wrk_done"]')
-  await doneCard.getByRole('button', { name: 'Open session' }).click()
+  await doneCard.getByRole('button', { name: /Open worker Fix login/ }).click()
   await expect(page.getByRole('tab', { name: 'Fix login, Running' })).toBeVisible()
   await expect(page.locator('aside[aria-label="Workers"]')).toHaveCount(0)
+})
+
+test('pins worker requests, answers them in Bot chat, and returns to the origin chat', async ({ page, request }) => {
+  const createdAt = '2026-12-24T10:00:00.000Z'
+  const baseWorker = {
+    botHostId: 'hst_e2e',
+    botId: 'bot_nova',
+    hostId: 'hst_e2e',
+    hostName: 'E2E Desktop',
+    hostOnline: true,
+    repoId: 'repo_e2e',
+    repoName: 'iCode',
+    createdAt,
+    updatedAt: createdAt,
+  }
+  const permissionWorker = {
+    ...baseWorker,
+    id: 'wrk_perm',
+    botChatId: 'ses_bot_nova_home',
+    title: 'Fix timeout',
+    prompt: 'Fix the session timeout.',
+    status: 'waiting',
+    waitReason: 'permission',
+    worktreeId: 'wt_perm',
+    sessionId: 'ses_perm',
+    pendingRequest: {
+      requestId: 'req_perm',
+      kind: 'permission',
+      payload: {
+        title: 'Run the session tests?',
+        description: 'Runs in this worker worktree.',
+        command: 'pnpm test --filter session',
+        tool: 'Bash',
+      },
+    },
+  }
+  const questionWorker = {
+    ...baseWorker,
+    id: 'wrk_q',
+    botChatId: 'ses_bot_nova_side',
+    title: 'Refresh API docs for pagination',
+    prompt: 'Refresh the audit log API docs.',
+    status: 'waiting',
+    waitReason: 'question',
+    branch: 'icode/audit-docs',
+    worktreeId: 'wt_docs',
+    sessionId: 'ses_docs',
+    pendingRequest: {
+      requestId: 'req_docs',
+      kind: 'question',
+      payload: {
+        question: 'Which endpoints should the docs cover?',
+        options: [{ label: 'Audit logs only' }, { label: 'All list endpoints' }],
+      },
+    },
+  }
+  await resetFixture(request, {
+    botWorkers: { bot_nova: [permissionWorker, questionWorker] },
+    botHistories: {
+      ses_bot_nova_home: {
+        turns: [
+          {
+            turnId: 'trn_evt', state: 'completed',
+            prompt: JSON.stringify({
+              kind: 'question_answered', workerId: 'wrk_perm', workerTitle: 'Fix timeout',
+              question: 'Cover rolling refresh?', answer: 'both paths', actor: 'bot', source: 'task',
+            }),
+            origin: 'worker_event', originRef: 'wrk_perm',
+            startedAt: '2026-12-24T10:01:00.000Z', endedAt: '2026-12-24T10:01:00.000Z',
+          },
+          {
+            turnId: 'trn_req', state: 'completed', prompt: '[Worker needs input] hidden coordinator wake',
+            origin: 'worker_request', originRef: 'wrk_perm',
+            startedAt: '2026-12-24T10:02:00.000Z', endedAt: '2026-12-24T10:02:00.000Z',
+          },
+        ],
+        items: [{
+          ordinal: 1, turnId: 'trn_req', kind: 'message.completed',
+          payload: { messageId: 'm_hidden', text: 'Hidden coordinator reply' },
+          createdAt: '2026-12-24T10:02:01.000Z', updatedAt: '2026-12-24T10:02:01.000Z',
+        }],
+        requests: [],
+      },
+      ses_bot_nova_side: { turns: [], items: [], requests: [] },
+    },
+    workerNav: {
+      repo: {
+        id: 'repo_e2e', name: 'iCode', path: '/home/e2e/projects/icode',
+        defaultBranch: 'main', available: true, createdAt, updatedAt: createdAt,
+      },
+      worktree: {
+        id: 'wt_docs', repoId: 'repo_e2e', kind: 'managed',
+        path: '/home/e2e/worktrees/wt_docs', branch: 'icode/audit-docs',
+        baseRef: 'main', baseOid: '0123456789abcdef0123456789abcdef01234567',
+        state: 'ready', locked: false, createdAt, updatedAt: createdAt,
+      },
+      session: {
+        id: 'ses_docs', worktreeId: 'wt_docs', title: 'Refresh API docs for pagination', kind: 'chat',
+        harness: 'claude', providerId: '', permissionMode: 'ask', state: 'live',
+        exitCode: null, exitRequested: false, error: null, resumeAvailable: true,
+        createdAt, updatedAt: createdAt,
+        activity: {
+          state: 'idle', toolName: null, unread: false, outcome: null,
+          since: 1766560000000, source: 'chat', prompt: null, message: null,
+          attentionKind: null, subagents: [],
+        },
+      },
+    },
+  })
+
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Needs you' }).click()
+  await expect(page.getByRole('tab', { name: 'Chat, Needs you' })).toBeVisible()
+
+  // Completed question receipts render; coordinator request wakes stay private.
+  await expect(page.getByText('Worker question · Fix timeout')).toBeVisible()
+  await expect(page.getByText('Cover rolling refresh? Nova answered from your task: both paths')).toBeVisible()
+  await expect(page.getByText('Hidden coordinator reply')).toHaveCount(0)
+  await expect(page.getByText('[Worker needs input] hidden coordinator wake')).toHaveCount(0)
+
+  // Worker strip shows only the active chat's worker; pinned permission card shows its request.
+  await expect(page.getByRole('button', { name: 'Open worker Fix timeout · Needs permission' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Open worker Refresh API docs for pagination/ })).toHaveCount(0)
+  const homeCard = page.locator('.chat-pane:visible .chat-card')
+  await expect(homeCard).toContainText('Worker approval')
+  await expect(homeCard).toContainText('Run the session tests?')
+  await expect(homeCard).toContainText('pnpm test --filter session')
+  await expect(homeCard).toContainText('Nova can deny with a reason, but only you can allow. Allow for session always requires you.')
+  await expect(homeCard.getByRole('button', { name: 'Allow for session' })).toBeVisible()
+  await homeCard.getByRole('button', { name: 'Allow once' }).click()
+  await expect(page.getByText('Run the session tests?')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Open worker Fix timeout · Working' })).toBeVisible()
+  const afterAllow = await (await request.get('/v1/e2e/state')).json()
+  expect(afterAllow.lastWorkerRespond).toMatchObject({ workerId: 'wrk_perm', body: { requestId: 'req_perm', decision: 'allow' } })
+
+  // Workers panel starts hidden and groups the updated worker.
+  await page.getByRole('button', { name: 'Workers' }).click()
+  const dock = page.locator('aside[aria-label="Workers"]')
+  await expect(dock.locator('[data-worker-id="wrk_perm"]')).toHaveAttribute('data-worker-status', 'running')
+  await expect(dock.locator('[data-worker-id="wrk_q"]')).toHaveAttribute('data-worker-status', 'waiting')
+  await page.getByRole('button', { name: 'Close workers panel' }).click()
+
+  // The other chat keeps its own pinned question and answers it from the option list.
+  const sideTab = page.getByRole('tab', { name: 'Release checklist, Needs you' })
+  await sideTab.click()
+  const sideCard = page.locator('.chat-pane:visible .chat-card')
+  await expect(sideCard).toContainText('Worker question')
+  await expect(sideCard).toContainText('Which endpoints should the docs cover?')
+  await expect(sideCard.getByRole('radio', { name: /Audit logs only/ }).first()).toBeChecked()
+  await sideCard.getByRole('button', { name: 'Submit' }).click()
+  await expect(page.getByText('Which endpoints should the docs cover?')).toHaveCount(0)
+  const afterAnswer = await (await request.get('/v1/e2e/state')).json()
+  expect(afterAnswer.lastWorkerRespond).toMatchObject({
+    workerId: 'wrk_q', body: { requestId: 'req_docs', answers: ['Audit logs only'] },
+  })
+
+  // Opening the worker is a normal session; the Bot row returns to the origin chat.
+  await page.getByRole('button', { name: 'Open worker Refresh API docs for pagination · Working' }).click()
+  await expect(page.getByRole('tab', { name: /Refresh API docs for pagination/ })).toBeVisible()
+  await page.getByRole('button', { name: /^Nova, / }).click()
+  const returnedSideTab = page.getByRole('tab', { name: /Release checklist/ })
+  await expect(returnedSideTab).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('Worker question · Refresh API docs for pagination')).toBeVisible()
+
+  // Bot settings persists the coordinator approvals switch.
+  await page.getByRole('button', { name: /^Nova, / }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Bot settings' }).click()
+  const approvals = page.getByRole('checkbox')
+  await expect(approvals).not.toBeChecked()
+  await approvals.check()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  const settingsState = await (await request.get('/v1/e2e/state')).json()
+  expect(settingsState.bots.find((bot: { id: string }) => bot.id === 'bot_nova').coordinatorApprovals).toBe(true)
+})
+
+test('opens worker changes review from the worker report card', async ({ page, request }) => {
+  const createdAt = '2026-12-24T10:00:00.000Z'
+  const doneWorker = {
+    botHostId: 'hst_e2e',
+    botId: 'bot_nova',
+    botChatId: 'ses_bot_nova_home',
+    hostId: 'hst_e2e',
+    hostName: 'E2E Desktop',
+    hostOnline: true,
+    repoId: 'repo_e2e',
+    repoName: 'iCode',
+    id: 'wrk_done',
+    title: 'Fix login',
+    prompt: 'Fix the login redirect.',
+    status: 'completed',
+    worktreeId: 'wt_done',
+    worktreePath: '/home/e2e/worktrees/wt_done',
+    branch: 'icode/wt_done',
+    sessionId: 'ses_done',
+    report: 'Changed the redirect and added a test.',
+    filesChanged: 2,
+    additions: 86,
+    deletions: 12,
+    createdAt,
+    updatedAt: '2026-12-24T10:08:32.000Z',
+    endedAt: '2026-12-24T10:08:32.000Z',
+  }
+  const workerPrompt = [
+    '[Worker report]',
+    'Worker: wrk_done — Fix login',
+    'Repo: hst_e2e/iCode · branch icode/wt_done',
+    'Worktree: /home/e2e/worktrees/wt_done',
+    'Status: completed',
+    'Duration: 8m 32s',
+    'Changes: 2 files +86 -12',
+    '',
+    'Changed the redirect and added a test.',
+    '',
+    'Use `$ICODE_CLI_COMMAND worker read wrk_done` for details.',
+  ].join('\n')
+  await resetFixture(request, {
+    botWorkers: { bot_nova: [doneWorker] },
+    botHistories: {
+      ses_bot_nova_home: {
+        turns: [{
+          turnId: 'trn_wake', state: 'completed', prompt: workerPrompt,
+          origin: 'worker', originRef: 'wrk_done',
+          startedAt: '2026-12-24T10:08:33.000Z', endedAt: '2026-12-24T10:08:35.000Z',
+        }],
+        items: [],
+        requests: [],
+      },
+    },
+    workerNav: {
+      repo: {
+        id: 'repo_e2e', name: 'iCode', path: '/home/e2e/projects/icode',
+        defaultBranch: 'main', available: true, createdAt, updatedAt: createdAt,
+      },
+      worktree: {
+        id: 'wt_done', repoId: 'repo_e2e', kind: 'managed',
+        path: '/home/e2e/worktrees/wt_done', branch: 'icode/wt_done',
+        baseRef: 'main', baseOid: '0123456789abcdef0123456789abcdef01234567',
+        state: 'ready', locked: false, createdAt, updatedAt: createdAt,
+      },
+      session: {
+        id: 'ses_done', worktreeId: 'wt_done', title: 'Fix login', kind: 'chat',
+        harness: 'claude', providerId: '', permissionMode: 'ask', state: 'live',
+        exitCode: null, exitRequested: false, error: null, resumeAvailable: true,
+        createdAt, updatedAt: createdAt,
+        activity: {
+          state: 'idle', toolName: null, unread: false, outcome: null,
+          since: 1766560000000, source: 'chat', prompt: null, message: null,
+          attentionKind: null, subagents: [],
+        },
+      },
+    },
+  })
+
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const card = page.locator('.chat-worker-report')
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('8m 32s')
+  await expect(card).toContainText('2 files changed')
+  await expect(card).toContainText('+86')
+  await expect(card).toContainText('−12')
+  await card.getByRole('button', { name: 'Review changes' }).click()
+  await expect(page.getByRole('tab', { name: /Fix login/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'All changes' })).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: 'All changes' })).toBeVisible()
+  await expect(page.getByText('src/auth/session.ts').first()).toBeVisible()
 })

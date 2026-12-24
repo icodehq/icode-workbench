@@ -44,6 +44,8 @@ export interface ChatSessionPaneProps {
   terminalPlaceholder?: string
   /** Override the new-conversation empty state (Bot workspaces). */
   emptyContent?: ReactNode
+  /** Extra dock content rendered directly above the composer (Bot worker strip/requests). */
+  preComposer?: ReactNode
   labels: SessionStatusLabels
   translate: SessionTranslate
   onSessionSnapshot?: (session: Session) => void
@@ -62,6 +64,7 @@ export function ChatSessionPane({
   allowRemove = true,
   terminalPlaceholder,
   emptyContent,
+  preComposer,
   labels,
   translate,
   onSessionSnapshot,
@@ -414,6 +417,8 @@ export function ChatSessionPane({
             }}
             onResume={() => { void store.resumeQueue() }}
           />
+
+          {preComposer}
 
           <ChatComposer
             ref={composerRef}

@@ -1,5 +1,14 @@
 export type BotWorkerStatus = 'starting' | 'running' | 'waiting' | 'completed' | 'failed' | 'stopped'
 
+export interface BotWorkerPendingRequest {
+  requestId: string
+  turnId?: string
+  kind: 'permission' | 'question' | string
+  payload?: unknown
+  personOnly?: boolean
+  coordinatorNote?: string
+}
+
 /** One repository worker dispatched by a Bot. */
 export interface BotWorker {
   id: string
@@ -24,6 +33,10 @@ export interface BotWorker {
   report?: string
   error?: string
   waitReason?: string
+  pendingRequest?: BotWorkerPendingRequest
+  filesChanged?: number
+  additions?: number
+  deletions?: number
   createdAt: string
   updatedAt: string
   endedAt?: string

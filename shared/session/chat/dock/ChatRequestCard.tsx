@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import type { ChatRequest } from '@shared/client/types/chat'
 import type { SessionTranslate } from '@shared/session/session-status'
@@ -11,11 +11,21 @@ export function ChatRequestCard({
   translate,
   onPermission,
   onQuestion,
+  label,
+  meta,
+  note,
+  alwaysLabel,
+  hideAlways,
 }: {
   request: ChatRequest
   translate: SessionTranslate
   onPermission: (decision: 'allow' | 'always' | 'deny') => Promise<void>
   onQuestion: (answers: string[]) => Promise<void>
+  label?: ReactNode
+  meta?: ReactNode
+  note?: ReactNode
+  alwaysLabel?: string
+  hideAlways?: boolean
 }) {
   const payload = requestPayload(request)
   const options = requestOptions(payload)
@@ -64,7 +74,8 @@ export function ChatRequestCard({
   if (request.kind === 'question') {
     return (
       <div className="chat-card">
-        <div className="chat-card-label">{translate('Question')}</div>
+        <div className="chat-card-label">{label ?? translate('Question')}</div>
+        {meta}
         <strong>{payload.question ?? payload.title ?? translate('The agent needs an answer.')}</strong>
         {payload.description ? <p>{payload.description}</p> : null}
         {options.map((option, index) => (
@@ -93,6 +104,7 @@ export function ChatRequestCard({
           <input value={other} placeholder={translate('Other answer…')} onChange={(event) => setOther(event.target.value)} />
         </div>
         {error ? <div className="chat-card-error">{error}</div> : null}
+        {note}
         <div className="chat-card-actions">
           <Button size="sm" loading={submitting} onClick={() => void submitQuestion()}>{translate('Submit')}</Button>
         </div>
@@ -102,15 +114,19 @@ export function ChatRequestCard({
 
   return (
     <div className="chat-card">
-      <div className="chat-card-label">{translate('Permission')}</div>
+      <div className="chat-card-label">{label ?? translate('Permission')}</div>
+      {meta}
       <strong>{payload.title ?? translate('Allow this action?')}</strong>
       {payload.description ? <p>{payload.description}</p> : null}
       {payload.command ? <pre className="chat-command">{payload.command}</pre> : null}
       {payload.path ? <div className="chat-command">{payload.path}</div> : null}
       {error ? <div className="chat-card-error">{error}</div> : null}
+      {note}
       <div className="chat-card-actions">
         <Button size="sm" variant="primary" loading={submitting} onClick={() => void answerPermission('allow')}>{translate('Allow once')}</Button>
-        <Button size="sm" loading={submitting} onClick={() => void answerPermission('always')}>{translate('Always allow')}</Button>
+        {hideAlways === true ? null : (
+          <Button size="sm" loading={submitting} onClick={() => void answerPermission('always')}>{alwaysLabel ?? translate('Always allow')}</Button>
+        )}
         <Button size="sm" variant="ghost" loading={submitting} onClick={() => void answerPermission('deny')}>{translate('Deny')}</Button>
       </div>
     </div>

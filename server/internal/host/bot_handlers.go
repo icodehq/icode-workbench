@@ -17,8 +17,9 @@ func toWireBot(value hostdata.Bot) protocol.BotSnapshot {
 		Harness: value.Harness, ProviderID: value.ProviderID,
 		PermissionMode: value.PermissionMode, Model: value.Model,
 		Instructions: value.Instructions, WorkspacePath: value.WorkspacePath,
-		WorkspaceManaged: value.WorkspaceManaged,
-		CreatedAt:        value.CreatedAt, UpdatedAt: value.UpdatedAt,
+		WorkspaceManaged:     value.WorkspaceManaged,
+		CoordinatorApprovals: value.CoordinatorApprovals,
+		CreatedAt:            value.CreatedAt, UpdatedAt: value.UpdatedAt,
 	}
 }
 
@@ -114,6 +115,7 @@ func (a *Agent) handleBotCreate(ctx context.Context, params []byte) (any, error)
 		AvatarColor: request.AvatarColor, Harness: request.Harness,
 		ProviderID: request.ProviderID, PermissionMode: mode, Model: request.Model,
 		Instructions: request.Instructions, WorkspacePath: request.WorkspacePath,
+		CoordinatorApprovals: request.CoordinatorApprovals,
 	})
 	if err != nil {
 		return nil, hostRPCError(err)
@@ -154,7 +156,8 @@ func (a *Agent) handleBotUpdate(ctx context.Context, params []byte) (any, error)
 		AvatarColor: request.AvatarColor, Harness: request.Harness,
 		ProviderID: request.ProviderID, PermissionMode: request.PermissionMode,
 		Model: request.Model, Instructions: request.Instructions,
-		WorkspacePath: request.WorkspacePath,
+		WorkspacePath:        request.WorkspacePath,
+		CoordinatorApprovals: request.CoordinatorApprovals,
 	})
 	if err != nil {
 		return nil, hostRPCError(err)

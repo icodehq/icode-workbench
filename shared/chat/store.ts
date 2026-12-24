@@ -238,6 +238,10 @@ export class ChatSessionStore {
 
   applyEvents(events: ChatEvent[]): void {
     if (events.length === 0) return
+    if (events.some((event) => event.type === 'transcript.changed')) {
+      void this.reload()
+      return
+    }
     let state = this.state
     for (const event of events) state = this.applyEvent(state, event)
     this.state = state

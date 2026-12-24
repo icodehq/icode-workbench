@@ -135,3 +135,62 @@ func (s *Server) cleanupRevokedHost(hostID string) {
 	s.dispatches.cleanupHost(ctx, hostID)
 	_ = s.store.revokeBotCLITokensForHost(context.Background(), hostID, s.opts.Now().UTC())
 }
+
+func (s *Server) handleBotWorkerRespond(w http.ResponseWriter, r *http.Request) {
+	var body workerRespondInput
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.dispatches.respondUser(r.Context(), r.PathValue("hostId"), r.PathValue("botId"), r.PathValue("workerId"), body)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+func (s *Server) handleBotCLIWorkerAnswer(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIWorkerAction(w, r, "answer")
+}
+
+func (s *Server) handleBotCLIWorkerApprove(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIWorkerAction(w, r, "approve")
+}
+
+func (s *Server) handleBotCLIWorkerDeny(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIWorkerAction(w, r, "deny")
+}
+
+func (s *Server) handleBotCLIWorkerDefer(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIWorkerAction(w, r, "defer")
+}
+
+func (s *Server) handleBotCLIWorkerAction(w http.ResponseWriter, r *http.Request, action string) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	var body struct {
+		RequestID string `json:"requestId"`
+		Answer    string `json:"answer"`
+		Reason    string `json:"reason"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	decision := ""
+	if action == "approve" {
+		decision = "allow"
+	} else if action == "deny" {
+		decision = "deny"
+	}
+	snap, err := s.dispatches.respondBotCLI(r.Context(), auth, r.PathValue("workerId"), action, body.RequestID, body.Answer, decision, body.Reason)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}

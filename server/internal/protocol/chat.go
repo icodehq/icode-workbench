@@ -286,3 +286,11 @@ type SessionSteerQueuedParams struct {
 	SessionID string `json:"sessionId"`
 	QueueID   string `json:"queueId"`
 }
+
+// SessionChatActivityParams appends a compact worker activity receipt (decision,
+// answer, stop) to a chat transcript without running a model turn.
+type SessionChatActivityParams struct {
+	SessionID string          `json:"sessionId"`
+	OriginRef string          `json:"originRef,omitempty"`
+	Payload   json.RawMessage `json:"payload"`
+}

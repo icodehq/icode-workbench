@@ -52,30 +52,32 @@ const (
 // CreateInput describes one new Bot. Empty WorkspacePath selects the managed
 // default directory.
 type CreateInput struct {
-	Name           string
-	Role           string
-	AvatarShape    string
-	AvatarColor    string
-	Harness        string
-	ProviderID     string
-	PermissionMode string
-	Model          string
-	Instructions   string
-	WorkspacePath  string
+	Name                 string
+	Role                 string
+	AvatarShape          string
+	AvatarColor          string
+	Harness              string
+	ProviderID           string
+	PermissionMode       string
+	Model                string
+	Instructions         string
+	WorkspacePath        string
+	CoordinatorApprovals bool
 }
 
 // UpdateInput is a partial Bot update. Nil leaves the field unchanged.
 type UpdateInput struct {
-	Name           *string
-	Role           *string
-	AvatarShape    *string
-	AvatarColor    *string
-	Harness        *string
-	ProviderID     *string
-	PermissionMode *string
-	Model          *string
-	Instructions   *string
-	WorkspacePath  *string
+	Name                 *string
+	Role                 *string
+	AvatarShape          *string
+	AvatarColor          *string
+	Harness              *string
+	ProviderID           *string
+	PermissionMode       *string
+	Model                *string
+	Instructions         *string
+	WorkspacePath        *string
+	CoordinatorApprovals *bool
 }
 
 // SessionControl is the session service subset the Bot service needs.
@@ -219,7 +221,8 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (hostdata.Bot, 
 		Harness: harness, ProviderID: strings.TrimSpace(input.ProviderID),
 		PermissionMode: mode, Model: model, Instructions: input.Instructions,
 		WorkspacePath: workspacePath, WorkspacePathKey: hostdata.PathKey(workspacePath),
-		WorkspaceManaged: managed, CreatedAt: now, UpdatedAt: now,
+		WorkspaceManaged: managed, CoordinatorApprovals: input.CoordinatorApprovals,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.opts.Store.Bots().Insert(ctx, rec); err != nil {
 		if createdDir {
@@ -301,6 +304,9 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 			return hostdata.Bot{}, fmt.Errorf("%w: instructions are too long", ErrInvalidRequest)
 		}
 		rec.Instructions = *input.Instructions
+	}
+	if input.CoordinatorApprovals != nil {
+		rec.CoordinatorApprovals = *input.CoordinatorApprovals
 	}
 	if input.WorkspacePath != nil {
 		wanted := strings.TrimSpace(*input.WorkspacePath)

@@ -350,6 +350,8 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleBotChatCreate(ctx, params)
 	case protocol.MethodBotWake:
 		return a.handleBotWake(ctx, params)
+	case protocol.MethodSessionChatActivity:
+		return a.handleSessionChatActivity(ctx, params)
 	case protocol.MethodWorkerStart:
 		return a.handleWorkerStart(ctx, params)
 	case protocol.MethodWorkerSend:

@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 12
+const schemaVersion = 13
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -391,4 +391,11 @@ ALTER TABLE chat_sessions ADD COLUMN model TEXT NOT NULL DEFAULT '';
 const schemaV12 = `
 ALTER TABLE chat_turns ADD COLUMN origin TEXT NOT NULL DEFAULT '';
 ALTER TABLE chat_turns ADD COLUMN origin_ref TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV13 stores the per-Bot coordinator approvals switch. Off by default:
+// only the person can approve worker permissions until explicitly enabled.
+const schemaV13 = `
+ALTER TABLE bots ADD COLUMN coordinator_approvals INTEGER NOT NULL DEFAULT 0
+  CHECK (coordinator_approvals IN (0,1));
 `

@@ -42,7 +42,11 @@ type BotDispatch struct {
 	Report         string
 	Error          string
 	WaitReason     string
+	PendingRequest string
 	WaitNotified   bool
+	FilesChanged   int
+	Additions      int
+	Deletions      int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	EndedAt        *time.Time
@@ -62,6 +66,20 @@ type BotMail struct {
 	CreatedAt   time.Time
 	DeliveredAt *time.Time
 	WakeTurnID  string
+}
+
+// BotWorkerReceipt is one durable worker receipt waiting to be appended to a
+// Bot chat or worker transcript.
+type BotWorkerReceipt struct {
+	DispatchID      string
+	RequestID       string
+	TargetHostID    string
+	TargetSessionID string
+	Payload         string
+	State           string
+	Error           string
+	CreatedAt       time.Time
+	DeliveredAt     *time.Time
 }
 
 const (
@@ -149,19 +167,23 @@ func (s *store) insertBotDispatch(ctx context.Context, rec BotDispatch) error {
 (id, bot_host_id, bot_id, bot_chat_id, target_host_id, repo_id, repo_name,
  worktree_id, worktree_path, branch, session_id, turn_id, title, prompt,
  harness, provider_id, permission_mode, model, status, report, error,
- wait_reason, wait_notified, created_at, updated_at, ended_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+ wait_reason, pending_request, wait_notified, files_changed, additions, deletions,
+ created_at, updated_at, ended_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.BotHostID, rec.BotID, rec.BotChatID, rec.TargetHostID, rec.RepoID, rec.RepoName,
 		rec.WorktreeID, rec.WorktreePath, rec.Branch, rec.SessionID, rec.TurnID, rec.Title, rec.Prompt,
 		rec.Harness, rec.ProviderID, rec.PermissionMode, rec.Model, rec.Status, rec.Report, rec.Error,
-		rec.WaitReason, boolInt(rec.WaitNotified), ms(rec.CreatedAt), ms(rec.UpdatedAt), msTimePtr(rec.EndedAt))
+		rec.WaitReason, rec.PendingRequest, boolInt(rec.WaitNotified),
+		rec.FilesChanged, rec.Additions, rec.Deletions,
+		ms(rec.CreatedAt), ms(rec.UpdatedAt), msTimePtr(rec.EndedAt))
 	return err
 }
 
 const botDispatchColumns = `id, bot_host_id, bot_id, bot_chat_id, target_host_id, repo_id, repo_name,
  worktree_id, worktree_path, branch, session_id, turn_id, title, prompt,
  harness, provider_id, permission_mode, model, status, report, error,
- wait_reason, wait_notified, created_at, updated_at, ended_at`
+ wait_reason, pending_request, wait_notified, files_changed, additions, deletions,
+ created_at, updated_at, ended_at`
 
 func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 	var (
@@ -174,7 +196,9 @@ func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 		&rec.RepoID, &rec.RepoName, &rec.WorktreeID, &rec.WorktreePath, &rec.Branch,
 		&rec.SessionID, &rec.TurnID, &rec.Title, &rec.Prompt, &rec.Harness, &rec.ProviderID,
 		&rec.PermissionMode, &rec.Model, &rec.Status, &rec.Report, &rec.Error,
-		&rec.WaitReason, &waitNotified, &createdAt, &updatedAt, &endedAt); err != nil {
+		&rec.WaitReason, &rec.PendingRequest, &waitNotified,
+		&rec.FilesChanged, &rec.Additions, &rec.Deletions,
+		&createdAt, &updatedAt, &endedAt); err != nil {
 		return BotDispatch{}, err
 	}
 	rec.WaitNotified = waitNotified != 0
@@ -242,14 +266,14 @@ WHERE bot_host_id = ? AND bot_id = ? AND status IN ('starting','running','waitin
 func (s *store) markBotDispatchRunning(ctx context.Context, id, worktreeID, worktreePath, branch, sessionID, turnID string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = 'running',
 worktree_id = ?, worktree_path = ?, branch = ?, session_id = ?, turn_id = ?,
-wait_reason = '', wait_notified = 0, updated_at = ? WHERE id = ?`,
+wait_reason = '', pending_request = '', wait_notified = 0, updated_at = ? WHERE id = ?`,
 		worktreeID, worktreePath, branch, sessionID, turnID, ms(now), id)
 	return err
 }
 
 func (s *store) markBotDispatchSend(ctx context.Context, id, turnID string, now time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = 'running', turn_id = ?,
-error = '', wait_reason = '', wait_notified = 0, ended_at = NULL, updated_at = ?
+error = '', wait_reason = '', pending_request = '', wait_notified = 0, ended_at = NULL, updated_at = ?
 WHERE id = ? AND status IN ('completed','failed','stopped')`, turnID, ms(now), id)
 	if err != nil {
 		return false, err
@@ -258,11 +282,11 @@ WHERE id = ? AND status IN ('completed','failed','stopped')`, turnID, ms(now), i
 	return n > 0, err
 }
 
-func (s *store) markBotDispatchWaiting(ctx context.Context, id, reason string, now time.Time) (bool, error) {
+func (s *store) markBotDispatchWaiting(ctx context.Context, id, reason, pendingRequest string, now time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = 'waiting',
-wait_notified = CASE WHEN wait_reason = ? THEN wait_notified ELSE 0 END,
-wait_reason = ?, updated_at = ? WHERE id = ? AND status IN ('running','waiting')`,
-		reason, reason, ms(now), id)
+wait_notified = CASE WHEN wait_reason = ? AND pending_request = ? THEN wait_notified ELSE 0 END,
+wait_reason = ?, pending_request = ?, updated_at = ? WHERE id = ? AND status IN ('running','waiting')`,
+		reason, pendingRequest, reason, pendingRequest, ms(now), id)
 	if err != nil {
 		return false, err
 	}
@@ -272,7 +296,7 @@ wait_reason = ?, updated_at = ? WHERE id = ? AND status IN ('running','waiting')
 
 func (s *store) markBotDispatchActive(ctx context.Context, id string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = 'running',
-wait_reason = '', wait_notified = 0, updated_at = ? WHERE id = ? AND status = 'waiting'`, ms(now), id)
+wait_reason = '', pending_request = '', wait_notified = 0, updated_at = ? WHERE id = ? AND status = 'waiting'`, ms(now), id)
 	return err
 }
 
@@ -282,9 +306,21 @@ WHERE id = ? AND status = 'waiting'`, ms(now), id)
 	return err
 }
 
+func (s *store) setBotDispatchPendingRequest(ctx context.Context, id, pendingRequest string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET pending_request = ?, updated_at = ?
+WHERE id = ? AND status = 'waiting'`, pendingRequest, ms(now), id)
+	return err
+}
+
+func (s *store) setBotDispatchStats(ctx context.Context, id string, files, additions, deletions int) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET files_changed = ?, additions = ?, deletions = ?
+WHERE id = ?`, files, additions, deletions, id)
+	return err
+}
+
 func (s *store) finishBotDispatch(ctx context.Context, id, status, report, errText string, now time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = ?, report = ?, error = ?,
-wait_reason = '', wait_notified = 0, ended_at = ?, updated_at = ?
+wait_reason = '', pending_request = '', wait_notified = 0, ended_at = ?, updated_at = ?
 WHERE id = ? AND status IN ('running','waiting')`,
 		status, report, errText, ms(now), ms(now), id)
 	if err != nil {
@@ -296,7 +332,7 @@ WHERE id = ? AND status IN ('running','waiting')`,
 
 func (s *store) stopBotDispatch(ctx context.Context, id string, now time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = 'stopped',
-wait_reason = '', wait_notified = 0, ended_at = ?, updated_at = ?
+wait_reason = '', pending_request = '', wait_notified = 0, ended_at = ?, updated_at = ?
 WHERE id = ? AND status IN ('starting','running','waiting')`, ms(now), ms(now), id)
 	if err != nil {
 		return false, err
@@ -310,6 +346,63 @@ func (s *store) deleteBotDispatchData(ctx context.Context, hostID, botID string,
 		return err
 	}
 	return s.revokeBotCLITokensForBot(ctx, hostID, botID, now)
+}
+
+func (s *store) insertBotWorkerReceipt(ctx context.Context, rec BotWorkerReceipt) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO bot_worker_receipts
+(dispatch_id, request_id, target_host_id, target_session_id, payload, state, error, created_at, delivered_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(dispatch_id, request_id, target_session_id) DO NOTHING`,
+		rec.DispatchID, rec.RequestID, rec.TargetHostID, rec.TargetSessionID, rec.Payload,
+		rec.State, rec.Error, ms(rec.CreatedAt), msTimePtr(rec.DeliveredAt))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *store) listPendingBotWorkerReceipts(ctx context.Context, limit int) ([]BotWorkerReceipt, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT dispatch_id, request_id, target_host_id, target_session_id,
+payload, state, error, created_at, delivered_at FROM bot_worker_receipts
+WHERE state = 'pending' ORDER BY created_at, dispatch_id, request_id, target_session_id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotWorkerReceipt
+	for rows.Next() {
+		var (
+			rec         BotWorkerReceipt
+			createdAt   int64
+			deliveredAt sql.NullInt64
+		)
+		if err := rows.Scan(&rec.DispatchID, &rec.RequestID, &rec.TargetHostID, &rec.TargetSessionID,
+			&rec.Payload, &rec.State, &rec.Error, &createdAt, &deliveredAt); err != nil {
+			return nil, err
+		}
+		rec.CreatedAt = timeFromMS(createdAt)
+		rec.DeliveredAt = msTime(deliveredAt)
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) markBotWorkerReceiptDelivered(ctx context.Context, dispatchID, requestID, targetSessionID string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_worker_receipts SET state = 'delivered', error = '', delivered_at = ?
+WHERE dispatch_id = ? AND request_id = ? AND target_session_id = ? AND state = 'pending'`,
+		ms(now), dispatchID, requestID, targetSessionID)
+	return err
+}
+
+func (s *store) markBotWorkerReceiptDropped(ctx context.Context, dispatchID, requestID, targetSessionID, reason string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_worker_receipts SET state = 'dropped', error = ?, delivered_at = ?
+WHERE dispatch_id = ? AND request_id = ? AND target_session_id = ? AND state = 'pending'`,
+		reason, ms(now), dispatchID, requestID, targetSessionID)
+	return err
 }
 
 func (s *store) insertBotMail(ctx context.Context, rec BotMail) error {

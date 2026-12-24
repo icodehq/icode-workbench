@@ -54,6 +54,7 @@ function makeBot(id, name, role, shape, color, permissionMode) {
     id, name, role, avatarShape: shape, avatarColor: color, harness: 'claude', providerId: '',
     permissionMode, model: '', instructions: '',
     workspacePath: `${BOT_WORKSPACE_ROOT}/${id}`, workspaceManaged: true,
+    coordinatorApprovals: false,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }
 }
@@ -80,6 +81,7 @@ function freshBotState() {
     sessions: [novaHome, novaSide, patchHome, forgeHome],
     workersByBot: {},
     histories: {},
+    lastWorkerRespond: null,
     seq: 0,
   }
 }
@@ -310,6 +312,8 @@ const server = createServer(async (request, response) => {
       session: state.session, sessions: state.sessions, turns: state.turns,
       items: state.items, requests: state.requests, queue: state.queue,
       attachments: state.attachments, stoppedTaskIds: state.stoppedTaskIds, seq,
+      bots: botState.bots, workers: botState.workersByBot,
+      lastWorkerRespond: botState.lastWorkerRespond,
     })
     return
   }
@@ -477,7 +481,7 @@ const server = createServer(async (request, response) => {
     return
   }
 
-  const workerMatch = rest.match(/^\/bots\/([^/]+)\/workers(?:\/([^/]+)\/stop)?$/)
+  const workerMatch = rest.match(/^\/bots\/([^/]+)\/workers(?:\/([^/]+)\/(stop|respond))?$/)
   if (workerMatch !== null) {
     const botId = decodeURIComponent(workerMatch[1])
     if (botFor(botId) === null) {
@@ -496,7 +500,48 @@ const server = createServer(async (request, response) => {
         json(response, 404, { error: { code: 'not_found', message: 'worker not found' } })
         return
       }
+      if (workerMatch[3] === 'respond') {
+        const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+        const pending = worker.pendingRequest
+        if (!pending || pending.requestId !== body.requestId) {
+          json(response, 409, { error: { code: 'chat_request_resolved', message: 'this worker request was already answered' } })
+          return
+        }
+        botState.lastWorkerRespond = { workerId, body }
+        const payload = pending.payload ?? {}
+        const receipt = pending.kind === 'question'
+          ? {
+              kind: 'question_answered', workerId: worker.id, workerTitle: worker.title,
+              repo: worker.repoName, branch: worker.branch, requestId: pending.requestId,
+              question: payload.question ?? '', answer: (body.answers ?? []).join('\n'),
+              actor: 'you',
+            }
+          : {
+              kind: 'permission_decided', workerId: worker.id, workerTitle: worker.title,
+              repo: worker.repoName, branch: worker.branch, requestId: pending.requestId,
+              decision: body.decision === 'always' ? 'allow_session' : body.decision === 'deny' ? 'deny' : 'allow_once',
+              command: payload.command ?? '', actor: 'you',
+            }
+        const chatId = worker.botChatId
+        if (chatId) {
+          const history = botState.histories[chatId] ??= { turns: [], items: [], requests: [] }
+          history.turns = history.turns ?? []
+          history.turns.push({
+            turnId: `trn_evt_${worker.id}_${history.turns.length + 1}`,
+            state: 'completed', prompt: JSON.stringify(receipt),
+            origin: 'worker_event', originRef: worker.id,
+            startedAt: now(), endedAt: now(),
+          })
+        }
+        delete worker.pendingRequest
+        worker.waitReason = ''
+        worker.status = 'running'
+        worker.updatedAt = now()
+        json(response, 200, { worker })
+        return
+      }
       worker.status = 'stopped'
+      delete worker.pendingRequest
       worker.updatedAt = now()
       json(response, 200, { worker })
       return
@@ -520,7 +565,7 @@ const server = createServer(async (request, response) => {
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
       for (const key of [
         'name', 'role', 'avatarShape', 'avatarColor', 'harness', 'providerId',
-        'permissionMode', 'model', 'instructions', 'workspacePath',
+        'permissionMode', 'model', 'instructions', 'workspacePath', 'coordinatorApprovals',
       ]) {
         if (body[key] !== undefined) bot[key] = body[key]
       }

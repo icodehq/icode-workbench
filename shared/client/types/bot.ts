@@ -59,6 +59,7 @@ export interface Bot {
   instructions: string
   workspacePath: string
   workspaceManaged: boolean
+  coordinatorApprovals?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -79,6 +80,7 @@ export interface BotCreateInput {
   model?: string
   instructions?: string
   workspacePath?: string
+  coordinatorApprovals?: boolean
 }
 
 export type BotUpdateInput = Partial<Omit<BotCreateInput, 'name'>> & { name?: string }

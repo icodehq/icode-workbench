@@ -118,6 +118,7 @@ export function BotSettingsPage({
   const [workspacePath, setWorkspacePath] = useState(bot.workspacePath)
   const [browsing, setBrowsing] = useState(false)
   const [providerId, setProviderId] = useState(bot.providerId)
+  const [coordinatorApprovals, setCoordinatorApprovals] = useState(bot.coordinatorApprovals === true)
   const [harnesses, setHarnesses] = useState<Harness[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
   const [metaError, setMetaError] = useState<string | null>(null)
@@ -167,6 +168,7 @@ export function BotSettingsPage({
     || instructions !== baseline.instructions
     || (workspaceEditable && workspacePath !== baseline.workspacePath)
     || providerId !== baseline.providerId
+    || coordinatorApprovals !== (baseline.coordinatorApprovals === true)
   const canSave = dirty && !saving && nameValid && instructionsOk
 
   function chooseHarness(next: string): void {
@@ -193,6 +195,7 @@ export function BotSettingsPage({
     setWorkspacePath(next.workspacePath)
     setBrowsing(false)
     setProviderId(next.providerId)
+    setCoordinatorApprovals(next.coordinatorApprovals === true)
   }
 
   async function save(): Promise<void> {
@@ -211,6 +214,7 @@ export function BotSettingsPage({
       instructions,
       ...(providerId !== baseline.providerId ? { providerId } : {}),
       ...(workspaceEditable ? { workspacePath: workspacePath.trim() } : {}),
+      coordinatorApprovals,
     }
     try {
       const result = await updateBot(host.id, bot.id, input)
@@ -444,6 +448,33 @@ export function BotSettingsPage({
                     </div>
                   )}
                 </Field>
+              </Card>
+
+              <Card
+                title={t('Worker approvals')}
+                description={t('Controls whether {name} can answer a worker permission request. Worker questions are always routed to {name} first; only you can allow for the whole session.', { name: bot.name })}
+              >
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-ink"
+                    checked={coordinatorApprovals}
+                    disabled={saving}
+                    onChange={(event) => {
+                      setCoordinatorApprovals(event.target.checked)
+                      setNotice(null)
+                      setError(null)
+                    }}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-medium text-ink">{t('Coordinator approvals')}</span>
+                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted">
+                      {coordinatorApprovals
+                        ? t('{name} may allow a single worker action with a reason. Allow for session and person-only prompts still require you.', { name: bot.name })
+                        : t('{name} can deny a risky worker permission request with a reason, but only you can allow it.', { name: bot.name })}
+                    </span>
+                  </span>
+                </label>
               </Card>
 
               <Card

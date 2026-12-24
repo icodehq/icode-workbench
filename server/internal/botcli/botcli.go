@@ -37,28 +37,37 @@ type config struct {
 }
 
 type worker struct {
-	ID           string     `json:"id"`
-	HostID       string     `json:"hostId"`
-	HostName     string     `json:"hostName"`
-	HostOnline   bool       `json:"hostOnline"`
-	RepoID       string     `json:"repoId"`
-	RepoName     string     `json:"repoName"`
-	WorktreeID   string     `json:"worktreeId,omitempty"`
-	WorktreePath string     `json:"worktreePath,omitempty"`
-	Branch       string     `json:"branch,omitempty"`
-	SessionID    string     `json:"sessionId,omitempty"`
-	TurnID       string     `json:"turnId,omitempty"`
-	Title        string     `json:"title"`
-	Prompt       string     `json:"prompt"`
-	Harness      string     `json:"harness,omitempty"`
-	Model        string     `json:"model,omitempty"`
-	Status       string     `json:"status"`
-	Report       string     `json:"report,omitempty"`
-	Error        string     `json:"error,omitempty"`
-	WaitReason   string     `json:"waitReason,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	EndedAt      *time.Time `json:"endedAt,omitempty"`
+	ID             string                `json:"id"`
+	HostID         string                `json:"hostId"`
+	HostName       string                `json:"hostName"`
+	HostOnline     bool                  `json:"hostOnline"`
+	RepoID         string                `json:"repoId"`
+	RepoName       string                `json:"repoName"`
+	WorktreeID     string                `json:"worktreeId,omitempty"`
+	WorktreePath   string                `json:"worktreePath,omitempty"`
+	Branch         string                `json:"branch,omitempty"`
+	SessionID      string                `json:"sessionId,omitempty"`
+	TurnID         string                `json:"turnId,omitempty"`
+	Title          string                `json:"title"`
+	Prompt         string                `json:"prompt"`
+	Harness        string                `json:"harness,omitempty"`
+	Model          string                `json:"model,omitempty"`
+	Status         string                `json:"status"`
+	Report         string                `json:"report,omitempty"`
+	Error          string                `json:"error,omitempty"`
+	WaitReason     string                `json:"waitReason,omitempty"`
+	PendingRequest *workerPendingRequest `json:"pendingRequest,omitempty"`
+	CreatedAt      time.Time             `json:"createdAt"`
+	UpdatedAt      time.Time             `json:"updatedAt"`
+	EndedAt        *time.Time            `json:"endedAt,omitempty"`
+}
+
+type workerPendingRequest struct {
+	RequestID       string          `json:"requestId"`
+	Kind            string          `json:"kind"`
+	Payload         json.RawMessage `json:"payload,omitempty"`
+	PersonOnly      bool            `json:"personOnly,omitempty"`
+	CoordinatorNote string          `json:"coordinatorNote,omitempty"`
 }
 
 type repoPreparation struct {
@@ -275,6 +284,14 @@ commands:
   worker read <id>                  Print a worker's latest report
   worker send <id> --prompt <text>  Send a follow-up to a worker
   worker stop <id>                  Stop a running worker
+  worker answer <id> --request <req> --answer <text> [--reason <why>]
+                                    Answer a waiting worker question
+  worker approve <id> --request <req> --reason <why>
+                                    Allow once when coordinator approvals are on
+  worker deny <id> --request <req> --reason <why>
+                                    Deny a waiting worker permission request
+  worker defer <id> --request <req> --reason <why>
+                                    Leave a worker request for the person
   version                           Print the icodectl version
 
 worker start options:
@@ -414,8 +431,16 @@ func runWorker(cfg config, args []string, stdin io.Reader, stdout, stderr io.Wri
 		return runWorkerSend(cfg, args[1:], stdin, stdout, stderr)
 	case "stop":
 		return runWorkerStop(cfg, args[1:], stdout, stderr)
+	case "answer":
+		return runWorkerRespond(cfg, "answer", args[1:], stdout, stderr)
+	case "approve":
+		return runWorkerRespond(cfg, "approve", args[1:], stdout, stderr)
+	case "deny":
+		return runWorkerRespond(cfg, "deny", args[1:], stdout, stderr)
+	case "defer":
+		return runWorkerRespond(cfg, "defer", args[1:], stdout, stderr)
 	case "help", "--help", "-h":
-		fmt.Fprintln(stdout, "usage: icodectl worker <start|list|show|read|send|stop> ...")
+		fmt.Fprintln(stdout, "usage: icodectl worker <start|list|show|read|send|stop|answer|approve|deny|defer> ...")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "icodectl: unknown worker command %q\n", args[0])
@@ -712,7 +737,24 @@ func printWorkerDetails(out io.Writer, value worker) {
 	if value.EndedAt != nil {
 		fmt.Fprintf(out, "Ended: %s\n", value.EndedAt.Local().Format(time.RFC3339))
 	}
+	printWorkerPendingRequest(out, value.PendingRequest)
 	fmt.Fprintf(out, "\nTask brief:\n%s\n", value.Prompt)
+}
+
+func printWorkerPendingRequest(w io.Writer, pending *workerPendingRequest) {
+	if pending == nil {
+		return
+	}
+	fmt.Fprintf(w, "\nPending request: %s (%s)\n", pending.RequestID, pending.Kind)
+	if pending.PersonOnly {
+		fmt.Fprintln(w, "Person only: yes (a person must respond)")
+	}
+	if pending.CoordinatorNote != "" {
+		fmt.Fprintf(w, "Coordinator note: %s\n", pending.CoordinatorNote)
+	}
+	if len(pending.Payload) > 0 {
+		fmt.Fprintf(w, "Details: %s\n", string(pending.Payload))
+	}
 }
 
 func printWorkerReport(w io.Writer, value worker) {
@@ -727,6 +769,7 @@ func printWorkerReport(w io.Writer, value worker) {
 	}
 	fmt.Fprintf(w, "Repo: %s/%s · branch %s · session %s\n\n",
 		value.HostID, nonEmpty(value.RepoName, value.RepoID), nonEmpty(value.Branch, "?"), nonEmpty(value.SessionID, "?"))
+	printWorkerPendingRequest(w, value.PendingRequest)
 	report := strings.TrimSpace(value.Report)
 	switch {
 	case report != "":
@@ -870,6 +913,116 @@ func runWorkerStop(cfg config, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintf(stdout, "Worker %s is %s.\n", response.Worker.ID, response.Worker.Status)
+	return 0
+}
+
+func runWorkerRespond(cfg config, action string, args []string, stdout, stderr io.Writer) int {
+	var (
+		id        string
+		requestID string
+		answer    string
+		reason    string
+		asJSON    bool
+	)
+	usage := func(w io.Writer) {
+		if action == "answer" {
+			fmt.Fprintln(w, "usage: icodectl worker answer <workerId> --request <requestId> --answer <text> [--reason <why>] [--json]")
+			return
+		}
+		fmt.Fprintf(w, "usage: icodectl worker %s <workerId> --request <requestId> --reason <why> [--json]\n", action)
+	}
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		switch {
+		case arg == "--json":
+			asJSON = true
+		case strings.HasPrefix(arg, "--request="):
+			requestID = strings.TrimPrefix(arg, "--request=")
+		case arg == "--request":
+			if index+1 >= len(args) {
+				fmt.Fprintln(stderr, "icodectl: --request requires a value")
+				return 2
+			}
+			index++
+			requestID = args[index]
+		case strings.HasPrefix(arg, "--answer="):
+			answer = strings.TrimPrefix(arg, "--answer=")
+		case arg == "--answer":
+			if index+1 >= len(args) {
+				fmt.Fprintln(stderr, "icodectl: --answer requires a value")
+				return 2
+			}
+			index++
+			answer = args[index]
+		case strings.HasPrefix(arg, "--reason="):
+			reason = strings.TrimPrefix(arg, "--reason=")
+		case arg == "--reason":
+			if index+1 >= len(args) {
+				fmt.Fprintln(stderr, "icodectl: --reason requires a value")
+				return 2
+			}
+			index++
+			reason = args[index]
+		case arg == "-h" || arg == "--help":
+			usage(stdout)
+			return 0
+		case strings.HasPrefix(arg, "-"):
+			fmt.Fprintf(stderr, "icodectl: unknown option %q\n", arg)
+			return 2
+		default:
+			if id != "" {
+				usage(stderr)
+				return 2
+			}
+			id = strings.TrimSpace(arg)
+		}
+	}
+	if id == "" || strings.TrimSpace(requestID) == "" {
+		usage(stderr)
+		return 2
+	}
+	if action == "answer" && strings.TrimSpace(answer) == "" {
+		fmt.Fprintln(stderr, "icodectl: --answer is required")
+		return 2
+	}
+	if (action == "approve" || action == "deny") && strings.TrimSpace(reason) == "" {
+		fmt.Fprintln(stderr, "icodectl: --reason is required")
+		return 2
+	}
+	body := map[string]any{"requestId": strings.TrimSpace(requestID)}
+	if action == "answer" {
+		body["answer"] = strings.TrimSpace(answer)
+	}
+	if strings.TrimSpace(reason) != "" {
+		body["reason"] = strings.TrimSpace(reason)
+	}
+	c, err := newClient(cfg)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	var response struct {
+		Worker worker `json:"worker"`
+	}
+	if err := c.call(context.Background(), http.MethodPost,
+		"/v1/bot/workers/"+url.PathEscape(id)+"/"+action, body, &response, defaultTimeout); err != nil {
+		return fail(stderr, err)
+	}
+	if asJSON {
+		if err := printJSON(stdout, response); err != nil {
+			return fail(stderr, err)
+		}
+		return 0
+	}
+	switch action {
+	case "answer":
+		fmt.Fprintf(stdout, "Answered worker %s. It is now %s.\n", response.Worker.ID, response.Worker.Status)
+	case "approve":
+		fmt.Fprintf(stdout, "Approved once for worker %s. It is now %s.\n", response.Worker.ID, response.Worker.Status)
+	case "deny":
+		fmt.Fprintf(stdout, "Denied worker %s. It is now %s.\n", response.Worker.ID, response.Worker.Status)
+	default:
+		fmt.Fprintf(stdout, "Left worker %s for the person to answer.\n", response.Worker.ID)
+	}
 	return 0
 }
 

@@ -38,6 +38,7 @@ const (
 	MethodSessionRespondPermission   = "session.respondPermission"
 	MethodSessionRespondQuestion     = "session.respondQuestion"
 	MethodSessionChatHistory         = "session.chatHistory"
+	MethodSessionChatActivity        = "session.chatActivity"
 	MethodSessionChatSubagentHistory = "session.chatSubagentHistory"
 	MethodSessionStopBackgroundTask  = "session.stopBackgroundTask"
 	MethodSessionCommands            = "session.commands"

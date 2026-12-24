@@ -10,21 +10,22 @@ import (
 
 func testBot(id string) Bot {
 	return Bot{
-		ID:               id,
-		Name:             "Nova",
-		Role:             "Chief of Staff",
-		AvatarShape:      "orb",
-		AvatarColor:      "ink",
-		Harness:          "claude",
-		ProviderID:       "prov_1",
-		PermissionMode:   string(ChatPermissionAsk),
-		Model:            "claude-sonnet-4-5",
-		Instructions:     "Keep it short.",
-		WorkspacePath:    "/bots/" + id,
-		WorkspacePathKey: "/bots/" + id,
-		WorkspaceManaged: true,
-		CreatedAt:        testClock,
-		UpdatedAt:        testClock,
+		ID:                   id,
+		Name:                 "Nova",
+		Role:                 "Chief of Staff",
+		AvatarShape:          "orb",
+		AvatarColor:          "ink",
+		Harness:              "claude",
+		ProviderID:           "prov_1",
+		PermissionMode:       string(ChatPermissionAsk),
+		Model:                "claude-sonnet-4-5",
+		Instructions:         "Keep it short.",
+		WorkspacePath:        "/bots/" + id,
+		WorkspacePathKey:     "/bots/" + id,
+		WorkspaceManaged:     true,
+		CoordinatorApprovals: true,
+		CreatedAt:            testClock,
+		UpdatedAt:            testClock,
 	}
 }
 
@@ -41,12 +42,13 @@ func TestBotStoreRoundTripAndSessionTarget(t *testing.T) {
 	}
 	if got.Name != bot.Name || got.Role != bot.Role || got.PermissionMode != bot.PermissionMode ||
 		got.Model != bot.Model || got.Instructions != bot.Instructions ||
-		got.WorkspacePath != bot.WorkspacePath || !got.WorkspaceManaged {
+		got.WorkspacePath != bot.WorkspacePath || !got.WorkspaceManaged || !got.CoordinatorApprovals {
 		t.Fatalf("bot = %+v", got)
 	}
 	got.Name = "Nova II"
 	got.Instructions = "Updated."
 	got.WorkspaceManaged = false
+	got.CoordinatorApprovals = false
 	if err := store.Bots().Update(ctx, got); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +56,7 @@ func TestBotStoreRoundTripAndSessionTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Name != "Nova II" || after.Instructions != "Updated." || after.WorkspaceManaged {
+	if after.Name != "Nova II" || after.Instructions != "Updated." || after.WorkspaceManaged || after.CoordinatorApprovals {
 		t.Fatalf("updated = %+v", after)
 	}
 	if err := store.Bots().Touch(ctx, "bot_nova", testClock.AddDate(0, 0, 1)); err != nil {

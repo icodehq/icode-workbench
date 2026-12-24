@@ -64,4 +64,22 @@ describe('parseWorkerReportPrompt', () => {
     expect(parsed.status).toBe('completed')
     expect(parsed.report).toBe('')
   })
+  it('parses duration and changed-file stats from a completed report', () => {
+    const parsed = parseWorkerReportPrompt([
+      '[Worker report]',
+      'Worker: wrk_4 — Fix login',
+      'Repo: host_1/iCode · branch icode/wt_4',
+      'Worktree: /work/wt_4',
+      'Status: completed',
+      'Duration: 8m 32s',
+      'Changes: 2 files +86 -12',
+      '',
+      'Finished.',
+    ].join('\n'))
+    expect(parsed.durationMs).toBe(512000)
+    expect(parsed.filesChanged).toBe(2)
+    expect(parsed.additions).toBe(86)
+    expect(parsed.deletions).toBe(12)
+  })
+
 })
