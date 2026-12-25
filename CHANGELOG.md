@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-25
+
+### Added
+
+- **Start fresh in Bot chat.** The Bot workspace header menu now offers
+  **Start fresh…**: after a confirmation dialog, the current conversation is
+  stopped and archived and a new live conversation starts as the Bot's only
+  chat. Archived conversations stay in host storage but are hidden from the
+  Bot; if archiving or launching fails, the previous conversation is restored.
+  There is no archived-conversation browser UI yet.
+
+### Changed
+
+- **One chat per Bot.** Bot workspaces now have a single conversation. The
+  chat tab strip, side chats, the `+` new-chat button, tab keyboard
+  navigation, and the tab context menu are gone; parallel work continues
+  through repository workers in their own worktrees.
+- **Bot workspace header.** The workspace opens with a header showing the Bot
+  avatar, name, and status (Idle, Working, Needs you, Stopped) beside the
+  Workers button and a `⋯` menu. Stop and Resume stay in the sidebar row menu
+  and the stopped banner.
+- **Workers panel simplification.** The Workers dock and the worker strip
+  above the composer show a Bot's workers without per-chat filtering or
+  chat-title suffixes. Worker dispatch, status, and `botChatId` routing are
+  unchanged.
+- **Host schema v14.** Sessions gain an archived flag. Existing side chats
+  (`botHome = false`) are marked archived instead of being deleted, and the
+  unique Home-chat index now covers only active chats so a replacement Home
+  can sit beside the archived one.
+
+### Removed
+
+- Side-chat creation: `POST /v1/hosts/{hostId}/bots/{botId}/chats`, the
+  `bot.chatCreate` host method, the `createBotChat` client call, and the Bot
+  chat tab UI. The new `POST /v1/hosts/{hostId}/bots/{botId}/chats/fresh`
+  endpoint (host method `bot.chatFresh`) powers Start fresh.
+
 ## [0.89.0] - 2026-12-24
 
 ### Added
