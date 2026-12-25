@@ -87,7 +87,7 @@ export interface InitializeResult {
   [k: string]: unknown
 }
 export interface AdapterDescription {
-  harness: 'claude' | 'codex' | 'opencode' | 'pi'
+  harness: 'claude' | 'codex' | 'opencode' | 'pi' | 'antigravity'
   adapterVersion: string
   capabilities: Capabilities
   permissionModes: PermissionMode[]
@@ -122,7 +122,7 @@ export interface LaunchSpec {
 }
 export interface SessionCreateParams {
   sessionId: string
-  harness: 'claude' | 'codex' | 'opencode' | 'pi'
+  harness: 'claude' | 'codex' | 'opencode' | 'pi' | 'antigravity'
   title?: string
   launch: LaunchSpec
   model?: string
@@ -166,7 +166,7 @@ export interface SessionCloseParams {
   [k: string]: unknown
 }
 export interface ModelsListParams {
-  harness: 'claude' | 'codex' | 'opencode' | 'pi'
+  harness: 'claude' | 'codex' | 'opencode' | 'pi' | 'antigravity'
   launch?: LaunchSpec
   [k: string]: unknown
 }
@@ -225,7 +225,7 @@ export interface CommandInfo {
   [k: string]: unknown
 }
 export interface CommandsListParams {
-  harness: 'claude' | 'codex' | 'opencode' | 'pi'
+  harness: 'claude' | 'codex' | 'opencode' | 'pi' | 'antigravity'
   launch?: LaunchSpec
   [k: string]: unknown
 }

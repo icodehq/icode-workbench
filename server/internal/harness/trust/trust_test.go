@@ -153,7 +153,7 @@ func TestEnvOverrides(t *testing.T) {
 
 func TestOtherHarnessesAreNoOps(t *testing.T) {
 	svc, home := service(t)
-	for _, harness := range []string{"opencode", "pi", "shell"} {
+	for _, harness := range []string{"opencode", "pi", "antigravity", "shell"} {
 		if err := svc.Prepare(context.Background(), Request{Harness: harness, WorktreePath: "/wt"}); err != nil {
 			t.Fatalf("%s: %v", harness, err)
 		}

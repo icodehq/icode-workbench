@@ -107,6 +107,34 @@ func TestDetectorAvailable(t *testing.T) {
 	}
 }
 
+func TestDetectorAntigravity(t *testing.T) {
+	def, ok := Lookup("antigravity")
+	if !ok {
+		t.Fatal("antigravity missing from catalog")
+	}
+	if want := []string{"google", "agy"}; !reflect.DeepEqual(def.SearchAliases, want) {
+		t.Errorf("SearchAliases = %v, want %v", def.SearchAliases, want)
+	}
+	fake := fakeRunner(execx.StreamResult{ExitCode: 0}, nil, "1.6.4\n", "")
+	path := "/home/test/.local/bin/agy"
+	detector := testDetector(t, "linux", nil, map[string]string{"agy": path}, fake)
+
+	det, err := detector.Detect(context.Background(), def)
+	if err != nil {
+		t.Fatalf("Detect error: %v", err)
+	}
+	if det.Status != Available || det.Version != "1.6.4" {
+		t.Fatalf("detection = %+v, want available 1.6.4", det)
+	}
+	if want := []string{path}; !reflect.DeepEqual(det.Argv, want) {
+		t.Errorf("Argv = %v, want %v", det.Argv, want)
+	}
+	requests := fake.Requests()
+	if len(requests) != 1 || !reflect.DeepEqual(requests[0].Argv, []string{path, "--version"}) {
+		t.Errorf("probe requests = %+v, want agy --version", requests)
+	}
+}
+
 func TestDetectorAliasFallback(t *testing.T) {
 	fake := fakeRunner(execx.StreamResult{ExitCode: 0}, nil, "fake 1.2.3\n", "")
 	detector := testDetector(t, "linux", nil, map[string]string{"alias": "/bin/alias"}, fake)

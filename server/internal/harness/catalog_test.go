@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-var expectedCatalogIDs = []string{"claude", "codex", "opencode", "pi"}
+var expectedCatalogIDs = []string{"claude", "codex", "opencode", "pi", "antigravity"}
 
 func TestCatalogOrderAndShape(t *testing.T) {
 	defs := Definitions()
-	if len(defs) != 4 {
-		t.Fatalf("Definitions() length = %d, want 4", len(defs))
+	if len(defs) != 5 {
+		t.Fatalf("Definitions() length = %d, want 5", len(defs))
 	}
 	seen := make(map[string]bool, len(defs))
 	groups := map[string]int{}
@@ -27,11 +27,11 @@ func TestCatalogOrderAndShape(t *testing.T) {
 			t.Errorf("definition %q does not validate: %v", def.ID, err)
 		}
 	}
-	if groups[groupPrimary] != 4 || groups["secondary"] != 0 || groups["terminal"] != 0 {
-		t.Errorf("group counts = %v, want primary 4 secondary 0 terminal 0", groups)
+	if groups[groupPrimary] != 5 || groups["secondary"] != 0 || groups["terminal"] != 0 {
+		t.Errorf("group counts = %v, want primary 5 secondary 0 terminal 0", groups)
 	}
-	if defs[0].ID != "claude" || defs[len(defs)-1].ID != "pi" {
-		t.Errorf("catalog endpoints = %q..%q, want claude..pi", defs[0].ID, defs[len(defs)-1].ID)
+	if defs[0].ID != "claude" || defs[len(defs)-1].ID != "antigravity" {
+		t.Errorf("catalog endpoints = %q..%q, want claude..antigravity", defs[0].ID, defs[len(defs)-1].ID)
 	}
 }
 
@@ -59,6 +59,10 @@ func TestCatalogSpecialEntries(t *testing.T) {
 		{
 			id: "pi", label: "Pi", group: groupPrimary, executable: "pi",
 			resumeArgs: []string{"--session", "$TOKEN"},
+		},
+		{
+			id: "antigravity", label: "Antigravity", group: groupPrimary, executable: "agy",
+			resumeArgs: []string{"--conversation", "$TOKEN"}, fallbackArgs: []string{"--continue"},
 		},
 	}
 
@@ -101,13 +105,13 @@ func TestCatalogResumeAndHookCounts(t *testing.T) {
 			hookIDs[def.ID] = true
 		}
 	}
-	if resumeCount != 4 {
-		t.Errorf("resume recipe count = %d, want 4", resumeCount)
+	if resumeCount != 5 {
+		t.Errorf("resume recipe count = %d, want 5", resumeCount)
 	}
 	if len(hookIDs) != 1 || !hookIDs["claude"] {
 		t.Errorf("Hook=true IDs = %v, want only claude", hookIDs)
 	}
-	for _, id := range []string{"codex", "opencode", "pi"} {
+	for _, id := range []string{"codex", "opencode", "pi", "antigravity"} {
 		if hookIDs[id] {
 			t.Errorf("%q must not have Hook=true", id)
 		}
@@ -141,6 +145,13 @@ func TestCatalogCapabilityOverrides(t *testing.T) {
 		pi.Capabilities.Plugin || pi.Capabilities.TerminalTaskCompletion ||
 		pi.Capabilities.ResumeMode != resumeToken {
 		t.Errorf("pi capabilities = %+v", pi.Capabilities)
+	}
+
+	antigravity, _ := Lookup("antigravity")
+	if antigravity.Capabilities.Hook || antigravity.Capabilities.Program || antigravity.Capabilities.Title ||
+		antigravity.Capabilities.Plugin || antigravity.Capabilities.TerminalTaskCompletion ||
+		antigravity.Capabilities.ResumeMode != resumeToken {
+		t.Errorf("antigravity capabilities = %+v", antigravity.Capabilities)
 	}
 }
 

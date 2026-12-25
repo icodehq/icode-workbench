@@ -32,7 +32,7 @@ func Valid(mode string) bool {
 // flag would make a session fail instead of starting.
 func Supports(harness string) bool {
 	switch harness {
-	case "claude", "codex", "opencode", "pi":
+	case "claude", "codex", "opencode", "pi", "antigravity":
 		return true
 	default:
 		return false
@@ -59,6 +59,8 @@ func Args(harness, mode string) []string {
 		return []string{"--auto"}
 	case "pi":
 		return []string{"--approve"}
+	case "antigravity":
+		return []string{"--dangerously-skip-permissions"}
 	default:
 		return nil
 	}

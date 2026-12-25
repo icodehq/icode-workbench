@@ -7,7 +7,7 @@ const (
 	resumeNone  = "none"
 )
 
-// catalogEntries is the first-class catalog. It is deliberately small: four
+// catalogEntries is the first-class catalog. It is deliberately small: five
 // agents with end-to-end support. Other agents are custom definitions until
 // promoted; promoting one is a data entry, not a code path.
 var catalogEntries = []Definition{
@@ -28,6 +28,11 @@ var catalogEntries = []Definition{
 		ResumeArgs: []string{"--session", "$TOKEN"},
 		CreateArgs: []string{"--session-id", "$TOKEN"}, AssignsResumeToken: true,
 		SessionDirEnv: "PI_CODING_AGENT_SESSION_DIR",
+	},
+	{
+		ID: "antigravity", Label: "Antigravity", Group: groupPrimary, Executable: "agy",
+		SearchAliases: []string{"google", "agy"},
+		ResumeArgs:    []string{"--conversation", "$TOKEN"}, FallbackArgs: []string{"--continue"},
 	},
 }
 

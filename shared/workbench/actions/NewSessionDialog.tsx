@@ -30,6 +30,7 @@ const START_WITHOUT_PROMPTS_HARNESSES = new Set([
   'codex',
   'opencode',
   'pi',
+  'antigravity',
 ])
 
 export interface NewSessionDialogProps {

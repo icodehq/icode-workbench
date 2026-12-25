@@ -48,6 +48,7 @@ Bridge → host requests: `permission.request`, `question.request`,
 | Codex | `codex app-server` | prompt, cancel, permissions, questions, images, resume, usage |
 | OpenCode | `opencode serve` + `@opencode-ai/sdk` | prompt, cancel, permissions, resume, compaction |
 | Pi | `pi --mode rpc` | prompt, cancel, permissions, questions, resume, usage |
+| Antigravity | `agy acp` (ACP stdio) | prompt, cancel, permissions, questions, models, resume, usage, instructions |
 
 Capabilities are declared at handshake time. Unsupported actions are absent
 rather than failing at call time. Adapter limitations are intentional until
@@ -60,10 +61,10 @@ change. This mirrors Orca's chat permission model:
 
 | Mode | Adapter support | Meaning |
 |---|---|---|
-| `ask` | Claude, Codex, OpenCode | Ask the host before permission-requiring actions |
+| `ask` | Claude, Codex, OpenCode, Antigravity | Ask the host before permission-requiring actions |
 | `accept-edits` | Claude | Auto-accept edits; ask for the rest |
 | `auto` | Claude, Codex | Runtime reviewer approves routine requests |
-| `full-access` | Claude, Codex, OpenCode, Pi (locked) | No prompts |
+| `full-access` | Claude, Codex, OpenCode, Pi (locked), Antigravity | No prompts |
 
 Claude maps these to Agent SDK permission modes and can switch live with
 `Query.setPermissionMode`. Codex uses app-server approval policies and
@@ -188,6 +189,10 @@ for it and falls back to `agent_end` after 200 ms for older Pi versions.
   `session.status` event carries it before the create result can.
 - Pi dialogs use `extension_ui_response`; unsupported dialog types are not
   implemented. Pi 1.7.0 is tested; no minimum version gate is enforced yet.
+- Antigravity requires `agy login` on the host; iCode does not manage its
+  accounts or credentials. Images and form elicitation are not mapped, and
+  model listing does not change the agy session model yet. Its ACP handshake
+  requires agy 1.5.5+.
 - Outgoing `message.completed` frames are not split. Streaming deltas are
   already chunked, but a single completed message larger than the host's frame
   limit would need bridge-side chunking.

@@ -38,6 +38,12 @@ describe('HarnessAvatar', () => {
     expect(html).toContain('>Z<')
   })
 
+  it('labels Antigravity while keeping the letter tile fallback', () => {
+    const html = render({ harness: 'antigravity' })
+    expect(html).toContain('aria-label="Antigravity"')
+    expect(html).toContain('>A<')
+  })
+
   it('uses the requested size', () => {
     expect(render({ harness: 'claude', size: 26 })).toContain('width:26px')
     expect(render({ harness: 'codex', size: 26 })).toContain('width="26"')

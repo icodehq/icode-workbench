@@ -23,7 +23,7 @@ func TestModes(t *testing.T) {
 }
 
 func TestSupportsAndArgs(t *testing.T) {
-	for _, harness := range []string{"claude", "codex", "opencode", "pi"} {
+	for _, harness := range []string{"claude", "codex", "opencode", "pi", "antigravity"} {
 		if !Supports(harness) {
 			t.Fatalf("Supports(%q) = false", harness)
 		}
@@ -34,10 +34,11 @@ func TestSupportsAndArgs(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"claude":   {"--dangerously-skip-permissions"},
-		"codex":    {"--approve-for-me"},
-		"opencode": {"--auto"},
-		"pi":       {"--approve"},
+		"claude":      {"--dangerously-skip-permissions"},
+		"codex":       {"--approve-for-me"},
+		"opencode":    {"--auto"},
+		"pi":          {"--approve"},
+		"antigravity": {"--dangerously-skip-permissions"},
 	}
 	for harness, args := range want {
 		if got := Args(harness, ModeUnattended); !reflect.DeepEqual(got, args) {
@@ -48,7 +49,7 @@ func TestSupportsAndArgs(t *testing.T) {
 	if got := Args("claude", ModeDefault); !reflect.DeepEqual(got, claude) {
 		t.Fatalf("claude default args = %v, want %v", got, claude)
 	}
-	for _, harness := range []string{"codex", "opencode", "pi"} {
+	for _, harness := range []string{"codex", "opencode", "pi", "antigravity"} {
 		if got := Args(harness, ModeDefault); len(got) != 0 {
 			t.Fatalf("%s default args = %v, want none", harness, got)
 		}

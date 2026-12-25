@@ -30,7 +30,7 @@ export interface RpcError {
 
 export type WireMessage = JsonRpcRequest | JsonRpcResponse | JsonRpcNotification
 
-export type HarnessId = 'claude' | 'codex' | 'opencode' | 'pi'
+export type HarnessId = 'claude' | 'codex' | 'opencode' | 'pi' | 'antigravity'
 
 export type PermissionMode = 'ask' | 'accept-edits' | 'auto' | 'full-access'
 

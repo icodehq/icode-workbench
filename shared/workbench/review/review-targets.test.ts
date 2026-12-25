@@ -84,6 +84,7 @@ describe('review targets', () => {
 
   it('labels known and unknown harnesses', () => {
     expect(reviewHarnessLabel('claude')).toBe('Claude Code')
+    expect(reviewHarnessLabel('antigravity')).toBe('Antigravity')
     expect(reviewHarnessLabel('custom')).toBe('custom')
     expect(reviewHarnessLabel('')).toBe('Unknown')
   })

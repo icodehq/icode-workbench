@@ -3,11 +3,12 @@ import { AdapterRegistry } from '../../src/adapters/registry'
 import { createAdapters } from '../../src/adapters'
 
 describe('adapter registry', () => {
-  it('registers all four harnesses', () => {
+  it('registers all five harnesses', () => {
     const registry = new AdapterRegistry(createAdapters())
     const descriptions = registry.descriptions()
 
     expect(descriptions.map((entry) => entry.harness).sort()).toEqual([
+      'antigravity',
       'claude',
       'codex',
       'opencode',
@@ -35,6 +36,20 @@ describe('adapter registry', () => {
     expect(byHarness.get('pi')).toMatchObject({
       permissionModes: [],
       permissionModeControl: 'none',
+    })
+    expect(byHarness.get('antigravity')).toMatchObject({
+      permissionModes: ['ask', 'full-access'],
+      permissionModeControl: 'host',
+      capabilities: {
+        prompt: true,
+        permissions: true,
+        questions: true,
+        images: false,
+        models: true,
+        resume: true,
+        usage: true,
+        instructions: true,
+      },
     })
   })
 })

@@ -5,6 +5,7 @@ const HARNESS_LABELS: Record<string, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   pi: 'Pi',
+  antigravity: 'Antigravity',
   shell: 'Shell',
 }
 
