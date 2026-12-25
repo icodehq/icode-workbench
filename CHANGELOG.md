@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.92.1] - 2026-12-26
+
+### Fixed
+
+- **Restoring file tabs no longer steals the sidebar selection.** Leaving the
+  Bot or Settings view for a project session could jump the selection and the
+  center view back to a previously active worktree: hot-exit restore ran again
+  when the workbench remounted and applied its saved active worktree. The
+  hot-exit keeper now stays mounted across view switches, restores only once
+  per page load, adopts the saved active worktree only when there is none,
+  and never overrides a selection or navigation made after the restore began.
+  Unsaved
+  buffer protection also stays active while Bot or Settings views are open.
+
 ## [0.92.0] - 2026-12-26
 
 ### Added
