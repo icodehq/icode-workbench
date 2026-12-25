@@ -555,7 +555,11 @@ export function restoreFileTabs(
       activeTabKey: entry.activeTabKey,
     }
   }
-  const activeWorktreeKey = snapshot.activeWorktreeKey !== null && worktrees[snapshot.activeWorktreeKey] !== undefined
+  // Never replace a worktree the user already activated after the snapshot was
+  // written; only seed it on a fresh load with no active worktree yet.
+  const activeWorktreeKey = state.activeWorktreeKey === null
+    && snapshot.activeWorktreeKey !== null
+    && worktrees[snapshot.activeWorktreeKey] !== undefined
     ? snapshot.activeWorktreeKey
     : state.activeWorktreeKey
   return { ...state, activeWorktreeKey, worktrees }

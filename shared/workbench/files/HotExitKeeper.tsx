@@ -17,20 +17,27 @@ interface HotExitKeeperProps {
 
 /**
  * Persists file tabs and buffers while the workbench is open, restores them on
- * reload, and asks the browser to warn when dirty buffers would be lost.
+ * reload, and asks the browser to warn when dirty buffers would be lost. Mount
+ * it once at the shell root so view switches never remount and replay restore.
  */
 export function HotExitKeeper({ state, onRestore }: HotExitKeeperProps) {
   const t = useT()
   const version = useFileBufferVersion()
   const clientId = useRef(hotExitClientId())
+  const restored = useRef(false)
   const [persistError, setPersistError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (restored.current) return
     const id = clientId.current
     if (id === '') return
     let cancelled = false
     void loadHotExit(id).then((snapshot) => {
-      if (cancelled || snapshot === null) return
+      // StrictMode runs this effect twice; ignore the cancelled first pass and
+      // only apply the saved snapshot once per page load.
+      if (cancelled || restored.current) return
+      restored.current = true
+      if (snapshot === null) return
       fileBuffers.restore(snapshot.buffers)
       onRestore(snapshot)
     })

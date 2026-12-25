@@ -30,9 +30,12 @@ import {
   relaunchSessionTab,
   renameFilePaths,
   reorderTab,
+  restoreFileTabs,
   reviewTabKey,
   setTabState,
   syncTabFromSession,
+  type FileWorkspaceTab,
+  type RestorableFileTabs,
   type SessionSelection,
   type SessionTabIdentity,
   type SessionWorkspaceTab,
@@ -670,5 +673,121 @@ describe('file tabs', () => {
     expect(active?.kind).toBe('file')
     if (active?.kind === 'file') expect(active.path).toBe('package.json')
     expect(result.nextSelectionKey).toBe(fileTabKey(identity, 'package.json'))
+  })
+})
+
+describe('file tab hot-exit restore', () => {
+  const mainIdentity = { hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_main' }
+  const featureIdentity = { hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_feature' }
+  const mainWorktreeKey = 'worktree:hst_1:repo_1:wt_main'
+  const featureWorktreeKey = 'worktree:hst_1:repo_1:wt_feature'
+
+  function fileTab(
+    tabIdentity: { hostId: string; repoId: string; worktreeId: string },
+    path: string,
+  ): FileWorkspaceTab {
+    return {
+      kind: 'file',
+      key: fileTabKey(tabIdentity, path),
+      ...tabIdentity,
+      path,
+      title: path.split('/').pop() ?? path,
+      preview: false,
+      pinned: true,
+    }
+  }
+
+  it('does not override an existing active worktree', () => {
+    const state: WorkspaceTabsState = {
+      activeWorktreeKey: featureWorktreeKey,
+      worktrees: {
+        [featureWorktreeKey]: {
+          key: featureWorktreeKey,
+          ...featureIdentity,
+          tabs: [fileTab(featureIdentity, 'src/current.ts')],
+          activeTabKey: fileTabKey(featureIdentity, 'src/current.ts'),
+        },
+      },
+    }
+    const snapshot: RestorableFileTabs = {
+      activeWorktreeKey: mainWorktreeKey,
+      worktrees: {
+        [mainWorktreeKey]: {
+          tabs: [fileTab(mainIdentity, 'src/stale.ts')],
+          activeTabKey: fileTabKey(mainIdentity, 'src/stale.ts'),
+        },
+      },
+    }
+
+    const restored = restoreFileTabs(state, snapshot)
+
+    expect(restored.activeWorktreeKey).toBe(featureWorktreeKey)
+    expect(restored.worktrees[mainWorktreeKey]?.tabs.map((tab) => tab.path)).toEqual(['src/stale.ts'])
+    expect(restored.worktrees[featureWorktreeKey]?.tabs.map((tab) => tab.path)).toEqual(['src/current.ts'])
+  })
+
+  it('adopts the snapshot active worktree when none is active', () => {
+    const snapshot: RestorableFileTabs = {
+      activeWorktreeKey: mainWorktreeKey,
+      worktrees: {
+        [mainWorktreeKey]: {
+          tabs: [fileTab(mainIdentity, 'src/restored.ts')],
+          activeTabKey: fileTabKey(mainIdentity, 'src/restored.ts'),
+        },
+      },
+    }
+
+    const restored = restoreFileTabs(createWorkspaceTabsState(), snapshot)
+
+    expect(restored.activeWorktreeKey).toBe(mainWorktreeKey)
+    expect(restored.worktrees[mainWorktreeKey]).toMatchObject({
+      ...mainIdentity,
+      activeTabKey: fileTabKey(mainIdentity, 'src/restored.ts'),
+    })
+    expect(restored.worktrees[mainWorktreeKey]?.tabs).toHaveLength(1)
+  })
+
+  it('keeps existing tabs and merges only missing worktrees', () => {
+    const state: WorkspaceTabsState = {
+      activeWorktreeKey: null,
+      worktrees: {
+        [mainWorktreeKey]: {
+          key: mainWorktreeKey,
+          ...mainIdentity,
+          tabs: [fileTab(mainIdentity, 'src/local.ts')],
+          activeTabKey: fileTabKey(mainIdentity, 'src/local.ts'),
+        },
+      },
+    }
+    const snapshot: RestorableFileTabs = {
+      activeWorktreeKey: featureWorktreeKey,
+      worktrees: {
+        [mainWorktreeKey]: {
+          tabs: [fileTab(mainIdentity, 'src/disk.ts')],
+          activeTabKey: fileTabKey(mainIdentity, 'src/disk.ts'),
+        },
+        [featureWorktreeKey]: {
+          tabs: [fileTab(featureIdentity, 'src/feature.ts')],
+          activeTabKey: fileTabKey(featureIdentity, 'src/feature.ts'),
+        },
+      },
+    }
+
+    const restored = restoreFileTabs(state, snapshot)
+
+    expect(restored.activeWorktreeKey).toBe(featureWorktreeKey)
+    expect(restored.worktrees[mainWorktreeKey]?.tabs.map((tab) => tab.path)).toEqual(['src/local.ts'])
+    expect(restored.worktrees[featureWorktreeKey]?.tabs.map((tab) => tab.path)).toEqual(['src/feature.ts'])
+  })
+
+  it('ignores a snapshot active worktree that was not restored', () => {
+    const snapshot: RestorableFileTabs = {
+      activeWorktreeKey: 'worktree:hst_1:repo_1:wt_missing',
+      worktrees: {},
+    }
+
+    const restored = restoreFileTabs(createWorkspaceTabsState(), snapshot)
+
+    expect(restored.activeWorktreeKey).toBeNull()
   })
 })

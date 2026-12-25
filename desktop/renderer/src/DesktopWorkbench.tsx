@@ -305,9 +305,19 @@ export function DesktopWorkbench() {
     })
   }, [t])
 
+  // Hot-exit restore is async and can resolve after the user has already picked
+  // a session or switched views. Track any selection made since mount so the
+  // restore only seeds the initial selection when there is still none.
+  const hotExitNavigatedRef = useRef(false)
+  useEffect(() => {
+    if (selectedKey !== null) hotExitNavigatedRef.current = true
+  }, [selectedKey])
+
   const handleHotExitRestore = useCallback((snapshot: RestorableFileTabs): void => {
     workspace.restoreFileTabs(snapshot)
-    if (snapshot.activeWorktreeKey !== null) setSelectedKey(snapshot.activeWorktreeKey)
+    const activeWorktreeKey = snapshot.activeWorktreeKey
+    if (activeWorktreeKey === null || hotExitNavigatedRef.current) return
+    setSelectedKey((current) => current ?? activeWorktreeKey)
   }, [workspace.restoreFileTabs])
 
   useEffect(() => {
@@ -951,6 +961,9 @@ export function DesktopWorkbench() {
           </>
         )}
       />
+      {/* Mounted outside the workbench/Bot/Settings branches so hot-exit
+          restore runs once per app load and pending saves survive view switches. */}
+      <HotExitKeeper state={workspace.state} onRestore={handleHotExitRestore} />
       <div className="flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 pt-2">
         <div
           className={`relative min-h-0 shrink-0 ${railOpen ? 'flex' : 'hidden'}`}
@@ -990,6 +1003,7 @@ export function DesktopWorkbench() {
               onAttentionChange={setAttentionItems}
               attentionActionsRef={attentionActionsRef}
               onSelect={(next) => {
+                hotExitNavigatedRef.current = true
                 setSettingsOpen(false)
                 setBotView(null)
                 if (next === null) {
@@ -1207,7 +1221,6 @@ export function DesktopWorkbench() {
                     ) : null}
                   </div>
                 ) : null}
-                <HotExitKeeper state={workspace.state} onRestore={handleHotExitRestore} />
                 {globalSaveNotice !== null ? (
                   <div className="shrink-0 px-3 py-1.5">
                     <Alert
