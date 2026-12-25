@@ -34,7 +34,8 @@
 </p>
 
 <p align="center">
-  <a href="https://icodehq.vercel.app/workbench/#install"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="#download"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="#quick-start"><strong>Quick start</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.vercel.app/mobile/"><strong>Mobile</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.vercel.app/guides/"><strong>Guides</strong></a> &nbsp;·&nbsp;
   <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
@@ -61,6 +62,63 @@
 <p align="center">
   <sub>A worktree's sessions in the sidebar, the diff under review, and Changes in the inspector.</sub>
 </p>
+
+## Download
+
+Download the latest desktop installer from the
+[GitHub Releases page](https://github.com/icodehq/icode-workbench/releases/latest)
+or [the website](https://icodehq.vercel.app/workbench/#install).
+CI builds each release from its tagged commit.
+
+| Platform | Installer |
+|---|---|
+| **Windows x64** | NSIS installer (`.exe`) |
+| **Linux x64 (WSL2/WSLg)** | AppImage, deb, rpm |
+| **macOS x64 / arm64** | dmg or zip |
+
+Release builds sign when the CI signing credentials are configured; unsigned
+builds still produce installers, and Windows SmartScreen or macOS Gatekeeper
+will warn on first launch. On macOS, right-click the app and choose **Open** to
+allow it. Android and iOS preview builds are covered under
+[Mobile companion install](#mobile-companion-install-preview).
+
+## Quick start
+
+1. **Install iCode Workbench** for Windows, Linux or macOS from the download above.
+   Optional: pair the preview mobile companion for approvals on the go.
+2. **Make sure a supported harness is available** on `PATH` — Claude Code,
+   Codex, OpenCode or Pi. Workbench runs the harness itself; it does not provide
+   model API keys or replace your harness's credentials.
+3. **Open a repository** in Workbench and create or choose a Git worktree.
+4. **Start a session or task** in that worktree and pick your harness.
+   Isolated sessions run on their own branch in their own worktree.
+5. **Work and review in place.** Use the real terminal, inspect Changes, Files
+   and History, and accept, reject or request changes without leaving the
+   workbench. Mobile preview can carry approvals while you are away.
+
+New to multi-agent workflows? See the [Start here](#start-here) guides and the
+[Product tour](#product-tour) below.
+
+## Voice-first front door: iCode Dive
+
+[iCode Dive](https://github.com/icodehq/icode-dive) is the voice-first
+computer-use harness and Orb for coding agents. Speak to your screen, let Dive
+capture the visuals and ground the prompt, confirm by voice, then hand the task
+to your coding agent. Workbench is the control room where the fleet runs and
+where you keep the final review.
+
+- **See and speak:** active-window capture, policy checks, approvals, Confirm
+  Pill and voice I/O.
+- **Hand off with context:** the Orb turns rough speech into a grounded prompt
+  with captured visuals for Claude Code, Codex, OpenCode, Pi and other coding
+  agents.
+- **Separate products, same philosophy:** both are Apache-2.0, local-first and
+  telemetry-free. Each works on its own; together they cover voice-first
+  capture through fleet review.
+
+[Download Dive](https://github.com/icodehq/icode-dive/releases/latest) ·
+[Quick start](https://github.com/icodehq/icode-dive#quick-start) ·
+[GitHub](https://github.com/icodehq/icode-dive)
 
 ## What is iCode Workbench?
 
