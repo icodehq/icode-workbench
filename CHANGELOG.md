@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-26
+
+### Added
+
+- **Antigravity harness.** Google Antigravity CLI (`agy`) is now a first-class
+  harness alongside Claude Code, Codex, OpenCode, and Pi, both as a terminal
+  harness (resume via `agy --conversation` / `--continue`, version detection,
+  and "Start without prompts" via `--dangerously-skip-permissions`) and as a
+  structured Chat harness. Structured chats run `agy acp` (Antigravity's Agent
+  Client Protocol server): sessions create and resume over ACP, assistant
+  text, reasoning, tool calls, plans, and usage stream into the Chat UI with
+  Antigravity's tool fields normalized, permission requests and questions map
+  to the usual approval cards, Bot instructions are appended through
+  `_meta.antigravity.systemPrompt.append`, and models come from `agy models`.
+- **Antigravity capability gate and errors.** Chats require an Antigravity
+  CLI that answers as an ACP server (version 1.5.5 or newer with resume and
+  system-prompt support) and otherwise report a clear "run `agy update`"
+  error. An unsigned CLI surfaces "Antigravity CLI is not signed in. Run
+  `agy login` on the host, then try again." Antigravity labels were added to
+  session rows, the inspector, review targets, and the new-session dialog.
+
 ## [0.91.0] - 2026-12-25
 
 ### Added
