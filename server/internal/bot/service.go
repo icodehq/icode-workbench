@@ -84,8 +84,12 @@ type UpdateInput struct {
 type SessionControl interface {
 	Create(ctx context.Context, req session.CreateRequest) (session.LaunchResult, error)
 	ListByBot(ctx context.Context, botID string) ([]session.Snapshot, error)
+	ListAllByBot(ctx context.Context, botID string) ([]session.Snapshot, error)
 	Stop(ctx context.Context, id string) (session.Snapshot, error)
+	Resume(ctx context.Context, id string) (session.LaunchResult, error)
 	Remove(ctx context.Context, id string) (session.RemoveResult, error)
+	Archive(ctx context.Context, id string) (session.Snapshot, error)
+	Unarchive(ctx context.Context, id string) (session.Snapshot, error)
 	UpdateChatPermissionMode(ctx context.Context, id string, mode session.ChatPermissionMode) (session.ChatPermissionMode, error)
 }
 
@@ -318,7 +322,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 			return hostdata.Bot{}, err
 		}
 		if hostdata.PathKey(expanded) != rec.WorkspacePathKey {
-			chats, listErr := s.chatsLocked(ctx, id)
+			chats, listErr := s.allChatsLocked(ctx, id)
 			if listErr != nil {
 				return hostdata.Bot{}, listErr
 			}
@@ -394,7 +398,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if s.sessions == nil {
 		return ErrSessionsUnavailable
 	}
-	chats, err := s.sessions.ListByBot(ctx, id)
+	chats, err := s.sessions.ListAllByBot(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -419,7 +423,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// Chats lists a Bot's chat sessions, Home first.
+// Chats lists a Bot's active chat sessions, Home first. Archived chats are
+// hidden.
 func (s *Service) Chats(ctx context.Context, botID string) ([]session.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -433,8 +438,15 @@ func (s *Service) chatsLocked(ctx context.Context, botID string) ([]session.Snap
 	return s.sessions.ListByBot(ctx, botID)
 }
 
-// EnsureHomeChat returns the Bot's Home chat, creating and launching it when
-// it does not exist yet. An existing stopped chat stays stopped until Resume.
+func (s *Service) allChatsLocked(ctx context.Context, botID string) ([]session.Snapshot, error) {
+	if s.sessions == nil {
+		return nil, ErrSessionsUnavailable
+	}
+	return s.sessions.ListAllByBot(ctx, botID)
+}
+
+// EnsureHomeChat returns the Bot's active Home chat, creating and launching it
+// when none is active. An existing stopped chat stays stopped until Resume.
 func (s *Service) EnsureHomeChat(ctx context.Context, botID string) (session.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -464,8 +476,15 @@ func (s *Service) EnsureHomeChat(ctx context.Context, botID string) (session.Sna
 	return result.Session, nil
 }
 
-// CreateChat creates and launches a side chat for a Bot.
-func (s *Service) CreateChat(ctx context.Context, botID, title string) (session.LaunchResult, error) {
+// StartFresh replaces the Bot's active conversation with a new Home chat. The
+// current chat is stopped (if running) and archived, keeping its row and
+// transcript in host storage but hiding it from the Bot. The replacement
+// always launches: Start fresh is an explicit request for a new live
+// conversation even when the previous chat was stopped, and Stop/Resume then
+// act on the new chat. If archiving or launching fails, previously archived
+// chats are restored (and resumed when they were running) so the current chat
+// stays active and visible.
+func (s *Service) StartFresh(ctx context.Context, botID string) (session.LaunchResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, err := s.opts.Store.Bots().Get(ctx, botID)
@@ -478,11 +497,44 @@ func (s *Service) CreateChat(ctx context.Context, botID, title string) (session.
 	if s.sessions == nil {
 		return session.LaunchResult{}, ErrSessionsUnavailable
 	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = "New chat"
+	chats, err := s.sessions.ListByBot(ctx, botID)
+	if err != nil {
+		return session.LaunchResult{}, err
 	}
-	return s.sessions.Create(ctx, createRequest(rec, false, title))
+	type archivedChat struct {
+		id        string
+		wasActive bool
+	}
+	archived := make([]archivedChat, 0, len(chats))
+	restore := func() {
+		for index := len(archived) - 1; index >= 0; index-- {
+			entry := archived[index]
+			if _, restoreErr := s.sessions.Unarchive(ctx, entry.id); restoreErr != nil {
+				continue
+			}
+			if entry.wasActive {
+				_, _ = s.sessions.Resume(ctx, entry.id)
+			}
+		}
+	}
+	for _, chat := range chats {
+		entry := archivedChat{id: chat.ID, wasActive: chat.State.Active()}
+		if _, err := s.sessions.Archive(ctx, chat.ID); err != nil {
+			restore()
+			return session.LaunchResult{}, err
+		}
+		archived = append(archived, entry)
+	}
+	result, err := s.sessions.Create(ctx, createRequest(rec, true, rec.Name))
+	if err != nil {
+		var launchErr *session.LaunchError
+		if errors.As(err, &launchErr) && launchErr.SessionID != "" {
+			_, _ = s.sessions.Remove(ctx, launchErr.SessionID)
+		}
+		restore()
+		return session.LaunchResult{}, err
+	}
+	return result, nil
 }
 
 func createRequest(rec hostdata.Bot, home bool, title string) session.CreateRequest {

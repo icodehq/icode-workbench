@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 13
+const schemaVersion = 14
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -398,4 +398,22 @@ ALTER TABLE chat_turns ADD COLUMN origin_ref TEXT NOT NULL DEFAULT '';
 const schemaV13 = `
 ALTER TABLE bots ADD COLUMN coordinator_approvals INTEGER NOT NULL DEFAULT 0
   CHECK (coordinator_approvals IN (0,1));
+`
+
+// schemaV14 adds archived Bot chats. Bots are one-chat: existing side chats
+// (bot_home = 0) become archived and hidden instead of being deleted. The
+// one-home-chat unique index only covers active (non-archived) rows so Start
+// fresh can archive the old home and create its replacement.
+const schemaV14 = `
+ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0
+  CHECK (archived IN (0,1));
+
+UPDATE sessions SET archived = 1 WHERE bot_id IS NOT NULL AND bot_home = 0;
+
+DROP INDEX sessions_bot_idx;
+CREATE INDEX sessions_bot_idx ON sessions(bot_id, archived, bot_home, created_at, id);
+
+DROP INDEX sessions_bot_home_idx;
+CREATE UNIQUE INDEX sessions_bot_home_idx
+  ON sessions(bot_id) WHERE bot_home = 1 AND archived = 0;
 `

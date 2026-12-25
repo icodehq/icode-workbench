@@ -56,7 +56,7 @@ const (
 	MethodBotDelete                  = "bot.delete"
 	MethodBotChats                   = "bot.chatList"
 	MethodBotChatHome                = "bot.chatHome"
-	MethodBotChatCreate              = "bot.chatCreate"
+	MethodBotChatFresh               = "bot.chatFresh"
 	MethodBotWake                    = "bot.wake"
 	MethodWorkerStart                = "orchestration.workerStart"
 	MethodWorkerSend                 = "orchestration.workerSend"

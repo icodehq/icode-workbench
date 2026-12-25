@@ -35,7 +35,8 @@ const BOT_WORKSPACE_ROOT = '/home/e2e/.icode/bots'
 
 function makeBotSession(id, bot, home, sessionState, title, activityState = 'idle') {
   return {
-    id, worktreeId: '', botId: bot.id, botHome: home, title, kind: 'chat', harness: bot.harness,
+    id, worktreeId: '', botId: bot.id, botHome: home, archived: false,
+    title, kind: 'chat', harness: bot.harness,
     providerId: '', permissionMode: bot.permissionMode, state: sessionState,
     exitCode: null, exitRequested: sessionState === 'exited', error: null, resumeAvailable: true,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: now(),
@@ -64,7 +65,6 @@ function freshBotState() {
   const patch = makeBot('bot_patch', 'Patch', 'Maintainer', 'hex', 'cobalt', 'accept-edits')
   const forge = makeBot('bot_forge', 'Forge', 'Builder', 'squircle', 'amber', 'full-access')
   const novaHome = makeBotSession('ses_bot_nova_home', nova, true, 'live', 'Nova')
-  const novaSide = makeBotSession('ses_bot_nova_side', nova, false, 'live', 'Release checklist')
   const patchHome = makeBotSession('ses_bot_patch_home', patch, true, 'live', 'Patch')
   const forgeHome = makeBotSession('ses_bot_forge_home', forge, true, 'exited', 'Forge')
   return {
@@ -74,11 +74,11 @@ function freshBotState() {
     },
     bots: [nova, patch, forge],
     chatsByBot: {
-      bot_nova: [novaHome, novaSide],
+      bot_nova: [novaHome],
       bot_patch: [patchHome],
       bot_forge: [forgeHome],
     },
-    sessions: [novaHome, novaSide, patchHome, forgeHome],
+    sessions: [novaHome, patchHome, forgeHome],
     workersByBot: {},
     histories: {},
     lastWorkerRespond: null,
@@ -98,6 +98,10 @@ function botSessionFor(id) {
 
 function botChats(botId) {
   return botState.chatsByBot[botId] ?? []
+}
+
+function activeBotChats(botId) {
+  return botChats(botId).filter((entry) => entry.archived !== true)
 }
 
 function freshState() {
@@ -313,6 +317,7 @@ const server = createServer(async (request, response) => {
       items: state.items, requests: state.requests, queue: state.queue,
       attachments: state.attachments, stoppedTaskIds: state.stoppedTaskIds, seq,
       bots: botState.bots, workers: botState.workersByBot,
+      botSessions: botState.sessions,
       lastWorkerRespond: botState.lastWorkerRespond,
     })
     return
@@ -548,7 +553,7 @@ const server = createServer(async (request, response) => {
     }
   }
 
-  const botMatch = rest.match(/^\/bots\/([^/]+)(\/chats(?:\/home)?)?$/)
+  const botMatch = rest.match(/^\/bots\/([^/]+)(\/chats(?:\/(?:home|fresh))?)?$/)
   if (botMatch !== null) {
     const botId = decodeURIComponent(botMatch[1])
     const tail = botMatch[2] ?? ''
@@ -582,23 +587,12 @@ const server = createServer(async (request, response) => {
       return
     }
     if (tail === '/chats' && method === 'GET') {
-      json(response, 200, { sessions: botChats(botId), truncated: false })
-      return
-    }
-    if (tail === '/chats' && method === 'POST') {
-      const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
-      botState.seq += 1
-      const session = makeBotSession(
-        `ses_bot_${botId}_${botState.seq}`, bot, false, 'live', body.title ?? 'New chat',
-      )
-      botState.chatsByBot[botId].push(session)
-      botState.sessions.push(session)
-      json(response, 200, { session, warnings: null })
+      json(response, 200, { sessions: activeBotChats(botId), truncated: false })
       return
     }
     if (tail === '/chats/home' && method === 'POST') {
       const chats = botState.chatsByBot[botId]
-      let home = chats.find((entry) => entry.botHome === true)
+      let home = activeBotChats(botId).find((entry) => entry.botHome === true)
       if (home === undefined) {
         botState.seq += 1
         home = makeBotSession(`ses_bot_${botId}_home_${botState.seq}`, bot, true, 'live', bot.name)
@@ -606,6 +600,26 @@ const server = createServer(async (request, response) => {
         botState.sessions.push(home)
       }
       json(response, 200, { session: home, warnings: null })
+      return
+    }
+    if (tail === '/chats/fresh' && method === 'POST') {
+      const chats = botState.chatsByBot[botId]
+      for (const chat of activeBotChats(botId)) {
+        chat.archived = true
+        chat.state = 'exited'
+        chat.exitRequested = true
+        chat.updatedAt = now()
+        if (chat.activity !== undefined) {
+          chat.activity = { ...chat.activity, state: 'unknown', attentionKind: null, unread: false }
+        }
+      }
+      botState.seq += 1
+      const fresh = makeBotSession(
+        `ses_bot_${botId}_home_${botState.seq}`, bot, true, 'live', bot.name,
+      )
+      chats.unshift(fresh)
+      botState.sessions.push(fresh)
+      json(response, 200, { session: fresh, warnings: null })
       return
     }
   }

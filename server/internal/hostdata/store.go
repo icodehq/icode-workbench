@@ -230,7 +230,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 13 {
-		return s.migrateV13()
+		if err := s.migrateV13(); err != nil {
+			return err
+		}
+	}
+	if version < 14 {
+		return s.migrateV14()
 	}
 	return nil
 }
@@ -267,6 +272,22 @@ func (s *Store) migrateV11() error {
 	}
 	restore = false
 	return nil
+}
+
+// migrateV14 adds Bot chat archive state and hides pre-existing side chats.
+func (s *Store) migrateV14() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV14); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 14"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // migrateV13 stores the per-Bot coordinator approvals switch.

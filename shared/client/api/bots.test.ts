@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createBot,
-  createBotChat,
   deleteBot,
   ensureBotHomeChat,
   getBot,
   listBotChats,
   listBots,
+  startFreshBotChat,
   updateBot,
 } from './bots'
 import type { Bot } from '../types/bot'
@@ -96,13 +96,9 @@ describe('bots api', () => {
     expect(call(2)[0]).toBe('/v1/hosts/host_1/bots/bot_nova/chats/home')
     expect(call(2)[1].method).toBe('POST')
 
-    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session: { id: 'ses_side' }, warnings: null }))
-    await createBotChat('host_1', 'bot_nova')
-    expect(call(3)[0]).toBe('/v1/hosts/host_1/bots/bot_nova/chats')
-    expect(call(3)[1].body).toBe('{}')
-
-    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session: { id: 'ses_side' }, warnings: null }))
-    await createBotChat('host_1', 'bot_nova', 'Notes')
-    expect(call(4)[1].body).toBe(JSON.stringify({ title: 'Notes' }))
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session: { id: 'ses_fresh' }, warnings: null }))
+    await startFreshBotChat('host_1', 'bot_nova')
+    expect(call(3)[0]).toBe('/v1/hosts/host_1/bots/bot_nova/chats/fresh')
+    expect(call(3)[1].method).toBe('POST')
   })
 })

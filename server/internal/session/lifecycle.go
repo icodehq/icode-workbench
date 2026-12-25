@@ -57,8 +57,17 @@ func (s *Service) List(ctx context.Context, worktreeID string) ([]Snapshot, erro
 	return out, nil
 }
 
-// ListByBot returns a Bot's chat sessions, Home first.
+// ListByBot returns a Bot's active (non-archived) chat sessions, Home first.
 func (s *Service) ListByBot(ctx context.Context, botID string) ([]Snapshot, error) {
+	return s.listByBot(ctx, botID, false)
+}
+
+// ListAllByBot returns every chat attached to a Bot, including archived rows.
+func (s *Service) ListAllByBot(ctx context.Context, botID string) ([]Snapshot, error) {
+	return s.listByBot(ctx, botID, true)
+}
+
+func (s *Service) listByBot(ctx context.Context, botID string, includeArchived bool) ([]Snapshot, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", ErrInvalidRequest)
 	}
@@ -66,7 +75,12 @@ func (s *Service) ListByBot(ctx context.Context, botID string) ([]Snapshot, erro
 	if err != nil {
 		return nil, err
 	}
-	records, err := store.Sessions().ListByBot(ctx, botID)
+	var records []hostdata.Session
+	if includeArchived {
+		records, err = store.Sessions().ListAllByBot(ctx, botID)
+	} else {
+		records, err = store.Sessions().ListByBot(ctx, botID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +188,121 @@ func (s *Service) Stop(ctx context.Context, id string) (Snapshot, error) {
 // Resume relaunches a terminal session's harness conversation.
 func (s *Service) Resume(ctx context.Context, id string) (LaunchResult, error) {
 	return s.relaunch(ctx, id, true)
+}
+
+// Archive stops a live Bot chat (if needed) and hides its row without deleting
+// the transcript. Restoring requires Unarchive.
+func (s *Service) Archive(ctx context.Context, id string) (Snapshot, error) {
+	if ctx == nil {
+		return Snapshot{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	lock := s.lockFor(id)
+	lock.Lock()
+	rec, err := s.get(ctx, id)
+	if err != nil {
+		lock.Unlock()
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	if rec.Archived {
+		snap := s.snapshot(rec)
+		lock.Unlock()
+		return snap, nil
+	}
+	wasActive := rec.State.Active()
+	if wasActive {
+		if rec.State == StateStarting {
+			snap := s.snapshot(rec)
+			lock.Unlock()
+			return snap, ErrSessionStarting
+		}
+		if rec.Kind != KindChat {
+			snap := s.snapshot(rec)
+			lock.Unlock()
+			return snap, fmt.Errorf("%w: only chat sessions can be archived", ErrInvalidRequest)
+		}
+		rt := s.runtimeFor(id)
+		if rt == nil || rt.chat == nil || rt.incarnationID != rec.IncarnationID {
+			snap := s.snapshot(rec)
+			lock.Unlock()
+			return snap, ErrChatUnavailable
+		}
+		s.markStopRequested(id, rec.IncarnationID)
+		_ = rt.chat.Close(ctx)
+		s.finishChatSession(id, rec.IncarnationID, hostdata.SessionStateExited, nil, true)
+	}
+	store, err := s.mustStore()
+	if err != nil {
+		lock.Unlock()
+		return Snapshot{}, err
+	}
+	if err := store.Sessions().SetArchived(ctx, id, true, s.now()); err != nil {
+		lock.Unlock()
+		if wasActive {
+			_, _ = s.Resume(context.Background(), id)
+		}
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	updated, err := s.get(ctx, id)
+	snapErr := err
+	var snap Snapshot
+	if snapErr == nil {
+		snap = s.snapshot(updated)
+	}
+	lock.Unlock()
+	if snapErr != nil {
+		if errors.Is(snapErr, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, snapErr
+	}
+	if !wasActive {
+		s.publishState(updated)
+	}
+	return snap, nil
+}
+
+// Unarchive restores an archived chat's active visibility.
+func (s *Service) Unarchive(ctx context.Context, id string) (Snapshot, error) {
+	if ctx == nil {
+		return Snapshot{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	lock := s.lockFor(id)
+	lock.Lock()
+	defer lock.Unlock()
+	rec, err := s.get(ctx, id)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	if !rec.Archived {
+		return s.snapshot(rec), nil
+	}
+	store, err := s.mustStore()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := store.Sessions().SetArchived(ctx, id, false, s.now()); err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	updated, err := s.get(ctx, id)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return Snapshot{}, ErrSessionNotFound
+		}
+		return Snapshot{}, err
+	}
+	return s.snapshot(updated), nil
 }
 
 // Restart relaunches a terminal session with a fresh conversation.

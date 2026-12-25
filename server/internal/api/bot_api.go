@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -170,30 +169,19 @@ func (s *Server) handleBotChatHome(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (s *Server) handleBotChatCreate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleBotChatFresh(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
 		return
 	}
 	botID := r.PathValue("botId")
-	title := ""
-	if r.Body != nil {
-		var body struct {
-			Title string `json:"title"`
-		}
-		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, errRequestBodyEmpty) {
-			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
-			return
-		}
-		title = body.Title
-	}
 	if err := s.grantBotProvider(r.Context(), conn, botID); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
 	var result protocol.SessionLaunchResult
-	params := protocol.BotChatCreateParams{BotID: botID, Title: title}
-	if err := s.callHost(r.Context(), conn, protocol.MethodBotChatCreate, params, &result, 180*time.Second); err != nil {
+	if err := s.callHost(r.Context(), conn, protocol.MethodBotChatFresh,
+		protocol.BotIDParams{BotID: botID}, &result, 180*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
 	}

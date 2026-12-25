@@ -216,16 +216,16 @@ func (a *Agent) handleBotChatHome(ctx context.Context, params []byte) (any, erro
 	return protocol.SessionLaunchResult{Session: toWireSession(snap)}, nil
 }
 
-func (a *Agent) handleBotChatCreate(ctx context.Context, params []byte) (any, error) {
+func (a *Agent) handleBotChatFresh(ctx context.Context, params []byte) (any, error) {
 	service, err := a.botService()
 	if err != nil {
 		return nil, err
 	}
-	var request protocol.BotChatCreateParams
+	var request protocol.BotIDParams
 	if err := protocol.Decode(params, &request); err != nil || request.BotID == "" {
-		return nil, protocol.InvalidParamsError("invalid create chat request")
+		return nil, protocol.InvalidParamsError("invalid fresh chat request")
 	}
-	result, err := service.CreateChat(ctx, request.BotID, request.Title)
+	result, err := service.StartFresh(ctx, request.BotID)
 	if err != nil {
 		return nil, hostRPCError(err)
 	}

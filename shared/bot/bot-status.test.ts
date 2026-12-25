@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { Session } from '@shared/client/types/session'
 import type { BotWorker } from '@shared/client/types/worker'
 import {
-  botChatAction,
   botHomeAction,
   deriveBotActivity,
   deriveBotStatus,
@@ -51,18 +50,13 @@ describe('deriveBotActivity', () => {
     expect(deriveBotActivity([session({ state: 'exited' }), session({ id: 'ses_2', state: 'failed' })])).toBe('stopped')
   })
 
-  it('follows the Home chat so row Stop/Resume matches the banner and Lifecycle card', () => {
+  it('follows the Bot chat so row Stop/Resume matches the banner and Lifecycle card', () => {
     expect(deriveBotActivity([withActivity('idle')])).toBe('idle')
     expect(deriveBotActivity([withActivity('working')])).toBe('working')
-    const waitingHome = session({
-      id: 'ses_home', botHome: true, activity: withActivity('waiting').activity,
-    })
-    expect(deriveBotActivity([waitingHome, session({ id: 'ses_side', botHome: false })])).toBe('needs')
-    // A busy side chat does not hide a stopped Home chat.
-    expect(deriveBotActivity([
-      session({ id: 'ses_home', botHome: true, state: 'exited' }),
-      session({ id: 'ses_side', botHome: false, state: 'live', activity: withActivity('working').activity }),
-    ])).toBe('stopped')
+    expect(deriveBotActivity([session({
+      botHome: true, activity: withActivity('waiting').activity,
+    })])).toBe('needs')
+    expect(deriveBotActivity([session({ botHome: true, state: 'exited' })])).toBe('stopped')
     expect(deriveBotActivity([session({ state: 'starting' })])).toBe('working')
   })
 
@@ -83,21 +77,15 @@ describe('deriveBotActivity', () => {
 })
 
 describe('Bot lifecycle actions', () => {
-  it('offers Stop for a live home chat and Resume for a stopped resumable chat', () => {
+  it('offers Stop for a live chat and Resume for a stopped resumable chat', () => {
     const live = session({ botHome: true, state: 'live' })
     expect(botHomeAction([live])).toBe('stop')
     const stopped = session({ botHome: true, state: 'exited', resumeAvailable: true })
     expect(botHomeAction([stopped])).toBe('resume')
     expect(botHomeAction([session({ botHome: true, state: 'exited', resumeAvailable: false })])).toBeNull()
-    expect(botHomeAction([session({ state: 'live' })])).toBeNull()
+    expect(botHomeAction([session({ state: 'live' })])).toBe('stop')
     expect(botHomeAction([session({ botHome: true, state: 'starting' })])).toBeNull()
-  })
-
-  it('offers per-chat lifecycle verbs without restart or remove', () => {
-    expect(botChatAction(session({ state: 'live' }))).toBe('stop')
-    expect(botChatAction(session({ state: 'failed', resumeAvailable: true }))).toBe('resume')
-    expect(botChatAction(session({ state: 'failed', resumeAvailable: false }))).toBeNull()
-    expect(botChatAction(null)).toBeNull()
+    expect(botHomeAction([])).toBeNull()
   })
 })
 

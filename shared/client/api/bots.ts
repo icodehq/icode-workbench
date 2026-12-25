@@ -60,13 +60,12 @@ export function ensureBotHomeChat(
   )
 }
 
-export function createBotChat(
+export function startFreshBotChat(
   hostId: string,
   botId: string,
-  title?: string,
 ): Promise<SessionLaunchResult> {
   return request<SessionLaunchResult>(
-    `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/chats`,
-    { method: 'POST', body: title === undefined ? {} : { title } },
+    `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/chats/fresh`,
+    { method: 'POST' },
   )
 }

@@ -151,9 +151,7 @@ export function DesktopWorkbench() {
     hostId: string
     botId: string
     settings: boolean
-    chatId?: string | null
   } | null>(null)
-  const lastBotChatRef = useRef(new Map<string, string>())
   const [newBotOpen, setNewBotOpen] = useState(false)
   const [botRemoval, setBotRemoval] = useState<BotEntry | null>(null)
   const [botRemoving, setBotRemoving] = useState(false)
@@ -714,18 +712,12 @@ export function DesktopWorkbench() {
     handleHostRevokedId(host.id)
   }
 
-  function rememberBotChat(hostId: string, botId: string, chatId: string): void {
-    if (chatId === '') return
-    lastBotChatRef.current.set(`${hostId}:${botId}`, chatId)
-  }
-
   function openBot(entry: BotEntry): void {
     setSettingsOpen(false)
     setBotView({
       hostId: entry.host.id,
       botId: entry.bot.id,
       settings: false,
-      chatId: lastBotChatRef.current.get(entry.key) ?? null,
     })
   }
 
@@ -735,7 +727,6 @@ export function DesktopWorkbench() {
       hostId: entry.host.id,
       botId: entry.bot.id,
       settings: true,
-      chatId: lastBotChatRef.current.get(entry.key) ?? null,
     })
   }
 
@@ -743,14 +734,13 @@ export function DesktopWorkbench() {
     bots.addBot(hostId, bot)
     setNewBotOpen(false)
     setSettingsOpen(false)
-    setBotView({ hostId, botId: bot.id, settings: false, chatId: null })
+    setBotView({ hostId, botId: bot.id, settings: false })
   }
 
   async function openBotWorker(worker: BotWorker, view: 'session' | 'review' = 'session'): Promise<void> {
     if (!workerHasSession(worker) || worker.worktreeId === undefined || worker.sessionId === undefined) return
     const api = hostTreeApiRef.current
     if (api === null) throw new Error(t('Could not open the worker session.'))
-    rememberBotChat(worker.botHostId, worker.botId, worker.botChatId)
     setSettingsOpen(false)
     await api.openSession({
       hostId: worker.hostId,
@@ -1182,8 +1172,6 @@ export function DesktopWorkbench() {
                 onSessionUpdated={bots.updateSession}
                 onWorkersChanged={bots.setBotWorkers}
                 onOpenWorker={openBotWorker}
-                initialChatId={botView.chatId ?? null}
-                onActiveChatChange={(chatId) => rememberBotChat(botView.hostId, botView.botId, chatId)}
               />
             )
           ) : (

@@ -17,11 +17,11 @@ type SessionStore struct {
 func (s SessionStore) Insert(ctx context.Context, session Session) error {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO sessions (
-  id, worktree_id, bot_id, bot_home, title, kind, harness, provider_id, approval_mode, cwd, state, incarnation_id,
+  id, worktree_id, bot_id, bot_home, archived, title, kind, harness, provider_id, approval_mode, cwd, state, incarnation_id,
   exit_code, exit_requested, error_code, error_message, resume_token, attention_acked_at,
   created_at, updated_at, started_at, exited_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		session.ID, nullString(session.WorktreeID), nullString(session.BotID), boolInt(session.BotHome),
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		session.ID, nullString(session.WorktreeID), nullString(session.BotID), boolInt(session.BotHome), boolInt(session.Archived),
 		session.Title, kindOrDefault(session.Kind), session.Harness,
 		nullString(session.ProviderID), approvalModeOrDefault(session.ApprovalMode), session.Cwd, string(session.State), nullString(session.IncarnationID),
 		nullInt(session.ExitCode), boolInt(session.ExitRequested),
@@ -35,7 +35,7 @@ INSERT INTO sessions (
 // Get returns a session by ID.
 func (s SessionStore) Get(ctx context.Context, id string) (Session, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home,
+SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home, archived,
        title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
@@ -50,7 +50,7 @@ FROM sessions WHERE id = ?`, id)
 // ListAll returns every session ordered by creation time.
 func (s SessionStore) ListAll(ctx context.Context) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home,
+SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home, archived,
        title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
@@ -60,17 +60,29 @@ FROM sessions ORDER BY created_at, id`)
 // ListByWorktree returns the sessions attached to a worktree.
 func (s SessionStore) ListByWorktree(ctx context.Context, worktreeID string) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home,
+SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home, archived,
        title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
 FROM sessions WHERE worktree_id = ? ORDER BY created_at, id`, worktreeID)
 }
 
-// ListByBot returns the sessions attached to a Bot, Home first.
+// ListByBot returns a Bot's active (non-archived) chat sessions, Home first.
 func (s SessionStore) ListByBot(ctx context.Context, botID string) ([]Session, error) {
 	return s.list(ctx, `
-SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home,
+SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home, archived,
+       title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
+       exit_code, exit_requested, error_code, error_message, resume_token,
+       attention_acked_at, created_at, updated_at, started_at, exited_at
+FROM sessions WHERE bot_id = ? AND archived = 0 ORDER BY bot_home DESC, created_at, id`, botID)
+}
+
+// ListAllByBot returns every chat attached to a Bot, including archived rows.
+// Bot deletion and workspace-change checks use it so hidden history is not
+// orphaned or forgotten.
+func (s SessionStore) ListAllByBot(ctx context.Context, botID string) ([]Session, error) {
+	return s.list(ctx, `
+SELECT id, COALESCE(worktree_id, '') AS worktree_id, COALESCE(bot_id, '') AS bot_id, bot_home, archived,
        title, kind, harness, COALESCE(provider_id, '') AS provider_id, approval_mode, cwd, state, incarnation_id,
        exit_code, exit_requested, error_code, error_message, resume_token,
        attention_acked_at, created_at, updated_at, started_at, exited_at
@@ -174,6 +186,20 @@ WHERE state IN ('exited','failed','unavailable')`, epochMillis(at))
 	return result.RowsAffected()
 }
 
+// SetArchived hides or restores a session without deleting its row.
+func (s SessionStore) SetArchived(ctx context.Context, id string, archived bool, now time.Time) error {
+	ok, err := rowsAffected(s.q.ExecContext(ctx, `
+UPDATE sessions SET archived = ?, updated_at = ? WHERE id = ?`,
+		boolInt(archived), epochMillis(now), id))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("session", id)
+	}
+	return nil
+}
+
 // UpdateTitle changes a session's display title.
 func (s SessionStore) UpdateTitle(ctx context.Context, id, title string, now time.Time) error {
 	ok, err := rowsAffected(s.q.ExecContext(ctx, `
@@ -249,18 +275,19 @@ func scanSession(row rowScanner) (Session, error) {
 		resumeToken                          sql.NullString
 		exitCode                             sql.NullInt64
 		exitRequested                        int
-		botHome                              int
+		botHome, archived                    int
 		attentionAckedAt                     sql.NullInt64
 		createdAt, updatedAt                 int64
 		startedAt, exitedAt                  sql.NullInt64
 	)
-	if err := row.Scan(&session.ID, &session.WorktreeID, &session.BotID, &botHome,
+	if err := row.Scan(&session.ID, &session.WorktreeID, &session.BotID, &botHome, &archived,
 		&session.Title, &kind, &session.Harness, &session.ProviderID, &approvalMode, &session.Cwd, &state, &incarnation,
 		&exitCode, &exitRequested, &errorCode, &errorMessage, &resumeToken,
 		&attentionAckedAt, &createdAt, &updatedAt, &startedAt, &exitedAt); err != nil {
 		return Session{}, err
 	}
 	session.BotHome = botHome != 0
+	session.Archived = archived != 0
 	session.ApprovalMode = approvalModeOrDefault(approvalMode)
 	session.Kind = sessionKindOrDefault(kind)
 	session.State = SessionState(state)

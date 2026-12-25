@@ -23,8 +23,6 @@ export interface BotWorkersDockProps {
   workers: BotWorker[]
   error: string | null
   stoppingId: string | null
-  activeChatId: string | null
-  chatTitles: Record<string, string>
   onClose: () => void
   onOpenWorker: (worker: BotWorker) => void
   onStopWorker: (worker: BotWorker) => void
@@ -40,8 +38,6 @@ export function BotWorkersDock({
   workers,
   error,
   stoppingId,
-  activeChatId,
-  chatTitles,
   onClose,
   onOpenWorker,
   onStopWorker,
@@ -65,13 +61,9 @@ export function BotWorkersDock({
     const canOpen = workerHasSession(worker)
     const activeWorker = isActiveWorker(worker)
     const stopping = stoppingId === worker.id
-    const chatTitle = chatTitles[worker.botChatId]
-    const origin = worker.botChatId !== activeChatId && chatTitle !== undefined && chatTitle !== ''
-      ? ` · ${chatTitle}`
-      : ''
     const detail = worker.status === 'failed' && worker.error !== undefined && worker.error !== ''
       ? `${statusLabel} · ${worker.error}`
-      : `${statusLabel}${origin}`
+      : statusLabel
     const elapsed = formatWorkerDuration(workerElapsedMs(worker, now))
     return (
       <article

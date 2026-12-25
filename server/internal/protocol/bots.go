@@ -67,8 +67,3 @@ type BotChatsResult struct {
 	Sessions  []SessionSnapshot `json:"sessions"`
 	Truncated bool              `json:"truncated"`
 }
-
-type BotChatCreateParams struct {
-	BotID string `json:"botId"`
-	Title string `json:"title,omitempty"`
-}

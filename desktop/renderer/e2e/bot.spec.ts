@@ -15,11 +15,12 @@ test.beforeEach(async ({ request }) => {
   await resetFixture(request, { turns: [], items: [], requests: [] })
 })
 
-test('opens a bot workspace and syncs Stop/Resume across the row, tabs, and composer', async ({ page }) => {
+test('opens a bot workspace and syncs Stop/Resume across the row, header, and composer', async ({ page }) => {
   await gotoBotWorkbench(page)
   await page.getByRole('button', { name: 'Nova, Idle' }).click()
-  await expect(page.getByRole('tab', { name: 'Chat, Running' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Release checklist, Running' })).toBeVisible()
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
+  await expect(workspace.getByText('Idle', { exact: true })).toBeVisible()
+  await expect(workspace.getByRole('tablist')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeEnabled()
 
@@ -33,9 +34,9 @@ test('opens a bot workspace and syncs Stop/Resume across the row, tabs, and comp
   await expect(menu.getByRole('menuitem', { name: /Restart|Pause|Run now|Schedule/ })).toHaveCount(0)
   await menu.getByRole('menuitem', { name: 'Stop' }).click()
 
-  // Stop updates the Home tab, row, banner, and composer together.
+  // Stop updates the header, row, banner, and composer together.
   await expect(page.getByRole('button', { name: 'Nova, Stopped' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Chat, Stopped' })).toBeVisible()
+  await expect(workspace.getByText('Stopped', { exact: true })).toBeVisible()
   await expect(page.getByText('This chat is not running.')).toBeVisible()
   const homeComposer = page.locator('.chat-pane:visible textarea')
   await expect(homeComposer).toBeDisabled()
@@ -43,35 +44,55 @@ test('opens a bot workspace and syncs Stop/Resume across the row, tabs, and comp
 
   await page.getByRole('button', { name: 'Resume' }).click()
   await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Chat, Running' })).toBeVisible()
+  await expect(workspace.getByText('Idle', { exact: true })).toBeVisible()
   await expect(page.getByText('This chat is not running.')).toHaveCount(0)
   await expect(homeComposer).toBeEnabled()
+})
 
-  // Chat tabs expose Stop / Resume only for the selected chat.
-  const sideTab = page.getByRole('tab', { name: 'Release checklist, Running' })
-  await sideTab.click({ button: 'right' })
-  await expect(menu.getByRole('menuitem')).toHaveCount(1)
-  await expect(menu.getByRole('menuitem', { name: 'Stop' })).toBeVisible()
-  await menu.getByRole('menuitem', { name: 'Stop' }).click()
-  const stoppedSideTab = page.getByRole('tab', { name: 'Release checklist, Stopped' })
-  await expect(stoppedSideTab).toBeVisible()
+test('starts a fresh conversation and archives the previous chat', async ({ page, request }) => {
+  await resetFixture(request, {
+    botHistories: {
+      ses_bot_nova_home: {
+        turns: [{
+          turnId: 'trn_old', state: 'completed', prompt: 'Old conversation',
+          startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:02.000Z',
+        }],
+        items: [{
+          ordinal: 1, turnId: 'trn_old', kind: 'message.completed',
+          payload: { messageId: 'm_old', text: 'Old answer' },
+          createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:01.000Z',
+        }],
+        requests: [],
+      },
+    },
+  })
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  await expect(page.getByText('Old answer')).toBeVisible()
+
+  await page.getByRole('button', { name: 'More actions' }).click()
+  const menu = page.getByRole('menu')
+  await menu.getByRole('menuitem', { name: 'Start fresh…' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('A new conversation will start.')
+  await expect(dialog).toContainText(
+    'The current conversation will be archived. It is kept in storage but hidden from this bot.',
+  )
+  await dialog.getByRole('button', { name: 'Start fresh' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  await expect(page.getByText('Old answer')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
-  await stoppedSideTab.click()
-  await expect(page.getByText('This chat is not running.')).toBeVisible()
-  await expect(page.locator('.chat-pane:visible textarea')).toHaveAttribute('placeholder', 'Resume chat to continue')
 
-  await page.getByRole('tab', { name: 'Release checklist, Stopped' }).click({ button: 'right' })
-  await expect(menu.getByRole('menuitem')).toHaveCount(1)
-  await expect(menu.getByRole('menuitem', { name: 'Resume' })).toBeVisible()
-  await menu.getByRole('menuitem', { name: 'Resume' }).click()
-  await expect(page.getByRole('tab', { name: 'Release checklist, Running' })).toBeVisible()
-  await expect(page.getByText('This chat is not running.')).toHaveCount(0)
-
-  // New side chat, then close its tab locally.
-  await page.getByRole('button', { name: 'New chat' }).click()
-  await expect(page.getByRole('tab', { name: 'New chat, Running' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close New chat' }).click()
-  await expect(page.getByRole('tab', { name: 'New chat, Running' })).toHaveCount(0)
+  const state = await (await request.get('/v1/e2e/state')).json()
+  const novaSessions = state.botSessions.filter((entry: { botId: string }) => entry.botId === 'bot_nova')
+  expect(novaSessions.some((entry: { id: string; archived: boolean; state: string }) => (
+    entry.id === 'ses_bot_nova_home' && entry.archived === true && entry.state === 'exited'
+  ))).toBe(true)
+  expect(novaSessions.some((entry: { id: string; archived: boolean; botHome: boolean }) => (
+    entry.id !== 'ses_bot_nova_home' && entry.botHome === true && entry.archived === false
+  ))).toBe(true)
 })
 
 test('edits Bot settings and creates and deletes a bot', async ({ page }) => {
@@ -100,7 +121,7 @@ test('edits Bot settings and creates and deletes a bot', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Atlas, Idle' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Back to chat' }).click()
-  await expect(page.getByRole('tab', { name: 'Chat, Running' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What should Atlas work on?' })).toBeVisible()
 
   // New bot dialog uses real hosts and harnesses, and blocks unsupported instructions.
   await page.getByRole('button', { name: 'New bot' }).click()
@@ -237,7 +258,7 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
   await expect(botRow).toBeVisible()
   await botRow.click()
 
-  // The Workers panel starts closed and opens from the tab-strip button.
+  // The Workers panel starts closed and opens from the header button.
   const dock = page.locator('aside[aria-label="Workers"]')
   await expect(dock).toHaveCount(0)
   await page.getByRole('button', { name: 'Workers' }).click()
@@ -309,7 +330,7 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   const questionWorker = {
     ...baseWorker,
     id: 'wrk_q',
-    botChatId: 'ses_bot_nova_side',
+    botChatId: 'ses_bot_nova_home',
     title: 'Refresh API docs for pagination',
     prompt: 'Refresh the audit log API docs.',
     status: 'waiting',
@@ -353,7 +374,6 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
         }],
         requests: [],
       },
-      ses_bot_nova_side: { turns: [], items: [], requests: [] },
     },
     workerNav: {
       repo: {
@@ -382,7 +402,8 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
 
   await gotoBotWorkbench(page)
   await page.getByRole('button', { name: 'Nova, Needs you' }).click()
-  await expect(page.getByRole('tab', { name: 'Chat, Needs you' })).toBeVisible()
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
+  await expect(workspace.getByText('Needs you', { exact: true })).toBeVisible()
 
   // Completed question receipts render; coordinator request wakes stay private.
   await expect(page.getByText('Worker question · Fix timeout')).toBeVisible()
@@ -390,16 +411,18 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   await expect(page.getByText('Hidden coordinator reply')).toHaveCount(0)
   await expect(page.getByText('[Worker needs input] hidden coordinator wake')).toHaveCount(0)
 
-  // Worker strip shows only the active chat's worker; pinned permission card shows its request.
+  // The single chat shows every waiting worker and pins both requests.
   await expect(page.getByRole('button', { name: 'Open worker Fix timeout · Needs permission' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Open worker Refresh API docs for pagination/ })).toHaveCount(0)
-  const homeCard = page.locator('.chat-pane:visible .chat-card')
-  await expect(homeCard).toContainText('Worker approval')
-  await expect(homeCard).toContainText('Run the session tests?')
-  await expect(homeCard).toContainText('pnpm test --filter session')
-  await expect(homeCard).toContainText('Nova can deny with a reason, but only you can allow. Allow for session always requires you.')
-  await expect(homeCard.getByRole('button', { name: 'Allow for session' })).toBeVisible()
-  await homeCard.getByRole('button', { name: 'Allow once' }).click()
+  await expect(page.getByRole('button', { name: 'Open worker Refresh API docs for pagination · Needs answer' })).toBeVisible()
+  const cards = page.locator('.chat-pane:visible .chat-card')
+  const permissionCard = cards.filter({ hasText: 'Run the session tests?' })
+  await expect(permissionCard).toContainText('Worker approval')
+  await expect(permissionCard).toContainText('pnpm test --filter session')
+  await expect(permissionCard).toContainText('Nova can deny with a reason, but only you can allow. Allow for session always requires you.')
+  await expect(permissionCard.getByRole('button', { name: 'Allow for session' })).toBeVisible()
+  const questionCard = cards.filter({ hasText: 'Which endpoints should the docs cover?' })
+  await expect(questionCard).toContainText('Worker question')
+  await permissionCard.getByRole('button', { name: 'Allow once' }).click()
   await expect(page.getByText('Run the session tests?')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Open worker Fix timeout · Working' })).toBeVisible()
   const afterAllow = await (await request.get('/v1/e2e/state')).json()
@@ -412,26 +435,20 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   await expect(dock.locator('[data-worker-id="wrk_q"]')).toHaveAttribute('data-worker-status', 'waiting')
   await page.getByRole('button', { name: 'Close workers panel' }).click()
 
-  // The other chat keeps its own pinned question and answers it from the option list.
-  const sideTab = page.getByRole('tab', { name: 'Release checklist, Needs you' })
-  await sideTab.click()
-  const sideCard = page.locator('.chat-pane:visible .chat-card')
-  await expect(sideCard).toContainText('Worker question')
-  await expect(sideCard).toContainText('Which endpoints should the docs cover?')
-  await expect(sideCard.getByRole('radio', { name: /Audit logs only/ }).first()).toBeChecked()
-  await sideCard.getByRole('button', { name: 'Submit' }).click()
+  // The pinned question answers from the option list.
+  await expect(questionCard.getByRole('radio', { name: /Audit logs only/ }).first()).toBeChecked()
+  await questionCard.getByRole('button', { name: 'Submit' }).click()
   await expect(page.getByText('Which endpoints should the docs cover?')).toHaveCount(0)
   const afterAnswer = await (await request.get('/v1/e2e/state')).json()
   expect(afterAnswer.lastWorkerRespond).toMatchObject({
     workerId: 'wrk_q', body: { requestId: 'req_docs', answers: ['Audit logs only'] },
   })
 
-  // Opening the worker is a normal session; the Bot row returns to the origin chat.
+  // Opening the worker is a normal session; the Bot row returns to its one chat.
   await page.getByRole('button', { name: 'Open worker Refresh API docs for pagination · Working' }).click()
   await expect(page.getByRole('tab', { name: /Refresh API docs for pagination/ })).toBeVisible()
   await page.getByRole('button', { name: /^Nova, / }).click()
-  const returnedSideTab = page.getByRole('tab', { name: /Release checklist/ })
-  await expect(returnedSideTab).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.chat-pane:visible')).toBeVisible()
   await expect(page.getByText('Worker question · Refresh API docs for pagination')).toBeVisible()
 
   // Bot settings persists the coordinator approvals switch.

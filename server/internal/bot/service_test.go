@@ -26,13 +26,21 @@ type fakeSessions struct {
 	chats             []session.Snapshot
 	created           []session.CreateRequest
 	stopped           []string
+	resumed           []string
 	removed           []string
+	unarchived        []string
 	permissionUpdates []permissionUpdate
+	archiveErr        error
+	createErr         error
+	failLaunch        error
 }
 
 func (f *fakeSessions) Create(_ context.Context, req session.CreateRequest) (session.LaunchResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.createErr != nil {
+		return session.LaunchResult{}, f.createErr
+	}
 	f.created = append(f.created, req)
 	id := fmt.Sprintf("ses_test_%d", len(f.created))
 	snap := session.Snapshot{
@@ -41,20 +49,81 @@ func (f *fakeSessions) Create(_ context.Context, req session.CreateRequest) (ses
 		PermissionMode: req.PermissionMode, State: session.StateLive,
 		CreatedAt: botTestNow, UpdatedAt: botTestNow,
 	}
+	if f.failLaunch != nil {
+		snap.State = session.StateFailed
+		f.chats = append(f.chats, snap)
+		return session.LaunchResult{}, &session.LaunchError{SessionID: id, Stage: "spawn", Err: f.failLaunch}
+	}
 	f.chats = append(f.chats, snap)
 	return session.LaunchResult{Session: snap}, nil
 }
 
 func (f *fakeSessions) ListByBot(_ context.Context, botID string) ([]session.Snapshot, error) {
+	return f.listByBot(botID, false)
+}
+
+func (f *fakeSessions) ListAllByBot(_ context.Context, botID string) ([]session.Snapshot, error) {
+	return f.listByBot(botID, true)
+}
+
+func (f *fakeSessions) listByBot(botID string, includeArchived bool) ([]session.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []session.Snapshot
 	for _, chat := range f.chats {
-		if chat.BotID == botID {
+		if chat.BotID == botID && (includeArchived || !chat.Archived) {
 			out = append(out, chat)
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeSessions) Archive(_ context.Context, id string) (session.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.archiveErr != nil {
+		return session.Snapshot{}, f.archiveErr
+	}
+	for index, chat := range f.chats {
+		if chat.ID != id {
+			continue
+		}
+		if !chat.Archived {
+			if chat.State.Active() {
+				f.stopped = append(f.stopped, id)
+				f.chats[index].State = session.StateExited
+			}
+			f.chats[index].Archived = true
+		}
+		return f.chats[index], nil
+	}
+	return session.Snapshot{}, session.ErrSessionNotFound
+}
+
+func (f *fakeSessions) Unarchive(_ context.Context, id string) (session.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for index, chat := range f.chats {
+		if chat.ID == id {
+			f.chats[index].Archived = false
+			f.unarchived = append(f.unarchived, id)
+			return f.chats[index], nil
+		}
+	}
+	return session.Snapshot{}, session.ErrSessionNotFound
+}
+
+func (f *fakeSessions) Resume(_ context.Context, id string) (session.LaunchResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resumed = append(f.resumed, id)
+	for index, chat := range f.chats {
+		if chat.ID == id {
+			f.chats[index].State = session.StateLive
+			return session.LaunchResult{Session: f.chats[index]}, nil
+		}
+	}
+	return session.LaunchResult{}, session.ErrSessionNotFound
 }
 
 func (f *fakeSessions) Stop(_ context.Context, id string) (session.Snapshot, error) {
@@ -308,7 +377,7 @@ func TestUpdatePreservesWorkspaceRulesAndUpdatesLivePermissions(t *testing.T) {
 	}
 }
 
-func TestHomeAndSideChats(t *testing.T) {
+func TestEnsureHomeChatCreatesAndReusesActiveHome(t *testing.T) {
 	service, sessions, _, _ := newBotTestService(t)
 	ctx := context.Background()
 	bot, err := service.Create(ctx, CreateInput{
@@ -349,24 +418,163 @@ func TestHomeAndSideChats(t *testing.T) {
 	if stopped.ID != home.ID || stopped.State != session.StateExited || len(sessions.created) != 1 {
 		t.Fatalf("stopped home = %+v, created = %d", stopped, len(sessions.created))
 	}
+}
 
-	side, err := service.CreateChat(ctx, bot.ID, "")
+func TestStartFreshArchivesCurrentChatAndLaunchesReplacement(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Nova", Harness: "claude", PermissionMode: "ask"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if side.Session.BotHome || side.Session.Title != "New chat" || len(sessions.created) != 2 {
-		t.Fatalf("side = %+v", side)
-	}
-	side2, err := service.CreateChat(ctx, bot.ID, "  Release notes  ")
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if side2.Session.Title != "Release notes" {
-		t.Fatalf("side2 title = %q", side2.Session.Title)
+	fresh, err := service.StartFresh(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Session.ID == home.ID || !fresh.Session.BotHome || fresh.Session.State != session.StateLive {
+		t.Fatalf("fresh = %+v, old home = %+v", fresh.Session, home)
+	}
+	if len(sessions.stopped) != 1 || sessions.stopped[0] != home.ID {
+		t.Fatalf("stopped = %+v", sessions.stopped)
 	}
 	chats, err := service.Chats(ctx, bot.ID)
-	if err != nil || len(chats) != 3 {
+	if err != nil || len(chats) != 1 || chats[0].ID != fresh.Session.ID {
 		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	all, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("all chats = %+v, %v", all, err)
+	}
+	archivedHome := all[0]
+	activeHome := all[1]
+	if archivedHome.ID == fresh.Session.ID {
+		archivedHome, activeHome = activeHome, archivedHome
+	}
+	if archivedHome.ID != home.ID || !archivedHome.Archived || archivedHome.State != session.StateExited {
+		t.Fatalf("archived home = %+v", archivedHome)
+	}
+	if activeHome.ID != fresh.Session.ID || activeHome.Archived || !activeHome.BotHome {
+		t.Fatalf("active home = %+v", activeHome)
+	}
+	again, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil || again.ID != fresh.Session.ID {
+		t.Fatalf("EnsureHomeChat = %+v, %v", again, err)
+	}
+}
+
+func TestStartFreshFromStoppedChatLaunchesNewActiveChat(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Nova", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessions.Stop(ctx, home.ID); err != nil {
+		t.Fatal(err)
+	}
+	sessions.stopped = nil
+	fresh, err := service.StartFresh(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Session.State != session.StateLive || fresh.Session.ID == home.ID {
+		t.Fatalf("fresh = %+v", fresh.Session)
+	}
+	if len(sessions.stopped) != 0 {
+		t.Fatalf("archiving a stopped chat stopped again: %+v", sessions.stopped)
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != fresh.Session.ID {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+}
+
+func TestStartFreshFailureRestoresCurrentChat(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Nova", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.createErr = errors.New("launch failed")
+	if _, err := service.StartFresh(ctx, bot.ID); err == nil {
+		t.Fatal("StartFresh succeeded")
+	}
+	sessions.createErr = nil
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived {
+		t.Fatalf("chats after failed fresh = %+v, %v", chats, err)
+	}
+	if len(sessions.unarchived) != 1 || sessions.unarchived[0] != home.ID {
+		t.Fatalf("unarchived = %+v", sessions.unarchived)
+	}
+	if len(sessions.resumed) != 1 || sessions.resumed[0] != home.ID {
+		t.Fatalf("resumed = %+v", sessions.resumed)
+	}
+	if chats[0].State != session.StateLive {
+		t.Fatalf("restored state = %q", chats[0].State)
+	}
+}
+
+func TestStartFreshRemovesFailedReplacementSession(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Nova", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.failLaunch = errors.New("bridge failed")
+	if _, err := service.StartFresh(ctx, bot.ID); err == nil {
+		t.Fatal("StartFresh succeeded")
+	}
+	sessions.failLaunch = nil
+	all, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(all) != 1 || all[0].ID != home.ID || all[0].Archived {
+		t.Fatalf("all chats after failed launch = %+v, %v", all, err)
+	}
+	if len(sessions.removed) != 1 {
+		t.Fatalf("removed = %+v", sessions.removed)
+	}
+}
+
+func TestStartFreshArchiveFailureKeepsCurrentChat(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Nova", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.archiveErr = errors.New("archive failed")
+	if _, err := service.StartFresh(ctx, bot.ID); err == nil {
+		t.Fatal("StartFresh succeeded")
+	}
+	sessions.archiveErr = nil
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived || chats[0].State != session.StateLive {
+		t.Fatalf("chats after archive failure = %+v, %v", chats, err)
+	}
+	if len(sessions.created) != 1 {
+		t.Fatalf("created = %+v", sessions.created)
 	}
 }
 
@@ -384,13 +592,10 @@ func TestDeleteStopsChatsAndRemovesOnlyManagedWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	side, err := service.CreateChat(ctx, managed.ID, "Side")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sessions.Stop(ctx, side.Session.ID); err != nil {
-		t.Fatal(err)
-	}
+	sessions.addChat(session.Snapshot{
+		ID: "ses_archived", BotID: managed.ID, BotHome: false, Archived: true, Title: "Old",
+		Kind: session.KindChat, Harness: "claude", State: session.StateExited,
+	})
 	sessions.stopped = nil
 	if err := service.Delete(ctx, managed.ID); err != nil {
 		t.Fatal(err)

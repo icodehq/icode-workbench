@@ -155,6 +155,16 @@ func TestBotHandlersCreateGetUpdateList(t *testing.T) {
 
 func stringPtr(value string) *string { return &value }
 
+func TestBotChatFreshRequiresBot(t *testing.T) {
+	agent := botTestAgent(t)
+	ctx := context.Background()
+	_, err := agent.handleRequest(ctx, protocol.MethodBotChatFresh, mustJSON(t, protocol.BotIDParams{BotID: "missing"}))
+	rpc, ok := err.(*protocol.RPCError)
+	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrBotNotFound {
+		t.Fatalf("fresh missing bot error = %#v", err)
+	}
+}
+
 func TestBotRPCErrorCodes(t *testing.T) {
 	for _, tc := range []struct {
 		err  error

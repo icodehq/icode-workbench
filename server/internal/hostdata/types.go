@@ -172,10 +172,13 @@ type Bot struct {
 
 // Session is one agent runtime attached to a worktree or a Bot workspace.
 type Session struct {
-	ID            string
-	WorktreeID    string
-	BotID         string
-	BotHome       bool
+	ID         string
+	WorktreeID string
+	BotID      string
+	BotHome    bool
+	// Archived hides a Bot chat from the active conversation list. The row
+	// (and its transcript) stays in storage.
+	Archived      bool
 	Title         string
 	Kind          SessionKind
 	Harness       string

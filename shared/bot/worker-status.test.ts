@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { BotWorker } from '@shared/client/types/worker'
 import {
-  activeWorkersForChat,
-  botChatTabTone,
   formatWorkerDuration,
   groupBotWorkers,
-  waitingWorkersForChat,
   workerElapsedMs,
 } from './worker-status'
 
@@ -34,26 +31,10 @@ describe('worker-status helpers', () => {
     expect(grouped.finished.map((entry) => entry.id)).toEqual(['w4', 'w5'])
   })
 
-  it('filters active and waiting workers by origin chat', () => {
-    const workers = [
-      worker({ id: 'a', botChatId: 'chat_a', status: 'running' }),
-      worker({ id: 'b', botChatId: 'chat_a', status: 'waiting' }),
-      worker({ id: 'c', botChatId: 'chat_a', status: 'completed' }),
-      worker({ id: 'd', botChatId: 'chat_b', status: 'waiting' }),
-    ]
-    expect(activeWorkersForChat(workers, 'chat_a').map((entry) => entry.id)).toEqual(['a', 'b'])
-    expect(waitingWorkersForChat(workers, 'chat_a').map((entry) => entry.id)).toEqual(['b'])
-    expect(activeWorkersForChat(workers, null)).toEqual([])
-  })
-
-  it('computes elapsed time and worker-aware tab tones', () => {
+  it('computes elapsed time and formats durations', () => {
     const running = worker({ id: 'a', status: 'running', createdAt: '2026-01-01T00:00:00.000Z' })
-    const waiting = worker({ id: 'b', status: 'waiting' })
     expect(workerElapsedMs(running, Date.parse('2026-01-01T00:02:14.000Z'))).toBe(134_000)
     expect(formatWorkerDuration(134_000)).toBe('2m 14s')
     expect(formatWorkerDuration(512_000)).toBe('8m 32s')
-    expect(botChatTabTone('live', [waiting])).toBe('warning')
-    expect(botChatTabTone('live', [running])).toBe('processing')
-    expect(botChatTabTone('live', [])).toBe('success')
   })
 })

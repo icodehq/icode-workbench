@@ -38,6 +38,7 @@ type SessionSnapshot struct {
 	WorktreeID     string `json:"worktreeId"`
 	BotID          string `json:"botId,omitempty"`
 	BotHome        bool   `json:"botHome,omitempty"`
+	Archived       bool   `json:"archived,omitempty"`
 	Title          string `json:"title"`
 	Kind           string `json:"kind"`
 	Harness        string `json:"harness"`

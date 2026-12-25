@@ -45,13 +45,9 @@ export function botStatusFor(activity: BotActivity): BotStatus {
   return STATUS[activity]
 }
 
-/** A Bot's Home chat is the first chat opened from its sidebar row. */
+/** A Bot's Home chat is its one active conversation. */
 export function findHomeChat(chats: readonly Session[]): Session | undefined {
   return chats.find((session) => session.botHome === true)
-}
-
-function isActive(session: Session): boolean {
-  return session.state === 'live' || session.state === 'starting'
 }
 
 function activityOfHome(session: Session): BotActivity {
@@ -63,9 +59,8 @@ function activityOfHome(session: Session): BotActivity {
 }
 
 /**
- * Sidebar status follows the Bot's Home chat, so Stop and Resume on the row
- * line up with the Chat tab, banner, composer, and Lifecycle card. Side chats
- * carry their own tab dot. A Bot that has never opened a chat is Idle.
+ * Sidebar, workspace header, banner, composer, and Lifecycle card all follow
+ * the Bot's one active chat. A Bot that has never opened a chat is Idle.
  */
 export function deriveBotActivity(
   chats: readonly Session[],
@@ -81,20 +76,8 @@ export function deriveBotActivity(
 
 function deriveChatActivity(chats: readonly Session[]): BotActivity {
   if (chats.length === 0) return 'idle'
-  const home = findHomeChat(chats)
-  if (home !== undefined) return activityOfHome(home)
-  const active = chats.filter(isActive)
-  if (active.length === 0) return 'stopped'
-  if (chats.some((session) => session.state === 'live' && session.activity?.state === 'waiting')) {
-    return 'needs'
-  }
-  if (active.some((session) => (
-    session.state === 'starting'
-    || session.activity?.state === 'working'
-  ))) {
-    return 'working'
-  }
-  return 'idle'
+  const chat = findHomeChat(chats) ?? chats[0]
+  return chat === undefined ? 'idle' : activityOfHome(chat)
 }
 
 export function deriveBotStatus(
@@ -105,22 +88,13 @@ export function deriveBotStatus(
 }
 
 /**
- * The single lifecycle verb available for a Bot's Home chat, mirroring the
+ * The single lifecycle verb available for a Bot's active chat, mirroring the
  * server's Stop / Resume rules. Starting or non-resumable chats have none.
  */
 export function botHomeAction(chats: readonly Session[]): 'stop' | 'resume' | null {
-  const home = findHomeChat(chats)
+  const home = findHomeChat(chats) ?? chats[0]
   if (home === undefined) return null
   const availability = sessionActionAvailability(home, { isAdmin: false })
-  if (availability.stop) return 'stop'
-  if (availability.resume) return 'resume'
-  return null
-}
-
-/** The lifecycle verb available for one chat tab (Stop or Resume). */
-export function botChatAction(session: Session | null): 'stop' | 'resume' | null {
-  if (session === null) return null
-  const availability = sessionActionAvailability(session, { isAdmin: false })
   if (availability.stop) return 'stop'
   if (availability.resume) return 'resume'
   return null

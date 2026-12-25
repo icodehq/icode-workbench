@@ -16,11 +16,11 @@ func TestBotEndpointsForwardToHost(t *testing.T) {
 	_, server, _ := newTestServer(t)
 	hostID, hostToken := enrollHost(t, server)
 	var (
-		mu          sync.Mutex
-		created     []protocol.BotCreateParams
-		updated     []protocol.BotUpdateParams
-		createdChat []protocol.BotChatCreateParams
-		homeCalls   int
+		mu         sync.Mutex
+		created    []protocol.BotCreateParams
+		updated    []protocol.BotUpdateParams
+		homeCalls  int
+		freshCalls int
 	)
 	bot := protocol.BotSnapshot{
 		ID: "bot_nova", Name: "Nova", Role: "Chief of Staff", AvatarShape: "orb",
@@ -85,16 +85,19 @@ func TestBotEndpointsForwardToHost(t *testing.T) {
 						ID: "ses_home", BotID: "bot_nova", BotHome: true, Title: "Nova",
 						Kind: "chat", Harness: "claude", State: "live",
 					}}, nil
-				case protocol.MethodBotChatCreate:
-					var request protocol.BotChatCreateParams
+				case protocol.MethodBotChatFresh:
+					var request protocol.BotIDParams
 					if err := protocol.Decode(params, &request); err != nil {
 						return nil, err
 					}
+					if request.BotID != "bot_nova" {
+						return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+					}
 					mu.Lock()
-					createdChat = append(createdChat, request)
+					freshCalls++
 					mu.Unlock()
 					return protocol.SessionLaunchResult{Session: protocol.SessionSnapshot{
-						ID: "ses_side", BotID: request.BotID, Title: request.Title,
+						ID: "ses_fresh", BotID: request.BotID, BotHome: true, Title: "Nova",
 						Kind: "chat", Harness: "claude", State: "live",
 					}}, nil
 				default:
@@ -163,20 +166,17 @@ func TestBotEndpointsForwardToHost(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(string(body), `"id":"ses_home"`) {
 		t.Fatalf("home chat: %d %s", status, body)
 	}
-	status, body = adminDo(t, server, http.MethodPost, base+"/bot_nova/chats", nil)
-	if status != http.StatusOK || !strings.Contains(string(body), `"id":"ses_side"`) {
-		t.Fatalf("empty-body chat create: %d %s", status, body)
+	status, body = adminDo(t, server, http.MethodPost, base+"/bot_nova/chats/fresh", nil)
+	if status != http.StatusOK || !strings.Contains(string(body), `"id":"ses_fresh"`) {
+		t.Fatalf("fresh chat: %d %s", status, body)
 	}
-	status, body = adminDo(t, server, http.MethodPost, base+"/bot_nova/chats", map[string]string{"title": "Notes"})
-	if status != http.StatusOK || !strings.Contains(string(body), `"title":"Notes"`) {
-		t.Fatalf("titled chat create: %d %s", status, body)
+	status, _ = adminDo(t, server, http.MethodPost, base+"/bot_nova/chats", nil)
+	if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+		t.Fatalf("side chat create route still exists: %d", status)
 	}
 	mu.Lock()
-	if len(createdChat) != 2 || createdChat[0].Title != "" || createdChat[1].Title != "Notes" || createdChat[1].BotID != "bot_nova" {
-		t.Fatalf("chat create params = %+v", createdChat)
-	}
-	if homeCalls != 1 {
-		t.Fatalf("home calls = %d", homeCalls)
+	if homeCalls != 1 || freshCalls != 1 {
+		t.Fatalf("home calls = %d, fresh calls = %d", homeCalls, freshCalls)
 	}
 	mu.Unlock()
 

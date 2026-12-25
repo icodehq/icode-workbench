@@ -373,26 +373,3 @@ html[data-motion='reduced'] .bot-avatar-eyes {
   line-height: 1.45;
   text-align: center;
 }
-
-.bot-workspace-add-tab {
-  height: 28px;
-  width: 28px;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ic-muted);
-  transition: background-color var(--ic-t-fast) var(--ic-ease), color var(--ic-t-fast) var(--ic-ease);
-}
-
-.bot-workspace-add-tab:hover:not(:disabled) {
-  background: var(--ic-hover);
-  color: var(--ic-text);
-}
-
-.bot-workspace-add-tab:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 1px var(--ic-ring);
-}

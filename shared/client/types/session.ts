@@ -44,6 +44,7 @@ export interface Session {
   /** Set for Bot chat sessions; worktreeId is empty in that case. */
   botId?: string
   botHome?: boolean
+  archived?: boolean
   title: string
   kind?: SessionKind
   harness: string

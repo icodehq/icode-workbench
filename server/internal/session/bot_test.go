@@ -98,6 +98,70 @@ func TestBotChatCreateInjectsInstructionsAndModelAndResumes(t *testing.T) {
 	}
 }
 
+func TestArchiveBotChatHidesItAndFreesHomeSlot(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openChatStore(t, dataDir)
+	workspace := t.TempDir()
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bot := hostdata.Bot{
+		ID: "bot_1", Name: "Nova", Harness: "claude", PermissionMode: string(ChatPermissionAsk),
+		WorkspacePath: workspace, WorkspacePathKey: hostdata.PathKey(workspace),
+		WorkspaceManaged: true, CreatedAt: testNow, UpdatedAt: testNow,
+	}
+	if err := store.Bots().Insert(context.Background(), bot); err != nil {
+		t.Fatal(err)
+	}
+	chat := newFakeChatRuntime()
+	resolver := staticBotResolver{target: BotWorkspaceTarget{Path: workspace}}
+	service := newChatTestServiceWith(t, dataDir, store, hostdata.WorktreeTarget{}, chat, func(opts *Options) {
+		opts.Bots = resolver
+	})
+	first, err := service.Create(context.Background(), CreateRequest{
+		BotID: "bot_1", BotHome: true, Title: "Nova", Kind: KindChat,
+		Harness: "claude", PermissionMode: ChatPermissionAsk,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstID := first.Session.ID
+	archived, err := service.Archive(context.Background(), firstID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !archived.Archived || archived.State != StateExited {
+		t.Fatalf("archived = %+v", archived)
+	}
+	active, err := service.ListByBot(context.Background(), "bot_1")
+	if err != nil || len(active) != 0 {
+		t.Fatalf("active after archive = %+v, %v", active, err)
+	}
+	all, err := service.ListAllByBot(context.Background(), "bot_1")
+	if err != nil || len(all) != 1 || all[0].ID != firstID || !all[0].Archived {
+		t.Fatalf("all after archive = %+v, %v", all, err)
+	}
+	fetched, err := service.Get(context.Background(), firstID)
+	if err != nil || !fetched.Archived {
+		t.Fatalf("archived get = %+v, %v", fetched, err)
+	}
+
+	replacement, err := service.Create(context.Background(), CreateRequest{
+		BotID: "bot_1", BotHome: true, Title: "Nova", Kind: KindChat,
+		Harness: "claude", PermissionMode: ChatPermissionAsk,
+	})
+	if err != nil {
+		t.Fatalf("create replacement home: %v", err)
+	}
+	active, err = service.ListByBot(context.Background(), "bot_1")
+	if err != nil || len(active) != 1 || active[0].ID != replacement.Session.ID {
+		t.Fatalf("active after replacement = %+v, %v", active, err)
+	}
+	if _, err := service.Unarchive(context.Background(), firstID); !errors.Is(err, hostdata.ErrConflict) {
+		t.Fatalf("unarchive over active home error = %v", err)
+	}
+}
+
 func TestBotSessionValidationAndResolverErrors(t *testing.T) {
 	dataDir := t.TempDir()
 	store := openChatStore(t, dataDir)

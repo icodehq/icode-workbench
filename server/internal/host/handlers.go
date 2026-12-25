@@ -346,8 +346,8 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleBotChats(ctx, params)
 	case protocol.MethodBotChatHome:
 		return a.handleBotChatHome(ctx, params)
-	case protocol.MethodBotChatCreate:
-		return a.handleBotChatCreate(ctx, params)
+	case protocol.MethodBotChatFresh:
+		return a.handleBotChatFresh(ctx, params)
 	case protocol.MethodBotWake:
 		return a.handleBotWake(ctx, params)
 	case protocol.MethodSessionChatActivity:

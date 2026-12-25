@@ -81,6 +81,7 @@ func TestBotStoreRoundTripAndSessionTarget(t *testing.T) {
 	side := home
 	side.ID = "ses_side"
 	side.BotHome = false
+	side.Archived = true
 	side.IncarnationID = "inc_side"
 	if err := store.WithTx(ctx, func(tx *Tx) error {
 		_, err := tx.CreateBotSession(ctx, side)
@@ -92,8 +93,15 @@ func TestBotStoreRoundTripAndSessionTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(chats) != 2 || chats[0].ID != "ses_home" || !chats[0].BotHome || chats[1].ID != "ses_side" {
-		t.Fatalf("chats = %+v", chats)
+	if len(chats) != 1 || chats[0].ID != "ses_home" || !chats[0].BotHome {
+		t.Fatalf("active chats = %+v", chats)
+	}
+	allChats, err := store.Sessions().ListAllByBot(ctx, "bot_nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allChats) != 2 || allChats[0].ID != "ses_home" || allChats[1].ID != "ses_side" || !allChats[1].Archived {
+		t.Fatalf("all chats = %+v", allChats)
 	}
 	chatSession, err := store.Chat().GetChatSession(ctx, "ses_home")
 	if err != nil {
@@ -190,7 +198,7 @@ func TestMigrateV10ToV11PreservesSessionsAndChats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if old.WorktreeID != "wt_1" || old.BotID != "" || old.BotHome || old.Title != "Old chat" {
+	if old.WorktreeID != "wt_1" || old.BotID != "" || old.BotHome || old.Archived || old.Title != "Old chat" {
 		t.Fatalf("migrated session = %+v", old)
 	}
 	chatSession, err := store.Chat().GetChatSession(context.Background(), "ses_old")
@@ -229,5 +237,87 @@ func TestMigrateV10ToV11PreservesSessionsAndChats(t *testing.T) {
 		return err
 	}); err == nil {
 		t.Fatal("orphan bot session succeeded")
+	}
+}
+
+func TestMigrateV13ArchivesSideChatsAndKeepsData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO bots (id, name, harness, workspace_path, workspace_path_key, created_at, updated_at)
+		 VALUES ('bot_nova', 'Nova', 'claude', '/bots/bot_nova', '/bots/bot_nova', 1, 1)`,
+		`INSERT INTO sessions (id, worktree_id, bot_id, bot_home, title, kind, harness, state, incarnation_id, created_at, updated_at)
+		 VALUES ('ses_home', NULL, 'bot_nova', 1, 'Nova', 'chat', 'claude', 'exited', 'inc_home', 1, 1)`,
+		`INSERT INTO sessions (id, worktree_id, bot_id, bot_home, title, kind, harness, state, incarnation_id, created_at, updated_at)
+		 VALUES ('ses_side', NULL, 'bot_nova', 0, 'Release checklist', 'chat', 'claude', 'exited', 'inc_side', 2, 2)`,
+		"PRAGMA user_version = 13",
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("seed v13: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	active, err := store.Sessions().ListByBot(ctx, "bot_nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 || active[0].ID != "ses_home" || active[0].Archived {
+		t.Fatalf("active chats = %+v", active)
+	}
+	all, err := store.Sessions().ListAllByBot(ctx, "bot_nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("all chats = %+v", all)
+	}
+	byID := map[string]Session{}
+	for _, chat := range all {
+		byID[chat.ID] = chat
+	}
+	if byID["ses_home"].Archived {
+		t.Fatalf("home archived: %+v", byID["ses_home"])
+	}
+	if side := byID["ses_side"]; !side.Archived || side.Title != "Release checklist" {
+		t.Fatalf("side = %+v", side)
+	}
+	// Archiving the old home frees the active-home slot for a replacement.
+	home := byID["ses_home"]
+	if err := store.Sessions().SetArchived(ctx, home.ID, true, testClock); err != nil {
+		t.Fatal(err)
+	}
+	replacement := home
+	replacement.ID = "ses_fresh"
+	replacement.WorktreeID = ""
+	replacement.BotID = "bot_nova"
+	replacement.BotHome = true
+	replacement.Archived = false
+	replacement.State = SessionStateStarting
+	replacement.IncarnationID = "inc_fresh"
+	if err := store.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.CreateBotSession(ctx, replacement)
+		return err
+	}); err != nil {
+		t.Fatalf("create replacement home: %v", err)
 	}
 }
