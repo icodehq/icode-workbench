@@ -161,8 +161,8 @@ export function WorkbenchDialogs({
     return (
       <RemoveWorktreeDialog
         open
-        host={dialog.host}
-        repo={dialog.repo}
+        hostId={dialog.host.id}
+        repoLabel={dialog.repo.name || dialog.repo.path}
         worktree={dialog.worktree}
         onClose={callbacks.onClose}
         onRemoved={(branchDeleteError) => {

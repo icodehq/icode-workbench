@@ -52,6 +52,7 @@ type WorkerSnapshot struct {
 	CreatedAt      time.Time             `json:"createdAt"`
 	UpdatedAt      time.Time             `json:"updatedAt"`
 	EndedAt        *time.Time            `json:"endedAt,omitempty"`
+	CleanedAt      *time.Time            `json:"cleanedAt,omitempty"`
 }
 
 // BotRepoHost is one host's repositories in the Bot CLI repo list.
@@ -186,6 +187,7 @@ func (d *botDispatchService) snapshot(rec BotDispatch, hosts map[string]HostInfo
 		PendingRequest: decodeWorkerPendingRequest(rec.PendingRequest),
 		FilesChanged:   rec.FilesChanged, Additions: rec.Additions, Deletions: rec.Deletions,
 		CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, EndedAt: rec.EndedAt,
+		CleanedAt: rec.CleanedAt,
 	}
 }
 
@@ -418,6 +420,9 @@ func (d *botDispatchService) send(ctx context.Context, botHostID, botID, workerI
 	case botDispatchStarting, botDispatchRunning, botDispatchWaiting:
 		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker is still active")
 	}
+	if rec.CleanedAt != nil {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker was cleaned up")
+	}
 	if rec.SessionID == "" {
 		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no session to continue")
 	}
@@ -489,6 +494,55 @@ func (d *botDispatchService) stop(ctx context.Context, botHostID, botID, workerI
 	_ = d.s.store.dropPendingBotMailForDispatch(opCtx, rec.ID, "worker stopped", now)
 	if pending != nil {
 		d.recordWorkerStoppedReceipt(opCtx, rec, pending, "you")
+	}
+	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
+	return snap, err
+}
+
+// cleanup removes a settled worker's session and worktree on its host while
+// keeping the dispatch record and its report. Repeated cleanups are idempotent.
+func (d *botDispatchService) cleanup(ctx context.Context, botHostID, botID, workerID string, deleteBranch bool) (WorkerSnapshot, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	rec, snap, err := d.getScoped(ctx, botHostID, botID, workerID)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if rec.CleanedAt != nil {
+		return snap, nil
+	}
+	switch rec.Status {
+	case botDispatchCompleted, botDispatchFailed, botDispatchStopped:
+	default:
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker is still active")
+	}
+	if rec.WorktreeID == "" {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no worktree to clean up")
+	}
+	if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
+	}
+	opCtx, opCancel := context.WithTimeout(context.Background(), 190*time.Second)
+	defer opCancel()
+	var result protocol.RemoveWorktreeResult
+	if err := d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorktreeRemove,
+		protocol.WorktreeRemoveParams{
+			WorktreeID: rec.WorktreeID, DeleteBranch: deleteBranch, RemoveSessions: true,
+		}, &result, 180*time.Second); err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if result.BranchDeleteError != "" {
+		d.s.logger.Warn("worker cleanup: branch was not deleted",
+			"worker", rec.ID, "branch", rec.Branch, "error", result.BranchDeleteError)
+	}
+	now := d.now().UTC()
+	cleaned, err := d.s.store.markBotDispatchCleaned(opCtx, rec.ID, now)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if !cleaned {
+		rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
+		return snap, err
 	}
 	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
 	return snap, err

@@ -50,6 +50,7 @@ type BotDispatch struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	EndedAt        *time.Time
+	CleanedAt      *time.Time
 }
 
 // BotMail is one pending report notification for a Bot chat.
@@ -183,7 +184,7 @@ const botDispatchColumns = `id, bot_host_id, bot_id, bot_chat_id, target_host_id
  worktree_id, worktree_path, branch, session_id, turn_id, title, prompt,
  harness, provider_id, permission_mode, model, status, report, error,
  wait_reason, pending_request, wait_notified, files_changed, additions, deletions,
- created_at, updated_at, ended_at`
+ created_at, updated_at, ended_at, cleaned_at`
 
 func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 	var (
@@ -191,6 +192,7 @@ func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 		waitNotified         int
 		createdAt, updatedAt int64
 		endedAt              sql.NullInt64
+		cleanedAt            int64
 	)
 	if err := row.Scan(&rec.ID, &rec.BotHostID, &rec.BotID, &rec.BotChatID, &rec.TargetHostID,
 		&rec.RepoID, &rec.RepoName, &rec.WorktreeID, &rec.WorktreePath, &rec.Branch,
@@ -198,13 +200,17 @@ func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 		&rec.PermissionMode, &rec.Model, &rec.Status, &rec.Report, &rec.Error,
 		&rec.WaitReason, &rec.PendingRequest, &waitNotified,
 		&rec.FilesChanged, &rec.Additions, &rec.Deletions,
-		&createdAt, &updatedAt, &endedAt); err != nil {
+		&createdAt, &updatedAt, &endedAt, &cleanedAt); err != nil {
 		return BotDispatch{}, err
 	}
 	rec.WaitNotified = waitNotified != 0
 	rec.CreatedAt = timeFromMS(createdAt)
 	rec.UpdatedAt = timeFromMS(updatedAt)
 	rec.EndedAt = msTime(endedAt)
+	if cleanedAt > 0 {
+		cleaned := timeFromMS(cleanedAt)
+		rec.CleanedAt = &cleaned
+	}
 	return rec, nil
 }
 
@@ -334,6 +340,17 @@ func (s *store) stopBotDispatch(ctx context.Context, id string, now time.Time) (
 	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET status = 'stopped',
 wait_reason = '', pending_request = '', wait_notified = 0, ended_at = ?, updated_at = ?
 WHERE id = ? AND status IN ('starting','running','waiting')`, ms(now), ms(now), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *store) markBotDispatchCleaned(ctx context.Context, id string, now time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches SET cleaned_at = ?, updated_at = ?
+WHERE id = ? AND cleaned_at = 0 AND status IN ('completed','failed','stopped')`,
+		ms(now), ms(now), id)
 	if err != nil {
 		return false, err
 	}

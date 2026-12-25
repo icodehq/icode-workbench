@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listBotWorkers, stopBotWorker } from './workers'
+import { cleanupBotWorker, listBotWorkers, stopBotWorker } from './workers'
 import type { BotWorker } from '../types/worker'
 
 const worker: BotWorker = {
@@ -54,6 +54,19 @@ describe('workers api', () => {
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(path).toBe('/v1/hosts/host_1/bots/bot_nova/workers/wrk%2F1/stop')
     expect(init.method).toBe('POST')
+    expect((init.headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
+  })
+
+  it('cleans up a worker with the optional deleteBranch flag', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, {
+      worker: { ...worker, status: 'completed', cleanedAt: '2026-12-24T10:05:00Z' },
+    }))
+    const result = await cleanupBotWorker('host_1', 'bot_nova', 'wrk/1', true)
+    expect(result.worker.cleanedAt).toBe('2026-12-24T10:05:00Z')
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('/v1/hosts/host_1/bots/bot_nova/workers/wrk%2F1/cleanup')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ deleteBranch: true }))
     expect((init.headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
   })
 })

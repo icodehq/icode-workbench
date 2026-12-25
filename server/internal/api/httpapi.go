@@ -154,6 +154,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots/{botId}/chats/fresh", s.user(s.handleBotChatFresh))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/workers", s.user(s.handleBotWorkers))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots/{botId}/workers/{workerId}/stop", s.user(s.handleBotWorkerStop))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots/{botId}/workers/{workerId}/cleanup", s.user(s.handleBotWorkerCleanup))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots/{botId}/workers/{workerId}/respond", s.user(s.handleBotWorkerRespond))
 	s.mux.HandleFunc("GET /v1/bot/repos", s.botCLI(s.handleBotCLIRepos))
 	s.mux.HandleFunc("GET /v1/bot/workers", s.botCLI(s.handleBotCLIWorkersList))

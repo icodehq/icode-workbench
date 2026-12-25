@@ -158,7 +158,11 @@ func (s *Service) RemoveWorktree(ctx context.Context, worktreeID string, deleteB
 
 	result := RemoveWorktreeResult{WorktreeID: record.ID}
 	if deleteBranch && record.Branch != "" {
-		if branchMatches {
+		// A missing checkout has no HEAD to compare. When the person asks to
+		// delete the branch while cleaning up a missing worktree, trust the
+		// stored branch name; git still refuses to delete a branch checked out
+		// elsewhere.
+		if branchMatches || !pathExists {
 			if err := engineRepo.DeleteBranch(ctx, record.Branch, true); err != nil {
 				result.BranchDeleteError = err.Error()
 				s.warn("delete branch %s for worktree %s: %v", record.Branch, record.ID, err)

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -113,6 +114,23 @@ func (s *Server) handleBotWorkers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleBotWorkerStop(w http.ResponseWriter, r *http.Request) {
 	snap, err := s.dispatches.stop(r.Context(), r.PathValue("hostId"), r.PathValue("botId"), r.PathValue("workerId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+}
+
+func (s *Server) handleBotWorkerCleanup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		DeleteBranch bool `json:"deleteBranch"`
+	}
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, errRequestBodyEmpty) {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.dispatches.cleanup(r.Context(), r.PathValue("hostId"), r.PathValue("botId"),
+		r.PathValue("workerId"), body.DeleteBranch)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return

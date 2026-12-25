@@ -520,6 +520,90 @@ func nextWorkspaceEvent(t *testing.T, subscription *Subscription) Event {
 	}
 }
 
+func TestRemoveMissingWorktreeKeepsOrDeletesBranch(t *testing.T) {
+	service, store := newTestService(t)
+	ctx := context.Background()
+	repo, repoPath := addTestRepo(t, service)
+
+	branchExists := func(name string) bool {
+		branches, err := service.ListBranches(ctx, repo.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, branch := range branches {
+			if branch.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+
+	// A missing checkout previews with no path, then removal without branch
+	// deletion prunes its git metadata and keeps the branch.
+	keepBranch, err := service.AddWorktree(ctx, AddWorktreeRequest{RepoID: repo.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, keepBranch.Path, "commit", "--allow-empty", "-m", "work")
+	if err := os.RemoveAll(keepBranch.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Worktrees().Get(ctx, keepBranch.ID)
+	if err != nil || record.State != hostdata.WorktreeStateMissing {
+		t.Fatalf("missing worktree = %+v, %v", record, err)
+	}
+	preview, err := service.PreviewRemoval(ctx, keepBranch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.PathExists || preview.DirtyFiles != 0 || preview.UnmergedCommits != 1 ||
+		!preview.BranchExists || preview.Branch != keepBranch.Branch {
+		t.Fatalf("missing preview = %+v", preview)
+	}
+	result, err := service.RemoveWorktree(ctx, keepBranch.ID, false)
+	if err != nil {
+		t.Fatalf("remove missing worktree: %v", err)
+	}
+	if result.BranchDeleted || result.BranchDeleteError != "" {
+		t.Fatalf("remove result = %+v", result)
+	}
+	if _, err := store.Worktrees().Get(ctx, keepBranch.ID); !errors.Is(err, hostdata.ErrNotFound) {
+		t.Fatalf("missing worktree row = %v, want not found", err)
+	}
+	if !branchExists(keepBranch.Branch) {
+		t.Fatalf("branch %q was deleted", keepBranch.Branch)
+	}
+	if list := gitRun(t, repoPath, "worktree", "list"); strings.Contains(list, keepBranch.Path) {
+		t.Fatalf("stale worktree metadata remains:\n%s", list)
+	}
+
+	// Deleting the branch too works even without a checkout HEAD to compare.
+	deleteBranch, err := service.AddWorktree(ctx, AddWorktreeRequest{RepoID: repo.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, deleteBranch.Path, "commit", "--allow-empty", "-m", "work")
+	if err := os.RemoveAll(deleteBranch.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	result, err = service.RemoveWorktree(ctx, deleteBranch.ID, true)
+	if err != nil {
+		t.Fatalf("remove missing worktree with branch: %v", err)
+	}
+	if !result.BranchDeleted || result.BranchDeleteError != "" {
+		t.Fatalf("remove result = %+v", result)
+	}
+	if branchExists(deleteBranch.Branch) {
+		t.Fatalf("branch %q still exists", deleteBranch.Branch)
+	}
+}
+
 func TestRemoveWorktreeWithoutDeleteBranch(t *testing.T) {
 	service, store := newTestService(t)
 	ctx := context.Background()

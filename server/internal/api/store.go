@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -189,6 +189,10 @@ CREATE TABLE bot_worker_receipts (
 CREATE INDEX bot_worker_receipts_pending_idx ON bot_worker_receipts(state, created_at, dispatch_id);
 `
 
+const schemaV6 = `
+ALTER TABLE bot_dispatches ADD COLUMN cleaned_at INTEGER NOT NULL DEFAULT 0;
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -334,6 +338,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 5"); err != nil {
+			return err
+		}
+	}
+	if version < 6 {
+		if _, err := tx.Exec(schemaV6); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 6"); err != nil {
 			return err
 		}
 	}

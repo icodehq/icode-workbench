@@ -463,6 +463,118 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   expect(settingsState.bots.find((bot: { id: string }) => bot.id === 'bot_nova').coordinatorApprovals).toBe(true)
 })
 
+test('cleans up a finished worker from the dock and the report card', async ({ page, request }) => {
+  const createdAt = '2026-12-24T10:00:00.000Z'
+  const doneWorker = {
+    botHostId: 'hst_e2e',
+    botId: 'bot_nova',
+    botChatId: 'ses_bot_nova_home',
+    hostId: 'hst_e2e',
+    hostName: 'E2E Desktop',
+    hostOnline: true,
+    repoId: 'repo_e2e',
+    repoName: 'iCode',
+    id: 'wrk_done',
+    title: 'Fix login',
+    prompt: 'Fix the login redirect.',
+    status: 'completed',
+    worktreeId: 'wt_done',
+    worktreePath: '/home/e2e/worktrees/wt_done',
+    branch: 'icode/wt_done',
+    sessionId: 'ses_done',
+    report: 'Changed the redirect and added a test.',
+    createdAt,
+    updatedAt: '2026-12-24T10:08:32.000Z',
+    endedAt: '2026-12-24T10:08:32.000Z',
+  }
+  const workerPrompt = [
+    '[Worker report]',
+    'Worker: wrk_done — Fix login',
+    'Repo: hst_e2e/iCode · branch icode/wt_done',
+    'Worktree: /home/e2e/worktrees/wt_done',
+    'Status: completed',
+    '',
+    'Changed the redirect and added a test.',
+    '',
+    'Use `$ICODE_CLI_COMMAND worker read wrk_done` for details.',
+  ].join('\n')
+  await resetFixture(request, {
+    botWorkers: { bot_nova: [doneWorker] },
+    botHistories: {
+      ses_bot_nova_home: {
+        turns: [{
+          turnId: 'trn_wake', state: 'completed', prompt: workerPrompt,
+          origin: 'worker', originRef: 'wrk_done',
+          startedAt: '2026-12-24T10:08:33.000Z', endedAt: '2026-12-24T10:08:35.000Z',
+        }],
+        items: [],
+        requests: [],
+      },
+    },
+    workerNav: {
+      repo: {
+        id: 'repo_e2e', name: 'iCode', path: '/home/e2e/projects/icode',
+        defaultBranch: 'main', available: true, createdAt, updatedAt: createdAt,
+      },
+      worktree: {
+        id: 'wt_done', repoId: 'repo_e2e', kind: 'managed',
+        path: '/home/e2e/worktrees/wt_done', branch: 'icode/wt_done',
+        baseRef: 'main', baseOid: '0123456789abcdef0123456789abcdef01234567',
+        state: 'ready', locked: false, createdAt, updatedAt: createdAt,
+      },
+      session: {
+        id: 'ses_done', worktreeId: 'wt_done', title: 'Fix login', kind: 'chat',
+        harness: 'claude', providerId: '', permissionMode: 'ask', state: 'live',
+        exitCode: null, exitRequested: false, error: null, resumeAvailable: true,
+        createdAt, updatedAt: createdAt,
+        activity: {
+          state: 'idle', toolName: null, unread: false, outcome: null,
+          since: 1766560000000, source: 'chat', prompt: null, message: null,
+          attentionKind: null, subagents: [],
+        },
+      },
+    },
+  })
+
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const card = page.locator('.chat-worker-report')
+  await expect(card.getByRole('button', { name: 'Clean up…' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Workers' }).click()
+  const dock = page.locator('aside[aria-label="Workers"]')
+  const row = dock.locator('[data-worker-id="wrk_done"]')
+  await row.hover()
+  await row.getByRole('button', { name: 'Clean up…', exact: true }).click()
+
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Clean up worker' })).toBeVisible()
+  await expect(dialog).toContainText('Fix login · iCode')
+  await expect(dialog).toContainText('Sessions')
+  const branchBox = dialog.getByRole('checkbox')
+  await expect(branchBox).not.toBeChecked()
+  await expect(dialog).toContainText('Delete the branch too')
+  await branchBox.check()
+  await dialog.getByRole('button', { name: 'Clean up', exact: true }).click()
+
+  await expect(dialog).toHaveCount(0)
+  await expect(row.getByText('Cleaned up')).toBeVisible()
+  await expect(row.getByRole('button', { name: /Open worker Fix login/ })).toBeDisabled()
+  await row.hover()
+  await expect(row.getByRole('button', { name: 'Clean up…' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Clean up…' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Open worker' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Review changes' })).toHaveCount(0)
+
+  const state = await (await request.get('/v1/e2e/state')).json()
+  expect(state.lastWorkerCleanup).toMatchObject({
+    workerId: 'wrk_done',
+    body: { deleteBranch: true },
+  })
+  const cleaned = state.workers.bot_nova.find((entry: { id: string }) => entry.id === 'wrk_done')
+  expect(cleaned.cleanedAt).toBeTruthy()
+})
+
 test('opens worker changes review from the worker report card', async ({ page, request }) => {
   const createdAt = '2026-12-24T10:00:00.000Z'
   const doneWorker = {

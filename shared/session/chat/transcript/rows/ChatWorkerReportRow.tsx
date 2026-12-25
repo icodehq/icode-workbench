@@ -13,6 +13,8 @@ export interface ChatWorkerReportActions {
   openWorker: (workerId: string, view: 'session' | 'review') => void
   canOpen?: (workerId: string) => boolean
   canReview?: (workerId: string) => boolean
+  cleanUp?: (workerId: string) => void
+  canCleanUp?: (workerId: string) => boolean
 }
 
 export const ChatWorkerReportActionsContext = createContext<ChatWorkerReportActions | null>(null)
@@ -47,9 +49,13 @@ export const ChatWorkerReportRow = memo(function ChatWorkerReportRow({
   const translate = useT()
   const actions = useContext(ChatWorkerReportActionsContext)
   const status = translate(workerStatusLabel({ status: row.status, waitReason: row.waitReason }))
-  const showActions = actions !== null && row.workerId !== ''
+  const showOpenActions = actions !== null && row.workerId !== ''
     && (actions.canOpen?.(row.workerId) ?? true)
-  const showReview = showActions && (actions.canReview?.(row.workerId) ?? true)
+  const showReview = showOpenActions && (actions.canReview?.(row.workerId) ?? true)
+  const showCleanUp = actions !== null && row.workerId !== ''
+    && actions.cleanUp !== undefined
+    && (actions.canCleanUp?.(row.workerId) ?? true)
+  const showActions = showOpenActions || showCleanUp
   const hasStats = row.filesChanged !== undefined || row.additions !== undefined || row.deletions !== undefined
   return (
     <div className="chat-worker-report" data-worker-id={row.workerId} data-worker-status={row.status}>
@@ -99,9 +105,16 @@ export const ChatWorkerReportRow = memo(function ChatWorkerReportRow({
               {translate('Review changes')}
             </Button>
           ) : null}
-          <Button size="sm" variant="ghost" onClick={() => actions.openWorker(row.workerId, 'session')}>
-            {translate('Open worker')}
-          </Button>
+          {showOpenActions ? (
+            <Button size="sm" variant="ghost" onClick={() => actions.openWorker(row.workerId, 'session')}>
+              {translate('Open worker')}
+            </Button>
+          ) : null}
+          {showCleanUp ? (
+            <Button size="sm" variant="ghost" onClick={() => actions.cleanUp?.(row.workerId)}>
+              {translate('Clean up…')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -61,6 +61,60 @@ VALUES ('hst_old', 'old host', ?, 'hstt_old', 1)`, []byte("old-hash")); err != n
 	}
 }
 
+func TestSchemaV6AddsCleanedAt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rows, err := st.db.Query(`PRAGMA table_info(bot_dispatches)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, kind       string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			t.Fatal(err)
+		}
+		if name != "cleaned_at" {
+			continue
+		}
+		found = true
+		if notNull != 1 || !defaultValue.Valid || defaultValue.String != "0" {
+			t.Fatalf("cleaned_at column = notNull:%d default:%v", notNull, defaultValue)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("cleaned_at column was not added")
+	}
+}
+
 func TestFirstAdminIsTransactional(t *testing.T) {
 	st, err := openStore(filepath.Join(t.TempDir(), "api.db"))
 	if err != nil {

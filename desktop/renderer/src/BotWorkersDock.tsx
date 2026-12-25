@@ -2,9 +2,11 @@ import { useMemo } from 'react'
 import { Alert, Badge, Button } from '@shared/ui'
 import {
   activeWorkerCount,
+  canCleanUpWorker,
   formatWorkerDuration,
   groupBotWorkers,
   isActiveWorker,
+  isCleanedWorker,
   isWaitingWorker,
   workerElapsedMs,
   workerHasSession,
@@ -23,9 +25,11 @@ export interface BotWorkersDockProps {
   workers: BotWorker[]
   error: string | null
   stoppingId: string | null
+  cleaningId: string | null
   onClose: () => void
   onOpenWorker: (worker: BotWorker) => void
   onStopWorker: (worker: BotWorker) => void
+  onCleanUpWorker: (worker: BotWorker) => void
   onRetry: () => void
 }
 
@@ -38,9 +42,11 @@ export function BotWorkersDock({
   workers,
   error,
   stoppingId,
+  cleaningId,
   onClose,
   onOpenWorker,
   onStopWorker,
+  onCleanUpWorker,
   onRetry,
 }: BotWorkersDockProps) {
   const t = useT()
@@ -60,11 +66,18 @@ export function BotWorkersDock({
     const statusLabel = t(workerStatusLabel(worker))
     const canOpen = workerHasSession(worker)
     const activeWorker = isActiveWorker(worker)
+    const cleanable = canCleanUpWorker(worker)
+    const cleaned = isCleanedWorker(worker)
     const stopping = stoppingId === worker.id
-    const detail = worker.status === 'failed' && worker.error !== undefined && worker.error !== ''
-      ? `${statusLabel} · ${worker.error}`
-      : statusLabel
+    const cleaning = cleaningId === worker.id
+    const detailParts = [statusLabel]
+    if (cleaned) detailParts.push(t('Cleaned up'))
+    if (worker.status === 'failed' && worker.error !== undefined && worker.error !== '') {
+      detailParts.push(worker.error)
+    }
+    const detail = detailParts.join(' · ')
     const elapsed = formatWorkerDuration(workerElapsedMs(worker, now))
+    const actionPadding = activeWorker ? 'pr-16' : cleanable ? 'pr-24' : 'pr-2.5'
     return (
       <article
         key={worker.id}
@@ -77,7 +90,7 @@ export function BotWorkersDock({
           disabled={!canOpen}
           aria-label={t('Open worker {title} · {status}', { title: worker.title, status: statusLabel })}
           onClick={() => onOpenWorker(worker)}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-2 pr-16 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default"
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default ${actionPadding}`}
         >
           <Badge status={workerStatusTone(worker.status)} />
           <span className="min-w-0 flex-1">
@@ -94,18 +107,30 @@ export function BotWorkersDock({
             </span>
           </span>
         </button>
-        {activeWorker ? (
+        {activeWorker || cleanable ? (
           <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
-            <Button
-              size="xs"
-              variant="ghost"
-              tone="danger"
-              loading={stopping}
-              disabled={stoppingId !== null && !stopping}
-              onClick={() => onStopWorker(worker)}
-            >
-              {stopping ? t('Stopping…') : t('Stop')}
-            </Button>
+            {activeWorker ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                tone="danger"
+                loading={stopping}
+                disabled={stoppingId !== null && !stopping}
+                onClick={() => onStopWorker(worker)}
+              >
+                {stopping ? t('Stopping…') : t('Stop')}
+              </Button>
+            ) : (
+              <Button
+                size="xs"
+                variant="ghost"
+                loading={cleaning}
+                disabled={cleaningId !== null && !cleaning}
+                onClick={() => onCleanUpWorker(worker)}
+              >
+                {t('Clean up…')}
+              </Button>
+            )}
           </span>
         ) : null}
       </article>

@@ -114,6 +114,8 @@ export function describeBotError(cause: unknown, fallback: string, t: Translator
           : t('That workspace path is already used by another bot.')
       case 'bot_not_found':
         return t('This bot no longer exists.')
+      case 'worktree_not_found':
+        return t('The worktree no longer exists.')
       case 'host_offline':
         return t('The host is offline or unavailable.')
       case 'host_timeout':

@@ -68,10 +68,22 @@ export function workerStatusLabel(worker: Pick<BotWorker, 'status' | 'waitReason
   }
 }
 
+/** True when a finished worker's session and worktree were cleaned up. */
+export function isCleanedWorker(worker: Pick<BotWorker, 'cleanedAt'>): boolean {
+  return worker.cleanedAt !== undefined && worker.cleanedAt !== ''
+}
+
 /** True when the worker can be opened as a worktree session. */
-export function workerHasSession(worker: Pick<BotWorker, 'sessionId' | 'worktreeId' | 'repoId' | 'hostId'>): boolean {
+export function workerHasSession(worker: Pick<BotWorker, 'sessionId' | 'worktreeId' | 'repoId' | 'hostId' | 'cleanedAt'>): boolean {
+  if (isCleanedWorker(worker)) return false
   return worker.hostId !== '' && worker.repoId !== '' && worker.worktreeId !== undefined &&
     worker.worktreeId !== '' && worker.sessionId !== undefined && worker.sessionId !== ''
+}
+
+/** True when a settled worker still has a worktree to clean up. */
+export function canCleanUpWorker(worker: Pick<BotWorker, 'status' | 'worktreeId' | 'cleanedAt'>): boolean {
+  if (isActiveWorker(worker) || isCleanedWorker(worker)) return false
+  return worker.worktreeId !== undefined && worker.worktreeId !== ''
 }
 
 export interface BotWorkerSections {

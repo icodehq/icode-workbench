@@ -233,7 +233,7 @@ export function menuItemsForSelection(
         ),
       )
     }
-    if (worktree.kind === 'managed' && worktree.state === 'ready') {
+    if (worktree.kind === 'managed' && (worktree.state === 'ready' || worktree.state === 'missing')) {
       items.push(
         item(
           'remove-worktree',

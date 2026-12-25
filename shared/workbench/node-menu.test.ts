@@ -216,6 +216,32 @@ describe('node menu items', () => {
     ])
   })
 
+  it('offers removal for a managed missing worktree but not an inconsistent one', () => {
+    const missing: WorktreeSelection = {
+      kind: 'worktree',
+      host: onlineHost,
+      repo,
+      worktree: { ...worktree, state: 'missing' },
+    }
+    expect(keys(missing)).toContain('remove-worktree')
+
+    const inconsistent: WorktreeSelection = {
+      kind: 'worktree',
+      host: onlineHost,
+      repo,
+      worktree: { ...worktree, state: 'inconsistent' },
+    }
+    expect(keys(inconsistent)).not.toContain('remove-worktree')
+
+    const primaryMissing: WorktreeSelection = {
+      kind: 'worktree',
+      host: onlineHost,
+      repo,
+      worktree: { ...worktree, kind: 'primary', state: 'missing' },
+    }
+    expect(keys(primaryMissing)).not.toContain('remove-worktree')
+  })
+
   it('offers only open and rename while a session starts', () => {
     const starting: SessionSelection = {
       ...sessionSelection,

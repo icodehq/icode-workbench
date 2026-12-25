@@ -21,6 +21,18 @@ export function stopBotWorker(
   )
 }
 
+export function cleanupBotWorker(
+  hostId: string,
+  botId: string,
+  workerId: string,
+  deleteBranch = false,
+): Promise<{ worker: BotWorker }> {
+  return request<{ worker: BotWorker }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/workers/${encodeURIComponent(workerId)}/cleanup`,
+    { method: 'POST', body: { deleteBranch } },
+  )
+}
+
 export interface BotWorkerRespondInput {
   requestId: string
   decision?: 'allow' | 'always' | 'deny'

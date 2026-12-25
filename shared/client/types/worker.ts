@@ -40,4 +40,5 @@ export interface BotWorker {
   createdAt: string
   updatedAt: string
   endedAt?: string
+  cleanedAt?: string
 }

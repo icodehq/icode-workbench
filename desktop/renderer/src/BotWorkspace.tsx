@@ -6,13 +6,16 @@ import {
   useState,
 } from 'react'
 import { ensureBotHomeChat, startFreshBotChat } from '@shared/client/api/bots'
-import { listBotWorkers, stopBotWorker } from '@shared/client/api/workers'
+import { cleanupBotWorker, listBotWorkers, stopBotWorker } from '@shared/client/api/workers'
+import { getWorktree } from '@shared/client/api/worktrees'
 import type { Bot } from '@shared/client/types/bot'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
 import type { BotWorker } from '@shared/client/types/worker'
+import type { Worktree } from '@shared/client/types/worktree'
 import {
   activeWorkerCount,
+  canCleanUpWorker,
   isActiveWorker,
   isWaitingWorker,
   workerHasSession,
@@ -28,6 +31,7 @@ import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/S
 import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
 import { MoreIcon, PlusIcon } from '@shared/workbench/icons'
 import { ChatWorkerReportActionsContext } from '@shared/session/chat/transcript/rows/ChatWorkerReportRow'
+import { RemoveWorktreeDialog } from '@shared/workbench/actions/RemoveWorktreeDialog'
 import { BotWorkerStrip } from './bot/BotWorkerStrip'
 import { BotWorkerRequestStack } from './bot/BotWorkerRequestStack'
 import { describeBotError } from './bot/form'
@@ -70,6 +74,7 @@ function workersSignature(workers: readonly BotWorker[]): string {
   return workers.map((worker) => [
     worker.id, worker.status, worker.waitReason ?? '', worker.updatedAt,
     worker.report ?? '', worker.error ?? '', worker.sessionId ?? '', worker.worktreeId ?? '',
+    worker.cleanedAt ?? '',
   ].join('\u0000')).join('\u0001')
 }
 
@@ -99,11 +104,14 @@ export function BotWorkspace({
   const [workersError, setWorkersError] = useState<string | null>(null)
   const [workerRefreshNonce, setWorkerRefreshNonce] = useState(0)
   const [stoppingWorkerId, setStoppingWorkerId] = useState<string | null>(null)
+  const [cleaningWorkerId, setCleaningWorkerId] = useState<string | null>(null)
+  const [cleanupTarget, setCleanupTarget] = useState<{ worker: BotWorker; worktree: Worktree } | null>(null)
   const [headerMenu, setHeaderMenu] = useState<MenuAnchor | null>(null)
   const [freshOpen, setFreshOpen] = useState(false)
   const [freshBusy, setFreshBusy] = useState(false)
   const [freshError, setFreshError] = useState<string | null>(null)
   const freshBusyRef = useRef(false)
+  const cleanupOpeningRef = useRef(false)
   const requestRef = useRef(0)
   const sessionRef = useRef<Session | null>(null)
   sessionRef.current = session
@@ -274,6 +282,7 @@ export function BotWorkspace({
   }
 
   async function openWorker(worker: BotWorker, view: 'session' | 'review' = 'session'): Promise<void> {
+    if (!workerHasSession(worker)) return
     setFeedback(null)
     try {
       await onOpenWorker(worker, view)
@@ -316,6 +325,28 @@ export function BotWorkspace({
     }
   }
 
+  async function openCleanup(worker: BotWorker): Promise<void> {
+    if (cleanupOpeningRef.current || cleanupTarget !== null) return
+    if (!canCleanUpWorker(worker)) return
+    const worktreeId = worker.worktreeId
+    if (worktreeId === undefined || worktreeId === '') return
+    cleanupOpeningRef.current = true
+    setCleaningWorkerId(worker.id)
+    setFeedback(null)
+    try {
+      const result = await getWorktree(worker.hostId, worktreeId)
+      setCleanupTarget({ worker, worktree: result.worktree })
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeBotError(cause, t('The worktree could not be loaded.'), t),
+      })
+    } finally {
+      cleanupOpeningRef.current = false
+      setCleaningWorkerId(null)
+    }
+  }
+
   const reportActions = {
     openWorker: (workerId: string, view: 'session' | 'review') => {
       const worker = workersRef.current.find((entry) => entry.id === workerId)
@@ -330,6 +361,14 @@ export function BotWorkspace({
       return worker !== undefined && workerHasSession(worker)
         && worker.worktreeId !== undefined && worker.worktreeId !== ''
         && worker.status !== 'starting' && worker.status !== 'running'
+    },
+    cleanUp: (workerId: string) => {
+      const worker = workersRef.current.find((entry) => entry.id === workerId)
+      if (worker !== undefined) void openCleanup(worker)
+    },
+    canCleanUp: (workerId: string) => {
+      const worker = workersRef.current.find((entry) => entry.id === workerId)
+      return worker !== undefined && canCleanUpWorker(worker)
     },
   }
 
@@ -506,10 +545,35 @@ export function BotWorkspace({
           workers={workers}
           error={workersError}
           stoppingId={stoppingWorkerId}
+          cleaningId={cleaningWorkerId}
           onClose={() => setWorkersOpen(false)}
           onOpenWorker={(worker) => { void openWorker(worker) }}
           onStopWorker={(worker) => { void stopWorker(worker) }}
+          onCleanUpWorker={(worker) => { void openCleanup(worker) }}
           onRetry={() => setWorkerRefreshNonce((value) => value + 1)}
+        />
+      ) : null}
+      {cleanupTarget !== null ? (
+        <RemoveWorktreeDialog
+          open
+          hostId={cleanupTarget.worker.hostId}
+          repoLabel={cleanupTarget.worker.repoName || cleanupTarget.worktree.path}
+          worktree={cleanupTarget.worktree}
+          title={t('Clean up worker')}
+          description={[cleanupTarget.worker.title, cleanupTarget.worker.repoName]
+            .filter((value) => value !== '')
+            .join(' · ')}
+          confirmLabel={t('Clean up')}
+          describeError={(cause) => describeBotError(cause, t('The worker could not be cleaned up.'), t)}
+          confirmRemoval={async (deleteBranch) => {
+            const target = cleanupTarget
+            const result = await cleanupBotWorker(host.id, bot.id, target.worker.id, deleteBranch)
+            handleWorkerUpdated(result.worker)
+            setWorkerRefreshNonce((value) => value + 1)
+            return undefined
+          }}
+          onClose={() => setCleanupTarget(null)}
+          onRemoved={() => setCleanupTarget(null)}
         />
       ) : null}
       <Menu

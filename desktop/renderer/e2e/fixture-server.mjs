@@ -82,6 +82,7 @@ function freshBotState() {
     workersByBot: {},
     histories: {},
     lastWorkerRespond: null,
+    lastWorkerCleanup: null,
     seq: 0,
   }
 }
@@ -115,6 +116,8 @@ function freshState() {
     repos: [],
     worktrees: [],
     workerNav: null,
+    worktreePathExists: true,
+    worktreeBranchExists: true,
     turns: [{
       turnId: 'trn_default', state: 'completed', prompt: 'Fix the rule',
       startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:03.000Z',
@@ -319,6 +322,7 @@ const server = createServer(async (request, response) => {
       bots: botState.bots, workers: botState.workersByBot,
       botSessions: botState.sessions,
       lastWorkerRespond: botState.lastWorkerRespond,
+      lastWorkerCleanup: botState.lastWorkerCleanup,
     })
     return
   }
@@ -385,6 +389,32 @@ const server = createServer(async (request, response) => {
       return
     }
     json(response, 200, { repo })
+    return
+  }
+
+  const removalPreviewMatch = rest.match(/^\/worktrees\/([^/]+)\/removalPreview$/)
+  if (removalPreviewMatch !== null && method === 'GET') {
+    const worktreeId = decodeURIComponent(removalPreviewMatch[1])
+    const nav = state.workerNav
+    const worktree = (state.worktrees ?? []).find((entry) => entry.id === worktreeId)
+      ?? (nav?.worktree?.id === worktreeId ? nav.worktree : undefined)
+    if (worktree === undefined) {
+      json(response, 404, { error: { code: 'worktree_not_found', message: 'worktree not found' } })
+      return
+    }
+    const sessions = state.sessions.filter((entry) => entry.worktreeId === worktreeId)
+    if (nav?.session?.worktreeId === worktreeId && !sessions.some((entry) => entry.id === nav.session.id)) {
+      sessions.push(nav.session)
+    }
+    json(response, 200, {
+      pathExists: state.worktreePathExists !== false,
+      dirtyFiles: 0,
+      dirtyExact: true,
+      unmergedCommits: 0,
+      branch: worktree.branch,
+      branchExists: state.worktreeBranchExists !== false,
+      sessionCount: sessions.length,
+    })
     return
   }
 
@@ -486,7 +516,7 @@ const server = createServer(async (request, response) => {
     return
   }
 
-  const workerMatch = rest.match(/^\/bots\/([^/]+)\/workers(?:\/([^/]+)\/(stop|respond))?$/)
+  const workerMatch = rest.match(/^\/bots\/([^/]+)\/workers(?:\/([^/]+)\/(stop|respond|cleanup))?$/)
   if (workerMatch !== null) {
     const botId = decodeURIComponent(workerMatch[1])
     if (botFor(botId) === null) {
@@ -503,6 +533,31 @@ const server = createServer(async (request, response) => {
       const worker = workers.find((entry) => entry.id === workerId)
       if (worker === undefined) {
         json(response, 404, { error: { code: 'not_found', message: 'worker not found' } })
+        return
+      }
+      if (workerMatch[3] === 'cleanup') {
+        const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+        if (['starting', 'running', 'waiting'].includes(worker.status)) {
+          json(response, 400, { error: { code: 'invalid_request', message: 'worker is still active' } })
+          return
+        }
+        if (!worker.cleanedAt) {
+          if (!worker.worktreeId) {
+            json(response, 400, { error: { code: 'invalid_request', message: 'worker has no worktree to clean up' } })
+            return
+          }
+          const worktreeId = worker.worktreeId
+          state.worktrees = (state.worktrees ?? []).filter((entry) => entry.id !== worktreeId)
+          if (state.workerNav?.worktree?.id === worktreeId) {
+            state.workerNav = { ...state.workerNav, worktree: null, session: null }
+          }
+          state.sessions = state.sessions.filter((entry) => entry.id !== worker.sessionId)
+          botState.sessions = botState.sessions.filter((entry) => entry.id !== worker.sessionId)
+          worker.cleanedAt = now()
+          worker.updatedAt = now()
+          botState.lastWorkerCleanup = { workerId, body }
+        }
+        json(response, 200, { worker })
         return
       }
       if (workerMatch[3] === 'respond') {
