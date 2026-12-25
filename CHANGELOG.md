@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chat tab UI. The new `POST /v1/hosts/{hostId}/bots/{botId}/chats/fresh`
   endpoint (host method `bot.chatFresh`) powers Start fresh.
 
+### Fixed
+
+- Review-thread reveal now stops its retry loop once the document is gone,
+  fixing an intermittent unhandled-error failure in the renderer test suite.
+
 ## [0.89.0] - 2026-12-24
 
 ### Added

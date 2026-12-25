@@ -16,6 +16,10 @@ export function revealReviewThread(
   }
 
   const tryReveal = (): void => {
+    // The retry loop can outlive the mounted view and its test environment
+    // (for example after a happy-dom teardown); stop quietly when the document
+    // is gone instead of throwing from the pending timer.
+    if (typeof document === 'undefined') return
     const card = findCard()
     if (card !== null) {
       if (typeof card.scrollIntoView === 'function') {
