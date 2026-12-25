@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-25
+
+### Added
+
+- **Clean up finished workers.** Finished workers in the Workers dock and
+  worker report cards now offer **Clean up…**: it previews the worktree's
+  uncommitted files, unmerged commits, and sessions, then removes the worker
+  session and worktree (with an optional, unchecked by default "Delete the
+  branch too"), reusing the worktree removal dialog. Cleaned workers are
+  marked **Cleaned up** and can no longer be opened or cleaned again; their
+  dispatch record and report remain available.
+- **Worker cleanup API and storage.** New
+  `POST /v1/hosts/{hostId}/bots/{botId}/workers/{workerId}/cleanup` endpoint
+  removes a settled worker's session and worktree through the worker's host
+  (`removeSessions: true`). It rejects active workers and workers without a
+  worktree, returns the current worker when already cleaned, and reports a
+  missing host as offline. API database schema v6 adds `cleaned_at` to
+  `bot_dispatches`, exposed as `cleanedAt` on worker snapshots.
+
+### Fixed
+
+- **Removing missing worktrees.** "Remove worktree…" is now available for
+  managed worktrees whose folder is missing, not only ready ones. The removal
+  dialog explains that the folder is missing, shows uncommitted files as
+  unknown, and disables deleting a branch that no longer exists.
+- **Branch deletion on a missing worktree.** Removing a worktree whose
+  checkout path is already gone now honors "Delete the branch too" instead of
+  leaving the branch behind (Git still keeps branches checked out elsewhere).
+
 ## [0.90.0] - 2026-12-25
 
 ### Added
