@@ -120,6 +120,14 @@ export function describeBotError(cause: unknown, fallback: string, t: Translator
         return t('The host is offline or unavailable.')
       case 'host_timeout':
         return t('The host request timed out.')
+      case 'host_unsupported':
+        return t('Update the host to browse Bot files.')
+      case 'path_not_found':
+        return t('This file or folder no longer exists.')
+      case 'file_too_large':
+        return t('This file is too large to preview.')
+      case 'unsupported_media':
+        return t('This file can’t be previewed.')
       default:
         return cause.message !== '' ? cause.message : fallback
     }

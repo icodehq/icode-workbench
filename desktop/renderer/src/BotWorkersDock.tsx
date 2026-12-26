@@ -15,18 +15,16 @@ import {
   type BotWorkerSections,
 } from '@shared/bot/worker-status'
 import type { BotWorker } from '@shared/client/types/worker'
-import { CloseIcon } from '@shared/workbench/icons'
 import { useNow } from '@shared/session/chat/use-now'
 import { useT } from './i18n'
 import type { ReactNode } from 'react'
 
-export interface BotWorkersDockProps {
+export interface BotWorkersBodyProps {
   botName: string
   workers: BotWorker[]
   error: string | null
   stoppingId: string | null
   cleaningId: string | null
-  onClose: () => void
   onOpenWorker: (worker: BotWorker) => void
   onStopWorker: (worker: BotWorker) => void
   onCleanUpWorker: (worker: BotWorker) => void
@@ -37,18 +35,17 @@ function sortGroup(workers: BotWorker[]): BotWorker[] {
   return [...workers].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }
 
-export function BotWorkersDock({
+export function BotWorkersBody({
   botName,
   workers,
   error,
   stoppingId,
   cleaningId,
-  onClose,
   onOpenWorker,
   onStopWorker,
   onCleanUpWorker,
   onRetry,
-}: BotWorkersDockProps) {
+}: BotWorkersBodyProps) {
   const t = useT()
   const sections = useMemo(() => {
     const grouped = groupBotWorkers(workers)
@@ -153,31 +150,16 @@ export function BotWorkersDock({
   }
 
   return (
-    <aside
-      aria-label={t('Workers')}
-      className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel"
-    >
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
-          {t('Workers')}
-        </span>
-        {active > 0 ? (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {active > 0 ? (
+        <div className="shrink-0 px-3 pt-2">
           <span className={`text-[10.5px] tabular-nums ${waiting > 0 ? 'text-warning' : 'text-muted'}`}>
             {waiting > 0
               ? t('{active} active · {waiting} waiting', { active, waiting })
               : t('{active} active', { active })}
           </span>
-        ) : null}
-        <button
-          type="button"
-          aria-label={t('Close workers panel')}
-          title={t('Close workers panel')}
-          onClick={onClose}
-          className="ml-auto grid h-6 w-6 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          <CloseIcon className="h-3 w-3" />
-        </button>
-      </div>
+        </div>
+      ) : null}
       {error !== null ? (
         <div className="shrink-0 px-2 py-2">
           <Alert
@@ -202,6 +184,6 @@ export function BotWorkersDock({
           {renderSection('finished', t('Finished'), sections.finished)}
         </div>
       )}
-    </aside>
+    </div>
   )
 }

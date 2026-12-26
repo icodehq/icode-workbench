@@ -1,8 +1,9 @@
-import { memo, useRef } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { memo, useMemo, useRef } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 
 import type { ChatRow } from '@shared/chat/projection'
 import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/markdown-plugins'
+import { remarkBotFileLinks } from '@shared/markdown/remark-bot-file-links'
 
 import { rehypeChatWordFade } from '../../rehype-chat-word-fade'
 import { useChatPacedText } from '../../use-chat-paced-text'
@@ -12,6 +13,7 @@ import {
   ChatMarkdownRowContext,
   chatMarkdownComponents,
 } from '../actions/ChatCodeBlock'
+import { BotChatAnchor, useBotFileLinks } from '../bot-file-links'
 
 // Markdown parsing is the expensive part of a transcript render; keep it tied
 // to the text rather than to whichever parent re-rendered the pane.
@@ -24,6 +26,15 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
   fading: boolean
   rowKey: string
 }) {
+  const botLinks = useBotFileLinks()
+  const remarkPlugins = useMemo(
+    () => (botLinks === null ? markdownRemarkPlugins : [...markdownRemarkPlugins, remarkBotFileLinks]),
+    [botLinks],
+  )
+  const components = useMemo<Components>(
+    () => (botLinks === null ? chatMarkdownComponents : { ...chatMarkdownComponents, a: BotChatAnchor }),
+    [botLinks],
+  )
   return (
     <div
       className="chat-markdown"
@@ -33,11 +44,11 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
     >
       <ChatMarkdownRowContext.Provider value={rowKey}>
         <ReactMarkdown
-          remarkPlugins={markdownRemarkPlugins}
+          remarkPlugins={remarkPlugins}
           rehypePlugins={fading
             ? [...markdownRehypePlugins, rehypeChatWordFade]
             : markdownRehypePlugins}
-          components={chatMarkdownComponents}
+          components={components}
         >
           {text}
         </ReactMarkdown>

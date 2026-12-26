@@ -31,6 +31,15 @@ type FileOpResult struct {
 	Err     error
 }
 
+// OpenFileRoot opens a confined file handle rooted at an absolute directory
+// outside the worktree table (a Bot's workspace). The caller closes the handle.
+func (s *Service) OpenFileRoot(root string) (*fsx.Workspace, error) {
+	if s.files == nil {
+		return nil, fmt.Errorf("%w: file service is unavailable", ErrInvalidRequest)
+	}
+	return s.files.Open(root)
+}
+
 // ListFiles lists one filtered page of a worktree-relative directory. The path
 // is empty for the worktree root; .git and symlinks are skipped by fsx.
 func (s *Service) ListFiles(ctx context.Context, worktreeID, dir string, opts fsx.ListOptions) (fsx.Listing, error) {

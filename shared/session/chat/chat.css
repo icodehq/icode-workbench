@@ -119,6 +119,23 @@
 }
 .chat-markdown pre code { padding: 0; background: none; font-size: 12px; }
 .chat-markdown a { color: var(--ic-blue); text-decoration: underline; text-underline-offset: 2px; }
+.chat-markdown .chat-file-link {
+  display: inline;
+  padding: 1px 4px;
+  margin: 0 1px;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ic-blue) 8%, transparent);
+  color: var(--ic-blue);
+  font-family: var(--ic-font-mono);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.chat-markdown .chat-file-link:hover { background: color-mix(in srgb, var(--ic-blue) 14%, transparent); }
+.chat-markdown .chat-file-link:focus-visible { outline: 2px solid var(--ic-blue); outline-offset: 1px; }
+.chat-markdown .chat-file-link code { padding: 0; background: transparent; color: inherit; font: inherit; }
 .chat-markdown h1, .chat-markdown h2, .chat-markdown h3 { margin: 12px 0 6px; font-size: 14px; font-weight: 600; }
 .chat-markdown table { border-collapse: collapse; margin: 8px 0; font-size: 12px; }
 .chat-markdown th, .chat-markdown td { border: 1px solid var(--ic-border); padding: 4px 8px; text-align: left; }

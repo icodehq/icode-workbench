@@ -1186,6 +1186,8 @@ export function DesktopWorkbench() {
                 onSessionUpdated={bots.updateSession}
                 onWorkersChanged={bots.setBotWorkers}
                 onOpenWorker={openBotWorker}
+                localHostId={runtimeInfo?.localHostId ?? null}
+                onRevealPath={handleRevealInOs}
               />
             )
           ) : (

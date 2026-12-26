@@ -81,6 +81,27 @@ function freshBotState() {
     sessions: [novaHome, patchHome, forgeHome],
     workersByBot: {},
     histories: {},
+    botFiles: {
+      bot_nova: {
+        '': [
+          { name: 'notes', path: 'notes', kind: 'directory' },
+          { name: 'plan.md', path: 'plan.md', kind: 'file', size: 8 },
+        ],
+        notes: [
+          { name: 'audit-pagination-rollout.md', path: 'notes/audit-pagination-rollout.md', kind: 'file', size: 36 },
+          { name: 'checklist.md', path: 'notes/checklist.md', kind: 'file', size: 14 },
+        ],
+      },
+    },
+    botFileContents: {
+      bot_nova: {
+        'plan.md': { content: '# Plan\n', etag: 'etag-plan' },
+        'notes/audit-pagination-rollout.md': {
+          content: '# Rollout\n\nSee [checklist](checklist.md).\n', etag: 'etag-rollout',
+        },
+        'notes/checklist.md': { content: '# Checklist\n\n- docs\n', etag: 'etag-checklist' },
+      },
+    },
     lastWorkerRespond: null,
     lastWorkerCleanup: null,
     seq: 0,
@@ -309,6 +330,12 @@ const server = createServer(async (request, response) => {
     }
     if (override.botHistories !== undefined) {
       botState.histories = override.botHistories
+    }
+    if (override.botFiles !== undefined) {
+      botState.botFiles = override.botFiles
+    }
+    if (override.botFileContents !== undefined) {
+      botState.botFileContents = override.botFileContents
     }
     json(response, 200, { ok: true })
     return
@@ -606,6 +633,37 @@ const server = createServer(async (request, response) => {
       json(response, 200, { worker })
       return
     }
+  }
+
+  const botFilesMatch = rest.match(/^\/bots\/([^/]+)\/(files|file)$/)
+  if (botFilesMatch !== null && method === 'GET') {
+    const botId = decodeURIComponent(botFilesMatch[1])
+    const bot = botFor(botId)
+    if (bot === null) {
+      json(response, 404, { error: { code: 'bot_not_found', message: 'bot not found' } })
+      return
+    }
+    if (botFilesMatch[2] === 'files') {
+      const requested = url.searchParams.get('path') ?? ''
+      const files = botState.botFiles?.[botId] ?? {}
+      json(response, 200, {
+        path: requested,
+        entries: requested === '' ? (files[''] ?? []) : (files[requested] ?? []),
+        truncated: false,
+      })
+      return
+    }
+    const requested = url.searchParams.get('path') ?? ''
+    const entry = botState.botFileContents?.[botId]?.[requested]
+    if (entry === undefined) {
+      json(response, 404, { error: { code: 'path_not_found', message: 'path not found' } })
+      return
+    }
+    json(response, 200, {
+      path: requested, data: entry.content, size: entry.content.length, etag: entry.etag,
+      binary: false, tooLarge: false, missingTrailingNewline: false,
+    })
+    return
   }
 
   const botMatch = rest.match(/^\/bots\/([^/]+)(\/chats(?:\/(?:home|fresh))?)?$/)

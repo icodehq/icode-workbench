@@ -259,7 +259,7 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
   await botRow.click()
 
   // The Workers panel starts closed and opens from the header button.
-  const dock = page.locator('aside[aria-label="Workers"]')
+  const dock = page.locator('aside[aria-label="Bot sidebar"]')
   await expect(dock).toHaveCount(0)
   await page.getByRole('button', { name: 'Workers' }).click()
   await expect(dock).toBeVisible()
@@ -290,7 +290,7 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
   const doneCard = dock.locator('[data-worker-id="wrk_done"]')
   await doneCard.getByRole('button', { name: /Open worker Fix login/ }).click()
   await expect(page.getByRole('tab', { name: 'Fix login, Running' })).toBeVisible()
-  await expect(page.locator('aside[aria-label="Workers"]')).toHaveCount(0)
+  await expect(page.locator('aside[aria-label="Bot sidebar"]')).toHaveCount(0)
 })
 
 test('pins worker requests, answers them in Bot chat, and returns to the origin chat', async ({ page, request }) => {
@@ -430,10 +430,10 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
 
   // Workers panel starts hidden and groups the updated worker.
   await page.getByRole('button', { name: 'Workers' }).click()
-  const dock = page.locator('aside[aria-label="Workers"]')
+  const dock = page.locator('aside[aria-label="Bot sidebar"]')
   await expect(dock.locator('[data-worker-id="wrk_perm"]')).toHaveAttribute('data-worker-status', 'running')
   await expect(dock.locator('[data-worker-id="wrk_q"]')).toHaveAttribute('data-worker-status', 'waiting')
-  await page.getByRole('button', { name: 'Close workers panel' }).click()
+  await page.getByRole('button', { name: 'Close side panel' }).click()
 
   // The pinned question answers from the option list.
   await expect(questionCard.getByRole('radio', { name: /Audit logs only/ }).first()).toBeChecked()
@@ -542,7 +542,7 @@ test('cleans up a finished worker from the dock and the report card', async ({ p
   await expect(card.getByRole('button', { name: 'Clean up…' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Workers' }).click()
-  const dock = page.locator('aside[aria-label="Workers"]')
+  const dock = page.locator('aside[aria-label="Bot sidebar"]')
   const row = dock.locator('[data-worker-id="wrk_done"]')
   await row.hover()
   await row.getByRole('button', { name: 'Clean up…', exact: true }).click()
@@ -666,4 +666,89 @@ test('opens worker changes review from the worker report card', async ({ page, r
   await expect(page.getByRole('tab', { name: 'All changes' })).toBeVisible()
   await expect(page.getByRole('tabpanel', { name: 'All changes' })).toBeVisible()
   await expect(page.getByText('src/auth/session.ts').first()).toBeVisible()
+})
+
+test('browses Bot workspace files, opens file tabs and links chat paths', async ({ page, request }) => {
+  await resetFixture(request, {
+    botHistories: {
+      ses_bot_nova_home: {
+        turns: [{
+          turnId: 'trn_files',
+          state: 'completed',
+          prompt: 'Write the rollout notes',
+          startedAt: '2026-01-01T00:00:00.000Z',
+          endedAt: '2026-01-01T00:00:02.000Z',
+        }],
+        items: [{
+          ordinal: 1,
+          turnId: 'trn_files',
+          kind: 'message.completed',
+          payload: {
+            messageId: 'm_files',
+            text: 'I wrote the notes to `notes/audit-pagination-rollout.md`. Do not open [secret](../../etc/passwd).',
+          },
+          createdAt: '2026-01-01T00:00:01.000Z',
+          updatedAt: '2026-01-01T00:00:01.000Z',
+        }],
+        requests: [],
+      },
+    },
+  })
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
+  await expect(workspace.getByRole('tablist')).toHaveCount(0)
+
+  // The header Files button opens the side dock on its Files tab.
+  await workspace.getByRole('button', { name: 'Files', exact: true }).click()
+  const dock = workspace.locator('aside[aria-label="Bot sidebar"]')
+  await expect(dock).toBeVisible()
+  await expect(dock.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(dock.getByText('notes', { exact: true })).toBeVisible()
+  await expect(dock.getByText('plan.md', { exact: true })).toBeVisible()
+
+  // Expanding a folder lists its files; clicking one opens a file tab and viewer.
+  await dock.getByRole('button', { name: 'notes', exact: true }).click()
+  await expect(dock.getByText('audit-pagination-rollout.md')).toBeVisible()
+  await dock.getByRole('button', { name: 'audit-pagination-rollout.md' }).click()
+  await expect(workspace.getByRole('tab', { name: 'Home Chat' })).toBeVisible()
+  await expect(workspace.getByRole('tab', { name: 'audit-pagination-rollout.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('heading', { name: 'Rollout' })).toBeVisible()
+  await expect(dock.getByRole('button', { name: 'audit-pagination-rollout.md' })).toHaveAttribute('aria-current', 'true')
+
+  // Relative Markdown links open another workspace file tab.
+  await workspace.getByRole('link', { name: 'checklist' }).click()
+  await expect(workspace.getByRole('tab', { name: 'checklist.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('heading', { name: 'Checklist' })).toBeVisible()
+
+  // Home Chat brings the chat back; its inline workspace path opens the file again.
+  await workspace.getByRole('tab', { name: 'Home Chat' }).click()
+  await expect(workspace.getByText('I wrote the notes to')).toBeVisible()
+  const chatLink = workspace.locator('.chat-file-link')
+  await expect(chatLink).toHaveText('notes/audit-pagination-rollout.md')
+  await chatLink.click()
+  await expect(workspace.getByRole('tab', { name: 'audit-pagination-rollout.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('heading', { name: 'Rollout' })).toBeVisible()
+
+  // A relative link escaping the workspace is refused.
+  await workspace.getByRole('tab', { name: 'Home Chat' }).click()
+  await workspace.getByRole('link', { name: 'secret' }).click()
+  await expect(workspace.getByText('../../etc/passwd isn’t in this bot’s workspace.')).toBeVisible()
+  await expect(workspace.getByRole('tab', { name: 'audit-pagination-rollout.md' })).toHaveAttribute('aria-selected', 'false')
+
+  // Closing the last file tab returns to chat and hides the tab strip.
+  const rolloutTab = workspace.getByRole('tab', { name: 'audit-pagination-rollout.md' })
+  await rolloutTab.hover()
+  await rolloutTab.getByRole('button', { name: 'Close audit-pagination-rollout.md' }).click()
+  await workspace.getByRole('tab', { name: 'checklist.md' }).hover()
+  await workspace.getByRole('tab', { name: 'checklist.md' })
+    .getByRole('button', { name: 'Close checklist.md' }).click()
+  await expect(workspace.getByRole('tab', { name: 'Home Chat' })).toHaveCount(0)
+  await expect(workspace.getByText('I wrote the notes to')).toBeVisible()
+
+  // The Workers tab switches the same dock without losing the Files tree.
+  await dock.getByRole('tab', { name: 'Workers', exact: true }).click()
+  await expect(dock.getByText('No workers yet')).toBeVisible()
+  await dock.getByRole('tab', { name: 'Files', exact: true }).click()
+  await expect(dock.getByText('audit-pagination-rollout.md')).toBeVisible()
 })
