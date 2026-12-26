@@ -92,6 +92,7 @@ type fakeTargetHost struct {
 	stopSessions       []string
 	removeWorktrees    []protocol.WorktreeRemoveParams
 	removeWorktreeErr  error
+	branchDeleteError  string
 	turnID             string
 	turnState          string
 	turnError          string
@@ -198,7 +199,9 @@ func (f *fakeTargetHost) handler(_ context.Context, method string, params json.R
 		if f.removeWorktreeErr != nil {
 			return nil, f.removeWorktreeErr
 		}
-		return protocol.RemoveWorktreeResult{WorktreeID: req.WorktreeID}, nil
+		return protocol.RemoveWorktreeResult{
+			WorktreeID: req.WorktreeID, BranchDeleteError: f.branchDeleteError,
+		}, nil
 	case protocol.MethodSessionRespondPermission:
 		var req protocol.SessionRespondPermissionParams
 		if err := protocol.Decode(params, &req); err != nil {
@@ -431,6 +434,18 @@ func decodeWorkerList(t *testing.T, data []byte) []WorkerSnapshot {
 	return response.Workers
 }
 
+func decodeWorkerCleanup(t *testing.T, data []byte) (WorkerSnapshot, []string) {
+	t.Helper()
+	var response struct {
+		Worker   WorkerSnapshot `json:"worker"`
+		Warnings []string       `json:"warnings,omitempty"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		t.Fatalf("decode cleanup: %v (%s)", err, data)
+	}
+	return response.Worker, response.Warnings
+}
+
 func TestBotWorkerDispatchLifecycle(t *testing.T) {
 	app, server, botHost, target, botHostID, targetHostID, token := setupDispatchEnv(t)
 	ctx := context.Background()
@@ -653,7 +668,8 @@ func TestBotWorkerCleanup(t *testing.T) {
 		t.Fatalf("no worktree cleanup: %d %s", status, body)
 	}
 
-	// Host errors map the same way as other worker RPC calls.
+	// A worktree that is already gone still marks the worker cleaned so
+	// cleanup stays idempotent after a manual removal.
 	missingWorktree := BotDispatch{
 		ID: "wrk_missing_wt", BotHostID: botHostID, BotID: "bot_nova", BotChatID: "ses_home",
 		TargetHostID: targetHostID, RepoID: "repo_1", RepoName: "iCode",
@@ -668,13 +684,42 @@ func TestBotWorkerCleanup(t *testing.T) {
 	target.mu.Unlock()
 	status, body = adminDo(t, server, http.MethodPost,
 		"/v1/hosts/"+botHostID+"/bots/bot_nova/workers/wrk_missing_wt/cleanup", map[string]any{})
-	if status != http.StatusNotFound || !strings.Contains(string(body), protocol.ErrWorktreeNotFound) {
+	if status != http.StatusOK {
 		t.Fatalf("missing worktree cleanup: %d %s", status, body)
+	}
+	if missing := decodeWorker(t, body); missing.CleanedAt == nil {
+		t.Fatalf("missing worktree cleanup worker = %+v", missing)
 	}
 	target.mu.Lock()
 	target.removeWorktreeErr = nil
 	target.mu.Unlock()
 	rec, err := app.store.getBotDispatch(ctx, "wrk_missing_wt")
+	if err != nil || rec.CleanedAt == nil {
+		t.Fatalf("missing worktree cleanup record = %+v, %v", rec, err)
+	}
+
+	// Other host errors still fail and leave the worker uncleaned.
+	otherErr := BotDispatch{
+		ID: "wrk_error_wt", BotHostID: botHostID, BotID: "bot_nova", BotChatID: "ses_home",
+		TargetHostID: targetHostID, RepoID: "repo_1", RepoName: "iCode",
+		WorktreeID: "wt_error", Title: "Error", Prompt: "Work.",
+		Status: botDispatchStopped, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := app.store.insertBotDispatch(ctx, otherErr); err != nil {
+		t.Fatal(err)
+	}
+	target.mu.Lock()
+	target.removeWorktreeErr = protocol.Errorf(protocol.ErrWorktreeHasSessions, "worktree still has sessions")
+	target.mu.Unlock()
+	status, body = adminDo(t, server, http.MethodPost,
+		"/v1/hosts/"+botHostID+"/bots/bot_nova/workers/wrk_error_wt/cleanup", map[string]any{})
+	if status != http.StatusConflict || !strings.Contains(string(body), protocol.ErrWorktreeHasSessions) {
+		t.Fatalf("failed worktree cleanup: %d %s", status, body)
+	}
+	target.mu.Lock()
+	target.removeWorktreeErr = nil
+	target.mu.Unlock()
+	rec, err = app.store.getBotDispatch(ctx, "wrk_error_wt")
 	if err != nil || rec.CleanedAt != nil {
 		t.Fatalf("failed cleanup record = %+v, %v", rec, err)
 	}
@@ -694,6 +739,276 @@ func TestBotWorkerCleanup(t *testing.T) {
 		"/v1/hosts/"+botHostID+"/bots/bot_nova/workers/wrk_offline/cleanup", map[string]any{})
 	if status != http.StatusServiceUnavailable || !strings.Contains(string(body), protocol.ErrHostOffline) {
 		t.Fatalf("offline cleanup: %d %s", status, body)
+	}
+}
+
+func TestBotCLIWorkerCleanup(t *testing.T) {
+	app, server, _, target, botHostID, targetHostID, token := setupDispatchEnv(t)
+	ctx := context.Background()
+	status, body := botCLIHTTP(t, server, token, http.MethodPost, "/v1/bot/workers", map[string]any{
+		"hostId": targetHostID, "repoId": "repo_1", "title": "Fix login", "prompt": "Fix it.",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("start: %d %s", status, body)
+	}
+	settled := decodeWorker(t, body)
+	target.completeTurn("Done.")
+	app.dispatches.pollActiveWorkers(ctx)
+	status, body = botCLIHTTP(t, server, token, http.MethodPost, "/v1/bot/workers", map[string]any{
+		"hostId": targetHostID, "repoId": "repo_1", "title": "Active", "prompt": "Still working.",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("start active: %d %s", status, body)
+	}
+	active := decodeWorker(t, body)
+
+	removals := func() []protocol.WorktreeRemoveParams {
+		t.Helper()
+		target.mu.Lock()
+		defer target.mu.Unlock()
+		return append([]protocol.WorktreeRemoveParams(nil), target.removeWorktrees...)
+	}
+
+	// Active workers reject bot cleanup and never touch the host.
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/"+active.ID+"/cleanup", map[string]any{"deleteBranch": true})
+	if status != http.StatusBadRequest || !strings.Contains(string(body), "worker is still active") {
+		t.Fatalf("active cleanup: %d %s", status, body)
+	}
+	if got := removals(); len(got) != 0 {
+		t.Fatalf("active cleanup called host: %+v", got)
+	}
+
+	// A malformed body is rejected before touching the worker.
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/"+settled.ID+"/cleanup", map[string]any{"deleteBranch": "yes"})
+	if status != http.StatusBadRequest || !strings.Contains(string(body), protocol.ErrInvalidRequest) {
+		t.Fatalf("bad body cleanup: %d %s", status, body)
+	}
+	if got := removals(); len(got) != 0 {
+		t.Fatalf("bad body cleanup called host: %+v", got)
+	}
+
+	now := time.Now().UTC()
+	// Another Bot's worker is not visible through this token.
+	foreign := BotDispatch{
+		ID: "wrk_other_bot", BotHostID: botHostID, BotID: "bot_other", BotChatID: "ses_other",
+		TargetHostID: targetHostID, RepoID: "repo_1", RepoName: "iCode",
+		WorktreeID: "wt_other", Title: "Other", Prompt: "Work.",
+		Status: botDispatchStopped, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := app.store.insertBotDispatch(ctx, foreign); err != nil {
+		t.Fatal(err)
+	}
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/wrk_other_bot/cleanup", map[string]any{})
+	if status != http.StatusNotFound {
+		t.Fatalf("foreign cleanup: %d %s", status, body)
+	}
+	if got := removals(); len(got) != 0 {
+		t.Fatalf("foreign cleanup called host: %+v", got)
+	}
+
+	// A worktree already removed on the host still marks the worker cleaned.
+	alreadyGone := BotDispatch{
+		ID: "wrk_bot_missing", BotHostID: botHostID, BotID: "bot_nova", BotChatID: "ses_home",
+		TargetHostID: targetHostID, RepoID: "repo_1", RepoName: "iCode",
+		WorktreeID: "wt_missing", Title: "Missing", Prompt: "Work.",
+		Status: botDispatchFailed, Error: "failed", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := app.store.insertBotDispatch(ctx, alreadyGone); err != nil {
+		t.Fatal(err)
+	}
+	target.mu.Lock()
+	target.removeWorktreeErr = protocol.Errorf(protocol.ErrWorktreeNotFound, "worktree not found")
+	target.mu.Unlock()
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/wrk_bot_missing/cleanup", map[string]any{})
+	if status != http.StatusOK {
+		t.Fatalf("missing worktree cleanup: %d %s", status, body)
+	}
+	if missing, _ := decodeWorkerCleanup(t, body); missing.CleanedAt == nil {
+		t.Fatalf("missing worktree worker = %+v", missing)
+	}
+	target.mu.Lock()
+	target.removeWorktreeErr = nil
+	target.mu.Unlock()
+	rec, err := app.store.getBotDispatch(ctx, "wrk_bot_missing")
+	if err != nil || rec.CleanedAt == nil {
+		t.Fatalf("missing worktree record = %+v, %v", rec, err)
+	}
+
+	// Other host RPC errors are not swallowed.
+	hostError := BotDispatch{
+		ID: "wrk_bot_error", BotHostID: botHostID, BotID: "bot_nova", BotChatID: "ses_home",
+		TargetHostID: targetHostID, RepoID: "repo_1", RepoName: "iCode",
+		WorktreeID: "wt_error", Title: "Error", Prompt: "Work.",
+		Status: botDispatchStopped, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := app.store.insertBotDispatch(ctx, hostError); err != nil {
+		t.Fatal(err)
+	}
+	target.mu.Lock()
+	target.removeWorktreeErr = protocol.Errorf(protocol.ErrWorktreeHasSessions, "worktree still has sessions")
+	target.mu.Unlock()
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/wrk_bot_error/cleanup", map[string]any{})
+	if status != http.StatusConflict || !strings.Contains(string(body), protocol.ErrWorktreeHasSessions) {
+		t.Fatalf("host error cleanup: %d %s", status, body)
+	}
+	target.mu.Lock()
+	target.removeWorktreeErr = nil
+	target.mu.Unlock()
+	rec, err = app.store.getBotDispatch(ctx, "wrk_bot_error")
+	if err != nil || rec.CleanedAt != nil {
+		t.Fatalf("host error record = %+v, %v", rec, err)
+	}
+
+	// An offline worker host reports host_offline.
+	offlineHostID, _ := enrollHost(t, server)
+	offline := BotDispatch{
+		ID: "wrk_bot_offline", BotHostID: botHostID, BotID: "bot_nova", BotChatID: "ses_home",
+		TargetHostID: offlineHostID, RepoID: "repo_1", RepoName: "iCode",
+		WorktreeID: "wt_offline", Title: "Offline", Prompt: "Work.",
+		Status: botDispatchStopped, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := app.store.insertBotDispatch(ctx, offline); err != nil {
+		t.Fatal(err)
+	}
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/wrk_bot_offline/cleanup", map[string]any{})
+	if status != http.StatusServiceUnavailable || !strings.Contains(string(body), protocol.ErrHostOffline) {
+		t.Fatalf("offline cleanup: %d %s", status, body)
+	}
+
+	// Cleaning up a settled worker removes its session and worktree, forwards
+	// deleteBranch, and marks the dispatch cleaned.
+	before := len(removals())
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/"+settled.ID+"/cleanup", map[string]any{"deleteBranch": true})
+	if status != http.StatusOK {
+		t.Fatalf("bot cleanup: %d %s", status, body)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatalf("decode cleanup raw: %v (%s)", err, body)
+	}
+	if _, ok := raw["warnings"]; ok {
+		t.Fatalf("cleanup without warnings returned warnings: %s", body)
+	}
+	cleaned := decodeWorker(t, body)
+	if cleaned.CleanedAt == nil || cleaned.Status != "completed" || cleaned.Report != "Done." {
+		t.Fatalf("cleaned worker = %+v", cleaned)
+	}
+	got := removals()
+	if len(got) != before+1 {
+		t.Fatalf("cleanup removals = %+v", got)
+	}
+	last := got[len(got)-1]
+	if last.WorktreeID != "wt_work" || !last.DeleteBranch || !last.RemoveSessions {
+		t.Fatalf("cleanup params = %+v", last)
+	}
+	rec, err = app.store.getBotDispatch(ctx, settled.ID)
+	if err != nil || rec.CleanedAt == nil {
+		t.Fatalf("cleaned record = %+v, %v", rec, err)
+	}
+	cleanedAt := *cleaned.CleanedAt
+
+	// Repeating cleanup is idempotent and does not call the host again.
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/"+settled.ID+"/cleanup", nil)
+	if status != http.StatusOK {
+		t.Fatalf("repeat bot cleanup: %d %s", status, body)
+	}
+	again := decodeWorker(t, body)
+	if again.CleanedAt == nil || !again.CleanedAt.Equal(cleanedAt) {
+		t.Fatalf("repeat cleanup = %+v, first = %s", again, cleanedAt)
+	}
+	if got := removals(); len(got) != before+1 {
+		t.Fatalf("repeat cleanup called host: %+v", got)
+	}
+
+	// A stopped worker cleaned without --delete-branch forwards false; an
+	// empty body defaults to false.
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/"+active.ID+"/stop", map[string]any{})
+	if status != http.StatusOK {
+		t.Fatalf("stop active: %d %s", status, body)
+	}
+	status, body = botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/"+active.ID+"/cleanup", nil)
+	if status != http.StatusOK {
+		t.Fatalf("keep branch cleanup: %d %s", status, body)
+	}
+	if stopped := decodeWorker(t, body); stopped.CleanedAt == nil || stopped.Status != "stopped" {
+		t.Fatalf("stopped cleanup = %+v", stopped)
+	}
+	got = removals()
+	if len(got) != before+2 {
+		t.Fatalf("keep branch removals = %+v", got)
+	}
+	last = got[len(got)-1]
+	if last.WorktreeID != "wt_work" || last.DeleteBranch || !last.RemoveSessions {
+		t.Fatalf("keep branch params = %+v", last)
+	}
+}
+
+func TestBotWorkerCleanupWarnings(t *testing.T) {
+	app, server, _, target, botHostID, targetHostID, token := setupDispatchEnv(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	insert := func(id string) {
+		t.Helper()
+		if err := app.store.insertBotDispatch(ctx, BotDispatch{
+			ID: id, BotHostID: botHostID, BotID: "bot_nova", BotChatID: "ses_home",
+			TargetHostID: targetHostID, RepoID: "repo_1", RepoName: "iCode",
+			WorktreeID: "wt_warn", Branch: "icode/wt_warn", Title: "Warn", Prompt: "Work.",
+			Status: botDispatchCompleted, Report: "Done.", CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("wrk_warn_bot")
+	insert("wrk_warn_user")
+	target.mu.Lock()
+	target.branchDeleteError = "the branch is not fully merged"
+	target.mu.Unlock()
+	defer func() {
+		target.mu.Lock()
+		target.branchDeleteError = ""
+		target.mu.Unlock()
+	}()
+
+	status, body := botCLIHTTP(t, server, token, http.MethodPost,
+		"/v1/bot/workers/wrk_warn_bot/cleanup", map[string]any{"deleteBranch": true})
+	if status != http.StatusOK {
+		t.Fatalf("bot cleanup warning: %d %s", status, body)
+	}
+	cleaned, warnings := decodeWorkerCleanup(t, body)
+	if cleaned.CleanedAt == nil || len(warnings) != 1 ||
+		!strings.Contains(warnings[0], "icode/wt_warn") ||
+		!strings.Contains(warnings[0], "the branch is not fully merged") {
+		t.Fatalf("bot cleanup = %+v warnings=%q", cleaned, warnings)
+	}
+	rec, err := app.store.getBotDispatch(ctx, "wrk_warn_bot")
+	if err != nil || rec.CleanedAt == nil {
+		t.Fatalf("bot warning record = %+v, %v", rec, err)
+	}
+
+	status, body = adminDo(t, server, http.MethodPost,
+		"/v1/hosts/"+botHostID+"/bots/bot_nova/workers/wrk_warn_user/cleanup",
+		map[string]any{"deleteBranch": true})
+	if status != http.StatusOK {
+		t.Fatalf("user cleanup warning: %d %s", status, body)
+	}
+	cleaned, warnings = decodeWorkerCleanup(t, body)
+	if cleaned.CleanedAt == nil || len(warnings) != 1 ||
+		!strings.Contains(warnings[0], "the branch is not fully merged") {
+		t.Fatalf("user cleanup = %+v warnings=%q", cleaned, warnings)
+	}
+	rec, err = app.store.getBotDispatch(ctx, "wrk_warn_user")
+	if err != nil || rec.CleanedAt == nil {
+		t.Fatalf("user warning record = %+v, %v", rec, err)
 	}
 }
 

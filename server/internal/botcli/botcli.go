@@ -60,6 +60,7 @@ type worker struct {
 	CreatedAt      time.Time             `json:"createdAt"`
 	UpdatedAt      time.Time             `json:"updatedAt"`
 	EndedAt        *time.Time            `json:"endedAt,omitempty"`
+	CleanedAt      *time.Time            `json:"cleanedAt,omitempty"`
 }
 
 type workerPendingRequest struct {
@@ -284,6 +285,8 @@ commands:
   worker read <id>                  Print a worker's latest report
   worker send <id> --prompt <text>  Send a follow-up to a worker
   worker stop <id>                  Stop a running worker
+  worker cleanup <id> [--delete-branch]
+                                    Clean up a finished worker's worktree and session
   worker answer <id> --request <req> --answer <text> [--reason <why>]
                                     Answer a waiting worker question
   worker approve <id> --request <req> --reason <why>
@@ -431,6 +434,8 @@ func runWorker(cfg config, args []string, stdin io.Reader, stdout, stderr io.Wri
 		return runWorkerSend(cfg, args[1:], stdin, stdout, stderr)
 	case "stop":
 		return runWorkerStop(cfg, args[1:], stdout, stderr)
+	case "cleanup":
+		return runWorkerCleanup(cfg, args[1:], stdout, stderr)
 	case "answer":
 		return runWorkerRespond(cfg, "answer", args[1:], stdout, stderr)
 	case "approve":
@@ -440,7 +445,7 @@ func runWorker(cfg config, args []string, stdin io.Reader, stdout, stderr io.Wri
 	case "defer":
 		return runWorkerRespond(cfg, "defer", args[1:], stdout, stderr)
 	case "help", "--help", "-h":
-		fmt.Fprintln(stdout, "usage: icodectl worker <start|list|show|read|send|stop|answer|approve|deny|defer> ...")
+		fmt.Fprintln(stdout, "usage: icodectl worker <start|list|show|read|send|stop|cleanup|answer|approve|deny|defer> ...")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "icodectl: unknown worker command %q\n", args[0])
@@ -913,6 +918,80 @@ func runWorkerStop(cfg config, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintf(stdout, "Worker %s is %s.\n", response.Worker.ID, response.Worker.Status)
+	return 0
+}
+
+func runWorkerCleanup(cfg config, args []string, stdout, stderr io.Writer) int {
+	var (
+		asJSON       bool
+		deleteBranch bool
+		id           string
+	)
+	usage := func(w io.Writer) {
+		fmt.Fprintln(w, "usage: icodectl worker cleanup <workerId> [--delete-branch] [--json]")
+	}
+	for _, arg := range args {
+		switch {
+		case arg == "--json":
+			asJSON = true
+		case arg == "--delete-branch":
+			deleteBranch = true
+		case arg == "-h" || arg == "--help":
+			usage(stdout)
+			return 0
+		case strings.HasPrefix(arg, "-"):
+			fmt.Fprintf(stderr, "icodectl: unknown option %q\n", arg)
+			return 2
+		default:
+			if id != "" {
+				usage(stderr)
+				return 2
+			}
+			id = strings.TrimSpace(arg)
+		}
+	}
+	if id == "" {
+		usage(stderr)
+		return 2
+	}
+	c, err := newClient(cfg)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	var response struct {
+		Worker   worker   `json:"worker"`
+		Warnings []string `json:"warnings,omitempty"`
+	}
+	body := map[string]any{"deleteBranch": deleteBranch}
+	if err := c.call(context.Background(), http.MethodPost,
+		"/v1/bot/workers/"+url.PathEscape(id)+"/cleanup", body, &response, defaultTimeout); err != nil {
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest &&
+			strings.Contains(strings.ToLower(apiErr.Message), "still active") {
+			fmt.Fprintln(stderr, "icodectl:", err)
+			fmt.Fprintf(stderr, "icodectl: worker is still active — stop it first with: icodectl worker stop %s\n", id)
+			return 1
+		}
+		return fail(stderr, err)
+	}
+	if asJSON {
+		if err := printJSON(stdout, response); err != nil {
+			return fail(stderr, err)
+		}
+		return 0
+	}
+	w := response.Worker
+	if w.Title != "" {
+		fmt.Fprintf(stdout, "Cleaned up worker %s (%s).\n", w.ID, w.Title)
+	} else {
+		fmt.Fprintf(stdout, "Cleaned up worker %s.\n", w.ID)
+	}
+	if deleteBranch && len(response.Warnings) == 0 && w.Branch != "" {
+		fmt.Fprintf(stdout, "Branch %s deleted.\n", w.Branch)
+	}
+	for _, warning := range response.Warnings {
+		fmt.Fprintf(stdout, "Warning: %s\n", warning)
+	}
 	return 0
 }
 

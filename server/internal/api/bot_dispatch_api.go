@@ -102,6 +102,26 @@ func (s *Server) handleBotCLIWorkerStop(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
 }
 
+func (s *Server) handleBotCLIWorkerCleanup(w http.ResponseWriter, r *http.Request) {
+	auth, ok := botCLIAuthFrom(r.Context())
+	if !ok {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "missing bot identity")
+		return
+	}
+	deleteBranch, err := decodeWorkerCleanupBody(r)
+	if err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, warnings, err := s.dispatches.cleanupWithWarnings(r.Context(), auth.HostID, auth.BotID,
+		r.PathValue("workerId"), deleteBranch)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeWorkerCleanupResponse(w, snap, warnings)
+}
+
 func (s *Server) handleBotWorkers(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	workers, err := s.dispatches.list(r.Context(), r.PathValue("hostId"), r.PathValue("botId"), limit)
@@ -121,21 +141,38 @@ func (s *Server) handleBotWorkerStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
 }
 
-func (s *Server) handleBotWorkerCleanup(w http.ResponseWriter, r *http.Request) {
+type workerCleanupResponse struct {
+	Worker   WorkerSnapshot `json:"worker"`
+	Warnings []string       `json:"warnings,omitempty"`
+}
+
+func decodeWorkerCleanupBody(r *http.Request) (bool, error) {
 	var body struct {
 		DeleteBranch bool `json:"deleteBranch"`
 	}
 	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, errRequestBodyEmpty) {
+		return false, err
+	}
+	return body.DeleteBranch, nil
+}
+
+func writeWorkerCleanupResponse(w http.ResponseWriter, snap WorkerSnapshot, warnings []string) {
+	writeJSON(w, http.StatusOK, workerCleanupResponse{Worker: snap, Warnings: warnings})
+}
+
+func (s *Server) handleBotWorkerCleanup(w http.ResponseWriter, r *http.Request) {
+	deleteBranch, err := decodeWorkerCleanupBody(r)
+	if err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	snap, err := s.dispatches.cleanup(r.Context(), r.PathValue("hostId"), r.PathValue("botId"),
-		r.PathValue("workerId"), body.DeleteBranch)
+	snap, warnings, err := s.dispatches.cleanupWithWarnings(r.Context(), r.PathValue("hostId"),
+		r.PathValue("botId"), r.PathValue("workerId"), deleteBranch)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"worker": snap})
+	writeWorkerCleanupResponse(w, snap, warnings)
 }
 
 // cleanupDeletedBot stops active workers before their tracking rows disappear.

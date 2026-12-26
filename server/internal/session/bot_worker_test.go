@@ -3,10 +3,29 @@ package session
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 )
+
+func TestBotWorkGuideTeachesWorkerCleanup(t *testing.T) {
+	for _, want := range []string{
+		"worker cleanup <workerId> --delete-branch",
+		"worker cleanup <workerId>",
+		"marks the worker cleaned",
+		"worker read <workerId>",
+		"git worktree remove",
+		"git branch -d",
+		"finished workers",
+		"stop a running worker first",
+		"keep the worktree for review",
+	} {
+		if !strings.Contains(BotWorkGuide, want) {
+			t.Fatalf("BotWorkGuide does not mention %q", want)
+		}
+	}
+}
 
 func TestBotChatInjectsCLIEnvAndWorkerGuide(t *testing.T) {
 	dataDir := t.TempDir()

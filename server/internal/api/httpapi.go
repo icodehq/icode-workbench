@@ -162,6 +162,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/bot/workers/{workerId}", s.botCLI(s.handleBotCLIWorkerGet))
 	s.mux.HandleFunc("POST /v1/bot/workers/{workerId}/send", s.botCLI(s.handleBotCLIWorkerSend))
 	s.mux.HandleFunc("POST /v1/bot/workers/{workerId}/stop", s.botCLI(s.handleBotCLIWorkerStop))
+	s.mux.HandleFunc("POST /v1/bot/workers/{workerId}/cleanup", s.botCLI(s.handleBotCLIWorkerCleanup))
 	s.mux.HandleFunc("POST /v1/bot/workers/{workerId}/answer", s.botCLI(s.handleBotCLIWorkerAnswer))
 	s.mux.HandleFunc("POST /v1/bot/workers/{workerId}/approve", s.botCLI(s.handleBotCLIWorkerApprove))
 	s.mux.HandleFunc("POST /v1/bot/workers/{workerId}/deny", s.botCLI(s.handleBotCLIWorkerDeny))

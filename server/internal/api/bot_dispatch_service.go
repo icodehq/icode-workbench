@@ -502,25 +502,32 @@ func (d *botDispatchService) stop(ctx context.Context, botHostID, botID, workerI
 // cleanup removes a settled worker's session and worktree on its host while
 // keeping the dispatch record and its report. Repeated cleanups are idempotent.
 func (d *botDispatchService) cleanup(ctx context.Context, botHostID, botID, workerID string, deleteBranch bool) (WorkerSnapshot, error) {
+	snap, _, err := d.cleanupWithWarnings(ctx, botHostID, botID, workerID, deleteBranch)
+	return snap, err
+}
+
+// cleanupWithWarnings is cleanup plus non-fatal warnings for the caller (for
+// example when the worktree was removed but the branch could not be deleted).
+func (d *botDispatchService) cleanupWithWarnings(ctx context.Context, botHostID, botID, workerID string, deleteBranch bool) (WorkerSnapshot, []string, error) {
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
 	rec, snap, err := d.getScoped(ctx, botHostID, botID, workerID)
 	if err != nil {
-		return WorkerSnapshot{}, err
+		return WorkerSnapshot{}, nil, err
 	}
 	if rec.CleanedAt != nil {
-		return snap, nil
+		return snap, nil, nil
 	}
 	switch rec.Status {
 	case botDispatchCompleted, botDispatchFailed, botDispatchStopped:
 	default:
-		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker is still active")
+		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrInvalidRequest, "worker is still active")
 	}
 	if rec.WorktreeID == "" {
-		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no worktree to clean up")
+		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no worktree to clean up")
 	}
 	if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
-		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
+		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
 	}
 	opCtx, opCancel := context.WithTimeout(context.Background(), 190*time.Second)
 	defer opCancel()
@@ -529,23 +536,35 @@ func (d *botDispatchService) cleanup(ctx context.Context, botHostID, botID, work
 		protocol.WorktreeRemoveParams{
 			WorktreeID: rec.WorktreeID, DeleteBranch: deleteBranch, RemoveSessions: true,
 		}, &result, 180*time.Second); err != nil {
-		return WorkerSnapshot{}, err
+		// The worktree record may already be gone (for example after a manual
+		// cleanup); that still satisfies cleanup, so marking cleaned is safe.
+		if rpcErrorCode(err) != protocol.ErrWorktreeNotFound {
+			return WorkerSnapshot{}, nil, err
+		}
+		d.s.logger.Debug("worker cleanup: worktree was already removed",
+			"worker", rec.ID, "worktree", rec.WorktreeID)
 	}
+	var warnings []string
 	if result.BranchDeleteError != "" {
+		warning := "branch was not deleted: " + result.BranchDeleteError
+		if strings.TrimSpace(rec.Branch) != "" {
+			warning = "branch " + rec.Branch + " was not deleted: " + result.BranchDeleteError
+		}
+		warnings = append(warnings, warning)
 		d.s.logger.Warn("worker cleanup: branch was not deleted",
 			"worker", rec.ID, "branch", rec.Branch, "error", result.BranchDeleteError)
 	}
 	now := d.now().UTC()
 	cleaned, err := d.s.store.markBotDispatchCleaned(opCtx, rec.ID, now)
 	if err != nil {
-		return WorkerSnapshot{}, err
+		return WorkerSnapshot{}, nil, err
 	}
 	if !cleaned {
 		rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
-		return snap, err
+		return snap, warnings, err
 	}
 	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
-	return snap, err
+	return snap, warnings, err
 }
 
 func (d *botDispatchService) cleanupBot(ctx context.Context, botHostID, botID string) {

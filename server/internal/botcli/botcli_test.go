@@ -209,3 +209,139 @@ func TestCLIWorkerCommands(t *testing.T) {
 		t.Fatalf("prompt file start: %d %s", code, stderr)
 	}
 }
+
+func TestCLIWorkerCleanup(t *testing.T) {
+	type call struct {
+		path string
+		body map[string]any
+	}
+	var (
+		mu    sync.Mutex
+		calls []call
+	)
+	workerJSON := func(id, status string) map[string]any {
+		return map[string]any{
+			"id": id, "botHostId": "h1", "botId": "bot_nova", "botChatId": "ses_home",
+			"hostId": "h1", "hostName": "Laptop", "hostOnline": true,
+			"repoId": "r1", "repoName": "Project", "worktreeId": "wt_1",
+			"worktreePath": "/work/wt_1", "branch": "icode/wt_1",
+			"sessionId": "ses_work", "turnId": "trn_1", "title": "Fix login",
+			"prompt": "Do the thing", "harness": "claude", "status": status,
+			"report": "All done.", "createdAt": "2026-01-01T00:00:00Z",
+			"updatedAt": "2026-01-01T00:01:00Z", "cleanedAt": "2026-01-01T00:02:00Z",
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/bot/workers/") &&
+			strings.HasSuffix(r.URL.Path, "/cleanup") {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			calls = append(calls, call{path: r.URL.Path, body: body})
+			mu.Unlock()
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/bot/workers/"), "/cleanup")
+			switch id {
+			case "wrk_active":
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+					"code": "invalid_request", "message": "worker is still active",
+				}})
+			case "wrk_warn":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"worker":   workerJSON(id, "completed"),
+					"warnings": []string{"branch icode/wt_1 was not deleted: not fully merged"},
+				})
+			default:
+				_ = json.NewEncoder(w).Encode(map[string]any{"worker": workerJSON(id, "completed")})
+			}
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+			"code": "not_found", "message": "not found",
+		}})
+	}))
+	defer server.Close()
+	env := testEnv(server.URL)
+	lastCall := func() call {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(calls) == 0 {
+			t.Fatal("cleanup was not called")
+		}
+		return calls[len(calls)-1]
+	}
+
+	code, stdout, _ := invoke(t, env, "", "help")
+	if code != 0 || !strings.Contains(stdout, "worker cleanup") {
+		t.Fatalf("top help: code=%d stdout=%q", code, stdout)
+	}
+	code, stdout, _ = invoke(t, env, "", "worker", "help")
+	if code != 0 || !strings.Contains(stdout, "cleanup") {
+		t.Fatalf("worker help: code=%d stdout=%q", code, stdout)
+	}
+	code, stdout, _ = invoke(t, env, "", "worker", "cleanup", "--help")
+	if code != 0 || !strings.Contains(stdout, "usage: icodectl worker cleanup <workerId> [--delete-branch] [--json]") {
+		t.Fatalf("cleanup help: code=%d stdout=%q", code, stdout)
+	}
+
+	code, stdout, stderr := invoke(t, env, "", "worker", "cleanup", "wrk_1")
+	if code != 0 || !strings.Contains(stdout, "Cleaned up worker wrk_1 (Fix login).") ||
+		strings.Contains(stdout, "deleted") {
+		t.Fatalf("cleanup: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	c := lastCall()
+	if c.path != "/v1/bot/workers/wrk_1/cleanup" {
+		t.Fatalf("cleanup path = %q", c.path)
+	}
+	if value, ok := c.body["deleteBranch"]; !ok || value != false {
+		t.Fatalf("cleanup body = %+v", c.body)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "worker", "cleanup", "wrk_1", "--delete-branch")
+	if code != 0 || !strings.Contains(stdout, "Cleaned up worker wrk_1 (Fix login).") ||
+		!strings.Contains(stdout, "Branch icode/wt_1 deleted.") {
+		t.Fatalf("cleanup delete branch: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	c = lastCall()
+	if value, ok := c.body["deleteBranch"]; !ok || value != true {
+		t.Fatalf("delete branch body = %+v", c.body)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "worker", "cleanup", "wrk_1", "--json")
+	if code != 0 {
+		t.Fatalf("cleanup json: code=%d stderr=%q", code, stderr)
+	}
+	var response struct {
+		Worker   map[string]any `json:"worker"`
+		Warnings []string       `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &response); err != nil ||
+		response.Worker["id"] != "wrk_1" || response.Worker["cleanedAt"] == nil {
+		t.Fatalf("cleanup json = %q, %v", stdout, err)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "worker", "cleanup", "wrk_warn", "--delete-branch")
+	if code != 0 || !strings.Contains(stdout, "Cleaned up worker wrk_warn (Fix login).") ||
+		!strings.Contains(stdout, "Warning: branch icode/wt_1 was not deleted: not fully merged") ||
+		strings.Contains(stdout, "Branch icode/wt_1 deleted.") {
+		t.Fatalf("cleanup warning: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "worker", "cleanup", "wrk_active")
+	if code != 1 || !strings.Contains(stderr, "worker is still active") ||
+		!strings.Contains(stderr, "icodectl worker stop wrk_active") {
+		t.Fatalf("cleanup active: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	code, _, stderr = invoke(t, env, "", "worker", "cleanup")
+	if code != 2 || !strings.Contains(stderr, "usage: icodectl worker cleanup <workerId>") {
+		t.Fatalf("cleanup missing id: code=%d stderr=%q", code, stderr)
+	}
+	code, _, stderr = invoke(t, env, "", "worker", "cleanup", "wrk_1", "--bogus")
+	if code != 2 || !strings.Contains(stderr, `unknown option "--bogus"`) {
+		t.Fatalf("cleanup unknown option: code=%d stderr=%q", code, stderr)
+	}
+}
