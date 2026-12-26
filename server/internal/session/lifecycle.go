@@ -454,10 +454,19 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 // worktree, depending on which target the row carries.
 func (s *Service) resolveTarget(ctx context.Context, rec hostdata.Session) (WorkspaceTarget, error) {
 	if rec.BotID != "" {
-		if s.opts.Bots == nil {
-			return WorkspaceTarget{}, fmt.Errorf("%w: bot workspace resolver is unavailable", ErrInvalidRequest)
+		var target BotWorkspaceTarget
+		var err error
+		if rec.GroupID != "" {
+			if s.opts.Groups == nil {
+				return WorkspaceTarget{}, fmt.Errorf("%w: group workspace resolver is unavailable", ErrInvalidRequest)
+			}
+			target, err = s.opts.Groups.ResolveGroupWorkspace(ctx, rec.GroupID, rec.BotID, groupRoomNameFromTitle(rec.Title, rec.BotID))
+		} else {
+			if s.opts.Bots == nil {
+				return WorkspaceTarget{}, fmt.Errorf("%w: bot workspace resolver is unavailable", ErrInvalidRequest)
+			}
+			target, err = s.opts.Bots.ResolveBotWorkspace(ctx, rec.BotID)
 		}
-		target, err := s.opts.Bots.ResolveBotWorkspace(ctx, rec.BotID)
 		if err != nil {
 			return WorkspaceTarget{}, err
 		}

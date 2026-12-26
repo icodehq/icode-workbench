@@ -89,6 +89,40 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handleGroupEventsWS(w http.ResponseWriter, r *http.Request) {
+	if !s.tickets.Consume(r.URL.Query().Get("ticket"), "group-events", "", "", "") {
+		writeAPIError(w, r, http.StatusUnauthorized, protocol.ErrUnauthorized, "invalid or expired ticket")
+		return
+	}
+	ws, err := websocket.Accept(w, r, wsAcceptOptions())
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	frames, unsubscribe := s.groups.hub.subscribe(64)
+	defer unsubscribe()
+	if err := writeWSJSON(ws, map[string]any{"type": "ready"}); err != nil {
+		return
+	}
+	readCtx := ws.CloseRead(r.Context())
+	for {
+		select {
+		case <-readCtx.Done():
+			return
+		case frame, ok := <-frames:
+			if !ok {
+				return
+			}
+			writeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err := ws.Write(writeCtx, websocket.MessageText, frame)
+			cancel()
+			if err != nil {
+				return
+			}
+		}
+	}
+}
+
 type terminalClientMessage struct {
 	Type    string `json:"type"`
 	Action  string `json:"action,omitempty"`

@@ -14,7 +14,7 @@ import {
   isRasterImageKind,
   svgDataURL,
 } from '@shared/client/image-kinds'
-import type { FileContent } from '@shared/client/types/files'
+import type { FileContent, WorkspaceFileSource } from '@shared/client/types/files'
 import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import { isMarkdownPath } from '@shared/markdown/markdown-kinds'
 import type { MarkdownLabels, MarkdownPreviewProps } from '@shared/markdown/types'
@@ -42,6 +42,10 @@ export interface BotFileViewerProps {
   /** Open another file in the Bot workspace (relative Markdown links). */
   onOpenFile: (path: string) => void
   onRevealPath?: (absolutePath: string) => void
+  /** Override the file API (group room or remote member workspace). */
+  source?: WorkspaceFileSource
+  /** Leading crumb label, e.g. the group room folder name. */
+  rootLabel?: string
 }
 
 function formatBytes(size: number): string {
@@ -54,10 +58,16 @@ function formatBytes(size: number): string {
   return `${(mb / 1024).toFixed(1)} GB`
 }
 
-function PathCrumbs({ path }: { path: string }) {
+function PathCrumbs({ path, rootLabel }: { path: string; rootLabel?: string }) {
   const segments = path.split('/').filter((segment) => segment !== '')
   return (
-    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted" title={path}>
+    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted" title={rootLabel === undefined ? path : `${rootLabel} / ${path}`}>
+      {rootLabel !== undefined && rootLabel !== '' ? (
+        <>
+          <span>{rootLabel}</span>
+          {segments.length > 0 ? <span className="text-faint"> / </span> : null}
+        </>
+      ) : null}
       {segments.map((segment, index) => (
         <Fragment key={`${index}:${segment}`}>
           {index > 0 ? <span className="text-faint"> / </span> : null}
@@ -83,8 +93,16 @@ export function BotFileViewer({
   localHostId = null,
   onOpenFile,
   onRevealPath,
+  source,
+  rootLabel,
 }: BotFileViewerProps) {
   const t = useT()
+  const fileSource = useMemo<WorkspaceFileSource>(() => source ?? {
+    key: `${hostId}:${botId}`,
+    list: () => Promise.reject(new Error('file listing is handled by the files panel')),
+    read: (path, signal) => readBotFile(hostId, botId, path, signal),
+    previewPath: (path, version) => botImagePreviewPath(hostId, botId, path, version),
+  }, [source, hostId, botId])
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [reloadNonce, setReloadNonce] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -104,7 +122,7 @@ export function BotFileViewer({
   useEffect(() => {
     const controller = new AbortController()
     setState({ kind: 'loading' })
-    readBotFile(hostId, botId, path, controller.signal).then(
+    fileSource.read(path, controller.signal).then(
       (content) => {
         if (controller.signal.aborted) return
         setState({ kind: 'ready', content })
@@ -118,7 +136,7 @@ export function BotFileViewer({
       },
     )
     return () => controller.abort()
-  }, [botId, hostId, path, reloadNonce, t])
+  }, [fileSource, path, reloadNonce, t])
 
   useEffect(() => {
     if (!isMarkdown) return
@@ -157,11 +175,11 @@ export function BotFileViewer({
   const resolveImage = useCallback(async (target: string): Promise<string | null> => {
     const kind = imageKindForPath(target)
     if (isRasterImageKind(kind)) {
-      return botImagePreviewPath(hostId, botId, target, etag)
+      return fileSource.previewPath(target, etag)
     }
     if (kind === 'svg') {
       try {
-        const file = await readBotFile(hostId, botId, target)
+        const file = await fileSource.read(target)
         if (file.binary || file.tooLarge || file.data === undefined) return null
         return svgDataURL(file.data)
       } catch {
@@ -169,7 +187,7 @@ export function BotFileViewer({
       }
     }
     return null
-  }, [botId, etag, hostId])
+  }, [etag, fileSource])
 
   const imageLabels = useMemo(() => ({
     fit: t('Fit'),
@@ -207,7 +225,7 @@ export function BotFileViewer({
       return (
         <div className="relative min-h-0 flex-1">
           <ImagePreview
-            src={botImagePreviewPath(hostId, botId, path, `${etag ?? ready.size}:${reloadNonce}`)}
+            src={fileSource.previewPath(path, `${etag ?? ready.size}:${reloadNonce}`)}
             name={path}
             size={ready.size}
             maxBytes={MAX_IMAGE_PREVIEW_BYTES}
@@ -290,7 +308,7 @@ export function BotFileViewer({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <PathCrumbs path={path} />
+        <PathCrumbs path={path} rootLabel={rootLabel} />
         {showMarkdownToggle ? (
           <button
             type="button"

@@ -1,0 +1,342 @@
+import { memo, useMemo, useState } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
+
+import { BotAvatar } from '@shared/bot/BotAvatar'
+import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
+import { splitGroupMentions, type GroupMentionMember } from '@shared/bot/group-mentions'
+import type {
+  BotGroup,
+  BotGroupMember,
+  BotGroupPost,
+  BotGroupReceipt,
+  BotGroupTurn,
+} from '@shared/client/types/group'
+import { ChatMarkdownRowContext, chatMarkdownComponents } from '@shared/session/chat/transcript/actions/ChatCodeBlock'
+import {
+  BotChatAnchor,
+  BotFileLinksContext,
+  type BotFileLinksValue,
+} from '@shared/session/chat/transcript/bot-file-links'
+import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/markdown-plugins'
+import { remarkBotFileLinks } from '@shared/markdown/remark-bot-file-links'
+import { Button } from '@shared/ui'
+import { Copy } from '@shared/ui/icons'
+import { useT } from '../i18n'
+import { groupTurnTimeLabel } from './format'
+
+export interface BotGroupOptimisticPost {
+  id: string
+  text: string
+  createdAt: string
+}
+
+export interface BotGroupTranscriptProps {
+  group: BotGroup
+  now: number
+  optimisticPosts: readonly BotGroupOptimisticPost[]
+  retryingTurnId: string | null
+  onRetryTurn: (turn: BotGroupTurn) => void
+  onOpenFileLink: (path: string, memberId?: string) => void
+  onRefuseFileLink: (rawPath: string) => void
+}
+
+function turnAvatarState(turn: BotGroupTurn): 'idle' | 'working' | 'needs' | 'stopped' {
+  switch (turn.status) {
+    case 'running':
+    case 'delivering':
+      return 'working'
+    case 'waiting':
+      return 'needs'
+    case 'failed':
+    case 'cancelled':
+    case 'waiting_host':
+      return 'stopped'
+    default:
+      return 'idle'
+  }
+}
+
+function postTimeLabel(createdAt: string): string {
+  const date = new Date(createdAt)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).format(date)
+}
+
+function GroupPostRow({
+  text,
+  createdAt,
+  members,
+  pending = false,
+}: {
+  text: string
+  createdAt: string
+  members: readonly GroupMentionMember[]
+  pending?: boolean
+}) {
+  const t = useT()
+  const segments = useMemo(() => splitGroupMentions(text, members), [text, members])
+  const [copied, setCopied] = useState(false)
+
+  async function copy(): Promise<void> {
+    try {
+      if (navigator.clipboard === undefined) return
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // Clipboard permission can be denied.
+    }
+  }
+
+  return (
+    <div className={`chat-row chat-user${pending ? ' chat-pending' : ''}`} aria-busy={pending || undefined}>
+      <div className="chat-user-text">
+        {segments.map((segment, index) => (
+          segment.type === 'mention'
+            ? <span key={index} className="group-mention">{segment.text}</span>
+            : <span key={index}>{segment.text}</span>
+        ))}
+      </div>
+      <div className="chat-user-meta is-hover-only">
+        <button
+          type="button"
+          className="chat-action-button chat-copy-button"
+          aria-label={t('Copy message')}
+          title={copied ? t('Copied') : t('Copy message')}
+          onClick={() => { void copy() }}
+        >
+          <Copy className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <time className="chat-message-time">{postTimeLabel(createdAt)}</time>
+      </div>
+    </div>
+  )
+}
+
+const GroupReplyMarkdown = memo(function GroupReplyMarkdown({
+  text,
+  rowKey,
+  links,
+}: {
+  text: string
+  rowKey: string
+  links: BotFileLinksValue
+}) {
+  const remarkPlugins = useMemo(() => [...markdownRemarkPlugins, remarkBotFileLinks], [])
+  const components = useMemo<Components>(() => ({ ...chatMarkdownComponents, a: BotChatAnchor }), [])
+  return (
+    <BotFileLinksContext.Provider value={links}>
+      <div className="chat-markdown">
+        <ChatMarkdownRowContext.Provider value={rowKey}>
+          <ReactMarkdown
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={markdownRehypePlugins}
+            components={components}
+          >
+            {text}
+          </ReactMarkdown>
+        </ChatMarkdownRowContext.Provider>
+      </div>
+    </BotFileLinksContext.Provider>
+  )
+})
+
+function GroupTurnCard({
+  turn,
+  now,
+  retrying,
+  onRetryTurn,
+  onOpenFileLink,
+  onRefuseFileLink,
+}: {
+  turn: BotGroupTurn
+  now: number
+  retrying: boolean
+  onRetryTurn: (turn: BotGroupTurn) => void
+  onOpenFileLink: (path: string, memberId?: string) => void
+  onRefuseFileLink: (rawPath: string) => void
+}) {
+  const t = useT()
+  const links = useMemo<BotFileLinksValue>(() => ({
+    openFile: (path: string) => onOpenFileLink(path, turn.memberId),
+    refuse: onRefuseFileLink,
+  }), [onOpenFileLink, onRefuseFileLink, turn.memberId])
+  const reply = (turn.replyText ?? '').trim()
+  const pendingKind = turn.pendingRequest?.kind
+  return (
+    <article
+      className="group-reply"
+      data-turn-id={turn.id}
+      data-turn-status={turn.status}
+      aria-label={t('Reply from {name}', { name: turn.memberName })}
+    >
+      <div className="group-reply-head">
+        <BotAvatar
+          shape={turn.avatarShape}
+          color={turn.avatarColor}
+          state={turnAvatarState(turn)}
+          seed={turn.memberId}
+        />
+        <span className="group-reply-name">{turn.memberName}</span>
+        {turn.memberRole !== '' ? <span className="group-reply-role">{turn.memberRole}</span> : null}
+        {turn.handoff === true && turn.parentMemberName !== undefined && turn.parentMemberName !== '' ? (
+          <span className="group-reply-handoff" title={t('Hand-off from {name}', { name: turn.parentMemberName })}>
+            ↪ {t('Hand-off from {name}', { name: turn.parentMemberName })}
+          </span>
+        ) : null}
+        {turn.attempt > 1 ? (
+          <span className="group-reply-handoff">{t('Attempt {count}', { count: turn.attempt })}</span>
+        ) : null}
+        <span className="group-reply-time">{groupTurnTimeLabel(turn, now, t)}</span>
+      </div>
+      {turn.status === 'completed' ? (
+        reply !== ''
+          ? <GroupReplyMarkdown text={turn.replyText ?? ''} rowKey={turn.id} links={links} />
+          : <p className="m-0 text-[11.5px] text-muted">{t('The member finished without a reply.')}</p>
+      ) : null}
+      {turn.status === 'running' || turn.status === 'delivering' ? (
+        <div className="group-turn-state" role="status">
+          <span className="group-turn-dots" aria-hidden="true"><span /><span /><span /></span>
+          {t('Working…')}
+        </div>
+      ) : null}
+      {turn.status === 'queued' ? (
+        <div className="group-turn-state">{t('Queued')}</div>
+      ) : null}
+      {turn.status === 'waiting_host' ? (
+        <div className="group-turn-state">{t('Host offline — waiting to reconnect')}</div>
+      ) : null}
+      {turn.status === 'waiting' ? (
+        <div className="group-turn-state" role="status">
+          {pendingKind === 'question' ? t('Waiting for an answer') : t('Waiting for approval')}
+        </div>
+      ) : null}
+      {turn.status === 'cancelled' ? (
+        <div className="group-turn-state">
+          {turn.error !== undefined && turn.error !== '' ? turn.error : t('Stopped')}
+        </div>
+      ) : null}
+      {turn.status === 'failed' ? (
+        <div>
+          <div className="group-turn-error" role="alert">
+            {turn.error !== undefined && turn.error !== '' ? turn.error : t('The member turn failed.')}
+          </div>
+          <div className="mt-1.5">
+            <Button size="xs" disabled={retrying} loading={retrying} onClick={() => onRetryTurn(turn)}>
+              {t('Retry')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </article>
+  )
+}
+
+function GroupReceiptLine({ receipt }: { receipt: BotGroupReceipt }) {
+  const t = useT()
+  const label = receipt.kind === 'answer'
+    ? t('{name} answered', { name: receipt.memberName })
+    : t('{name} approval', { name: receipt.memberName })
+  return (
+    <div className="chat-receipt" data-receipt-id={receipt.id}>
+      <span aria-hidden="true">✓</span>
+      <span>{label}</span>
+      {receipt.detail !== '' ? (<><span>·</span><span className="min-w-0 truncate" title={receipt.detail}>{receipt.detail}</span></>) : null}
+      {receipt.decision !== '' ? (<><span>·</span><span>{receipt.decision}</span></>) : null}
+      {receipt.actor !== '' ? <span className="chat-receipt-by">{receipt.actor}</span> : null}
+    </div>
+  )
+}
+
+function GroupPostBlock({
+  post,
+  members,
+  now,
+  retryingTurnId,
+  onRetryTurn,
+  onOpenFileLink,
+  onRefuseFileLink,
+}: {
+  post: BotGroupPost
+  members: readonly GroupMentionMember[]
+  now: number
+  retryingTurnId: string | null
+  onRetryTurn: (turn: BotGroupTurn) => void
+  onOpenFileLink: (path: string, memberId?: string) => void
+  onRefuseFileLink: (rawPath: string) => void
+}) {
+  const t = useT()
+  return (
+    <>
+      <GroupPostRow text={post.text} createdAt={post.createdAt} members={members} />
+      {post.turns.length > 0 || post.receipts.length > 0 ? (
+        <div className="group-replies">
+          {post.turns.map((turn) => (
+            <GroupTurnCard
+              key={turn.id}
+              turn={turn}
+              now={now}
+              retrying={retryingTurnId === turn.id}
+              onRetryTurn={onRetryTurn}
+              onOpenFileLink={onOpenFileLink}
+              onRefuseFileLink={onRefuseFileLink}
+            />
+          ))}
+          {post.receipts.map((receipt) => <GroupReceiptLine key={receipt.id} receipt={receipt} />)}
+          {post.handoffLimitReached ? (
+            <div className="chat-receipt" data-tone="warning">
+              <span aria-hidden="true">!</span>
+              <span>{t('Hand-off limit reached')}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+export function BotGroupTranscript({
+  group,
+  now,
+  optimisticPosts,
+  retryingTurnId,
+  onRetryTurn,
+  onOpenFileLink,
+  onRefuseFileLink,
+}: BotGroupTranscriptProps) {
+  const t = useT()
+  const members = useMemo(() => groupMentionMembers(group), [group])
+  const empty = group.posts.length === 0 && optimisticPosts.length === 0
+  return (
+    <div className="chat-transcript group-transcript" id="groupTranscript" aria-live="polite">
+      {empty ? (
+        <div className="chat-empty">
+          <BotGroupFaces members={group.members} large />
+          <h2>{t('Start the conversation in {name}', { name: group.name })}</h2>
+          <p>{t('Mention a bot to wake it — @Name for one, @everyone for all.')}</p>
+        </div>
+      ) : null}
+      {group.posts.map((post) => (
+        <GroupPostBlock
+          key={post.id}
+          post={post}
+          members={members}
+          now={now}
+          retryingTurnId={retryingTurnId}
+          onRetryTurn={onRetryTurn}
+          onOpenFileLink={onOpenFileLink}
+          onRefuseFileLink={onRefuseFileLink}
+        />
+      ))}
+      {optimisticPosts.map((post) => (
+        <GroupPostRow key={post.id} text={post.text} createdAt={post.createdAt} members={members} pending />
+      ))}
+    </div>
+  )
+}
+
+// Members are only needed by the owner-post mention splitter; helper avoids
+// threading the full member list through every row when groups are large.
+export function groupMentionMembers(group: Pick<BotGroup, 'members'>): Array<{ id: string; name: string }> {
+  return group.members.map((member: BotGroupMember) => ({ id: member.id, name: member.name }))
+}

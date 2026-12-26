@@ -330,6 +330,16 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		}
 	}
 	if !chatFound {
+		// Group room seats are hidden from the Bot's Home chat list; accept any
+		// chat session that belongs to the Bot when the listing misses it.
+		var seat protocol.SessionSnapshot
+		if err := d.callHost(ctx, auth.HostID, protocol.MethodSessionGet,
+			protocol.SessionIDParams{SessionID: auth.ChatID}, &seat, 15*time.Second); err == nil &&
+			seat.BotID == auth.BotID && seat.Kind == "chat" {
+			chatFound = true
+		}
+	}
+	if !chatFound {
 		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrSessionNotFound, "bot chat was not found")
 	}
 	var repo protocol.RepoSnapshot

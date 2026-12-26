@@ -1,0 +1,167 @@
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BotGroup, BotGroupTurn } from '@shared/client/types/group'
+import { BotGroupTranscript } from './BotGroupTranscript'
+
+let root: Root | null = null
+let container: HTMLDivElement | null = null
+
+afterEach(async () => {
+  await act(async () => { root?.unmount() })
+  root = null
+  container?.remove()
+  container = null
+})
+
+function turn(overrides: Partial<BotGroupTurn> = {}): BotGroupTurn {
+  return {
+    id: 'gturn_1', postId: 'gpost_1', groupId: 'grp_1', memberId: 'gmem_nova',
+    memberName: 'Nova', memberRole: 'Coordinator', avatarShape: 'orb', avatarColor: 'ink',
+    depth: 0, attempt: 1, status: 'completed', triggerKind: 'mention',
+    replyText: 'All done.', createdAt: '2026-12-01T10:00:00.000Z',
+    startedAt: '2026-12-01T10:00:01.000Z', endedAt: '2026-12-01T10:00:13.000Z',
+    updatedAt: '2026-12-01T10:00:13.000Z',
+    ...overrides,
+  }
+}
+
+function group(overrides: Partial<BotGroup> = {}): BotGroup {
+  return {
+    id: 'grp_1', name: 'Release room', hostId: 'hst_1', hostName: 'Dev',
+    hostOnline: true, folder: 'group-release-room',
+    workspacePath: '/home/u/.icode/host/hst_1/bots/group-release-room',
+    stopped: false, localMemberCount: 1,
+    createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
+    members: [{
+      id: 'gmem_nova', botHostId: 'hst_1', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
+      avatarShape: 'orb', avatarColor: 'ink', hostName: 'Dev', hostOnline: true,
+      presence: 'idle', joinedAt: '2026-12-01T10:00:00.000Z',
+    }],
+    posts: [{
+      id: 'gpost_1', groupId: 'grp_1', seq: 1,
+      text: '@Nova prepare the notes',
+      handoffLimitReached: false, createdAt: '2026-12-01T10:00:00.000Z',
+      turns: [turn()], receipts: [],
+    }],
+    pendingRequests: [], files: [],
+    ...overrides,
+  }
+}
+
+async function renderTranscript(props: Partial<Parameters<typeof BotGroupTranscript>[0]> = {}) {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root?.render(createElement(BotGroupTranscript, {
+      group: group(),
+      now: Date.parse('2026-12-01T10:00:20.000Z'),
+      optimisticPosts: [],
+      retryingTurnId: null,
+      onRetryTurn: vi.fn(),
+      onOpenFileLink: vi.fn(),
+      onRefuseFileLink: vi.fn(),
+      ...props,
+    }))
+  })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  return container
+}
+
+describe('BotGroupTranscript', () => {
+  it('renders owner mentions as chips and reply markdown file links as links', async () => {
+    const onOpenFileLink = vi.fn()
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1,
+        text: 'Hi @Nova and `@Nova` inside code',
+        handoffLimitReached: false, createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [turn({ replyText: 'See `notes/tag-check.md` and @everyone for details.' })],
+        receipts: [],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue, onOpenFileLink })
+    const chips = Array.from(host.querySelectorAll('.group-mention'))
+    expect(chips.map((chip) => chip.textContent)).toEqual(['@Nova'])
+    expect(host.textContent).toContain('@Nova` inside code')
+    expect(host.textContent).toContain('Replied · 12s')
+    const link = host.querySelector<HTMLButtonElement>('button.chat-file-link')
+    expect(link?.textContent).toBe('notes/tag-check.md')
+    await act(async () => { link?.click() })
+    expect(onOpenFileLink).toHaveBeenCalledWith('notes/tag-check.md', 'gmem_nova')
+  })
+
+  it('shows hand-off attribution, receipts and the hand-off limit line', async () => {
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1,
+        text: '@Nova start',
+        handoffLimitReached: true, createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [
+          turn(),
+          turn({
+            id: 'gturn_2', memberName: 'Patch', memberId: 'gmem_patch',
+            parentTurnId: 'gturn_1', parentMemberName: 'Nova', handoff: true, depth: 1,
+            status: 'queued', replyText: '', triggerKind: 'handoff',
+          }),
+        ],
+        receipts: [{
+          id: 'grct_1', postId: 'gpost_1', turnId: 'gturn_1', requestId: 'req_1',
+          kind: 'approval', memberName: 'Forge', detail: 'pnpm build:release',
+          decision: 'Allow once', actor: 'You', createdAt: '2026-12-01T10:00:10.000Z',
+        }],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    expect(host.textContent).toContain('Hand-off from Nova')
+    expect(host.textContent).toContain('Forge approval')
+    expect(host.textContent).toContain('pnpm build:release')
+    expect(host.textContent).toContain('Allow once')
+    expect(host.querySelector('.chat-receipt-by')?.textContent).toBe('You')
+    expect(host.textContent).toContain('Hand-off limit reached')
+    expect(host.textContent).toContain('Queued')
+  })
+
+  it('renders failed, waiting, cancelled and offline turn states with Retry', async () => {
+    const onRetryTurn = vi.fn()
+    const failed = turn({ id: 'gturn_fail', status: 'failed', error: 'model crashed', replyText: '' })
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova go',
+        handoffLimitReached: false, createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [
+          failed,
+          turn({ id: 'gturn_wait', status: 'waiting', replyText: '', pendingRequest: { requestId: 'req_1', kind: 'permission' } }),
+          turn({ id: 'gturn_cancel', status: 'cancelled', replyText: '', error: 'Stopped by you' }),
+          turn({ id: 'gturn_host', status: 'waiting_host', replyText: '' }),
+        ],
+        receipts: [],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue, onRetryTurn })
+    expect(host.textContent).toContain('model crashed')
+    expect(host.textContent).toContain('Waiting for approval')
+    expect(host.textContent).toContain('Stopped by you')
+    expect(host.textContent).toContain('Host offline — waiting to reconnect')
+    const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Retry')
+    expect(retry).toBeDefined()
+    await act(async () => { retry?.click() })
+    expect(onRetryTurn).toHaveBeenCalledWith(expect.objectContaining({ id: 'gturn_fail' }))
+  })
+
+  it('shows the empty room state and optimistic posts', async () => {
+    const empty = await renderTranscript({ group: group({ posts: [] }) })
+    expect(empty.textContent).toContain('Start the conversation in Release room')
+    expect(empty.textContent).toContain('@Name')
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    const pending = await renderTranscript({
+      group: group({ posts: [] }),
+      optimisticPosts: [{ id: 'temp_1', text: '@Nova just posted', createdAt: '2026-12-01T10:00:00.000Z' }],
+    })
+    expect(pending.textContent).toContain('@Nova just posted')
+    expect(pending.querySelector('.chat-pending')).not.toBeNull()
+  })
+})

@@ -1,19 +1,8 @@
 import { apiPath } from './base'
 import { request } from './client'
-import type { FileContent, FileListing } from '../types/files'
+import type { FileContent, FileListing, WorkspaceFileListOptions, WorkspaceFileSource } from '../types/files'
 
-export interface ListBotFilesOptions {
-  /** Hide entries matched by .gitignore rules on the host. */
-  hideIgnored?: boolean
-  /** Hide entries whose name starts with a dot. */
-  hideDotfiles?: boolean
-  sort?: 'name' | 'type' | 'modified'
-  direction?: 'asc' | 'desc'
-  offset?: number
-  limit?: number
-  revision?: string
-  signal?: AbortSignal
-}
+export type ListBotFilesOptions = WorkspaceFileListOptions
 
 function botFilesPath(
   hostId: string,
@@ -73,4 +62,14 @@ export function botImagePreviewPath(
   return apiPath(
     `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/file/preview?${query.toString()}`,
   )
+}
+
+/** A WorkspaceFileSource backed by the Bot workspace file routes. */
+export function createBotFileSource(hostId: string, botId: string): WorkspaceFileSource {
+  return {
+    key: `bot:${hostId}:${botId}`,
+    list: (path, options = {}) => listBotFiles(hostId, botId, path, options),
+    read: (path, signal) => readBotFile(hostId, botId, path, signal),
+    previewPath: (path, version) => botImagePreviewPath(hostId, botId, path, version),
+  }
 }

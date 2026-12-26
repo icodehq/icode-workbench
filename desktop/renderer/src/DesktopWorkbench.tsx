@@ -15,12 +15,14 @@ import {
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import type { BotWorker } from '@shared/client/types/worker'
+import type { BotGroup, BotGroupMember, BotGroupSummary } from '@shared/client/types/group'
 import { workerHasSession } from '@shared/bot/worker-status'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
 import { listProviders } from '@shared/client/api/providers'
 import { listHosts, revokeHost } from '@shared/client/api/hosts'
 import { deleteBot } from '@shared/client/api/bots'
+import { deleteBotGroup, renameBotGroup, stopBotGroup } from '@shared/client/api/groups'
 import { removeSession } from '@shared/client/api/sessions'
 import { ApiError } from '@shared/client/api/client'
 import { describeSessionActionError, runSessionLifecycle } from '@shared/session/session-lifecycle'
@@ -59,6 +61,11 @@ import { BotWorkspace } from './BotWorkspace'
 import { BotSettingsPage } from './BotSettingsPage'
 import { NewBotDialog } from './NewBotDialog'
 import { DeleteBotDialog } from './DeleteBotDialog'
+import { NewGroupDialog } from './NewGroupDialog'
+import { BotGroupWorkspace } from './group/BotGroupWorkspace'
+import { DeleteGroupDialog, RenameGroupDialog, type GroupNameTarget } from './group/GroupDialogs'
+import { groupSummaryFromSnapshot } from './group/format'
+import { describeGroupError } from './group/form'
 import { useBotDirectory, type BotEntry } from './use-bot-directory'
 import { describeBotError } from './bot/form'
 
@@ -173,7 +180,17 @@ export function DesktopWorkbench() {
   const [botRemoval, setBotRemoval] = useState<BotEntry | null>(null)
   const [botRemoving, setBotRemoving] = useState(false)
   const [botRemovalError, setBotRemovalError] = useState<string | null>(null)
+  const [groupView, setGroupView] = useState<{ groupId: string } | null>(null)
+  const [groupMembersSignal, setGroupMembersSignal] = useState(0)
+  const [newGroupOpen, setNewGroupOpen] = useState(false)
+  const [groupRename, setGroupRename] = useState<GroupNameTarget | null>(null)
+  const [groupRenameBusy, setGroupRenameBusy] = useState(false)
+  const [groupRenameError, setGroupRenameError] = useState<string | null>(null)
+  const [groupRemoval, setGroupRemoval] = useState<GroupNameTarget | null>(null)
+  const [groupRemoving, setGroupRemoving] = useState(false)
+  const [groupRemovalError, setGroupRemovalError] = useState<string | null>(null)
 
+  const workspacePaneOpen = botView !== null || groupView !== null
   const selectedBotEntry = botView === null
     ? null
     : bots.entries.find((entry) => (
@@ -341,7 +358,7 @@ export function DesktopWorkbench() {
     function onKeyDown(event: KeyboardEvent): void {
       const command = event.metaKey || event.ctrlKey
       if (!command || event.altKey) return
-      if (botView !== null) return
+      if (workspacePaneOpen) return
       const key = event.key.toLowerCase()
       if (!event.shiftKey) {
         if (key === 'k') {
@@ -387,7 +404,7 @@ export function DesktopWorkbench() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [botView, watchHostId, watchWorktreeId, workspace.state, t])
+  }, [workspacePaneOpen, watchHostId, watchWorktreeId, workspace.state, t])
 
   useEffect(() => () => {
     if (inspectorCloseTimer.current !== null) {
@@ -741,6 +758,7 @@ export function DesktopWorkbench() {
 
   function openBot(entry: BotEntry): void {
     setSettingsOpen(false)
+    setGroupView(null)
     setBotView({
       hostId: entry.host.id,
       botId: entry.bot.id,
@@ -750,6 +768,7 @@ export function DesktopWorkbench() {
 
   function openBotSettings(entry: BotEntry): void {
     setSettingsOpen(false)
+    setGroupView(null)
     setBotView({
       hostId: entry.host.id,
       botId: entry.bot.id,
@@ -761,7 +780,99 @@ export function DesktopWorkbench() {
     bots.addBot(hostId, bot)
     setNewBotOpen(false)
     setSettingsOpen(false)
+    setGroupView(null)
     setBotView({ hostId, botId: bot.id, settings: false })
+  }
+
+  function openGroup(groupId: string): void {
+    setSettingsOpen(false)
+    setBotView(null)
+    setGroupMembersSignal(0)
+    setGroupView({ groupId })
+  }
+
+  function handleGroupCreated(group: BotGroup): void {
+    bots.replaceGroup(groupSummaryFromSnapshot(group))
+    setNewGroupOpen(false)
+    setSettingsOpen(false)
+    setBotView(null)
+    setGroupMembersSignal(0)
+    setGroupView({ groupId: group.id })
+  }
+
+  function handleGroupUpdated(group: BotGroup): void {
+    const previous = bots.groups.find((entry) => entry.id === group.id)
+    bots.replaceGroup(groupSummaryFromSnapshot(group, previous))
+  }
+
+  function handleOpenGroupMembers(group: BotGroupSummary): void {
+    setSettingsOpen(false)
+    setBotView(null)
+    setGroupView((current) => current?.groupId === group.id ? current : { groupId: group.id })
+    setGroupMembersSignal((value) => value + 1)
+  }
+
+  async function handleStopGroup(group: BotGroupSummary): Promise<void> {
+    const result = await stopBotGroup(group.id)
+    const previous = bots.groups.find((entry) => entry.id === group.id) ?? group
+    bots.replaceGroup(groupSummaryFromSnapshot(result.group, previous))
+  }
+
+  function handleOpenBotChatFromGroup(member: BotGroupMember): boolean {
+    const entry = bots.entries.find((candidate) => (
+      candidate.host.id === member.botHostId && candidate.bot.id === member.botId
+    ))
+    if (entry === undefined) return false
+    openBot(entry)
+    return true
+  }
+
+  function requestGroupRename(target: GroupNameTarget): void {
+    setGroupRenameError(null)
+    setGroupRename(target)
+  }
+
+  async function confirmGroupRename(name: string): Promise<void> {
+    if (groupRename === null || groupRenameBusy) return
+    const target = groupRename
+    setGroupRenameBusy(true)
+    setGroupRenameError(null)
+    try {
+      const result = await renameBotGroup(target.id, name)
+      const previous = bots.groups.find((entry) => entry.id === result.group.id)
+      bots.replaceGroup(groupSummaryFromSnapshot(result.group, previous))
+      setGroupRename(null)
+    } catch (cause) {
+      setGroupRenameError(describeGroupError(cause, t('The room could not be renamed.'), t))
+    } finally {
+      setGroupRenameBusy(false)
+    }
+  }
+
+  function requestGroupDelete(target: GroupNameTarget): void {
+    setGroupRemovalError(null)
+    setGroupRemoval(target)
+  }
+
+  async function confirmGroupDelete(): Promise<void> {
+    if (groupRemoval === null || groupRemoving) return
+    const target = groupRemoval
+    setGroupRemoving(true)
+    setGroupRemovalError(null)
+    try {
+      await deleteBotGroup(target.id)
+    } catch (cause) {
+      if (!(cause instanceof ApiError && (cause.code === 'group_not_found' || cause.code === 'not_found'))) {
+        setGroupRemovalError(describeGroupError(cause, t('The group could not be deleted.'), t))
+        setGroupRemoving(false)
+        return
+      }
+    }
+    bots.removeGroup(target.id)
+    if (groupView !== null && groupView.groupId === target.id) setGroupView(null)
+    if (groupRename !== null && groupRename.id === target.id) setGroupRename(null)
+    setGroupRemoving(false)
+    setGroupRemoval(null)
   }
 
   async function openBotWorker(worker: BotWorker, view: 'session' | 'review' = 'session'): Promise<void> {
@@ -776,6 +887,7 @@ export function DesktopWorkbench() {
       sessionId: worker.sessionId,
     })
     setBotView(null)
+    setGroupView(null)
     if (view === 'review') {
       openReviewAll({ hostId: worker.hostId, repoId: worker.repoId, worktreeId: worker.worktreeId })
     }
@@ -982,7 +1094,7 @@ export function DesktopWorkbench() {
                 </span>
               ) : null}
             </button>
-            {botView === null ? (
+            {!workspacePaneOpen ? (
               <button
                 type="button"
                 aria-label={inspectorOpen ? t('Collapse inspector') : t('Expand inspector')}
@@ -1032,6 +1144,18 @@ export function DesktopWorkbench() {
                   onNewBot={() => setNewBotOpen(true)}
                   onRequestDelete={requestBotDelete}
                   onSessionUpdated={bots.updateSession}
+                  groups={bots.groups}
+                  selectedGroupId={groupView?.groupId ?? null}
+                  onSelectGroup={(group) => openGroup(group.id)}
+                  onRenameGroup={(group) => requestGroupRename({
+                    id: group.id, name: group.name, hostName: group.hostName, folder: group.folder,
+                  })}
+                  onManageGroupMembers={handleOpenGroupMembers}
+                  onStopGroup={handleStopGroup}
+                  onRequestDeleteGroup={(group) => requestGroupDelete({
+                    id: group.id, name: group.name, hostName: group.hostName, folder: group.folder,
+                  })}
+                  onNewGroup={() => setNewGroupOpen(true)}
                 />
               </div>
             </div>
@@ -1091,8 +1215,8 @@ export function DesktopWorkbench() {
             </div>
             <div data-sidebar-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
             <HostTree
-              selectedKey={botView !== null ? null : selectedKey}
-              activeSessionId={botView !== null ? null : activeSessionId}
+              selectedKey={workspacePaneOpen ? null : selectedKey}
+              activeSessionId={workspacePaneOpen ? null : activeSessionId}
               isAdmin={false}
               onSessionAction={handleSessionAction}
               onWorktreeRemoved={handleWorktreeRemoved}
@@ -1112,6 +1236,7 @@ export function DesktopWorkbench() {
                 hotExitNavigatedRef.current = true
                 setSettingsOpen(false)
                 setBotView(null)
+                setGroupView(null)
                 if (next === null) {
                   setSelectedKey(null)
                   return
@@ -1263,6 +1388,26 @@ export function DesktopWorkbench() {
               wslAddSignal={wslAddNonce}
               onHostsChanged={() => hostTreeApiRef.current?.refresh()}
               onHostRemoved={handleHostRevokedId}
+            />
+          ) : groupView !== null ? (
+            <BotGroupWorkspace
+              key={groupView.groupId}
+              groupId={groupView.groupId}
+              localHostId={runtimeInfo?.localHostId ?? null}
+              entries={bots.entries}
+              hosts={bots.hosts}
+              onOpenBotChat={handleOpenBotChatFromGroup}
+              onGroupUpdated={handleGroupUpdated}
+              onGroupsChanged={() => { void bots.refreshSilent() }}
+              onRequestRename={(group) => requestGroupRename({
+                id: group.id, name: group.name, hostName: group.hostName, folder: group.folder,
+              })}
+              onRequestDelete={(group) => requestGroupDelete({
+                id: group.id, name: group.name, hostName: group.hostName, folder: group.folder,
+              })}
+              onBackToWorkbench={() => setGroupView(null)}
+              onRevealPath={handleRevealInOs}
+              openMembersSignal={groupMembersSignal}
             />
           ) : botView !== null ? (
             selectedBotEntry === null ? (
@@ -1461,6 +1606,36 @@ export function DesktopWorkbench() {
         localHostId={runtimeInfo?.localHostId ?? null}
         onClose={() => setNewBotOpen(false)}
         onCreated={handleBotCreated}
+      />
+      <NewGroupDialog
+        open={newGroupOpen}
+        hosts={bots.hosts}
+        entries={bots.entries}
+        localHostId={runtimeInfo?.localHostId ?? null}
+        onClose={() => setNewGroupOpen(false)}
+        onCreated={handleGroupCreated}
+      />
+      <RenameGroupDialog
+        target={groupRename}
+        busy={groupRenameBusy}
+        error={groupRenameError}
+        onClose={() => {
+          if (groupRenameBusy) return
+          setGroupRename(null)
+          setGroupRenameError(null)
+        }}
+        onConfirm={(name) => { void confirmGroupRename(name) }}
+      />
+      <DeleteGroupDialog
+        target={groupRemoval}
+        busy={groupRemoving}
+        error={groupRemovalError}
+        onClose={() => {
+          if (groupRemoving) return
+          setGroupRemoval(null)
+          setGroupRemovalError(null)
+        }}
+        onConfirm={() => { void confirmGroupDelete() }}
       />
       <DeleteBotDialog
         entry={botRemoval}

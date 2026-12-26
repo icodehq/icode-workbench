@@ -10,7 +10,7 @@ import (
 
 func toWireSession(value session.Snapshot) protocol.SessionSnapshot {
 	return protocol.SessionSnapshot{
-		ID: value.ID, WorktreeID: value.WorktreeID, BotID: value.BotID, BotHome: value.BotHome,
+		ID: value.ID, WorktreeID: value.WorktreeID, BotID: value.BotID, GroupID: value.GroupID, BotHome: value.BotHome,
 		Archived: value.Archived, Title: value.Title,
 		Kind: string(value.Kind), Harness: value.Harness, ProviderID: value.ProviderID,
 		ApprovalMode: value.ApprovalMode, PermissionMode: string(value.PermissionMode),

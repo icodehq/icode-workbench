@@ -127,4 +127,61 @@ describe('BotFilesPanel', () => {
     expect(host.textContent).toContain('a.md')
     expect(host.textContent).toContain('b.md')
   })
+  it('supports a custom file source, labels, writer hints, sections and refreshKey', async () => {
+    const list = vi.fn((path: string) => Promise.resolve(path === ''
+      ? listing('', [{ name: 'notes', path: 'notes', kind: 'file' }])
+      : listing(path, [])))
+    const source = {
+      key: 'group:grp_1',
+      list,
+      read: () => Promise.reject(new Error('unused')),
+      previewPath: () => '',
+    }
+    const host = await renderPanel({
+      botName: 'Release room',
+      source,
+      headerLabel: 'group-release-room',
+      pathLabel: '~/.icode/host/hst_1/bots/group-release-room',
+      fileHint: (path) => (path === 'notes' ? 'Nova' : undefined),
+      emptyTitle: 'No files yet',
+      emptyBody: 'Room files appear here.',
+      sections: <div data-testid="remote-section">Studio Mac · Scribe</div>,
+      refreshKey: 0,
+    })
+    expect(botFilesApi.listBotFiles).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('group-release-room')
+    expect(host.textContent).toContain('~/.icode/host/hst_1/bots/group-release-room')
+    const row = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.title.startsWith('notes'))
+    expect(row?.title).toBe('notes · Written by Nova')
+    expect(row?.querySelector('.bot-tree-hint[aria-label="Nova"]')).not.toBeNull()
+    expect(host.textContent).toContain('Studio Mac · Scribe')
+    expect(list).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      root?.render(createElement(BotFilesPanel, {
+        hostId: 'hst_1', botId: '', botName: 'Release room',
+        workspacePath: '/data/bots/group-release-room', active: true, activePath: null,
+        onOpenFile: vi.fn(), source, refreshKey: 1,
+      }))
+    })
+    await flush()
+    expect(list.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('renders extra sections even when the shared tree is empty', async () => {
+    const source = {
+      key: 'group:grp_1',
+      list: () => Promise.resolve(listing('', [])),
+      read: () => Promise.reject(new Error('unused')),
+      previewPath: () => '',
+    }
+    const host = await renderPanel({
+      source,
+      emptyTitle: 'No shared files yet',
+      emptyBody: 'Files members write here will appear in the tree.',
+      sections: <div data-testid="remote-section">Studio Mac · Scribe</div>,
+    })
+    expect(host.querySelector('[data-testid="remote-section"]')).not.toBeNull()
+  })
+
 })

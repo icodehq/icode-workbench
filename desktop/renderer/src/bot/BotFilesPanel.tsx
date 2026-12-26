@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { listBotFiles } from '@shared/client/api/bot-files'
-import type { FileEntry } from '@shared/client/types/files'
+import type { FileEntry, WorkspaceFileSource } from '@shared/client/types/files'
 import { Alert, Button } from '@shared/ui'
 import { ChevronRight, Copy, ExternalLink } from '@shared/ui/icons'
 import { basenameOf } from '@shared/workbench/files/file-paths'
@@ -57,6 +57,23 @@ export interface BotFilesPanelProps {
   localHostId?: string | null
   onOpenFile: (path: string) => void
   onRevealPath?: (absolutePath: string) => void
+  /** Override the file API (group room or remote member workspace). */
+  source?: WorkspaceFileSource
+  /** Override the folder name shown in the panel header. */
+  headerLabel?: string
+  /** Override the path line under the header. */
+  pathLabel?: string
+  /** Optional right-hand hint for a file row, e.g. the member who wrote it. */
+  fileHint?: (path: string) => string | undefined
+  /** Override the footer note. */
+  note?: string
+  /** Override the empty-workspace copy. */
+  emptyTitle?: string
+  emptyBody?: string
+  /** Extra content rendered below the tree inside the scroll area. */
+  sections?: ReactNode
+  /** Bump to force a refresh when live room state changes. */
+  refreshKey?: number
 }
 
 /**
@@ -74,8 +91,23 @@ export function BotFilesPanel({
   localHostId = null,
   onOpenFile,
   onRevealPath,
+  source,
+  headerLabel,
+  pathLabel,
+  fileHint,
+  note,
+  emptyTitle,
+  emptyBody,
+  sections,
+  refreshKey = 0,
 }: BotFilesPanelProps) {
   const t = useT()
+  const fileSource = useMemo<WorkspaceFileSource>(() => source ?? {
+    key: `${hostId}:${botId}`,
+    list: (path, options = {}) => listBotFiles(hostId, botId, path, options),
+    read: () => Promise.reject(new Error('file reads are handled by the viewer')),
+    previewPath: () => '',
+  }, [source, hostId, botId])
   const [dirs, setDirs] = useState<Record<string, DirState>>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [refreshing, setRefreshing] = useState(false)
@@ -117,7 +149,7 @@ export function BotFilesPanel({
     })
     const offset = append ? (existing?.entries.length ?? 0) : 0
     try {
-      const listing = await listBotFiles(hostId, botId, dirPath, {
+      const listing = await fileSource.list(dirPath, {
         sort: 'name',
         direction: 'asc',
         offset,
@@ -161,7 +193,7 @@ export function BotFilesPanel({
         }
       })
     }
-  }, [botId, hostId, t])
+  }, [fileSource, t])
 
   const refreshAll = useCallback(async (silent: boolean): Promise<void> => {
     const paths = ['', ...expandedRef.current]
@@ -171,7 +203,7 @@ export function BotFilesPanel({
   useEffect(() => {
     if (!active) return
     void refreshAll(true)
-  }, [active, refreshAll])
+  }, [active, refreshAll, refreshKey])
 
   useEffect(() => {
     if (!active) return
@@ -220,7 +252,8 @@ export function BotFilesPanel({
   }
 
   const canReveal = onRevealPath !== undefined && localHostId !== null && localHostId === hostId
-  const rootName = basenameOf(workspacePath) || botName
+  const rootName = headerLabel ?? (basenameOf(workspacePath) || botName)
+  const shownPath = pathLabel ?? workspacePath
 
   function renderDir(dirPath: string, depth: number): ReactNode {
     const state = dirs[dirPath]
@@ -259,11 +292,12 @@ export function BotFilesPanel({
           const directory = entry.kind === 'directory'
           const open = directory && expanded.has(entry.path)
           const selected = activePath === entry.path
+          const hint = directory ? undefined : fileHint?.(entry.path)
           return (
             <Fragment key={entry.path}>
               <button
                 type="button"
-                title={entry.path}
+                title={hint !== undefined && hint !== '' ? `${entry.path} · Written by ${hint}` : entry.path}
                 aria-expanded={directory ? open : undefined}
                 aria-current={selected ? 'true' : undefined}
                 onClick={() => {
@@ -287,6 +321,9 @@ export function BotFilesPanel({
                 <span className={`min-w-0 flex-1 truncate font-mono text-[11px] ${entry.ignored === true ? 'text-faint' : ''}`}>
                   {entry.name}
                 </span>
+                {hint !== undefined && hint !== '' ? (
+                  <span className="bot-tree-hint max-w-[84px] shrink-0 truncate" aria-label={hint}>{hint}</span>
+                ) : null}
               </button>
               {open ? renderDir(entry.path, depth + 1) : null}
             </Fragment>
@@ -325,7 +362,7 @@ export function BotFilesPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line px-3">
         <FileTypeIcon path={workspacePath} kind="directory" open className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={workspacePath}>
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={shownPath}>
           {rootName}
         </span>
         <Button
@@ -361,9 +398,9 @@ export function BotFilesPanel({
       </div>
       <div
         className="shrink-0 truncate border-b border-line px-3 py-1.5 font-mono text-[10px] text-faint"
-        title={workspacePath}
+        title={shownPath}
       >
-        {workspacePath}
+        {shownPath}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {root === undefined || (!root.loaded && root.loading && root.entries.length === 0) ? (
@@ -377,19 +414,20 @@ export function BotFilesPanel({
               action={<Button size="xs" variant="ghost" onClick={() => void loadDir('')}>{t('Retry')}</Button>}
             />
           </div>
-        ) : root.loaded && root.entries.length === 0 ? (
+        ) : root.loaded && root.entries.length === 0 && sections === undefined ? (
           <div className="flex flex-col items-center gap-1.5 px-4 py-8 text-center">
-            <strong className="text-[12px] font-medium text-ink">{t('No files yet')}</strong>
+            <strong className="text-[12px] font-medium text-ink">{emptyTitle ?? t('No files yet')}</strong>
             <p className="text-[11px] leading-relaxed text-muted">
-              {t('Files {name} writes in its workspace will appear here.', { name: botName })}
+              {emptyBody ?? t('Files {name} writes in its workspace will appear here.', { name: botName })}
             </p>
           </div>
         ) : (
           renderDir('', 0)
         )}
+        {sections}
       </div>
       <div className="shrink-0 border-t border-line px-3 py-2 text-[10.5px] leading-relaxed text-muted">
-        {t('Files {name} wrote in its workspace. Click a file to open it in a tab — only files inside this folder can be opened from chat.', { name: botName })}
+        {note ?? t('Files {name} wrote in its workspace. Click a file to open it in a tab — only files inside this folder can be opened from chat.', { name: botName })}
       </div>
     </div>
   )

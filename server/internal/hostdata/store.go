@@ -114,6 +114,9 @@ func (s *Store) Chat() ChatStore { return ChatStore{q: s.db} }
 // Bots returns the global Bot store backed by the database.
 func (s *Store) Bots() BotStore { return BotStore{q: s.db} }
 
+// Groups returns the group workspace store backed by the database.
+func (s *Store) Groups() GroupWorkspaceStore { return GroupWorkspaceStore{q: s.db} }
+
 // Preparations returns the repository preparation store backed by the database.
 func (s *Store) Preparations() PreparationStore { return PreparationStore{q: s.db} }
 
@@ -235,7 +238,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 14 {
-		return s.migrateV14()
+		if err := s.migrateV14(); err != nil {
+			return err
+		}
+	}
+	if version < 15 {
+		return s.migrateV15()
 	}
 	return nil
 }
@@ -285,6 +293,22 @@ func (s *Store) migrateV14() error {
 		return mapSQLError(err)
 	}
 	if _, err := tx.Exec("PRAGMA user_version = 14"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateV15 adds shared group workspaces and the sessions.group_id seat tag.
+func (s *Store) migrateV15() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV15); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 15"); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -79,10 +79,22 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	target := WorktreeTarget{}
 	var instructions string
 	if req.BotID != "" {
-		if s.opts.Bots == nil {
-			return LaunchResult{}, fmt.Errorf("%w: bot workspace resolver is unavailable", ErrInvalidRequest)
+		var botTarget BotWorkspaceTarget
+		if req.GroupID != "" {
+			if s.opts.Groups == nil {
+				return LaunchResult{}, fmt.Errorf("%w: group workspace resolver is unavailable", ErrInvalidRequest)
+			}
+			roomName := strings.TrimSpace(req.GroupRoomName)
+			if roomName == "" {
+				roomName = groupRoomNameFromTitle(req.Title, "")
+			}
+			botTarget, err = s.opts.Groups.ResolveGroupWorkspace(ctx, req.GroupID, req.BotID, roomName)
+		} else {
+			if s.opts.Bots == nil {
+				return LaunchResult{}, fmt.Errorf("%w: bot workspace resolver is unavailable", ErrInvalidRequest)
+			}
+			botTarget, err = s.opts.Bots.ResolveBotWorkspace(ctx, req.BotID)
 		}
-		botTarget, err := s.opts.Bots.ResolveBotWorkspace(ctx, req.BotID)
 		if err != nil {
 			return LaunchResult{}, err
 		}
@@ -156,7 +168,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	title = truncateTitle(title)
 	now := s.now()
 	rec := hostdata.Session{
-		ID: sessionID, BotID: req.BotID, BotHome: req.BotHome,
+		ID: sessionID, BotID: req.BotID, GroupID: req.GroupID, BotHome: req.BotHome,
 		Title: title, Kind: kind, Harness: req.Harness,
 		ProviderID: req.ProviderID, ApprovalMode: approvalMode,
 		State:         hostdata.SessionStateStarting,

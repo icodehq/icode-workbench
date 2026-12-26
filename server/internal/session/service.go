@@ -510,6 +510,7 @@ func (s *Service) snapshot(rec hostdata.Session) Snapshot {
 		ID:              rec.ID,
 		WorktreeID:      rec.WorktreeID,
 		BotID:           rec.BotID,
+		GroupID:         rec.GroupID,
 		BotHome:         rec.BotHome,
 		Archived:        rec.Archived,
 		Title:           rec.Title,

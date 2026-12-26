@@ -1,0 +1,197 @@
+import type {
+  BotGroup,
+  BotGroupCreateInput,
+  BotGroupRespondInput,
+  BotGroupSummary,
+} from '../types/group'
+import type { FileContent, FileListing, WorkspaceFileListOptions, WorkspaceFileSource } from '../types/files'
+import { apiPath } from './base'
+import { request } from './client'
+
+function groupPath(groupId: string, suffix = ''): string {
+  return `/v1/groups/${encodeURIComponent(groupId)}${suffix}`
+}
+
+export function listBotGroups(hostId: string): Promise<{ groups: BotGroupSummary[] }> {
+  return request<{ groups: BotGroupSummary[] }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/groups`,
+  )
+}
+
+export function createBotGroup(
+  hostId: string,
+  input: BotGroupCreateInput,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/groups`,
+    { method: 'POST', body: input },
+  )
+}
+
+export function getBotGroup(groupId: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId))
+}
+
+export function renameBotGroup(groupId: string, name: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId), { method: 'PATCH', body: { name } })
+}
+
+export function deleteBotGroup(groupId: string): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(groupPath(groupId), { method: 'DELETE' })
+}
+
+export function stopBotGroup(groupId: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId, '/stop'), { method: 'POST', body: {} })
+}
+
+export function createBotGroupPost(groupId: string, text: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId, '/posts'), {
+    method: 'POST',
+    body: { text },
+  })
+}
+
+export function retryBotGroupTurn(
+  groupId: string,
+  turnId: string,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/turns/${encodeURIComponent(turnId)}/retry`),
+    { method: 'POST', body: {} },
+  )
+}
+
+export function addBotGroupMember(
+  groupId: string,
+  hostId: string,
+  botId: string,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId, '/members'), {
+    method: 'POST',
+    body: { hostId, botId },
+  })
+}
+
+export function removeBotGroupMember(
+  groupId: string,
+  memberId: string,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/members/${encodeURIComponent(memberId)}`),
+    { method: 'DELETE' },
+  )
+}
+
+export function respondBotGroupRequest(
+  groupId: string,
+  requestId: string,
+  input: BotGroupRespondInput,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/requests/${encodeURIComponent(requestId)}/respond`),
+    { method: 'POST', body: input },
+  )
+}
+
+function groupFileQuery(path: string, options: WorkspaceFileListOptions = {}): string {
+  const query = new URLSearchParams()
+  if (path.length > 0) query.set('path', path)
+  if (options.hideIgnored === true) query.set('hideIgnored', 'true')
+  if (options.hideDotfiles === true) query.set('hideDotfiles', 'true')
+  if (options.sort !== undefined) query.set('sort', options.sort)
+  if (options.direction !== undefined) query.set('direction', options.direction)
+  if (options.offset !== undefined && options.offset > 0) query.set('offset', String(options.offset))
+  if (options.limit !== undefined && options.limit > 0) query.set('limit', String(options.limit))
+  if (options.revision !== undefined && options.revision !== '') query.set('revision', options.revision)
+  const suffix = query.toString()
+  return suffix ? `?${suffix}` : ''
+}
+
+export function listBotGroupFiles(
+  groupId: string,
+  path: string,
+  options: WorkspaceFileListOptions = {},
+): Promise<FileListing> {
+  return request<FileListing>(
+    groupPath(groupId, `/files${groupFileQuery(path, options)}`),
+    { signal: options.signal },
+  )
+}
+
+export function readBotGroupFile(
+  groupId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileContent> {
+  return request<FileContent>(groupPath(groupId, `/file${groupFileQuery(path)}`), { signal })
+}
+
+export function botGroupImagePreviewPath(
+  groupId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(`/v1/groups/${encodeURIComponent(groupId)}/file/preview?${query.toString()}`)
+}
+
+export function listBotGroupMemberFiles(
+  groupId: string,
+  memberId: string,
+  path: string,
+  options: WorkspaceFileListOptions = {},
+): Promise<FileListing> {
+  return request<FileListing>(
+    groupPath(groupId, `/members/${encodeURIComponent(memberId)}/files${groupFileQuery(path, options)}`),
+    { signal: options.signal },
+  )
+}
+
+export function readBotGroupMemberFile(
+  groupId: string,
+  memberId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileContent> {
+  return request<FileContent>(
+    groupPath(groupId, `/members/${encodeURIComponent(memberId)}/file${groupFileQuery(path)}`),
+    { signal },
+  )
+}
+
+export function botGroupMemberImagePreviewPath(
+  groupId: string,
+  memberId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(
+    `/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}/file/preview?${query.toString()}`,
+  )
+}
+
+/** A WorkspaceFileSource for the room's shared workspace on its host. */
+export function createGroupFileSource(groupId: string): WorkspaceFileSource {
+  return {
+    key: `group:${groupId}`,
+    list: (path, options = {}) => listBotGroupFiles(groupId, path, options),
+    read: (path, signal) => readBotGroupFile(groupId, path, signal),
+    previewPath: (path, version) => botGroupImagePreviewPath(groupId, path, version),
+  }
+}
+
+/** A WorkspaceFileSource for one remote member's own Bot workspace. */
+export function createGroupMemberFileSource(
+  groupId: string,
+  memberId: string,
+): WorkspaceFileSource {
+  return {
+    key: `group-member:${groupId}:${memberId}`,
+    list: (path, options = {}) => listBotGroupMemberFiles(groupId, memberId, path, options),
+    read: (path, signal) => readBotGroupMemberFile(groupId, memberId, path, signal),
+    previewPath: (path, version) => botGroupMemberImagePreviewPath(groupId, memberId, path, version),
+  }
+}

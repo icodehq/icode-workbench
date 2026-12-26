@@ -1,0 +1,717 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+)
+
+type fakeGroupFile struct {
+	data string
+}
+
+type fakeGroupSession struct {
+	ID             string
+	BotID          string
+	GroupID        string
+	Title          string
+	State          string
+	Activity       string
+	TurnID         string
+	TurnState      string
+	Reply          string
+	TurnError      string
+	Origin         string
+	OriginRef      string
+	Requests       []protocol.ChatRequestSnapshot
+	CancelCalls    []string
+	PermissionResp []protocol.SessionRespondPermissionParams
+	QuestionResp   []protocol.SessionRespondQuestionParams
+}
+
+type fakeGroupHost struct {
+	mu         sync.Mutex
+	hostID     string
+	hostName   string
+	bots       map[string]protocol.BotSnapshot
+	workspaces map[string]protocol.GroupWorkspaceSnapshot
+	sessions   map[string]*fakeGroupSession
+	seatIndex  map[string]string
+
+	wakeParams           []protocol.BotWakeParams
+	workspaceCreateCalls []protocol.GroupWorkspaceCreateParams
+	workspaceDeleteCalls []string
+	closeCalls           []protocol.GroupMemberCloseParams
+	turnFilesCalls       []protocol.GroupMemberTurnFilesParams
+	deleteWorkspaceErr   error
+	busyReasons          map[string]string
+	turnFiles            map[string][]protocol.GroupTurnFile
+	groupFiles           map[string]map[string]fakeGroupFile
+	groupListings        map[string]map[string][]protocol.FileEntry
+	botListings          map[string]map[string][]protocol.FileEntry
+	botContents          map[string]map[string]string
+	turnSeq              int
+	seatSeq              int
+}
+
+func newFakeGroupHost(hostID, name string, bots ...protocol.BotSnapshot) *fakeGroupHost {
+	h := &fakeGroupHost{
+		hostID: hostID, hostName: name,
+		bots:          make(map[string]protocol.BotSnapshot),
+		workspaces:    make(map[string]protocol.GroupWorkspaceSnapshot),
+		sessions:      make(map[string]*fakeGroupSession),
+		seatIndex:     make(map[string]string),
+		busyReasons:   make(map[string]string),
+		turnFiles:     make(map[string][]protocol.GroupTurnFile),
+		groupFiles:    make(map[string]map[string]fakeGroupFile),
+		groupListings: make(map[string]map[string][]protocol.FileEntry),
+		botListings:   make(map[string]map[string][]protocol.FileEntry),
+		botContents:   make(map[string]map[string]string),
+	}
+	for _, bot := range bots {
+		h.bots[bot.ID] = bot
+	}
+	return h
+}
+
+func testGroupBot(id, name, role string) protocol.BotSnapshot {
+	return protocol.BotSnapshot{
+		ID: id, Name: name, Role: role, AvatarShape: "orb", AvatarColor: "ink",
+		Harness: "claude", PermissionMode: "ask", WorkspacePath: "/data/bots/" + id,
+	}
+}
+
+func (h *fakeGroupHost) snapshotLocked(sess *fakeGroupSession) protocol.SessionSnapshot {
+	return protocol.SessionSnapshot{
+		ID: sess.ID, BotID: sess.BotID, GroupID: sess.GroupID, Title: sess.Title,
+		Kind: "chat", Harness: "claude", State: sess.State,
+		Activity: protocol.ActivitySummary{State: sess.Activity},
+	}
+}
+
+func (h *fakeGroupHost) sessionSnapshot(sessionID string) (protocol.SessionSnapshot, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sess, ok := h.sessions[sessionID]
+	if !ok {
+		return protocol.SessionSnapshot{}, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+	}
+	return h.snapshotLocked(sess), nil
+}
+
+func (h *fakeGroupHost) seatSession(groupID, botID string) *fakeGroupSession {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id := h.seatIndex[groupID+"\x00"+botID]
+	if id == "" {
+		return nil
+	}
+	return h.sessions[id]
+}
+
+func (h *fakeGroupHost) completeSeat(sessionID, reply string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if sess, ok := h.sessions[sessionID]; ok {
+		sess.TurnState = "completed"
+		sess.Reply = reply
+		sess.TurnError = ""
+		sess.Activity = "idle"
+		sess.Requests = nil
+	}
+}
+
+func (h *fakeGroupHost) failSeat(sessionID, message string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if sess, ok := h.sessions[sessionID]; ok {
+		sess.TurnState = "failed"
+		sess.TurnError = message
+		sess.Activity = "idle"
+		sess.Requests = nil
+	}
+}
+
+func (h *fakeGroupHost) setSeatRequest(sessionID, requestID, kind string, payload any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sess, ok := h.sessions[sessionID]
+	if !ok {
+		return
+	}
+	raw, _ := json.Marshal(payload)
+	sess.TurnState = "waiting_input"
+	sess.Activity = "waiting"
+	sess.Requests = []protocol.ChatRequestSnapshot{{
+		RequestID: requestID, TurnID: sess.TurnID, Kind: kind, State: "pending", Payload: raw,
+	}}
+}
+
+func (h *fakeGroupHost) resolveSeatRequestExternally(sessionID, requestID string, response map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sess, ok := h.sessions[sessionID]
+	if !ok {
+		return
+	}
+	for index := range sess.Requests {
+		if sess.Requests[index].RequestID != requestID || sess.Requests[index].State != "pending" {
+			continue
+		}
+		raw, _ := json.Marshal(response)
+		sess.Requests[index].State = "answered"
+		sess.Requests[index].Response = raw
+		sess.TurnState = "streaming"
+		sess.Activity = "working"
+		return
+	}
+}
+
+func (h *fakeGroupHost) setTurnFiles(sessionID, turnID string, files ...protocol.GroupTurnFile) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.turnFiles[sessionID+"\x00"+turnID] = files
+}
+
+func (h *fakeGroupHost) removeSeatSession(sessionID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if sess, ok := h.sessions[sessionID]; ok {
+		delete(h.seatIndex, sess.GroupID+"\x00"+sess.BotID)
+		delete(h.sessions, sessionID)
+	}
+}
+
+func (h *fakeGroupHost) wakeCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.wakeParams)
+}
+
+func (h *fakeGroupHost) lastWake() protocol.BotWakeParams {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.wakeParams) == 0 {
+		return protocol.BotWakeParams{}
+	}
+	return h.wakeParams[len(h.wakeParams)-1]
+}
+
+func (h *fakeGroupHost) workspace(hostID string) (protocol.GroupWorkspaceSnapshot, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ws, ok := h.workspaces[hostID]
+	return ws, ok
+}
+
+var fakePNGBytes = []byte{
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+	0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41,
+	0x54, 0x78, 0xda, 0x63, 0x60, 0x60, 0x60, 0xf8,
+	0x0f, 0x00, 0x01, 0x04, 0x01, 0x00, 0x18, 0xdd,
+	0x8d, 0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+	0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+}
+
+func (h *fakeGroupHost) handler(_ context.Context, method string, params json.RawMessage) (any, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch method {
+	case protocol.MethodBotGet:
+		var req protocol.BotIDParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot id")
+		}
+		bot, ok := h.bots[req.BotID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		return bot, nil
+	case protocol.MethodBotDelete:
+		var req protocol.BotIDParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot id")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		delete(h.bots, req.BotID)
+		for id, sess := range h.sessions {
+			if sess.BotID == req.BotID {
+				delete(h.seatIndex, sess.GroupID+"\x00"+sess.BotID)
+				delete(h.sessions, id)
+			}
+		}
+		return protocol.BotDeleteResult{Deleted: true}, nil
+	case protocol.MethodBotChats:
+		return protocol.BotChatsResult{Sessions: []protocol.SessionSnapshot{}}, nil
+	case protocol.MethodGroupWorkspaceCreate:
+		var req protocol.GroupWorkspaceCreateParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid workspace create")
+		}
+		for _, ws := range h.workspaces {
+			if ws.GroupID == req.GroupID || ws.Folder == req.Folder {
+				return nil, protocol.Errorf(protocol.ErrBotConflict, "that workspace path is already used")
+			}
+		}
+		now := time.Now().UTC()
+		ws := protocol.GroupWorkspaceSnapshot{
+			GroupID: req.GroupID, Name: req.Name, Folder: req.Folder,
+			WorkspacePath: "/data/hosts/" + h.hostName + "/bots/" + req.Folder,
+			CreatedAt:     now, UpdatedAt: now,
+		}
+		h.workspaces[req.GroupID] = ws
+		h.workspaceCreateCalls = append(h.workspaceCreateCalls, req)
+		return ws, nil
+	case protocol.MethodGroupWorkspaceDelete:
+		var req protocol.GroupWorkspaceDeleteParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid workspace delete")
+		}
+		h.workspaceDeleteCalls = append(h.workspaceDeleteCalls, req.GroupID)
+		if h.deleteWorkspaceErr != nil {
+			return nil, h.deleteWorkspaceErr
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		for _, sess := range h.sessions {
+			if sess.GroupID == req.GroupID && sess.State == "live" {
+				return nil, protocol.Errorf(protocol.ErrGroupConflict, "group workspace still has active member sessions")
+			}
+		}
+		delete(h.workspaces, req.GroupID)
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodGroupMemberSession:
+		var req protocol.GroupMemberSessionParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid member session")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		key := req.GroupID + "\x00" + req.BotID
+		if id := h.seatIndex[key]; id != "" {
+			if sess, ok := h.sessions[id]; ok {
+				if sess.State == "live" {
+					return h.snapshotLocked(sess), nil
+				}
+				if req.Resume == nil || *req.Resume {
+					sess.State = "live"
+					return h.snapshotLocked(sess), nil
+				}
+				delete(h.seatIndex, key)
+				delete(h.sessions, id)
+			}
+		}
+		h.seatSeq++
+		sess := &fakeGroupSession{
+			ID: fmt.Sprintf("ses_seat_%s_%d", h.hostName, h.seatSeq), BotID: req.BotID,
+			GroupID: req.GroupID, Title: req.Title, State: "live", Activity: "idle",
+		}
+		h.sessions[sess.ID] = sess
+		h.seatIndex[key] = sess.ID
+		return h.snapshotLocked(sess), nil
+	case protocol.MethodGroupMemberClose:
+		var req protocol.GroupMemberCloseParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid member close")
+		}
+		h.closeCalls = append(h.closeCalls, req)
+		key := req.GroupID + "\x00" + req.BotID
+		removed := 0
+		if id := h.seatIndex[key]; id != "" {
+			delete(h.seatIndex, key)
+			delete(h.sessions, id)
+			removed++
+		}
+		return protocol.GroupMemberCloseResult{Removed: removed}, nil
+	case protocol.MethodGroupMemberTurnFiles:
+		var req protocol.GroupMemberTurnFilesParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid turn files")
+		}
+		h.turnFilesCalls = append(h.turnFilesCalls, req)
+		files := h.turnFiles[req.SessionID+"\x00"+req.TurnID]
+		if files == nil {
+			files = []protocol.GroupTurnFile{}
+		}
+		return protocol.GroupMemberTurnFilesResult{Files: files}, nil
+	case protocol.MethodBotWake:
+		var req protocol.BotWakeParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid wake")
+		}
+		h.wakeParams = append(h.wakeParams, req)
+		sess, ok := h.sessions[req.ChatID]
+		if !ok {
+			return protocol.BotWakeResult{Delivered: false, Reason: "missing"}, nil
+		}
+		if sess.BotID != req.BotID {
+			return nil, protocol.Errorf(protocol.ErrForbidden, "chat does not belong to this bot")
+		}
+		wire := h.snapshotLocked(sess)
+		if sess.State != "live" {
+			return protocol.BotWakeResult{Delivered: false, Reason: "not_live", Session: &wire}, nil
+		}
+		if reason := h.busyReasons[sess.ID]; reason != "" {
+			return protocol.BotWakeResult{Delivered: false, Reason: reason, Session: &wire}, nil
+		}
+		if sess.TurnState == "streaming" || sess.Activity == "working" {
+			return protocol.BotWakeResult{Delivered: false, Reason: "busy", Session: &wire}, nil
+		}
+		if sess.TurnState == "waiting_input" || sess.Activity == "waiting" {
+			return protocol.BotWakeResult{Delivered: false, Reason: "waiting", Session: &wire}, nil
+		}
+		h.turnSeq++
+		sess.TurnID = fmt.Sprintf("trn_seat_%d", h.turnSeq)
+		sess.TurnState = "streaming"
+		sess.Activity = "working"
+		sess.Reply = ""
+		sess.TurnError = ""
+		sess.Requests = nil
+		sess.Origin = req.Origin
+		sess.OriginRef = req.OriginRef
+		return protocol.BotWakeResult{Delivered: true, TurnID: sess.TurnID, Session: &wire}, nil
+	case protocol.MethodSessionGet:
+		var req protocol.SessionIDParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid session")
+		}
+		sess, ok := h.sessions[req.SessionID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		return h.snapshotLocked(sess), nil
+	case protocol.MethodSessionChatHistory:
+		var req protocol.SessionChatHistoryParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid history")
+		}
+		sess, ok := h.sessions[req.SessionID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		var turns []protocol.ChatTurnSnapshot
+		if sess.TurnID != "" {
+			turn := protocol.ChatTurnSnapshot{
+				TurnID: sess.TurnID, State: sess.TurnState,
+				ErrorCode: sess.TurnError, ErrorMessage: sess.TurnError,
+				Origin: sess.Origin, OriginRef: sess.OriginRef,
+			}
+			if sess.TurnState == "waiting_input" {
+				turn.State = "waiting_input"
+			}
+			turns = append(turns, turn)
+		}
+		var items []protocol.ChatItemSnapshot
+		if sess.Reply != "" && sess.TurnState == "completed" {
+			payload, _ := json.Marshal(map[string]any{"messageId": "m_" + sess.TurnID, "text": sess.Reply})
+			items = append(items, protocol.ChatItemSnapshot{
+				Ordinal: 1, TurnID: sess.TurnID, Kind: "message.completed", Payload: payload,
+			})
+		}
+		requests := append([]protocol.ChatRequestSnapshot(nil), sess.Requests...)
+		return protocol.SessionChatHistoryResult{Turns: turns, Items: items, Requests: requests}, nil
+	case protocol.MethodSessionCancelTurn:
+		var req protocol.SessionCancelTurnParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid cancel")
+		}
+		sess, ok := h.sessions[req.SessionID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		sess.CancelCalls = append(sess.CancelCalls, req.TurnID)
+		if sess.TurnID == req.TurnID {
+			sess.TurnState = "cancelled"
+			sess.Activity = "idle"
+		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionRespondPermission:
+		var req protocol.SessionRespondPermissionParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid permission response")
+		}
+		sess, ok := h.sessions[req.SessionID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		sess.PermissionResp = append(sess.PermissionResp, req)
+		for index := range sess.Requests {
+			if sess.Requests[index].RequestID != req.RequestID || sess.Requests[index].State != "pending" {
+				continue
+			}
+			raw, _ := json.Marshal(map[string]any{"requestId": req.RequestID, "decision": req.Decision})
+			sess.Requests[index].State = "answered"
+			sess.Requests[index].Response = raw
+			sess.TurnState = "streaming"
+			sess.Activity = "working"
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, protocol.Errorf(protocol.ErrChatRequestResolved, "request already resolved")
+	case protocol.MethodSessionRespondQuestion:
+		var req protocol.SessionRespondQuestionParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid question response")
+		}
+		sess, ok := h.sessions[req.SessionID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		sess.QuestionResp = append(sess.QuestionResp, req)
+		for index := range sess.Requests {
+			if sess.Requests[index].RequestID != req.RequestID || sess.Requests[index].State != "pending" {
+				continue
+			}
+			raw, _ := json.Marshal(map[string]any{"requestId": req.RequestID, "answers": req.Answers})
+			sess.Requests[index].State = "answered"
+			sess.Requests[index].Response = raw
+			sess.TurnState = "streaming"
+			sess.Activity = "working"
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, protocol.Errorf(protocol.ErrChatRequestResolved, "request already resolved")
+	case protocol.MethodGroupFileList:
+		var req protocol.GroupFileListParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group file list")
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		if strings.Contains(req.Path, "..") || strings.HasPrefix(req.Path, "/") {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "invalid file path")
+		}
+		entries := h.groupListings[req.GroupID][req.Path]
+		if entries == nil {
+			entries = []protocol.FileEntry{}
+		}
+		return protocol.FileListing{Path: req.Path, Entries: entries}, nil
+	case protocol.MethodGroupFileRead:
+		var req protocol.GroupFileReadParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group file read")
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		if strings.Contains(req.Path, "..") || strings.HasPrefix(req.Path, "/") {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "invalid file path")
+		}
+		file, ok := h.groupFiles[req.GroupID][req.Path]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+		}
+		return protocol.FileContent{
+			Path: req.Path, Data: file.data, Size: int64(len(file.data)), ETag: "etag-" + req.Path,
+			Binary: false, TooLarge: false,
+		}, nil
+	case protocol.MethodGroupFilePreview:
+		var req protocol.GroupFilePreviewParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group file preview")
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		return protocol.FilePreviewResult{
+			Path: req.Path, DataB64: base64.StdEncoding.EncodeToString(fakePNGBytes),
+			Size: int64(len(fakePNGBytes)), ETag: "etag-" + req.Path,
+		}, nil
+	case protocol.MethodBotFileList:
+		var req protocol.BotFileListParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot file list")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		entries := h.botListings[req.BotID][req.Path]
+		if entries == nil {
+			entries = []protocol.FileEntry{}
+		}
+		return protocol.FileListing{Path: req.Path, Entries: entries}, nil
+	case protocol.MethodBotFileRead:
+		var req protocol.BotFileReadParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot file read")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		data, ok := h.botContents[req.BotID][req.Path]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+		}
+		return protocol.FileContent{
+			Path: req.Path, Data: data, Size: int64(len(data)), ETag: "etag-" + req.Path,
+			Binary: false, TooLarge: false,
+		}, nil
+	case protocol.MethodBotFilePreview:
+		var req protocol.BotFilePreviewParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot file preview")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		return protocol.FilePreviewResult{
+			Path: req.Path, DataB64: base64.StdEncoding.EncodeToString(fakePNGBytes),
+			Size: int64(len(fakePNGBytes)), ETag: "etag-" + req.Path,
+		}, nil
+	default:
+		return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+	}
+}
+
+type groupTestEnv struct {
+	app     *Server
+	server  *httptest.Server
+	hosts   map[string]*fakeGroupHost
+	tokens  map[string]string
+	conns   map[string]*protocol.Conn
+	nextSeq int
+}
+
+func newGroupTestEnv(t *testing.T) *groupTestEnv {
+	t.Helper()
+	app, err := New(Options{
+		DataDir: t.TempDir(), MasterKey: []byte("01234567890123456789012345678901"), AdminToken: "admin_test",
+		DispatchPollInterval: time.Hour, GroupPollInterval: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+	server := httptest.NewServer(app.Handler())
+	t.Cleanup(server.Close)
+	return &groupTestEnv{
+		app: app, server: server,
+		hosts:  make(map[string]*fakeGroupHost),
+		tokens: make(map[string]string),
+		conns:  make(map[string]*protocol.Conn),
+	}
+}
+
+func (e *groupTestEnv) enrollHost(t *testing.T, name string, bots ...protocol.BotSnapshot) *fakeGroupHost {
+	t.Helper()
+	hostID, hostToken := enrollHost(t, e.server)
+	host := newFakeGroupHost(hostID, name, bots...)
+	conn := connectFakeHost(t, e.app, e.server.URL, hostID, hostToken, host.handler)
+	e.hosts[hostID] = host
+	e.tokens[hostID] = hostToken
+	e.conns[hostID] = conn
+	return host
+}
+
+func (e *groupTestEnv) reconnectHost(t *testing.T, host *fakeGroupHost) {
+	t.Helper()
+	conn := connectFakeHost(t, e.app, e.server.URL, host.hostID, e.tokens[host.hostID], host.handler)
+	e.conns[host.hostID] = conn
+}
+
+func (e *groupTestEnv) disconnectHost(t *testing.T, host *fakeGroupHost) {
+	t.Helper()
+	if conn := e.conns[host.hostID]; conn != nil {
+		conn.CloseNow()
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for e.app.hosts.IsOnline(host.hostID) {
+		if time.Now().After(deadline) {
+			t.Fatal("host did not go offline")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func decodeGroup(t *testing.T, data []byte) BotGroupSnapshot {
+	t.Helper()
+	var response struct {
+		Group BotGroupSnapshot `json:"group"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		t.Fatalf("decode group: %v (%s)", err, data)
+	}
+	return response.Group
+}
+
+func decodeGroups(t *testing.T, data []byte) []BotGroupSummary {
+	t.Helper()
+	var response struct {
+		Groups []BotGroupSummary `json:"groups"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		t.Fatalf("decode groups: %v (%s)", err, data)
+	}
+	return response.Groups
+}
+
+func groupHTTP(t *testing.T, e *groupTestEnv, method, path string, body any) (int, []byte) {
+	t.Helper()
+	return adminDo(t, e.server, method, path, body)
+}
+
+func (e *groupTestEnv) tick(t *testing.T) {
+	t.Helper()
+	e.app.groups.runTick(context.Background())
+}
+
+func (e *groupTestEnv) createRoom(t *testing.T, hostID, name string, members ...map[string]string) BotGroupSnapshot {
+	t.Helper()
+	status, body := groupHTTP(t, e, "POST", "/v1/hosts/"+hostID+"/groups", map[string]any{
+		"name": name, "members": members,
+	})
+	if status != 200 {
+		t.Fatalf("create room: %d %s", status, body)
+	}
+	return decodeGroup(t, body)
+}
+
+func (e *groupTestEnv) post(t *testing.T, groupID, text string) BotGroupSnapshot {
+	t.Helper()
+	status, body := groupHTTP(t, e, "POST", "/v1/groups/"+groupID+"/posts", map[string]any{"text": text})
+	if status != 200 {
+		t.Fatalf("post: %d %s", status, body)
+	}
+	return decodeGroup(t, body)
+}
+
+func (e *groupTestEnv) getGroup(t *testing.T, groupID string) BotGroupSnapshot {
+	t.Helper()
+	status, body := groupHTTP(t, e, "GET", "/v1/groups/"+groupID, nil)
+	if status != 200 {
+		t.Fatalf("get group: %d %s", status, body)
+	}
+	return decodeGroup(t, body)
+}
+
+func findMember(snap BotGroupSnapshot, botID string) *BotGroupMemberSnapshot {
+	for index := range snap.Members {
+		if snap.Members[index].BotID == botID {
+			return &snap.Members[index]
+		}
+	}
+	return nil
+}
+
+func findPost(snap BotGroupSnapshot, postID string) *BotGroupPostSnapshot {
+	for index := range snap.Posts {
+		if snap.Posts[index].ID == postID {
+			return &snap.Posts[index]
+		}
+	}
+	return nil
+}

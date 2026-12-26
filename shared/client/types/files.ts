@@ -163,3 +163,28 @@ export interface FileUploadComplete {
   renamed: boolean
   size: number
 }
+
+/** Options for listing one directory through a workspace file source. */
+export interface WorkspaceFileListOptions {
+  hideIgnored?: boolean
+  hideDotfiles?: boolean
+  sort?: 'name' | 'type' | 'modified'
+  direction?: 'asc' | 'desc'
+  offset?: number
+  limit?: number
+  revision?: string
+  signal?: AbortSignal
+}
+
+/**
+ * A read-only file source for a workspace: a Bot workspace, a group room's
+ * shared workspace, or a remote room member's own Bot workspace. Hosts stay
+ * the confinement authority for every read and listing.
+ */
+export interface WorkspaceFileSource {
+  /** Stable identity used for viewer keys. */
+  key: string
+  list: (path: string, options?: WorkspaceFileListOptions) => Promise<FileListing>
+  read: (path: string, signal?: AbortSignal) => Promise<FileContent>
+  previewPath: (path: string, version?: string) => string
+}

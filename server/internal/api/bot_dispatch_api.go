@@ -182,12 +182,14 @@ func (s *Server) cleanupDeletedBot(hostID, botID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s.dispatches.cleanupBot(ctx, hostID, botID)
+	s.groups.cleanupBot(ctx, hostID, botID)
 }
 
 func (s *Server) cleanupRevokedHost(hostID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s.dispatches.cleanupHost(ctx, hostID)
+	s.groups.cleanupHost(ctx, hostID)
 	_ = s.store.revokeBotCLITokensForHost(context.Background(), hostID, s.opts.Now().UTC())
 }
 

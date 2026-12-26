@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -193,6 +193,118 @@ const schemaV6 = `
 ALTER TABLE bot_dispatches ADD COLUMN cleaned_at INTEGER NOT NULL DEFAULT 0;
 `
 
+const schemaV7 = `
+CREATE TABLE bot_groups (
+  id              TEXT PRIMARY KEY NOT NULL,
+  host_id         TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  name            TEXT NOT NULL,
+  folder          TEXT NOT NULL,
+  workspace_path  TEXT NOT NULL DEFAULT '',
+  stopped         INTEGER NOT NULL DEFAULT 0 CHECK (stopped IN (0,1)),
+  stopped_at      INTEGER,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+) STRICT;
+CREATE INDEX bot_groups_host_idx ON bot_groups(host_id, created_at, id);
+
+CREATE TABLE bot_group_members (
+  id             TEXT PRIMARY KEY NOT NULL,
+  group_id       TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  bot_host_id    TEXT NOT NULL,
+  bot_id         TEXT NOT NULL,
+  name           TEXT NOT NULL,
+  role           TEXT NOT NULL DEFAULT '',
+  avatar_shape   TEXT NOT NULL DEFAULT 'orb',
+  avatar_color   TEXT NOT NULL DEFAULT 'ink',
+  session_id     TEXT NOT NULL DEFAULT '',
+  joined_at      INTEGER NOT NULL,
+  removed_at     INTEGER
+) STRICT;
+CREATE INDEX bot_group_members_group_idx ON bot_group_members(group_id, joined_at, id);
+CREATE INDEX bot_group_members_bot_idx ON bot_group_members(bot_host_id, bot_id, removed_at);
+
+CREATE TABLE bot_group_posts (
+  id              TEXT PRIMARY KEY NOT NULL,
+  group_id        TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  seq             INTEGER NOT NULL,
+  text            TEXT NOT NULL,
+  handoff_limit   INTEGER NOT NULL DEFAULT 0 CHECK (handoff_limit IN (0,1)),
+  created_at      INTEGER NOT NULL
+) STRICT;
+CREATE INDEX bot_group_posts_group_idx ON bot_group_posts(group_id, seq, id);
+
+CREATE TABLE bot_group_turns (
+  id                   TEXT PRIMARY KEY NOT NULL,
+  post_id              TEXT NOT NULL REFERENCES bot_group_posts(id) ON DELETE CASCADE,
+  group_id             TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  member_id            TEXT NOT NULL REFERENCES bot_group_members(id) ON DELETE CASCADE,
+  parent_turn_id       TEXT NOT NULL DEFAULT '',
+  depth                INTEGER NOT NULL DEFAULT 0,
+  attempt              INTEGER NOT NULL DEFAULT 1,
+  queue_seq            INTEGER NOT NULL DEFAULT 0,
+  status               TEXT NOT NULL CHECK (status IN
+                         ('queued','waiting_host','delivering','running','waiting','completed','failed','cancelled')),
+  trigger_kind         TEXT NOT NULL DEFAULT 'mention',
+  host_turn_id         TEXT NOT NULL DEFAULT '',
+  reply_text           TEXT NOT NULL DEFAULT '',
+  error                TEXT NOT NULL DEFAULT '',
+  pending_request_json TEXT NOT NULL DEFAULT '',
+  resolved_request_id  TEXT NOT NULL DEFAULT '',
+  recreate_attempts    INTEGER NOT NULL DEFAULT 0,
+  created_at           INTEGER NOT NULL,
+  started_at           INTEGER,
+  ended_at             INTEGER,
+  updated_at           INTEGER NOT NULL
+) STRICT;
+CREATE INDEX bot_group_turns_post_idx ON bot_group_turns(post_id, queue_seq, id);
+CREATE INDEX bot_group_turns_group_idx ON bot_group_turns(group_id, status);
+CREATE INDEX bot_group_turns_member_idx ON bot_group_turns(member_id, status);
+CREATE INDEX bot_group_turns_active_idx ON bot_group_turns(status, group_id);
+
+CREATE TABLE bot_group_receipts (
+  id           TEXT PRIMARY KEY NOT NULL,
+  group_id     TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  post_id      TEXT NOT NULL REFERENCES bot_group_posts(id) ON DELETE CASCADE,
+  turn_id      TEXT NOT NULL REFERENCES bot_group_turns(id) ON DELETE CASCADE,
+  request_id   TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  member_name  TEXT NOT NULL DEFAULT '',
+  detail       TEXT NOT NULL DEFAULT '',
+  decision     TEXT NOT NULL DEFAULT '',
+  actor        TEXT NOT NULL DEFAULT '',
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX bot_group_receipts_request_idx ON bot_group_receipts(turn_id, request_id);
+CREATE INDEX bot_group_receipts_post_idx ON bot_group_receipts(post_id, created_at, id);
+
+CREATE TABLE bot_group_file_index (
+  group_id       TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  member_id      TEXT NOT NULL REFERENCES bot_group_members(id) ON DELETE CASCADE,
+  workspace_kind TEXT NOT NULL CHECK (workspace_kind IN ('group','bot')),
+  host_id        TEXT NOT NULL,
+  bot_id         TEXT NOT NULL,
+  path           TEXT NOT NULL,
+  change         TEXT NOT NULL DEFAULT 'created',
+  updated_at     INTEGER NOT NULL,
+  PRIMARY KEY (group_id, member_id, path)
+) STRICT;
+CREATE INDEX bot_group_file_index_group_idx ON bot_group_file_index(group_id, path);
+
+CREATE TABLE bot_group_cleanups (
+  id           TEXT PRIMARY KEY NOT NULL,
+  group_id     TEXT NOT NULL,
+  host_id      TEXT NOT NULL,
+  bot_id       TEXT NOT NULL,
+  kind         TEXT NOT NULL CHECK (kind IN ('workspace','seat')),
+  folder       TEXT NOT NULL DEFAULT '',
+  members_json TEXT NOT NULL DEFAULT '[]',
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE INDEX bot_group_cleanups_host_idx ON bot_group_cleanups(host_id, created_at, id);
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -346,6 +458,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 6"); err != nil {
+			return err
+		}
+	}
+	if version < 7 {
+		if _, err := tx.Exec(schemaV7); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 7"); err != nil {
 			return err
 		}
 	}

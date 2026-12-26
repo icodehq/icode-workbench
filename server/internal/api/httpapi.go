@@ -144,6 +144,24 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}/worktrees/{worktreeId}/review/threads/{threadId}/comments/{commentId}", s.user(s.handleReviewCommentUpdate))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/mark-sent", s.user(s.handleReviewMarkSent))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/worktrees/{worktreeId}/review/views", s.user(s.handleReviewViewSet))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/groups", s.user(s.handleHostGroupsList))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/groups", s.user(s.handleGroupCreate))
+	s.mux.HandleFunc("GET /v1/groups/events", s.handleGroupEventsWS)
+	s.mux.HandleFunc("GET /v1/groups/{groupId}", s.user(s.handleGroupGet))
+	s.mux.HandleFunc("PATCH /v1/groups/{groupId}", s.user(s.handleGroupPatch))
+	s.mux.HandleFunc("DELETE /v1/groups/{groupId}", s.user(s.handleGroupDelete))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/stop", s.user(s.handleGroupStop))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/posts", s.user(s.handleGroupPostCreate))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/turns/{turnId}/retry", s.user(s.handleGroupTurnRetry))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/members", s.user(s.handleGroupMemberAdd))
+	s.mux.HandleFunc("DELETE /v1/groups/{groupId}/members/{memberId}", s.user(s.handleGroupMemberRemove))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/requests/{requestId}/respond", s.user(s.handleGroupRequestRespond))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/files", s.user(s.handleGroupFileList))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/file", s.user(s.handleGroupFileRead))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/file/preview", s.user(s.handleGroupFilePreview))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/files", s.user(s.handleGroupMemberFileList))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/file", s.user(s.handleGroupMemberFileRead))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/file/preview", s.user(s.handleGroupMemberFilePreview))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots", s.user(s.handleBotsList))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots", s.user(s.handleBotCreate))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}", s.user(s.handleBotGet))
@@ -2735,7 +2753,9 @@ func (s *Server) handleWSTicket(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	if !s.hosts.IsOnline(body.HostID) {
+	if body.Purpose == "group-events" {
+		body.HostID = ""
+	} else if !s.hosts.IsOnline(body.HostID) {
 		writeAPIError(w, r, http.StatusServiceUnavailable, protocol.ErrHostOffline, "host is offline")
 		return
 	}
@@ -2894,7 +2914,8 @@ func statusForCode(code string) int {
 		return http.StatusServiceUnavailable
 	case protocol.ErrRateLimited, protocol.ErrUploadLimit:
 		return http.StatusTooManyRequests
-	case protocol.ErrBotNotFound,
+	case protocol.ErrNotFound, protocol.ErrGroupNotFound,
+		protocol.ErrBotNotFound,
 		protocol.ErrSessionNotFound, protocol.ErrProviderNotFound,
 		protocol.ErrRepoNotFound, protocol.ErrWorktreeNotFound,
 		protocol.ErrPathNotFound, protocol.ErrOperationNotFound, protocol.ErrUserNotFound,
@@ -2903,7 +2924,8 @@ func statusForCode(code string) int {
 		protocol.ErrChatAttachmentNotFound, protocol.ErrUploadNotFound,
 		protocol.ErrReviewNotFound:
 		return http.StatusNotFound
-	case protocol.ErrBotConflict, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
+	case protocol.ErrGroupConflict, protocol.ErrGroupMemberConflict, protocol.ErrGroupLastLocalMember,
+		protocol.ErrBotConflict, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
 		protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,

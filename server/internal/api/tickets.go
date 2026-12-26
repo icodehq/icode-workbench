@@ -34,6 +34,10 @@ func (t *ticketStore) Issue(purpose, hostID, sessionID, worktreeID string) (stri
 		if sessionID != "" || worktreeID != "" {
 			return "", time.Time{}, fmt.Errorf("api: %s tickets do not name a session or worktree", purpose)
 		}
+	case "group-events":
+		if sessionID != "" || worktreeID != "" || hostID != "" {
+			return "", time.Time{}, fmt.Errorf("api: group-events tickets do not name a host, session, or worktree")
+		}
 	case "terminal":
 		if sessionID == "" {
 			return "", time.Time{}, fmt.Errorf("api: terminal tickets need a session")

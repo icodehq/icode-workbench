@@ -58,18 +58,19 @@ type Options struct {
 
 // Agent runs the host runtime and its outbound control connection.
 type Agent struct {
-	opts      Options
-	identity  Identity
-	logger    *slog.Logger
-	backend   Backend
-	browser   *hostfs.Browser
-	ops       *operationRegistry
-	store     *hostdata.Store
-	workspace *workspace.Service
-	service   *session.Service
-	bot       *bot.Service
-	resolver  *remoteResolver
-	lock      *lockfile.Lock
+	opts           Options
+	identity       Identity
+	logger         *slog.Logger
+	backend        Backend
+	browser        *hostfs.Browser
+	ops            *operationRegistry
+	store          *hostdata.Store
+	workspace      *workspace.Service
+	service        *session.Service
+	bot            *bot.Service
+	resolver       *remoteResolver
+	groupSnapshots groupSnapshotStore
+	lock           *lockfile.Lock
 
 	mu            sync.Mutex
 	conn          *protocol.Conn
@@ -211,6 +212,7 @@ func New(opts Options) (*Agent, error) {
 		Store:            store,
 		Worktrees:        workspaceService,
 		Bots:             botService,
+		Groups:           botService,
 		ProviderRoot:     filepath.Join(opts.DataDir, "providers"),
 		AgentSessionRoot: filepath.Join(opts.DataDir, "agent-sessions"),
 		ProviderResolver: agent.resolver,

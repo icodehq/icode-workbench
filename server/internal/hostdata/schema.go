@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 14
+const schemaVersion = 15
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -416,4 +416,25 @@ CREATE INDEX sessions_bot_idx ON sessions(bot_id, archived, bot_home, created_at
 DROP INDEX sessions_bot_home_idx;
 CREATE UNIQUE INDEX sessions_bot_home_idx
   ON sessions(bot_id) WHERE bot_home = 1 AND archived = 0;
+`
+
+// schemaV15 adds shared room workspaces and marks seat sessions that belong to
+// a Bot group room. Seat sessions (group_id <> ”) are excluded from a Bot's
+// Home chat listing but stay attached to the Bot for cleanup.
+const schemaV15 = `
+ALTER TABLE sessions ADD COLUMN group_id TEXT NOT NULL DEFAULT '';
+
+DROP INDEX sessions_bot_idx;
+CREATE INDEX sessions_bot_idx ON sessions(bot_id, group_id, archived, bot_home, created_at, id);
+CREATE INDEX sessions_group_idx ON sessions(group_id, created_at, id);
+
+CREATE TABLE group_workspaces (
+  id                 TEXT PRIMARY KEY NOT NULL,
+  name               TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+  folder             TEXT NOT NULL UNIQUE,
+  workspace_path     TEXT NOT NULL,
+  workspace_path_key TEXT NOT NULL UNIQUE,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL
+) STRICT;
 `

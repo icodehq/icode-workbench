@@ -19,6 +19,8 @@ export interface MenuItem {
   disabled?: boolean
   /** Renders a menuitemcheckbox with a leading check state. */
   checked?: boolean
+  /** Native tooltip text (used for disabled menu actions). */
+  title?: string
   separatorBefore?: boolean
   onSelect: () => void
 }
@@ -216,6 +218,7 @@ export function Menu({ open, anchor, items, onClose, ariaLabel = 'Actions' }: Me
             tabIndex={-1}
             disabled={item.disabled}
             aria-disabled={item.disabled || undefined}
+            title={item.title}
             className={`flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-[11.5px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent ${
               item.disabled
                 ? 'cursor-not-allowed text-muted opacity-50'

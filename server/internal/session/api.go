@@ -40,6 +40,13 @@ type BotWorkspaceResolver interface {
 	ResolveBotWorkspace(ctx context.Context, botID string) (BotWorkspaceTarget, error)
 }
 
+// GroupWorkspaceResolver resolves a group room seat's workspace and composed
+// instructions. Room-host members run in the shared room folder; members on
+// other hosts keep their own Bot workspace.
+type GroupWorkspaceResolver interface {
+	ResolveGroupWorkspace(ctx context.Context, groupID, botID, roomName string) (BotWorkspaceTarget, error)
+}
+
 // WorktreeResolver validates a worktree and resolves directories inside it.
 // It is implemented by workspace and injected by the host.
 type WorktreeResolver interface {
@@ -58,6 +65,7 @@ type Snapshot struct {
 	ID              string             `json:"id"`
 	WorktreeID      string             `json:"worktreeId"`
 	BotID           string             `json:"botId,omitempty"`
+	GroupID         string             `json:"groupId,omitempty"`
 	BotHome         bool               `json:"botHome,omitempty"`
 	Archived        bool               `json:"archived,omitempty"`
 	Title           string             `json:"title"`
@@ -88,10 +96,15 @@ type Snapshot struct {
 type CreateRequest struct {
 	WorktreeID string
 	BotID      string
-	BotHome    bool
-	Title      string
-	Kind       Kind
-	Harness    string
+	// GroupID marks a Bot group room seat session. Empty for a normal Bot chat.
+	GroupID string
+	// GroupRoomName is the room display name for seat instructions. Optional;
+	// when empty the room name is derived from Title.
+	GroupRoomName string
+	BotHome       bool
+	Title         string
+	Kind          Kind
+	Harness       string
 	// ProviderID is optional; empty uses the machine's own CLI configuration.
 	ProviderID     string
 	ApprovalMode   string
@@ -157,6 +170,8 @@ type Options struct {
 	Worktrees WorktreeResolver
 	// Bots resolves Bot workspace targets for Bot chat sessions.
 	Bots BotWorkspaceResolver
+	// Groups resolves group room seat workspaces and instructions.
+	Groups GroupWorkspaceResolver
 	// BotEnv returns extra environment variables for a Bot chat launch (the
 	// CLI command, API URL/CA, bot-scoped token, and identity). Nil skips
 	// injection. Errors are logged and the chat still launches without them.

@@ -170,12 +170,27 @@ type Bot struct {
 	UpdatedAt            time.Time
 }
 
+// GroupWorkspace is the shared folder for one Bot group room on this host.
+// Folder is the `group-<slug>` directory name under the bots workspace root.
+type GroupWorkspace struct {
+	ID               string
+	Name             string
+	Folder           string
+	WorkspacePath    string
+	WorkspacePathKey string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
 // Session is one agent runtime attached to a worktree or a Bot workspace.
 type Session struct {
 	ID         string
 	WorktreeID string
 	BotID      string
-	BotHome    bool
+	// GroupID marks a Bot group room seat session. Seats are hidden from the
+	// Bot's Home chat list but still belong to the Bot for cleanup.
+	GroupID string
+	BotHome bool
 	// Archived hides a Bot chat from the active conversation list. The row
 	// (and its transcript) stays in storage.
 	Archived      bool

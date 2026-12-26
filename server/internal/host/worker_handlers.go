@@ -190,6 +190,13 @@ func (a *Agent) handleBotWake(ctx context.Context, params []byte) (any, error) {
 	if origin == "" {
 		origin = "worker"
 	}
+	var groupSnapshot *groupTurnSnapshot
+	if origin == "group" {
+		if root, snapErr := a.groupSeatWorkspace(ctx, request.ChatID); snapErr == nil && root != "" {
+			value := takeGroupTurnSnapshot(root)
+			groupSnapshot = &value
+		}
+	}
 	var turnID string
 	if backend, ok := a.backend.(originPromptBackend); ok {
 		turnID, err = backend.PromptChatWithOrigin(ctx, request.ChatID, request.Text, origin, request.OriginRef)
@@ -205,6 +212,9 @@ func (a *Agent) handleBotWake(ctx context.Context, params []byte) (any, error) {
 		default:
 			return nil, hostRPCError(err)
 		}
+	}
+	if groupSnapshot != nil && turnID != "" {
+		a.groupSnapshots.put(groupSnapshotKey(request.ChatID, turnID), *groupSnapshot)
 	}
 	return protocol.BotWakeResult{Delivered: true, TurnID: turnID, Session: &wire}, nil
 }

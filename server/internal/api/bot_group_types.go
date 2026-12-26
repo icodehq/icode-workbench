@@ -1,0 +1,147 @@
+package api
+
+import "time"
+
+// BotGroupMemberSnapshot is one active room member plus live presence.
+type BotGroupMemberSnapshot struct {
+	ID           string    `json:"id"`
+	BotHostID    string    `json:"botHostId"`
+	BotID        string    `json:"botId"`
+	Name         string    `json:"name"`
+	Role         string    `json:"role"`
+	AvatarShape  string    `json:"avatarShape"`
+	AvatarColor  string    `json:"avatarColor"`
+	SessionID    string    `json:"sessionId,omitempty"`
+	HostName     string    `json:"hostName"`
+	HostOnline   bool      `json:"hostOnline"`
+	Presence     string    `json:"presence"`
+	ActiveTurnID string    `json:"activeTurnId,omitempty"`
+	JoinedAt     time.Time `json:"joinedAt"`
+}
+
+// BotGroupReceiptSnapshot is one durable approval/answer receipt line.
+type BotGroupReceiptSnapshot struct {
+	ID         string    `json:"id"`
+	PostID     string    `json:"postId"`
+	TurnID     string    `json:"turnId"`
+	RequestID  string    `json:"requestId"`
+	Kind       string    `json:"kind"`
+	MemberName string    `json:"memberName"`
+	Detail     string    `json:"detail"`
+	Decision   string    `json:"decision"`
+	Actor      string    `json:"actor"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// BotGroupTurnSnapshot is one member turn under a post.
+type BotGroupTurnSnapshot struct {
+	ID               string                `json:"id"`
+	PostID           string                `json:"postId"`
+	GroupID          string                `json:"groupId"`
+	MemberID         string                `json:"memberId"`
+	MemberName       string                `json:"memberName"`
+	MemberRole       string                `json:"memberRole"`
+	AvatarShape      string                `json:"avatarShape"`
+	AvatarColor      string                `json:"avatarColor"`
+	ParentTurnID     string                `json:"parentTurnId,omitempty"`
+	ParentMemberName string                `json:"parentMemberName,omitempty"`
+	Handoff          bool                  `json:"handoff,omitempty"`
+	Depth            int                   `json:"depth"`
+	Attempt          int                   `json:"attempt"`
+	Status           string                `json:"status"`
+	TriggerKind      string                `json:"triggerKind"`
+	HostTurnID       string                `json:"hostTurnId,omitempty"`
+	ReplyText        string                `json:"replyText,omitempty"`
+	Error            string                `json:"error,omitempty"`
+	PendingRequest   *WorkerPendingRequest `json:"pendingRequest,omitempty"`
+	CreatedAt        time.Time             `json:"createdAt"`
+	StartedAt        *time.Time            `json:"startedAt,omitempty"`
+	EndedAt          *time.Time            `json:"endedAt,omitempty"`
+	UpdatedAt        time.Time             `json:"updatedAt"`
+}
+
+// BotGroupPostSnapshot is one owner post with its turns and receipts.
+type BotGroupPostSnapshot struct {
+	ID                  string                    `json:"id"`
+	GroupID             string                    `json:"groupId"`
+	Seq                 int64                     `json:"seq"`
+	Text                string                    `json:"text"`
+	HandoffLimitReached bool                      `json:"handoffLimitReached"`
+	CreatedAt           time.Time                 `json:"createdAt"`
+	Turns               []BotGroupTurnSnapshot    `json:"turns"`
+	Receipts            []BotGroupReceiptSnapshot `json:"receipts"`
+}
+
+// BotGroupPendingRequestSnapshot is one approval dock card candidate.
+type BotGroupPendingRequestSnapshot struct {
+	TurnID     string                `json:"turnId"`
+	PostID     string                `json:"postId"`
+	MemberID   string                `json:"memberId"`
+	MemberName string                `json:"memberName"`
+	Request    *WorkerPendingRequest `json:"request"`
+	CreatedAt  time.Time             `json:"createdAt"`
+}
+
+// BotGroupFileEntrySnapshot is one indexed file writer attribution.
+type BotGroupFileEntrySnapshot struct {
+	GroupID       string    `json:"groupId"`
+	MemberID      string    `json:"memberId"`
+	MemberName    string    `json:"memberName"`
+	WorkspaceKind string    `json:"workspaceKind"`
+	HostID        string    `json:"hostId"`
+	BotID         string    `json:"botId"`
+	Path          string    `json:"path"`
+	Change        string    `json:"change"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// BotGroupSnapshot is the full room view for the workspace.
+type BotGroupSnapshot struct {
+	ID               string                           `json:"id"`
+	Name             string                           `json:"name"`
+	HostID           string                           `json:"hostId"`
+	HostName         string                           `json:"hostName"`
+	HostOnline       bool                             `json:"hostOnline"`
+	Folder           string                           `json:"folder"`
+	WorkspacePath    string                           `json:"workspacePath"`
+	Stopped          bool                             `json:"stopped"`
+	LocalMemberCount int                              `json:"localMemberCount"`
+	CreatedAt        time.Time                        `json:"createdAt"`
+	UpdatedAt        time.Time                        `json:"updatedAt"`
+	Members          []BotGroupMemberSnapshot         `json:"members"`
+	Posts            []BotGroupPostSnapshot           `json:"posts"`
+	PendingRequests  []BotGroupPendingRequestSnapshot `json:"pendingRequests"`
+	Files            []BotGroupFileEntrySnapshot      `json:"files"`
+}
+
+// BotGroupSummary is the sidebar room row.
+type BotGroupSummary struct {
+	ID               string                   `json:"id"`
+	Name             string                   `json:"name"`
+	HostID           string                   `json:"hostId"`
+	HostName         string                   `json:"hostName"`
+	HostOnline       bool                     `json:"hostOnline"`
+	Folder           string                   `json:"folder"`
+	WorkspacePath    string                   `json:"workspacePath"`
+	Stopped          bool                     `json:"stopped"`
+	LocalMemberCount int                      `json:"localMemberCount"`
+	Members          []BotGroupMemberSnapshot `json:"members"`
+	WorkingCount     int                      `json:"workingCount"`
+	NeedsYouCount    int                      `json:"needsYouCount"`
+	CreatedAt        time.Time                `json:"createdAt"`
+	UpdatedAt        time.Time                `json:"updatedAt"`
+}
+
+func groupPresence(member BotGroupMember, hostOnline bool, active *BotGroupTurn) (presence, activeTurnID string) {
+	if !hostOnline {
+		return "offline", ""
+	}
+	if active != nil {
+		activeTurnID = active.ID
+		if active.Status == groupTurnWaiting {
+			return "needs", activeTurnID
+		}
+		return "working", activeTurnID
+	}
+	return "idle", ""
+}

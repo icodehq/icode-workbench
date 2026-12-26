@@ -356,6 +356,22 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleBotFileRead(ctx, params)
 	case protocol.MethodBotFilePreview:
 		return a.handleBotFilePreview(ctx, params)
+	case protocol.MethodGroupWorkspaceCreate:
+		return a.handleGroupWorkspaceCreate(ctx, params)
+	case protocol.MethodGroupWorkspaceDelete:
+		return a.handleGroupWorkspaceDelete(ctx, params)
+	case protocol.MethodGroupMemberSession:
+		return a.handleGroupMemberSession(ctx, params)
+	case protocol.MethodGroupMemberClose:
+		return a.handleGroupMemberClose(ctx, params)
+	case protocol.MethodGroupMemberTurnFiles:
+		return a.handleGroupMemberTurnFiles(ctx, params)
+	case protocol.MethodGroupFileList:
+		return a.handleGroupFileList(ctx, params)
+	case protocol.MethodGroupFileRead:
+		return a.handleGroupFileRead(ctx, params)
+	case protocol.MethodGroupFilePreview:
+		return a.handleGroupFilePreview(ctx, params)
 	case protocol.MethodSessionChatActivity:
 		return a.handleSessionChatActivity(ctx, params)
 	case protocol.MethodWorkerStart:
@@ -1831,6 +1847,8 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
 	case errors.Is(err, bot.ErrSessionsUnavailable):
 		return protocol.Errorf(protocol.ErrChatUnavailable, err.Error())
+	case errors.Is(err, bot.ErrGroupActiveSessions):
+		return protocol.Errorf(protocol.ErrGroupConflict, "group workspace still has active member sessions")
 	case errors.Is(err, session.ErrSessionNotFound):
 		return protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
 	case errors.Is(err, session.ErrLiveSession):

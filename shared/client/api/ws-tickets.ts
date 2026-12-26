@@ -71,3 +71,15 @@ export function createFilesTicket(
     body: { purpose: 'files', hostId, worktreeId },
   })
 }
+
+/**
+ * Issue a single-use group-events ticket. The ticket is consumed by the
+ * API-wide groups events WebSocket handshake; no host id is required.
+ */
+export function createGroupEventsTicket(signal?: AbortSignal): Promise<TerminalTicket> {
+  return request<TerminalTicket>('/v1/ws-tickets', {
+    method: 'POST',
+    signal,
+    body: { purpose: 'group-events' },
+  })
+}

@@ -1,0 +1,833 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+)
+
+type groupRespondInput struct {
+	Decision string   `json:"decision,omitempty"`
+	Answers  []string `json:"answers,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+}
+
+func (g *botGroupService) deliverQueuedTurnsLocked(ctx context.Context) {
+	turns, err := g.s.store.listDeliverableGroupTurns(ctx)
+	if err != nil || len(turns) == 0 {
+		return
+	}
+	busy, err := g.s.store.activeGroupMemberIDs(ctx)
+	if err != nil {
+		return
+	}
+	groups := make(map[string]BotGroup)
+	hosts := g.hostMap(ctx)
+	for _, turn := range turns {
+		if ctx.Err() != nil {
+			return
+		}
+		group, ok := groups[turn.GroupID]
+		if !ok {
+			group, err = g.s.store.getBotGroup(ctx, turn.GroupID)
+			if err != nil {
+				continue
+			}
+			groups[turn.GroupID] = group
+		}
+		if group.Stopped {
+			continue
+		}
+		if busy[turn.MemberID] {
+			continue
+		}
+		member, err := g.s.store.getBotGroupMember(ctx, turn.MemberID)
+		if err != nil || member.RemovedAt != nil {
+			now := g.now().UTC()
+			_, _ = g.s.store.cancelBotGroupTurn(ctx, turn.ID, "The member is no longer in the room.", now)
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
+			continue
+		}
+		if !hostOnlineOf(hosts, member.BotHostID) {
+			if turn.Status != groupTurnWaitingHost {
+				_ = g.s.store.markBotGroupTurnWaitingHost(ctx, turn.ID, g.now().UTC())
+				g.hub.markGroup(group.ID)
+			}
+			continue
+		}
+		post, err := g.s.store.getBotGroupPost(ctx, turn.PostID)
+		if err != nil {
+			continue
+		}
+		now := g.now().UTC()
+		claimed, err := g.s.store.claimBotGroupTurn(ctx, turn.ID, now)
+		if err != nil || !claimed {
+			continue
+		}
+		busy[turn.MemberID] = true
+		prompt, err := g.buildGroupTurnPromptLocked(ctx, group, post, member, turn)
+		if err != nil {
+			g.failGroupTurnLocked(ctx, group, turn, "The room prompt could not be prepared: "+err.Error())
+			continue
+		}
+		seat, err := g.ensureMemberSeat(ctx, group, &member)
+		if err != nil {
+			code := rpcErrorCode(err)
+			if code == protocol.ErrHostOffline {
+				_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+				delete(busy, turn.MemberID)
+				continue
+			}
+			g.failGroupTurnLocked(ctx, group, turn, "The member session could not be started: "+groupErrorText(err))
+			continue
+		}
+		var wake protocol.BotWakeResult
+		wakeErr := g.callHost(ctx, member.BotHostID, protocol.MethodBotWake, protocol.BotWakeParams{
+			BotID: member.BotID, ChatID: seat.ID, Text: prompt,
+			Origin: "group", OriginRef: post.ID,
+		}, &wake, 30*time.Second)
+		if wakeErr != nil {
+			if rpcErrorCode(wakeErr) == protocol.ErrHostOffline {
+				_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+				delete(busy, turn.MemberID)
+				continue
+			}
+			g.failGroupTurnLocked(ctx, group, turn, "The member could not be woken: "+groupErrorText(wakeErr))
+			continue
+		}
+		if !wake.Delivered && (wake.Reason == "not_live" || wake.Reason == "missing") && turn.RecreateAttempts < 1 {
+			// Recreate or resume the seat once before failing.
+			requeued := false
+			if retrySeat, retryErr := g.ensureMemberSeat(ctx, group, &member); retryErr == nil {
+				wake = protocol.BotWakeResult{}
+				wakeErr = g.callHost(ctx, member.BotHostID, protocol.MethodBotWake, protocol.BotWakeParams{
+					BotID: member.BotID, ChatID: retrySeat.ID, Text: prompt,
+					Origin: "group", OriginRef: post.ID,
+				}, &wake, 30*time.Second)
+				if wakeErr == nil && wake.Delivered {
+					requeued = true
+				}
+			}
+			if requeued {
+				now = g.now().UTC()
+				_ = g.s.store.markBotGroupTurnRunning(ctx, turn.ID, wake.TurnID, now)
+				g.hub.markAll()
+				g.hub.markGroup(group.ID)
+				continue
+			}
+			g.failGroupTurnLocked(ctx, group, turn, "The member session could not be started.")
+			continue
+		}
+		if !wake.Delivered {
+			switch wake.Reason {
+			case "busy", "waiting":
+				_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+				delete(busy, turn.MemberID)
+			default:
+				g.failGroupTurnLocked(ctx, group, turn, "The member session could not accept the post ("+nonEmpty(wake.Reason, "unavailable")+").")
+			}
+			continue
+		}
+		now = g.now().UTC()
+		if err := g.s.store.markBotGroupTurnRunning(ctx, turn.ID, wake.TurnID, now); err != nil {
+			g.s.logger.Error("group turn could not be marked running", "turn", turn.ID, "error", err)
+			continue
+		}
+		g.hub.markAll()
+		g.hub.markGroup(group.ID)
+	}
+}
+
+func groupErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	var rpc *protocol.RPCError
+	if errors.As(err, &rpc) && rpc.Message != "" {
+		return rpc.Message
+	}
+	return err.Error()
+}
+
+func (g *botGroupService) failGroupTurnLocked(ctx context.Context, group BotGroup, turn BotGroupTurn, message string) {
+	now := g.now().UTC()
+	_, _ = g.s.store.finishBotGroupTurn(ctx, turn.ID, groupTurnFailed, "", message, now)
+	g.hub.markAll()
+	g.hub.markGroup(group.ID)
+}
+
+func (g *botGroupService) buildGroupTurnPromptLocked(
+	ctx context.Context,
+	group BotGroup,
+	post BotGroupPost,
+	member BotGroupMember,
+	turn BotGroupTurn,
+) (string, error) {
+	turns, err := g.s.store.listBotGroupTurnsForPost(ctx, post.ID)
+	if err != nil {
+		return "", err
+	}
+	members, err := g.s.store.listBotGroupMembers(ctx, group.ID, true)
+	if err != nil {
+		return "", err
+	}
+	memberByID := make(map[string]BotGroupMember, len(members))
+	for _, entry := range members {
+		memberByID[entry.ID] = entry
+	}
+	turnByID := make(map[string]BotGroupTurn, len(turns))
+	for _, entry := range turns {
+		turnByID[entry.ID] = entry
+	}
+	var b strings.Builder
+	role := strings.TrimSpace(member.Role)
+	if role != "" {
+		fmt.Fprintf(&b, "You are %s (%s) in the iCode group room %q.\n\n", member.Name, role, group.Name)
+	} else {
+		fmt.Fprintf(&b, "You are %s in the iCode group room %q.\n\n", member.Name, group.Name)
+	}
+	switch {
+	case turn.TriggerKind == "handoff" && turn.ParentTurnID != "":
+		parentName := "another member"
+		if parent, ok := turnByID[turn.ParentTurnID]; ok {
+			if parentMember, ok := memberByID[parent.MemberID]; ok {
+				parentName = parentMember.Name
+			}
+		}
+		fmt.Fprintf(&b, "You were woken by a hand-off from %s (depth %d).\n", parentName, turn.Depth)
+	case turn.TriggerKind == "retry":
+		b.WriteString("You were woken to retry your reply to the owner's post.\n")
+	default:
+		b.WriteString("You were woken by the owner's post in this room.\n")
+	}
+	b.WriteString("\nPost from the owner:\n")
+	b.WriteString(strings.TrimSpace(post.Text))
+	b.WriteString("\n")
+	completed := make([]BotGroupTurn, 0)
+	for _, entry := range turns {
+		if entry.ID == turn.ID || entry.Status != groupTurnCompleted || strings.TrimSpace(entry.ReplyText) == "" {
+			continue
+		}
+		completed = append(completed, entry)
+	}
+	if len(completed) > 0 {
+		b.WriteString("\nReplies under this post so far:\n")
+		for _, entry := range completed {
+			replyMember := memberByID[entry.MemberID]
+			name := replyMember.Name
+			if name == "" {
+				name = "Member"
+			}
+			if entry.ParentTurnID != "" {
+				parentName := ""
+				if parent, ok := turnByID[entry.ParentTurnID]; ok {
+					parentName = memberByID[parent.MemberID].Name
+				}
+				if parentName != "" {
+					fmt.Fprintf(&b, "- %s (hand-off from %s): %s\n", name, parentName, strings.TrimSpace(entry.ReplyText))
+				} else {
+					fmt.Fprintf(&b, "- %s: %s\n", name, strings.TrimSpace(entry.ReplyText))
+				}
+			} else {
+				fmt.Fprintf(&b, "- %s: %s\n", name, strings.TrimSpace(entry.ReplyText))
+			}
+		}
+	}
+	b.WriteString("\nWrite your reply as a single Markdown message. It will be posted under this post in the room under your name. ")
+	b.WriteString("Mention @Name only when you want to hand off work to another member; mention @everyone only if you truly need every member. ")
+	if memberSessionSharedWorkspace(group, member) {
+		b.WriteString("Your working folder is the room's shared workspace; link files with workspace-relative paths.")
+	} else {
+		b.WriteString("Files you write stay in your own Bot workspace and are shared with the room through its Files panel.")
+	}
+	return limitUTF8(b.String(), 256<<10), nil
+}
+
+func memberSessionSharedWorkspace(group BotGroup, member BotGroupMember) bool {
+	return member.BotHostID == group.HostID
+}
+
+func (g *botGroupService) pollActiveTurnsLocked(ctx context.Context) {
+	turns, err := g.s.store.listActiveGroupTurnsForPoll(ctx)
+	if err != nil || len(turns) == 0 {
+		return
+	}
+	hosts := g.hostMap(ctx)
+	groups := make(map[string]BotGroup)
+	members := make(map[string]BotGroupMember)
+	for _, turn := range turns {
+		if ctx.Err() != nil {
+			return
+		}
+		group, ok := groups[turn.GroupID]
+		if !ok {
+			group, err = g.s.store.getBotGroup(ctx, turn.GroupID)
+			if err != nil {
+				continue
+			}
+			groups[turn.GroupID] = group
+		}
+		member, ok := members[turn.MemberID]
+		if !ok {
+			member, err = g.s.store.getBotGroupMember(ctx, turn.MemberID)
+			if err != nil {
+				continue
+			}
+			members[turn.MemberID] = member
+		}
+		if member.SessionID == "" || !hostOnlineOf(hosts, member.BotHostID) {
+			continue
+		}
+		var snap protocol.SessionSnapshot
+		if err := g.callHost(ctx, member.BotHostID, protocol.MethodSessionGet,
+			protocol.SessionIDParams{SessionID: member.SessionID}, &snap, 10*time.Second); err != nil {
+			code := rpcErrorCode(err)
+			if code == protocol.ErrSessionNotFound || code == protocol.ErrNotChatSession {
+				g.recoverMissingGroupSessionLocked(ctx, group, &member, turn)
+			}
+			continue
+		}
+		var history protocol.SessionChatHistoryResult
+		if err := g.callHost(ctx, member.BotHostID, protocol.MethodSessionChatHistory,
+			protocol.SessionChatHistoryParams{SessionID: member.SessionID, Limit: 500}, &history, 15*time.Second); err != nil {
+			if code := rpcErrorCode(err); code == protocol.ErrSessionNotFound || code == protocol.ErrNotChatSession {
+				g.recoverMissingGroupSessionLocked(ctx, group, &member, turn)
+			}
+			continue
+		}
+		now := g.now().UTC()
+		// A pending permission/question request always puts the turn in waiting.
+		if pendingReq, ok := pendingWorkerRequest(history, turn.HostTurnID); ok {
+			if pendingReq.RequestID != turn.ResolvedRequestID {
+				pending := wireWorkerPendingRequest(pendingReq)
+				raw := encodeWorkerPendingRequest(pending)
+				if turn.Status != groupTurnWaiting || turn.PendingRequest != raw {
+					_ = g.s.store.markBotGroupTurnWaiting(ctx, turn.ID, raw, now)
+					g.hub.markAll()
+					g.hub.markGroup(group.ID)
+				}
+				continue
+			}
+		}
+		if turn.Status == groupTurnWaiting {
+			if existing := decodeWorkerPendingRequest(turn.PendingRequest); existing != nil {
+				var resolved *protocol.ChatRequestSnapshot
+				for index := range history.Requests {
+					if history.Requests[index].RequestID == existing.RequestID {
+						resolved = &history.Requests[index]
+						break
+					}
+				}
+				if resolved != nil {
+					switch resolved.State {
+					case "answered":
+						reconcileResolvedGroupRequest(ctx, g.s.store, group, member, turn, existing, &history, "You", now)
+						g.hub.markAll()
+						g.hub.markGroup(group.ID)
+						continue
+					case "expired", "failed", "cancelled":
+						g.failGroupTurnLocked(ctx, group, turn, "The member request expired before it was answered.")
+						continue
+					}
+				}
+			} else if turn.PendingRequest == "" {
+				if err := g.s.store.markBotGroupTurnRunning(ctx, turn.ID, turn.HostTurnID, now); err == nil {
+					g.hub.markGroup(group.ID)
+				}
+			}
+		}
+		turnSnap, found := findWorkerTurn(history.Turns, turn.HostTurnID)
+		terminalSession := snap.State == "exited" || snap.State == "failed" || snap.State == "unavailable"
+		if found {
+			switch turnSnap.State {
+			case "completed":
+				g.completeGroupTurnLocked(ctx, group, member, turn, &history)
+				continue
+			case "failed":
+				message := strings.TrimSpace(turnSnap.ErrorMessage)
+				if message == "" {
+					message = strings.TrimSpace(turnSnap.ErrorCode)
+				}
+				if message == "" {
+					message = "the member turn failed"
+				}
+				g.failGroupTurnLocked(ctx, group, turn, message)
+				continue
+			case "cancelled":
+				_, _ = g.s.store.finishBotGroupTurn(ctx, turn.ID, groupTurnCancelled, "",
+					"the member was stopped before finishing", now)
+				g.hub.markAll()
+				g.hub.markGroup(group.ID)
+				continue
+			case "waiting_input":
+				continue
+			}
+		}
+		if snap.Activity.State == "waiting" {
+			continue
+		}
+		if terminalSession {
+			if found {
+				g.failGroupTurnLocked(ctx, group, turn, "the member session ended before the turn finished")
+			} else {
+				message := "the member session ended unexpectedly"
+				if snap.Error != nil && snap.Error.Message != "" {
+					message = snap.Error.Message
+				}
+				g.failGroupTurnLocked(ctx, group, turn, message)
+			}
+			continue
+		}
+		if !found && turn.Status == groupTurnRunning {
+			// The turn may still be starting on the host; fail only when the
+			// host reports the session idle and the turn is still absent.
+			if snap.Activity.State == "idle" {
+				g.failGroupTurnLocked(ctx, group, turn, "the member turn was not found in its session")
+			}
+		}
+	}
+}
+
+func (g *botGroupService) recoverMissingGroupSessionLocked(ctx context.Context, group BotGroup, member *BotGroupMember, turn BotGroupTurn) {
+	now := g.now().UTC()
+	if turn.RecreateAttempts < 1 {
+		if _, err := g.ensureMemberSeat(ctx, group, member); err != nil {
+			g.failGroupTurnLocked(ctx, group, turn, "The member session was removed and could not be recreated: "+groupErrorText(err))
+			return
+		}
+		if err := g.s.store.requeueGroupTurnForRecreate(ctx, turn.ID, now); err != nil {
+			g.failGroupTurnLocked(ctx, group, turn, "The member session was removed.")
+			return
+		}
+		g.hub.markAll()
+		g.hub.markGroup(group.ID)
+		return
+	}
+	g.failGroupTurnLocked(ctx, group, turn, "The member session was removed.")
+}
+
+func (g *botGroupService) extractGroupReplyForSession(
+	ctx context.Context, hostID, sessionID string, history *protocol.SessionChatHistoryResult, turnID string,
+) string {
+	type messagePart struct {
+		ordinal int64
+		text    string
+	}
+	parts := make(map[int64]string)
+	collect := func(items []protocol.ChatItemSnapshot) {
+		for _, item := range items {
+			if item.TurnID != turnID || item.AgentID != "" || item.Kind != "message.completed" {
+				continue
+			}
+			var payload struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(item.Payload, &payload) != nil {
+				continue
+			}
+			text := strings.TrimSpace(payload.Text)
+			if text != "" {
+				parts[item.Ordinal] = text
+			}
+		}
+	}
+	collect(history.Items)
+	hasMore := history.HasMore
+	items := history.Items
+	for page := 0; page < 4 && len(parts) == 0 && hasMore && len(items) > 0; page++ {
+		var older protocol.SessionChatHistoryResult
+		if err := g.callHost(ctx, hostID, protocol.MethodSessionChatHistory,
+			protocol.SessionChatHistoryParams{
+				SessionID: sessionID, BeforeOrdinal: items[0].Ordinal, Limit: 500,
+			}, &older, 15*time.Second); err != nil {
+			break
+		}
+		collect(older.Items)
+		hasMore = older.HasMore
+		items = older.Items
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	ordered := make([]messagePart, 0, len(parts))
+	for ordinal, text := range parts {
+		ordered = append(ordered, messagePart{ordinal: ordinal, text: text})
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ordinal < ordered[j].ordinal })
+	texts := make([]string, 0, len(ordered))
+	for _, part := range ordered {
+		texts = append(texts, part.text)
+	}
+	return limitUTF8(strings.Join(texts, "\n\n"), groupMaxReplyBytes)
+}
+
+func (g *botGroupService) completeGroupTurnLocked(
+	ctx context.Context, group BotGroup, member BotGroupMember, turn BotGroupTurn, history *protocol.SessionChatHistoryResult,
+) {
+	now := g.now().UTC()
+	reply := g.extractGroupReplyForSession(ctx, member.BotHostID, member.SessionID, history, turn.HostTurnID)
+	var files protocol.GroupMemberTurnFilesResult
+	filesErr := g.callHost(ctx, member.BotHostID, protocol.MethodGroupMemberTurnFiles,
+		protocol.GroupMemberTurnFilesParams{GroupID: group.ID, SessionID: member.SessionID, TurnID: turn.HostTurnID},
+		&files, 15*time.Second)
+	if filesErr == nil {
+		workspaceKind := "bot"
+		if member.BotHostID == group.HostID {
+			workspaceKind = "group"
+		}
+		for _, file := range files.Files {
+			if strings.TrimSpace(file.Path) == "" {
+				continue
+			}
+			change := file.Change
+			if change == "" {
+				change = "modified"
+			}
+			_ = g.s.store.upsertBotGroupFileIndex(ctx, BotGroupFileEntry{
+				GroupID: group.ID, MemberID: member.ID, WorkspaceKind: workspaceKind,
+				HostID: member.BotHostID, BotID: member.BotID, Path: file.Path,
+				Change: change, UpdatedAt: now,
+			})
+		}
+	}
+	ok, err := g.s.store.finishBotGroupTurn(ctx, turn.ID, groupTurnCompleted, reply, "", now)
+	if err != nil || !ok {
+		return
+	}
+	g.hub.markAll()
+	g.hub.markGroup(group.ID)
+	if !group.Stopped && strings.TrimSpace(reply) != "" {
+		g.queueHandoffsLocked(ctx, group, turn, reply, now)
+	}
+}
+
+func (g *botGroupService) queueHandoffsLocked(ctx context.Context, group BotGroup, parent BotGroupTurn, reply string, now time.Time) {
+	active, err := g.s.store.listBotGroupMembers(ctx, group.ID, false)
+	if err != nil || len(active) == 0 {
+		return
+	}
+	mentioned := parseGroupReplyMentions(reply, active)
+	if len(mentioned) == 0 {
+		return
+	}
+	post, err := g.s.store.getBotGroupPost(ctx, parent.PostID)
+	if err != nil {
+		return
+	}
+	total, err := g.s.store.countGroupPostTurns(ctx, post.ID)
+	if err != nil {
+		return
+	}
+	queueSeq, err := g.s.store.maxGroupPostQueueSeq(ctx, post.ID)
+	if err != nil {
+		return
+	}
+	changed := false
+	for _, member := range mentioned {
+		if total >= groupMaxTurnsPerPost {
+			_ = g.s.store.setBotGroupPostHandoffLimit(ctx, post.ID)
+			changed = true
+			break
+		}
+		memberTurns, countErr := g.s.store.countGroupMemberPostTurns(ctx, post.ID, member.ID)
+		if countErr != nil {
+			continue
+		}
+		if memberTurns >= groupMaxTurnsPerMember || parent.Depth+1 > groupMaxHandoffDepth {
+			_ = g.s.store.setBotGroupPostHandoffLimit(ctx, post.ID)
+			changed = true
+			continue
+		}
+		queueSeq++
+		turn := BotGroupTurn{
+			ID: "gturn_" + randomHex(12), PostID: post.ID, GroupID: group.ID,
+			MemberID: member.ID, ParentTurnID: parent.ID, Depth: parent.Depth + 1,
+			Attempt: 1, QueueSeq: queueSeq, Status: groupTurnQueued,
+			TriggerKind: "handoff", CreatedAt: now, UpdatedAt: now,
+		}
+		if err := g.s.store.insertBotGroupTurn(ctx, turn); err != nil {
+			continue
+		}
+		total++
+		changed = true
+	}
+	if changed {
+		g.hub.markAll()
+		g.hub.markGroup(group.ID)
+	}
+}
+
+func reconcileResolvedGroupRequest(
+	ctx context.Context,
+	st *store,
+	group BotGroup,
+	member BotGroupMember,
+	turn BotGroupTurn,
+	pending *WorkerPendingRequest,
+	history *protocol.SessionChatHistoryResult,
+	actor string,
+	now time.Time,
+) bool {
+	var resolved *protocol.ChatRequestSnapshot
+	for index := range history.Requests {
+		if history.Requests[index].RequestID == pending.RequestID {
+			resolved = &history.Requests[index]
+			break
+		}
+	}
+	if resolved == nil || resolved.State != "answered" {
+		return false
+	}
+	receipt := buildGroupReceipt(group, member, turn, pending, resolved.Response, nil, "", actor, now)
+	if receipt != nil {
+		_ = st.insertBotGroupReceipt(ctx, *receipt)
+	}
+	_ = st.clearBotGroupTurnPending(ctx, turn.ID, pending.RequestID, now)
+	return true
+}
+
+func buildGroupReceipt(
+	group BotGroup,
+	member BotGroupMember,
+	turn BotGroupTurn,
+	pending *WorkerPendingRequest,
+	response json.RawMessage,
+	inputAnswers []string,
+	fallbackDecision string,
+	actor string,
+	now time.Time,
+) *BotGroupReceipt {
+	if pending == nil || pending.RequestID == "" {
+		return nil
+	}
+	var responseMap map[string]any
+	if len(response) > 0 {
+		_ = json.Unmarshal(response, &responseMap)
+	}
+	receipt := &BotGroupReceipt{
+		ID: "grct_" + randomHex(12), GroupID: group.ID, PostID: turn.PostID, TurnID: turn.ID,
+		RequestID: pending.RequestID, MemberName: member.Name, Actor: actor, CreatedAt: now,
+	}
+	if pending.Kind == "question" {
+		receipt.Kind = "answer"
+		receipt.Detail = pendingQuestion(pending)
+		var answers []string
+		for _, answer := range inputAnswers {
+			if trimmed := strings.TrimSpace(answer); trimmed != "" {
+				answers = append(answers, trimmed)
+			}
+		}
+		if len(answers) == 0 && responseMap != nil {
+			switch raw := responseMap["answers"].(type) {
+			case []any:
+				for _, entry := range raw {
+					if text, ok := entry.(string); ok && strings.TrimSpace(text) != "" {
+						answers = append(answers, strings.TrimSpace(text))
+					}
+				}
+			case []string:
+				for _, text := range raw {
+					if strings.TrimSpace(text) != "" {
+						answers = append(answers, strings.TrimSpace(text))
+					}
+				}
+			case string:
+				if strings.TrimSpace(raw) != "" {
+					answers = []string{strings.TrimSpace(raw)}
+				}
+			}
+		}
+		receipt.Decision = strings.Join(answers, ", ")
+		return receipt
+	}
+	receipt.Kind = "approval"
+	receipt.Detail = pendingCommand(pending)
+	decision := fallbackDecision
+	if responseMap != nil {
+		if value, ok := responseMap["decision"].(string); ok && value != "" {
+			decision = value
+		}
+	}
+	switch decision {
+	case "allow":
+		receipt.Decision = "Allow once"
+	case "always":
+		receipt.Decision = "Allow for session"
+	case "deny":
+		receipt.Decision = "Deny"
+	default:
+		receipt.Decision = decision
+	}
+	return receipt
+}
+
+func (g *botGroupService) respondGroupRequest(
+	ctx context.Context, groupID, requestID string, input groupRespondInput, actor string,
+) (BotGroupSnapshot, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	turns, err := g.s.store.listBotGroupTurnsForGroup(ctx, group.ID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	var target *BotGroupTurn
+	var pending *WorkerPendingRequest
+	for index := range turns {
+		turn := &turns[index]
+		if turn.Status != groupTurnWaiting {
+			continue
+		}
+		candidate := decodeWorkerPendingRequest(turn.PendingRequest)
+		if candidate == nil || candidate.RequestID != requestID {
+			continue
+		}
+		target = turn
+		pending = candidate
+		break
+	}
+	if target == nil || pending == nil {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrChatRequestResolved, "this request was already answered")
+	}
+	decision := strings.TrimSpace(input.Decision)
+	var answers []string
+	for _, answer := range input.Answers {
+		if trimmed := strings.TrimSpace(answer); trimmed != "" {
+			answers = append(answers, trimmed)
+		}
+	}
+	switch pending.Kind {
+	case "permission":
+		switch decision {
+		case "allow", "always", "deny":
+		default:
+			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "decision must be allow, always, or deny")
+		}
+	case "question":
+		if len(answers) == 0 {
+			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "an answer is required")
+		}
+	default:
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "unsupported member request kind")
+	}
+	member, err := g.s.store.getBotGroupMember(ctx, target.MemberID)
+	if err != nil {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrNotFound, "member not found")
+	}
+	if member.SessionID == "" {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "member has no active session")
+	}
+	if !g.s.hosts.IsOnline(member.BotHostID) {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "the member's host is offline")
+	}
+	opCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	var respondErr error
+	if pending.Kind == "question" {
+		respondErr = g.callHost(opCtx, member.BotHostID, protocol.MethodSessionRespondQuestion,
+			protocol.SessionRespondQuestionParams{SessionID: member.SessionID, RequestID: pending.RequestID, Answers: answers},
+			nil, 15*time.Second)
+	} else {
+		respondErr = g.callHost(opCtx, member.BotHostID, protocol.MethodSessionRespondPermission,
+			protocol.SessionRespondPermissionParams{SessionID: member.SessionID, RequestID: pending.RequestID, Decision: decision},
+			nil, 15*time.Second)
+	}
+	now := g.now().UTC()
+	if respondErr != nil {
+		code := rpcErrorCode(respondErr)
+		if code == protocol.ErrChatRequestResolved || code == protocol.ErrChatRequestNotFound {
+			var history protocol.SessionChatHistoryResult
+			if histErr := g.callHost(ctx, member.BotHostID, protocol.MethodSessionChatHistory,
+				protocol.SessionChatHistoryParams{SessionID: member.SessionID, Limit: 500}, &history, 15*time.Second); histErr == nil {
+				if reconcileResolvedGroupRequest(ctx, g.s.store, group, member, *target, pending, &history, actor, now) {
+					g.hub.markAll()
+					g.hub.markGroup(group.ID)
+				}
+			}
+			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrChatRequestResolved, "this request was already answered")
+		}
+		return BotGroupSnapshot{}, respondErr
+	}
+	if receipt := buildGroupReceipt(group, member, *target, pending, nil, answers, decision, actor, now); receipt != nil {
+		_ = g.s.store.insertBotGroupReceipt(ctx, *receipt)
+	}
+	if err := g.s.store.clearBotGroupTurnPending(ctx, target.ID, pending.RequestID, now); err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	snap, err := g.snapshotLocked(ctx, group, g.hostMap(ctx))
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	g.hub.markAll()
+	g.hub.markGroup(group.ID)
+	return snap, nil
+}
+
+func (g *botGroupService) retryGroupTurn(ctx context.Context, groupID, turnID string) (BotGroupSnapshot, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	turn, err := g.s.store.getBotGroupTurn(ctx, turnID)
+	if errors.Is(err, ErrNotFound) || (err == nil && turn.GroupID != group.ID) {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrNotFound, "turn not found")
+	}
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	if turn.Status != groupTurnFailed && turn.Status != groupTurnCancelled {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "only failed or stopped turns can be retried")
+	}
+	member, err := g.s.store.getBotGroupMember(ctx, turn.MemberID)
+	if errors.Is(err, ErrNotFound) || (err == nil && member.RemovedAt != nil) {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "the member is no longer in this room")
+	}
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	now := g.now().UTC()
+	if group.Stopped {
+		if err := g.s.store.setBotGroupStopped(ctx, group.ID, false, now); err != nil {
+			return BotGroupSnapshot{}, err
+		}
+		group.Stopped = false
+		group.StoppedAt = nil
+		group.UpdatedAt = now
+	}
+	maxAttempt, err := g.s.store.maxGroupTurnAttempt(ctx, turn.PostID, turn.MemberID, turn.ParentTurnID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	queueSeq, err := g.s.store.maxGroupPostQueueSeq(ctx, turn.PostID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	retry := BotGroupTurn{
+		ID: "gturn_" + randomHex(12), PostID: turn.PostID, GroupID: group.ID,
+		MemberID: turn.MemberID, ParentTurnID: turn.ParentTurnID, Depth: turn.Depth,
+		Attempt: maxAttempt + 1, QueueSeq: queueSeq + 1, Status: groupTurnQueued,
+		TriggerKind: "retry", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := g.s.store.insertBotGroupTurn(ctx, retry); err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	snap, err := g.snapshotLocked(ctx, group, g.hostMap(ctx))
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	g.hub.markAll()
+	g.hub.markGroup(group.ID)
+	return snap, nil
+}

@@ -31,6 +31,9 @@ func (t *Tx) Bots() BotStore { return BotStore{q: t.tx} }
 // Preparations returns the repository preparation store backed by the transaction.
 func (t *Tx) Preparations() PreparationStore { return PreparationStore{q: t.tx} }
 
+// Groups returns the group workspace store backed by the transaction.
+func (t *Tx) Groups() GroupWorkspaceStore { return GroupWorkspaceStore{q: t.tx} }
+
 // InsertRepoWithPrimary inserts a repository and its primary worktree in one
 // transaction. The caller usually wraps this in Store.WithTx.
 func (t *Tx) InsertRepoWithPrimary(ctx context.Context, repo Repository, primary Worktree) error {

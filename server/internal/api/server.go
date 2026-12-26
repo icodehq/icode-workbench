@@ -36,6 +36,9 @@ type Options struct {
 	// DispatchPollInterval controls how often Bot workers are reconciled and
 	// pending reports are delivered. Zero uses one second.
 	DispatchPollInterval time.Duration
+	// GroupPollInterval controls how often group rooms deliver and poll member
+	// turns. Zero uses 500ms.
+	GroupPollInterval time.Duration
 }
 
 // Server is the icode-api control plane.
@@ -54,6 +57,7 @@ type Server struct {
 	htmlPreviews *htmlPreviewGrantStore
 	mobile       *mobileGateway
 	dispatches   *botDispatchService
+	groups       *botGroupService
 	lock         *lockfile.Lock
 	logger       *slog.Logger
 	mux          *http.ServeMux
@@ -119,9 +123,11 @@ func New(opts Options) (*Server, error) {
 	s.htmlPreviews = newHTMLPreviewGrantStore(opts.Now)
 	s.mobile = newMobileGateway(s, opts.MobileListen, opts.MobileTLS, opts.Now)
 	s.dispatches = newBotDispatchService(s, opts.DispatchPollInterval)
+	s.groups = newBotGroupService(s, opts.GroupPollInterval)
 	s.lock = lock
 	s.routes()
 	s.dispatches.Start()
+	s.groups.Start()
 	return s, nil
 }
 
@@ -181,6 +187,9 @@ func (s *Server) AdminToken() string { return s.adminToken }
 
 // Close closes host connections, the database, and the process lock.
 func (s *Server) Close() error {
+	if s.groups != nil {
+		s.groups.Stop()
+	}
 	if s.dispatches != nil {
 		s.dispatches.Stop()
 	}

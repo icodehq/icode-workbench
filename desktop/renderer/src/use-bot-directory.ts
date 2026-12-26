@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listHosts } from '@shared/client/api/hosts'
 import { listBotChats, listBots } from '@shared/client/api/bots'
+import { listBotGroups } from '@shared/client/api/groups'
 import { listBotWorkers } from '@shared/client/api/workers'
 import type { Bot } from '@shared/client/types/bot'
+import type { BotGroupSummary } from '@shared/client/types/group'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
 import type { BotWorker } from '@shared/client/types/worker'
@@ -18,6 +20,7 @@ export interface BotEntry {
 interface BotDirectoryState {
   hosts: Host[]
   botsByHost: Record<string, Bot[]>
+  groupsByHost: Record<string, BotGroupSummary[]>
   workspaceRootByHost: Record<string, string>
   chatsByBot: Record<string, Session[]>
   workersByBot: Record<string, BotWorker[]>
@@ -38,10 +41,15 @@ function errorMessage(cause: unknown): string {
 
 export interface BotDirectory extends BotDirectoryState {
   entries: BotEntry[]
+  /** Room summaries across all hosts, after the Bot rows in the sidebar. */
+  groups: BotGroupSummary[]
   refresh: () => Promise<void>
+  refreshSilent: () => Promise<void>
   addBot: (hostId: string, bot: Bot) => void
   updateBot: (hostId: string, bot: Bot) => void
   removeBot: (hostId: string, botId: string) => void
+  replaceGroup: (summary: BotGroupSummary) => void
+  removeGroup: (groupId: string) => void
   setBotChats: (hostId: string, botId: string, chats: Session[]) => void
   setBotWorkers: (hostId: string, botId: string, workers: BotWorker[]) => void
   addSession: (hostId: string, botId: string, session: Session) => void
@@ -57,6 +65,7 @@ export function useBotDirectory(): BotDirectory {
   const [state, setState] = useState<BotDirectoryState>({
     hosts: [],
     botsByHost: {},
+    groupsByHost: {},
     workspaceRootByHost: {},
     chatsByBot: {},
     workersByBot: {},
@@ -81,6 +90,24 @@ export function useBotDirectory(): BotDirectory {
       if (!mountedRef.current || request !== requestRef.current) return
       const hosts = hostResult.hosts
       setState((current) => ({ ...current, hosts, error: null }))
+      const groupHosts = hosts.filter((host) => !host.revoked)
+      const groupResults = await Promise.all(groupHosts.map(async (host) => {
+        try {
+          const result = await listBotGroups(host.id)
+          return { hostId: host.id, groups: result.groups }
+        } catch {
+          return null
+        }
+      }))
+      if (!mountedRef.current || request !== requestRef.current) return
+      const loadedGroups = groupResults.filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+      if (loadedGroups.length > 0) {
+        setState((current) => {
+          const groupsByHost = { ...current.groupsByHost }
+          for (const entry of loadedGroups) groupsByHost[entry.hostId] = entry.groups
+          return { ...current, groupsByHost }
+        })
+      }
       const online = hosts.filter((host) => host.online)
       const botResults = await Promise.all(online.map(async (host) => {
         try {
@@ -154,6 +181,10 @@ export function useBotDirectory(): BotDirectory {
     await load(false)
   }, [load])
 
+  const refreshSilent = useCallback(async (): Promise<void> => {
+    await load(true)
+  }, [load])
+
   useEffect(() => {
     void load(false)
     const timer = window.setInterval(() => {
@@ -208,6 +239,35 @@ export function useBotDirectory(): BotDirectory {
       const workersByBot = { ...current.workersByBot }
       delete workersByBot[keyFor(hostId, botId)]
       return { ...current, botsByHost, chatsByBot, workersByBot }
+    })
+  }, [])
+
+  const replaceGroup = useCallback((summary: BotGroupSummary): void => {
+    setState((current) => {
+      const existing = current.groupsByHost[summary.hostId] ?? []
+      const groups = existing.some((entry) => entry.id === summary.id)
+        ? existing.map((entry) => (entry.id === summary.id ? summary : entry))
+        : [...existing, summary]
+      return {
+        ...current,
+        groupsByHost: { ...current.groupsByHost, [summary.hostId]: groups },
+      }
+    })
+  }, [])
+
+  const removeGroup = useCallback((groupId: string): void => {
+    setState((current) => {
+      const groupsByHost: Record<string, BotGroupSummary[]> = {}
+      let changed = false
+      for (const [hostId, groups] of Object.entries(current.groupsByHost)) {
+        if (!groups.some((entry) => entry.id === groupId)) {
+          groupsByHost[hostId] = groups
+          continue
+        }
+        changed = true
+        groupsByHost[hostId] = groups.filter((entry) => entry.id !== groupId)
+      }
+      return changed ? { ...current, groupsByHost } : current
     })
   }, [])
 
@@ -266,13 +326,25 @@ export function useBotDirectory(): BotDirectory {
     return out
   }, [state.hosts, state.botsByHost, state.chatsByBot, state.workersByBot])
 
+  const groups = useMemo<BotGroupSummary[]>(() => {
+    const out: BotGroupSummary[] = []
+    for (const host of state.hosts) {
+      out.push(...(state.groupsByHost[host.id] ?? []))
+    }
+    return out
+  }, [state.hosts, state.groupsByHost])
+
   return {
     ...state,
     entries,
+    groups,
     refresh,
+    refreshSilent,
     addBot,
     updateBot,
     removeBot,
+    replaceGroup,
+    removeGroup,
     setBotChats,
     setBotWorkers,
     addSession,

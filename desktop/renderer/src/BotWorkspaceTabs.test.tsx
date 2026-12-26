@@ -59,4 +59,41 @@ describe('BotWorkspaceTabs', () => {
     expect(onCloseFile).toHaveBeenCalledWith('notes/a.md')
     expect(onSelectFile).toHaveBeenCalledTimes(1)
   })
+  it('supports explicit room file tabs and a custom chat label', async () => {
+    const onSelectChat = vi.fn()
+    const onSelectTab = vi.fn()
+    const onCloseTab = vi.fn()
+    const onSelectFile = vi.fn()
+    const host = await renderTabs({
+      openFiles: undefined,
+      activeFile: null,
+      chatLabel: 'Room Chat',
+      ariaLabel: 'Release room tabs',
+      fileTabs: [
+        { key: 'group:notes/plan.md', label: 'plan.md', title: 'group-release-room / notes / plan.md' },
+        { key: 'member:gmem_scribe:draft.md', label: 'Scribe · draft.md', title: 'draft.md' },
+      ],
+      activeTabKey: 'group:notes/plan.md',
+      onSelectChat,
+      onSelectTab,
+      onCloseTab,
+      onSelectFile,
+    })
+    expect(host.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('Release room tabs')
+    const tabs = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'))
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Room Chat', 'plan.md', 'Scribe · draft.md'])
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false')
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true')
+    expect(tabs[1]?.getAttribute('title')).toBe('group-release-room / notes / plan.md')
+    await act(async () => { tabs[0]?.click() })
+    expect(onSelectChat).toHaveBeenCalledTimes(1)
+    await act(async () => { tabs[2]?.click() })
+    expect(onSelectTab).toHaveBeenCalledWith('member:gmem_scribe:draft.md')
+    const close = tabs[1]?.querySelector<HTMLButtonElement>('button[aria-label="Close plan.md"]')
+    expect(close).not.toBeNull()
+    await act(async () => { close?.click() })
+    expect(onCloseTab).toHaveBeenCalledWith('group:notes/plan.md')
+    expect(onSelectFile).not.toHaveBeenCalled()
+  })
+
 })

@@ -15,8 +15,29 @@ vi.mock('@shared/markdown/lazy', async () => {
   const React = await import('react')
   return {
     loadMarkdownPreview: () => Promise.resolve({
-      MarkdownPreview: (props: { source: string }) =>
-        React.createElement('div', { 'data-testid': 'markdown-preview' }, props.source),
+      MarkdownPreview: (props: { source: string; path?: string; onOpenFile?: (target: string) => void }) => {
+        const match = /\[([^\]]+)\]\(([^)]+)\)/.exec(props.source)
+        if (match === null) {
+          return React.createElement('div', { 'data-testid': 'markdown-preview' }, props.source)
+        }
+        return React.createElement(
+          'div',
+          { 'data-testid': 'markdown-preview' },
+          React.createElement(
+            'a',
+            {
+              href: match[2],
+              onClick: (event: { preventDefault: () => void }) => {
+                event.preventDefault()
+                const target = match[2] ?? ''
+                const base = props.path?.includes('/') ? props.path.slice(0, props.path.lastIndexOf('/')) : ''
+                props.onOpenFile?.(base !== '' && !target.startsWith('/') ? `${base}/${target}` : target)
+              },
+            },
+            match[1],
+          ),
+        )
+      },
     }),
   }
 })
@@ -152,4 +173,39 @@ describe('BotFileViewer', () => {
     await flush()
     expect(host.querySelector('[data-testid="code-viewer"]')?.textContent).toContain('ok')
   })
+  it('reads through a custom source and shows the room folder crumb', async () => {
+    const read = vi.fn(() => Promise.resolve(fileContent('notes/plan.md', { data: '# Plan\n' })))
+    const previewPath = vi.fn(() => 'custom-preview')
+    const host = await renderViewer({
+      path: 'notes/plan.md',
+      source: { key: 'group:grp_1', list: () => Promise.reject(new Error('unused')), read, previewPath },
+      rootLabel: 'group-release-room',
+    })
+    expect(botFilesApi.readBotFile).not.toHaveBeenCalled()
+    expect(read).toHaveBeenCalledWith('notes/plan.md', expect.any(AbortSignal))
+    expect(host.textContent).toContain('group-release-room')
+    expect(host.querySelector('[data-testid="markdown-preview"]')?.textContent).toBe('# Plan\n')
+
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    await renderViewer({
+      path: 'notes/plot.png',
+      source: { key: 'group:grp_1', list: () => Promise.reject(new Error('unused')), read: () => Promise.resolve(fileContent('notes/plot.png', { binary: true, data: undefined, size: 12, etag: 'e' })), previewPath },
+      rootLabel: 'group-release-room',
+    })
+    expect(previewPath).toHaveBeenCalledWith('notes/plot.png', 'e:0')
+    expect(botFilesApi.botImagePreviewPath).not.toHaveBeenCalled()
+  })
+
+  it('resolves relative Markdown links through onOpenFile', async () => {
+    botFilesApi.readBotFile.mockResolvedValue(fileContent('notes/plan.md', { data: '[Spec](spec.md)\n' }))
+    const onOpenFile = vi.fn()
+    const host = await renderViewer({ path: 'notes/plan.md', onOpenFile })
+    const link = host.querySelector<HTMLAnchorElement>('[data-testid="markdown-preview"] a')
+    expect(link?.getAttribute('href')).toBe('spec.md')
+    await act(async () => { link?.click() })
+    expect(onOpenFile).toHaveBeenCalledWith('notes/spec.md')
+  })
+
 })

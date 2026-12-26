@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
 
 const PORT = Number(process.env.E2E_FIXTURE_PORT ?? '8891')
 const HOST = '127.0.0.1'
@@ -109,6 +110,964 @@ function freshBotState() {
 }
 
 let botState = freshBotState()
+
+const GROUP_T0 = '2026-01-01T00:00:00.000Z'
+
+function groupMember(id, bot, hostId, hostName, extra = {}) {
+  return {
+    id,
+    botHostId: hostId,
+    botId: bot.id,
+    name: bot.name,
+    role: bot.role,
+    avatarShape: bot.avatarShape,
+    avatarColor: bot.avatarColor,
+    hostName,
+    hostOnline: true,
+    presence: 'idle',
+    joinedAt: GROUP_T0,
+    ...extra,
+  }
+}
+
+function groupTurn(id, postId, groupId, member, extra = {}) {
+  return {
+    id,
+    postId,
+    groupId,
+    memberId: member.id,
+    memberName: member.name,
+    memberRole: member.role,
+    avatarShape: member.avatarShape,
+    avatarColor: member.avatarColor,
+    depth: 0,
+    attempt: 1,
+    status: 'completed',
+    triggerKind: 'mention',
+    createdAt: GROUP_T0,
+    startedAt: GROUP_T0,
+    endedAt: GROUP_T0,
+    updatedAt: GROUP_T0,
+    ...extra,
+  }
+}
+
+function freshGroupState() {
+  const localHost = botState.host
+  const bots = botState.bots
+  const novaBot = bots.find((entry) => entry.id === 'bot_nova') ?? makeBot('bot_nova', 'Nova', 'Chief of Staff', 'orb', 'ink', 'ask')
+  const patchBot = bots.find((entry) => entry.id === 'bot_patch') ?? makeBot('bot_patch', 'Patch', 'Maintainer', 'hex', 'cobalt', 'accept-edits')
+  const forgeBot = bots.find((entry) => entry.id === 'bot_forge') ?? makeBot('bot_forge', 'Forge', 'Builder', 'squircle', 'amber', 'full-access')
+  const scribeBot = makeBot('bot_scribe', 'Scribe', 'Writer', 'drop', 'teal', 'ask')
+  const members = [
+    groupMember('gmem_nova', novaBot, localHost.id, localHost.name),
+    groupMember('gmem_patch', patchBot, localHost.id, localHost.name),
+    groupMember('gmem_forge', forgeBot, localHost.id, localHost.name),
+    groupMember('gmem_scribe', scribeBot, 'hst_remote', 'Studio Mac'),
+  ]
+  const groupId = 'grp_release'
+  const nova = members[0]
+  const patch = members[1]
+  const postText = '@Nova draft the release plan and get it reviewed.'
+  const post = {
+    id: 'gpost_1',
+    groupId,
+    seq: 1,
+    text: postText,
+    handoffLimitReached: false,
+    createdAt: GROUP_T0,
+    turns: [
+      groupTurn('gturn_1', 'gpost_1', groupId, nova, {
+        replyText: 'I drafted [notes/plan.md](notes/plan.md). @Patch can you check [checklist](notes/checklist.md)?',
+        endedAt: '2026-01-01T00:00:12.000Z',
+        updatedAt: '2026-01-01T00:00:12.000Z',
+      }),
+      groupTurn('gturn_2', 'gpost_1', groupId, patch, {
+        parentTurnId: 'gturn_1',
+        parentMemberName: 'Nova',
+        handoff: true,
+        depth: 1,
+        triggerKind: 'handoff',
+        replyText: 'Checked [checklist](notes/checklist.md) — ready to ship.',
+        startedAt: '2026-01-01T00:00:13.000Z',
+        endedAt: '2026-01-01T00:00:18.000Z',
+        updatedAt: '2026-01-01T00:00:18.000Z',
+      }),
+    ],
+    receipts: [],
+  }
+  const group = {
+    id: groupId,
+    name: 'Release room',
+    hostId: localHost.id,
+    hostName: localHost.name,
+    hostOnline: true,
+    folder: 'group-release-room',
+    workspacePath: `/home/e2e/.icode/host/${localHost.id}/bots/group-release-room`,
+    stopped: false,
+    localMemberCount: 3,
+    createdAt: GROUP_T0,
+    updatedAt: '2026-01-01T00:00:18.000Z',
+    members,
+    posts: [post],
+    pendingRequests: [],
+    files: [
+      { groupId, memberId: 'gmem_nova', memberName: 'Nova', workspaceKind: 'group', hostId: localHost.id, botId: 'bot_nova', path: 'notes/plan.md', change: 'created', updatedAt: '2026-01-01T00:00:12.000Z' },
+      { groupId, memberId: 'gmem_nova', memberName: 'Nova', workspaceKind: 'group', hostId: localHost.id, botId: 'bot_nova', path: 'notes/checklist.md', change: 'created', updatedAt: '2026-01-01T00:00:12.000Z' },
+      { groupId, memberId: 'gmem_patch', memberName: 'Patch', workspaceKind: 'group', hostId: localHost.id, botId: 'bot_patch', path: 'README.md', change: 'modified', updatedAt: '2026-01-01T00:00:18.000Z' },
+      { groupId, memberId: 'gmem_scribe', memberName: 'Scribe', workspaceKind: 'bot', hostId: 'hst_remote', botId: 'bot_scribe', path: 'drafts/outline.md', change: 'created', updatedAt: '2026-01-01T00:00:10.000Z' },
+    ],
+  }
+  return {
+    groups: [group],
+    files: {
+      [groupId]: {
+        '': [
+          { name: 'notes', path: 'notes', kind: 'directory' },
+          { name: 'README.md', path: 'README.md', kind: 'file', size: 42 },
+        ],
+        notes: [
+          { name: 'checklist.md', path: 'notes/checklist.md', kind: 'file', size: 30 },
+          { name: 'plan.md', path: 'notes/plan.md', kind: 'file', size: 86 },
+        ],
+      },
+    },
+    fileContents: {
+      [groupId]: {
+        'README.md': { content: '# Release room\n\nShared workspace for the release.\n', etag: 'etag-group-readme' },
+        'notes/checklist.md': { content: '# Checklist\n\n- Build\n- Tag\n', etag: 'etag-group-checklist' },
+        'notes/plan.md': {
+          content: '# Release plan\n\nSee [checklist](checklist.md) and [outline](../drafts/outline.md).\n\n[escape](../../../etc/passwd)\n',
+          etag: 'etag-group-plan',
+        },
+      },
+    },
+    memberFiles: {
+      [groupId]: {
+        gmem_scribe: {
+          '': [{ name: 'drafts', path: 'drafts', kind: 'directory' }],
+          drafts: [{ name: 'outline.md', path: 'drafts/outline.md', kind: 'file', size: 29 }],
+        },
+      },
+    },
+    memberFileContents: {
+      [groupId]: {
+        gmem_scribe: {
+          'drafts/outline.md': { content: '# Outline\n\nDraft copy for the release notes.\n', etag: 'etag-scribe-outline' },
+        },
+      },
+    },
+    seq: 1,
+    turnSeq: 2,
+    requestSeq: 0,
+    wsTickets: new Set(),
+    wsClients: new Set(),
+  }
+}
+
+let groupState = null
+
+function groupById(groupId) {
+  return groupState?.groups.find((entry) => entry.id === groupId) ?? null
+}
+
+function syncGroup(group) {
+  if (group === null) return
+  const pending = []
+  for (const post of group.posts ?? []) {
+    for (const turn of post.turns ?? []) {
+      if (turn.pendingRequest !== undefined && turn.status === 'waiting') {
+        pending.push({
+          turnId: turn.id,
+          postId: post.id,
+          memberId: turn.memberId,
+          memberName: turn.memberName,
+          request: turn.pendingRequest,
+          createdAt: turn.updatedAt ?? turn.createdAt,
+        })
+      }
+    }
+  }
+  group.pendingRequests = pending
+  for (const member of group.members ?? []) {
+    if (!member.hostOnline) {
+      member.presence = 'offline'
+    } else if (pending.some((entry) => entry.memberId === member.id)) {
+      member.presence = 'needs'
+    } else if ((group.posts ?? []).some((post) => post.turns.some((turn) =>
+      turn.memberId === member.id && ['queued', 'waiting_host', 'delivering', 'running'].includes(turn.status)))) {
+      member.presence = 'working'
+    } else {
+      member.presence = 'idle'
+    }
+  }
+  group.localMemberCount = (group.members ?? []).filter((member) => member.botHostId === botState.host.id).length
+}
+
+function groupSummary(group) {
+  syncGroup(group)
+  return {
+    id: group.id,
+    name: group.name,
+    hostId: group.hostId,
+    hostName: group.hostName,
+    hostOnline: group.hostOnline,
+    folder: group.folder,
+    workspacePath: group.workspacePath,
+    stopped: group.stopped,
+    localMemberCount: group.localMemberCount,
+    members: group.members,
+    workingCount: group.members.filter((member) => member.presence === 'working').length,
+    needsYouCount: group.members.filter((member) => member.presence === 'needs').length,
+    createdAt: group.createdAt,
+    updatedAt: group.updatedAt,
+  }
+}
+
+function wsEncodeFrame(text, opcode = 0x1) {
+  const payload = Buffer.from(text)
+  if (payload.length < 126) {
+    return Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload])
+  }
+  if (payload.length < 65536) {
+    const header = Buffer.alloc(4)
+    header[0] = 0x80 | opcode
+    header[1] = 126
+    header.writeUInt16BE(payload.length, 2)
+    return Buffer.concat([header, payload])
+  }
+  const header = Buffer.alloc(10)
+  header[0] = 0x80 | opcode
+  header[1] = 127
+  header.writeBigUInt64BE(BigInt(payload.length), 2)
+  return Buffer.concat([header, payload])
+}
+
+function broadcastGroupEvent(frame) {
+  if (groupState === null) return
+  const data = JSON.stringify(frame)
+  for (const client of [...groupState.wsClients]) {
+    try {
+      client.write(wsEncodeFrame(data))
+    } catch {
+      groupState.wsClients.delete(client)
+    }
+  }
+}
+
+function publishGroupChange(groupId) {
+  broadcastGroupEvent({ type: 'group.changed', groupId })
+  broadcastGroupEvent({ type: 'groups.changed' })
+}
+
+function publishGroupsChanged() {
+  broadcastGroupEvent({ type: 'groups.changed' })
+}
+
+function closeGroupSockets() {
+  if (groupState === null) return
+  for (const client of [...groupState.wsClients]) {
+    try {
+      client.write(wsEncodeFrame('', 0x8))
+      client.end()
+    } catch {
+      // The socket is already gone.
+    }
+  }
+  groupState.wsClients.clear()
+}
+
+function replaceGroupState(override = {}) {
+  closeGroupSockets()
+  groupState = freshGroupState()
+  if (Array.isArray(override.groups)) {
+    groupState.groups = override.groups
+    for (const group of groupState.groups) {
+      syncGroup(group)
+    }
+  }
+  if (override.groupFiles !== undefined) groupState.files = override.groupFiles
+  if (override.groupFileContents !== undefined) groupState.fileContents = override.groupFileContents
+  if (override.groupMemberFiles !== undefined) groupState.memberFiles = override.groupMemberFiles
+  if (override.groupMemberFileContents !== undefined) groupState.memberFileContents = override.groupMemberFileContents
+}
+
+function slugifyGroupName(value) {
+  const slug = String(value ?? '').trim().toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/g, '')
+  return slug === '' ? 'room' : slug
+}
+
+function groupMentionedMembers(group, text) {
+  const masked = text
+    .replace(/```[\s\S]*?```/g, (match) => ' '.repeat(match.length))
+    .replace(/`[^`]*`/g, (match) => ' '.repeat(match.length))
+  if (/(^|[^A-Za-z0-9_])@everyone(?![A-Za-z0-9_])/i.test(masked)) {
+    return [...group.members]
+  }
+  const sorted = [...group.members].sort((left, right) => right.name.length - left.name.length)
+  const chosen = []
+  for (const member of sorted) {
+    const escaped = member.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pattern = new RegExp(`(^|[^A-Za-z0-9_])@${escaped}(?![A-Za-z0-9_])`, 'i')
+    if (pattern.test(masked)) chosen.push(member)
+  }
+  return group.members.filter((member) => chosen.includes(member))
+}
+
+function groupReplyText(group, member, text) {
+  if (member.botId === 'bot_nova') {
+    return `Plan updated for “${text.trim()}”. See [notes/plan.md](notes/plan.md).`
+  }
+  if (member.botId === 'bot_patch') {
+    return 'Reviewed the change — looks good to me.'
+  }
+  if (member.botId === 'bot_scribe') {
+    return 'Outlined the notes in [drafts/outline.md](drafts/outline.md).'
+  }
+  return `Done: ${text.trim()}`
+}
+
+function newGroupTurnId() {
+  groupState.turnSeq += 1
+  return `gturn_${groupState.turnSeq}`
+}
+
+function appendGroupTurn(group, post, member, extra = {}) {
+  const id = newGroupTurnId()
+  const stamp = now()
+  const turn = groupTurn(id, post.id, group.id, member, {
+    triggerKind: 'mention',
+    startedAt: stamp,
+    endedAt: stamp,
+    updatedAt: stamp,
+    ...extra,
+  })
+  if (extra.createdAt === undefined) turn.createdAt = stamp
+  post.turns.push(turn)
+  return turn
+}
+
+function createGroupPost(group, rawText) {
+  const text = String(rawText ?? '').trim()
+  groupState.seq += 1
+  const stamp = now()
+  const post = {
+    id: `gpost_${groupState.seq}`,
+    groupId: group.id,
+    seq: groupState.seq,
+    text,
+    handoffLimitReached: /handoff[- ]limit/i.test(text),
+    createdAt: stamp,
+    turns: [],
+    receipts: [],
+  }
+  const targets = groupMentionedMembers(group, text)
+  const targetIds = new Set(targets.map((member) => member.id))
+  for (const member of targets) {
+    if (!member.hostOnline) {
+      appendGroupTurn(group, post, member, {
+        status: 'waiting_host',
+        error: undefined,
+      })
+      continue
+    }
+    if (member.botId === 'bot_forge' && /(build|release)/i.test(text) && !/(don't|do not|no build)/i.test(text)) {
+      groupState.requestSeq += 1
+      const requestId = `req_perm_${groupState.requestSeq}`
+      appendGroupTurn(group, post, member, {
+        status: 'waiting',
+        replyText: undefined,
+        pendingRequest: {
+          requestId,
+          turnId: `trn_host_${requestId}`,
+          kind: 'permission',
+          payload: {
+            tool: 'Bash',
+            title: 'Run the release build?',
+            description: `${member.name} wants to run the release build in ${group.name}.`,
+            command: 'pnpm build:release',
+            allowAlways: true,
+          },
+        },
+      })
+      continue
+    }
+    if (member.botId === 'bot_forge' && /(question|which tag|ask me)/i.test(text)) {
+      groupState.requestSeq += 1
+      const requestId = `req_question_${groupState.requestSeq}`
+      appendGroupTurn(group, post, member, {
+        status: 'waiting',
+        replyText: undefined,
+        pendingRequest: {
+          requestId,
+          turnId: `trn_host_${requestId}`,
+          kind: 'question',
+          payload: {
+            question: 'Which release tag should I use?',
+            options: [{ label: 'v0.94.1' }, { label: 'v0.94.2' }],
+          },
+        },
+      })
+      continue
+    }
+    if (member.botId === 'bot_forge' && /\bfail\b/i.test(text)) {
+      appendGroupTurn(group, post, member, {
+        status: 'failed',
+        replyText: undefined,
+        error: 'The provider stopped unexpectedly.',
+      })
+      continue
+    }
+    appendGroupTurn(group, post, member, {
+      status: 'completed',
+      replyText: groupReplyText(group, member, text),
+    })
+    if (member.botId === 'bot_nova') {
+      const patch = group.members.find((entry) => entry.botId === 'bot_patch')
+      if (patch !== undefined && patch.hostOnline && !targetIds.has(patch.id) && /(review|plan|ship)/i.test(text)) {
+        targetIds.add(patch.id)
+        appendGroupTurn(group, post, patch, {
+          status: 'completed',
+          parentTurnId: post.turns.at(-1)?.id,
+          parentMemberName: member.name,
+          handoff: true,
+          depth: 1,
+          triggerKind: 'handoff',
+          replyText: 'Checked [checklist](notes/checklist.md) — ready to ship.',
+        })
+      }
+    }
+  }
+  group.posts.push(post)
+  group.stopped = false
+  group.updatedAt = stamp
+  syncGroup(group)
+  return post
+}
+
+function groupFileListing(entries, path) {
+  const table = entries ?? {}
+  return table[path] ?? []
+}
+
+function fileContentPayload(path, entry) {
+  return {
+    path,
+    data: entry.content,
+    size: entry.content.length,
+    etag: entry.etag,
+    binary: false,
+    tooLarge: false,
+    missingTrailingNewline: false,
+  }
+}
+
+function groupError(response, status, code, message, extra = {}) {
+  json(response, status, { error: { code, message, ...extra } })
+}
+
+async function handleGroupRequest(request, response, url, path, method) {
+  if (method === 'GET' || method === 'DELETE') {
+    // Body is empty for these verbs; parsed below only where needed.
+  }
+  const readJson = async () => {
+    const text = (await readBody(request)).toString('utf8')
+    return text.trim() === '' ? {} : JSON.parse(text)
+  }
+
+  if (path === '/v1/ws-tickets' && method === 'POST') {
+    const ticket = `tkt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+    groupState.wsTickets.add(ticket)
+    json(response, 200, { ticket, expiresAt: new Date(Date.now() + 60_000).toISOString() })
+    return true
+  }
+
+  const hostGroupsMatch = path.match(/^\/v1\/hosts\/([^/]+)\/groups$/)
+  if (hostGroupsMatch !== null) {
+    const hostId = decodeURIComponent(hostGroupsMatch[1])
+    if (method === 'GET') {
+      const groups = groupState.groups
+        .filter((group) => group.hostId === hostId)
+        .map((group) => groupSummary(group))
+      json(response, 200, { groups })
+      return true
+    }
+    if (method === 'POST') {
+      const body = await readJson()
+      const host = botState.host
+      if (hostId !== host.id || !host.online) {
+        groupError(response, 503, 'host_offline', 'room host is offline')
+        return true
+      }
+      const name = String(body.name ?? '').trim()
+      if (name === '' || name.length > 120) {
+        groupError(response, 400, 'invalid_request', 'name must be 1-120 characters')
+        return true
+      }
+      const inputs = Array.isArray(body.members)
+        ? body.members
+        : (Array.isArray(body.memberBotIds) ? body.memberBotIds.map((botId) => ({ hostId, botId })) : [])
+      const targets = []
+      const seenTargets = new Set()
+      for (const input of inputs) {
+        const memberHostId = String(input?.hostId ?? '').trim()
+        const botId = String(input?.botId ?? '').trim()
+        if (memberHostId === '' || botId === '') {
+          groupError(response, 400, 'invalid_request', 'member hostId and botId are required')
+          return true
+        }
+        const key = `${memberHostId}:${botId}`
+        if (seenTargets.has(key)) continue
+        seenTargets.add(key)
+        targets.push({ hostId: memberHostId, botId })
+      }
+      let hasLocal = false
+      for (const target of targets) {
+        if (target.hostId === hostId) hasLocal = true
+        if (target.hostId !== host.id) {
+          groupError(response, 404, 'bot_not_found', 'bot not found')
+          return true
+        }
+      }
+      if (targets.length > 0 && !hasLocal) {
+        groupError(response, 409, 'group_last_local_member', 'A group needs at least one bot on this computer')
+        return true
+      }
+      const seenNames = new Set()
+      const members = []
+      groupState.seq += 1
+      const stamp = now()
+      for (const target of targets) {
+        const bot = botFor(target.botId)
+        if (bot === null) {
+          groupError(response, 404, 'bot_not_found', 'bot not found')
+          return true
+        }
+        const nameKey = bot.name.trim().toLowerCase()
+        if (seenNames.has(nameKey)) {
+          groupError(response, 409, 'group_member_conflict', `a bot named ${bot.name} is already in this room`)
+          return true
+        }
+        seenNames.add(nameKey)
+        members.push(groupMember(`gmem_${groupState.seq}_${members.length + 1}`, bot, host.id, host.name))
+      }
+      const groupId = `grp_${groupState.seq}`
+      const folder = `group-${slugifyGroupName(name)}`
+      const group = {
+        id: groupId,
+        name,
+        hostId: host.id,
+        hostName: host.name,
+        hostOnline: true,
+        folder,
+        workspacePath: `/home/e2e/.icode/host/${host.id}/bots/${folder}`,
+        stopped: false,
+        localMemberCount: members.length,
+        createdAt: stamp,
+        updatedAt: stamp,
+        members,
+        posts: [],
+        pendingRequests: [],
+        files: [],
+      }
+      groupState.groups.push(group)
+      groupState.files[groupId] = { '': [] }
+      groupState.fileContents[groupId] = {}
+      groupState.memberFiles[groupId] = {}
+      groupState.memberFileContents[groupId] = {}
+      syncGroup(group)
+      publishGroupChange(group.id)
+      json(response, 200, { group })
+      return true
+    }
+  }
+
+  const groupMatch = path.match(/^\/v1\/groups\/([^/]+)(\/.*)?$/)
+  if (groupMatch === null) return false
+  const groupId = decodeURIComponent(groupMatch[1])
+  const tail = groupMatch[2] ?? ''
+  const group = groupById(groupId)
+  if (group === null) {
+    groupError(response, 404, 'group_not_found', 'group not found')
+    return true
+  }
+
+  if (tail === '' && method === 'GET') {
+    syncGroup(group)
+    json(response, 200, { group })
+    return true
+  }
+  if (tail === '' && method === 'PATCH') {
+    const body = await readJson()
+    const name = String(body.name ?? '').trim()
+    if (name === '' || name.length > 120) {
+      groupError(response, 400, 'invalid_request', 'name must be 1-120 characters')
+      return true
+    }
+    group.name = name
+    group.updatedAt = now()
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  if (tail === '' && method === 'DELETE') {
+    // Not expected while a group is open, but mirror the real API.
+    groupState.groups = groupState.groups.filter((entry) => entry.id !== groupId)
+    delete groupState.files[groupId]
+    delete groupState.fileContents[groupId]
+    delete groupState.memberFiles[groupId]
+    delete groupState.memberFileContents[groupId]
+    publishGroupsChanged()
+    json(response, 200, { deleted: true })
+    return true
+  }
+  if (tail === '/stop' && method === 'POST') {
+    const stamp = now()
+    for (const post of group.posts) {
+      for (const turn of post.turns) {
+        if (['completed', 'failed', 'cancelled'].includes(turn.status)) continue
+        turn.status = 'cancelled'
+        turn.error = 'Stopped'
+        turn.endedAt = stamp
+        turn.updatedAt = stamp
+        delete turn.pendingRequest
+      }
+    }
+    group.stopped = true
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  if (tail === '/posts' && method === 'POST') {
+    const body = await readJson()
+    const text = String(body.text ?? '').trim()
+    if (text === '') {
+      groupError(response, 400, 'invalid_request', 'post text is required')
+      return true
+    }
+    createGroupPost(group, text)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  const retryMatch = tail.match(/^\/turns\/([^/]+)\/retry$/)
+  if (retryMatch !== null && method === 'POST') {
+    const turnId = decodeURIComponent(retryMatch[1])
+    let found = null
+    for (const post of group.posts) {
+      const turn = post.turns.find((entry) => entry.id === turnId)
+      if (turn !== undefined) {
+        found = turn
+        break
+      }
+    }
+    if (found === null) {
+      groupError(response, 404, 'not_found', 'turn not found')
+      return true
+    }
+    const stamp = now()
+    found.status = 'completed'
+    found.attempt = (found.attempt ?? 1) + 1
+    delete found.error
+    found.replyText = found.replyText !== undefined && found.replyText !== ''
+      ? found.replyText
+      : `Retried and finished for ${group.name}.`
+    found.endedAt = stamp
+    found.updatedAt = stamp
+    group.stopped = false
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  if (tail === '/members' && method === 'POST') {
+    const body = await readJson()
+    const hostId = String(body.hostId ?? '').trim()
+    const botId = String(body.botId ?? '').trim()
+    const bot = botId === '' ? null : botFor(botId)
+    if (hostId === '' || botId === '') {
+      groupError(response, 400, 'invalid_request', 'member hostId and botId are required')
+      return true
+    }
+    if (hostId !== botState.host.id || bot === null) {
+      groupError(response, 404, 'bot_not_found', 'bot not found')
+      return true
+    }
+    if (group.members.some((member) => member.botHostId === hostId && member.botId === botId)) {
+      groupError(response, 409, 'group_member_conflict', `a bot named ${bot.name} is already in this room`)
+      return true
+    }
+    if (group.members.some((member) => member.name.trim().toLowerCase() === bot.name.trim().toLowerCase())) {
+      groupError(response, 409, 'group_member_conflict', `a bot named ${bot.name} is already in this room`)
+      return true
+    }
+    groupState.seq += 1
+    group.members.push(groupMember(`gmem_${groupState.seq}`, bot, hostId, botState.host.name))
+    group.updatedAt = now()
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  const memberMatch = tail.match(/^\/members\/([^/]+)(\/.*)?$/)
+  if (memberMatch !== null) {
+    const memberId = decodeURIComponent(memberMatch[1])
+    const memberTail = memberMatch[2] ?? ''
+    const member = group.members.find((entry) => entry.id === memberId)
+    if (member === undefined) {
+      groupError(response, 404, 'not_found', 'member not found')
+      return true
+    }
+    if (memberTail === '' && method === 'DELETE') {
+      const localCount = group.members.filter((entry) => entry.botHostId === botState.host.id).length
+      if (member.botHostId === botState.host.id && localCount <= 1) {
+        groupError(response, 409, 'group_last_local_member', 'A group needs at least one bot on this computer')
+        return true
+      }
+      const stamp = now()
+      for (const post of group.posts) {
+        for (const turn of post.turns) {
+          if (turn.memberId === memberId && !['completed', 'failed', 'cancelled'].includes(turn.status)) {
+            turn.status = 'cancelled'
+            turn.error = 'Removed from the room'
+            turn.endedAt = stamp
+            turn.updatedAt = stamp
+            delete turn.pendingRequest
+          }
+        }
+      }
+      group.members = group.members.filter((entry) => entry.id !== memberId)
+      group.files = group.files.filter((entry) => entry.memberId !== memberId)
+      group.updatedAt = stamp
+      syncGroup(group)
+      publishGroupChange(group.id)
+      json(response, 200, { group })
+      return true
+    }
+    if (memberTail === '/files' && method === 'GET') {
+      const requested = url.searchParams.get('path') ?? ''
+      const table = groupState.memberFiles[groupId]?.[memberId]
+      json(response, 200, {
+        path: requested,
+        entries: requested === '' ? groupFileListing(table, '') : groupFileListing(table, requested),
+        truncated: false,
+      })
+      return true
+    }
+    if (memberTail === '/file' && method === 'GET') {
+      const requested = url.searchParams.get('path') ?? ''
+      const entry = groupState.memberFileContents[groupId]?.[memberId]?.[requested]
+      if (entry === undefined) {
+        groupError(response, 404, 'path_not_found', 'path not found')
+        return true
+      }
+      json(response, 200, fileContentPayload(requested, entry))
+      return true
+    }
+  }
+  const respondMatch = tail.match(/^\/requests\/([^/]+)\/respond$/)
+  if (respondMatch !== null && method === 'POST') {
+    const requestId = decodeURIComponent(respondMatch[1])
+    const body = await readJson()
+    let post = null
+    let turn = null
+    for (const candidatePost of group.posts) {
+      const candidate = candidatePost.turns.find((entry) =>
+        entry.pendingRequest?.requestId === requestId && entry.status === 'waiting')
+      if (candidate !== undefined) {
+        post = candidatePost
+        turn = candidate
+        break
+      }
+    }
+    if (post === null || turn === null) {
+      const answered = group.posts.some((entry) => entry.receipts.some((receipt) => receipt.requestId === requestId))
+      if (answered) {
+        groupError(response, 409, 'chat_request_resolved', 'this request was already answered', { requestId })
+      } else {
+        groupError(response, 404, 'not_found', 'request not found')
+      }
+      return true
+    }
+    const request = turn.pendingRequest
+    const payload = request.payload ?? {}
+    const stamp = now()
+    let receiptKind = 'approval'
+    let detail = ''
+    let decisionLabel = ''
+    let replyText = ''
+    if (request.kind === 'question') {
+      receiptKind = 'answer'
+      detail = String(payload.question ?? payload.title ?? '')
+      const answers = Array.isArray(body.answers) ? body.answers.map((value) => String(value)) : []
+      decisionLabel = answers.join(', ')
+      replyText = `Answered: ${decisionLabel || 'no answer'}`
+    } else {
+      const decision = body.decision === 'always' ? 'always' : body.decision === 'deny' ? 'deny' : 'allow'
+      detail = String(payload.command ?? payload.path ?? payload.title ?? '')
+      decisionLabel = decision === 'always' ? 'Allow for session' : decision === 'deny' ? 'Deny' : 'Allow once'
+      replyText = decision === 'deny'
+        ? 'Denied. I will not run that.'
+        : decision === 'always'
+          ? 'Allowed for this session — running it now.'
+          : 'Approved — running it now.'
+    }
+    post.receipts.push({
+      id: `grcpt_${groupState.seq + 1}_${post.receipts.length + 1}`,
+      postId: post.id,
+      turnId: turn.id,
+      requestId,
+      kind: receiptKind,
+      memberName: turn.memberName,
+      detail,
+      decision: decisionLabel,
+      actor: 'You',
+      createdAt: stamp,
+    })
+    turn.status = 'completed'
+    turn.replyText = replyText
+    delete turn.pendingRequest
+    turn.endedAt = stamp
+    turn.updatedAt = stamp
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  if (tail === '/files' && method === 'GET') {
+    const requested = url.searchParams.get('path') ?? ''
+    if (requested.includes('..') || requested.startsWith('/')) {
+      groupError(response, 400, 'invalid_request', 'path escapes the room workspace')
+      return true
+    }
+    const table = groupState.files[groupId]
+    if (requested !== '' && groupFileListing(table, requested).length === 0 && !(requested in (table ?? {}))) {
+      groupError(response, 404, 'path_not_found', 'path not found')
+      return true
+    }
+    json(response, 200, {
+      path: requested,
+      entries: groupFileListing(table, requested),
+      truncated: false,
+    })
+    return true
+  }
+  if (tail === '/file' && method === 'GET') {
+    const requested = url.searchParams.get('path') ?? ''
+    if (requested.includes('..') || requested.startsWith('/')) {
+      groupError(response, 400, 'invalid_request', 'path escapes the room workspace')
+      return true
+    }
+    const entry = groupState.fileContents[groupId]?.[requested]
+    if (entry === undefined) {
+      groupError(response, 404, 'path_not_found', 'path not found')
+      return true
+    }
+    json(response, 200, fileContentPayload(requested, entry))
+    return true
+  }
+  groupError(response, 404, 'not_found', `${method} ${path}`)
+  return true
+}
+
+function handleGroupUpgrade(request, socket, head) {
+  let url
+  try {
+    url = new URL(request.url ?? '/', `http://${request.headers.host ?? HOST}`)
+  } catch {
+    socket.destroy()
+    return
+  }
+  if (url.pathname !== '/v1/groups/events') {
+    socket.destroy()
+    return
+  }
+  const ticket = url.searchParams.get('ticket') ?? ''
+  if (!groupState.wsTickets.has(ticket)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+    socket.destroy()
+    return
+  }
+  groupState.wsTickets.delete(ticket)
+  const key = request.headers['sec-websocket-key']
+  if (typeof key !== 'string') {
+    socket.destroy()
+    return
+  }
+  const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+  socket.write([
+    'HTTP/1.1 101 Switching Protocols',
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Accept: ${accept}`,
+    '',
+    '',
+  ].join('\r\n'))
+  if (head.length > 0) {
+    // The client sent no frame before the handshake; ignore any trailing bytes.
+  }
+  groupState.wsClients.add(socket)
+  socket.on('close', () => {
+    groupState?.wsClients.delete(socket)
+  })
+  socket.on('error', () => {
+    groupState?.wsClients.delete(socket)
+    socket.destroy()
+  })
+  let buffered = Buffer.alloc(0)
+  socket.on('data', (chunk) => {
+    buffered = Buffer.concat([buffered, chunk])
+    while (buffered.length >= 2) {
+      const opcode = buffered[0] & 0x0f
+      const masked = (buffered[1] & 0x80) !== 0
+      let length = buffered[1] & 0x7f
+      let offset = 2
+      if (length === 126) {
+        if (buffered.length < 4) return
+        length = buffered.readUInt16BE(2)
+        offset = 4
+      } else if (length === 127) {
+        if (buffered.length < 10) return
+        length = Number(buffered.readBigUInt64BE(2))
+        offset = 10
+      }
+      const maskBytes = masked ? 4 : 0
+      if (buffered.length < offset + maskBytes + length) return
+      const payload = Buffer.from(buffered.subarray(offset + maskBytes, offset + maskBytes + length))
+      if (masked) {
+        const mask = buffered.subarray(offset, offset + 4)
+        for (let index = 0; index < payload.length; index += 1) {
+          payload[index] ^= mask[index % 4]
+        }
+      }
+      buffered = buffered.subarray(offset + maskBytes + length)
+      if (opcode === 0x8) {
+        try {
+          socket.write(wsEncodeFrame('', 0x8))
+          socket.end()
+        } catch {
+          socket.destroy()
+        }
+        return
+      }
+      if (opcode === 0x9) {
+        try {
+          socket.write(wsEncodeFrame(payload.toString('utf8'), 0xa))
+        } catch {
+          socket.destroy()
+        }
+      }
+    }
+  })
+  socket.write(wsEncodeFrame(JSON.stringify({ type: 'ready' })))
+}
+
+groupState = freshGroupState()
 
 function botFor(id) {
   return botState.bots.find((entry) => entry.id === id) ?? null
@@ -315,6 +1274,7 @@ const server = createServer(async (request, response) => {
     const override = body.length === 0 ? {} : JSON.parse(body.toString('utf8'))
     state = freshState()
     botState = freshBotState()
+    replaceGroupState(override)
     for (const [key, value] of Object.entries(override)) {
       if (key in state) state[key] = value
     }
@@ -353,6 +1313,9 @@ const server = createServer(async (request, response) => {
       botSessions: botState.sessions,
       lastWorkerRespond: botState.lastWorkerRespond,
       lastWorkerCleanup: botState.lastWorkerCleanup,
+      groups: groupState.groups,
+      groupFiles: groupState.files,
+      groupFileContents: groupState.fileContents,
     })
     return
   }
@@ -377,6 +1340,10 @@ const server = createServer(async (request, response) => {
 
   if (path === '/v1/hosts' && method === 'GET') {
     json(response, 200, { hosts: [botState.host] })
+    return
+  }
+
+  if (await handleGroupRequest(request, response, url, path, method)) {
     return
   }
 
@@ -1179,6 +2146,10 @@ const server = createServer(async (request, response) => {
   }
 
   json(response, 404, { error: { code: 'not_found', message: `${method} ${path}` } })
+})
+
+server.on('upgrade', (request, socket, head) => {
+  handleGroupUpgrade(request, socket, head)
 })
 
 server.listen(PORT, HOST, () => {
