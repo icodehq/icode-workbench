@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-26
+
+### Added
+
+- **Bot workspace files.** The Bot chat header now has a **Files** button
+  beside **Workers**, and the right-hand Bot dock is a tabbed **Workers |
+  Files** panel. The Files tab browses the Bot's workspace on its host with
+  lazy folder expansion, paging (`Load more`), three-second silent refresh
+  while visible, copy path, reveal in the OS file manager on the local host,
+  active-file highlighting, and explicit loading, empty, and error states.
+- **Bot file tabs and viewer.** Opening a file from the Files panel or from
+  chat adds a tab beside a pinned **Home Chat** tab; the tab strip only
+  appears while file tabs are open. The center opens a read-only viewer with
+  rendered Markdown (Preview/Source toggle), read-only code and text through
+  Monaco, raster and SVG image previews, relative Markdown links and images
+  resolved inside the Bot workspace, reload/copy/reveal actions, and clear
+  binary, too-large, missing, and retry states.
+- **Clickable Bot file paths in chat.** In Bot chats only, inline code paths
+  such as `notes/audit-pagination-rollout.md` and relative Markdown file
+  links open the matching file tab; paths that leave the Bot workspace are
+  refused with an error banner. Normal sessions and worker report cards are
+  unchanged.
+- **Bot file host and API.** New host RPCs `bot.files.list`, `bot.file.read`,
+  and `bot.file.preview`, plus API routes
+  `GET /v1/hosts/{hostId}/bots/{botId}/files`, `.../file`, and
+  `.../file/preview`. The host resolves the Bot's workspace path from its Bot
+  record and serves it through a confined `fsx` root, so traversal, absolute
+  paths, symlink escapes, and binary/too-large limits behave like worktree
+  files.
+
+### Changed
+
+- **Bot side dock.** Workers moved from a standalone panel into the shared
+  Workers/Files dock; the header Files button and the dock tabs switch
+  between them, and the close control is labelled "Close side panel".
+
 ## [0.93.0] - 2026-12-26
 
 ### Added
