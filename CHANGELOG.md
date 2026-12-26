@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-26
+
+### Added
+
+- **Worker cleanup from `icodectl`.** `icodectl worker cleanup <workerId>
+  [--delete-branch] [--json]` cleans up a finished worker through the same path
+  as the desktop Clean up… action: it removes the worker's session and worktree
+  (and the branch with `--delete-branch`) and marks the worker cleaned while
+  keeping its report and record. Active workers are rejected with a hint to
+  stop them first. The Bot guide now teaches Bots to clean up workers after
+  merging their branch instead of deleting worktrees with plain Git commands.
+- **Bot cleanup API.** `POST /v1/bot/workers/{workerId}/cleanup` accepts an
+  optional `{deleteBranch}` body and is scoped to the calling Bot. Cleanup
+  responses can include `warnings` when the branch could not be deleted.
+
+### Changed
+
+- **Idempotent cleanup.** A worker whose worktree is already gone (the host
+  reports `worktree_not_found`) is now marked cleaned instead of failing, and
+  branch-deletion failures are reported as warnings in both the user and Bot
+  cleanup responses.
+
 ## [0.92.1] - 2026-12-26
 
 ### Fixed
