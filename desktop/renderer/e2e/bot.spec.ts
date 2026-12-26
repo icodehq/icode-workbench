@@ -752,3 +752,73 @@ test('browses Bot workspace files, opens file tabs and links chat paths', async 
   await dock.getByRole('tab', { name: 'Files', exact: true }).click()
   await expect(dock.getByText('audit-pagination-rollout.md')).toBeVisible()
 })
+
+test('keeps Bots visible while Projects scrolls and lets the split resize', async ({ page, request }) => {
+  const bots = Array.from({ length: 12 }, (_, index) => ({
+    id: `bot_lab_${index + 1}`,
+    name: `Lab ${index + 1}`,
+    role: 'Researcher',
+    avatarShape: 'orb',
+    avatarColor: 'ink',
+    harness: 'claude',
+    providerId: '',
+    permissionMode: 'ask',
+    model: '',
+    instructions: '',
+    workspacePath: `/home/e2e/.icode/bots/bot_lab_${index + 1}`,
+    workspaceManaged: true,
+    coordinatorApprovals: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  const repos = Array.from({ length: 24 }, (_, index) => ({
+    id: `repo_lab_${index + 1}`,
+    name: `project-${String(index + 1).padStart(2, '0')}`,
+    path: `/home/e2e/projects/project-${index + 1}`,
+    defaultBranch: 'main',
+    available: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }))
+  await resetFixture(request, { bots, repos })
+  await page.addInitScript(() => {
+    localStorage.setItem('icode.desktop.locale', 'en')
+    localStorage.setItem('icode.desktop.theme', 'light')
+  })
+  await page.goto('/')
+  const botsSection = page.locator('[data-sidebar-bots-section]')
+  const botsScroll = page.locator('[data-sidebar-bots-scroll]')
+  const projectsScroll = page.locator('[data-sidebar-projects-scroll]')
+  await expect(botsSection).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lab 1, Idle' })).toBeVisible()
+
+  // The Bots list is capped and scrolls on its own when there are many rows.
+  const sizes = await botsScroll.evaluate((el) => ({
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+  }))
+  expect(sizes.scrollHeight).toBeGreaterThan(sizes.clientHeight)
+  const beforeTop = (await botsSection.boundingBox())?.y ?? 0
+
+  // Scrolling Projects does not move the Bots section away.
+  await projectsScroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect(page.getByRole('button', { name: 'Lab 1, Idle' })).toBeVisible()
+  expect((await botsSection.boundingBox())?.y ?? 0).toBeCloseTo(beforeTop, 0)
+  expect(await projectsScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+
+  // Bots scroll internally to reveal later rows.
+  await botsScroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect(page.getByRole('button', { name: 'Lab 12, Idle' })).toBeVisible()
+  await expect(botsSection.getByText('Bots', { exact: true })).toBeVisible()
+
+  // Keyboard resizing grows the section; double-click returns to auto height.
+  const handle = page.locator('[data-sidebar-bots-resize-handle]')
+  const initialHeight = (await botsSection.boundingBox())?.height ?? 0
+  await handle.focus()
+  await page.keyboard.press('ArrowDown')
+  const grownHeight = (await botsSection.boundingBox())?.height ?? 0
+  expect(grownHeight).toBeGreaterThan(initialHeight)
+  await handle.dblclick()
+  const resetHeight = (await botsSection.boundingBox())?.height ?? 0
+  expect(resetHeight).toBeLessThan(grownHeight)
+})

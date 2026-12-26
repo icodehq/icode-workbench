@@ -1614,4 +1614,5 @@ export const zhCN: Record<string, string> = {
   'Update the host to browse Bot files.': '请更新主机端以浏览 Bot 文件。',
   '{path} isn’t in this bot’s workspace.': '{path} 不在该 Bot 的工作区中。',
   'Loading file…': '正在加载文件…',
+  'Resize bots and projects': '调整 Bot 与项目区域高度',
 }

@@ -337,6 +337,9 @@ const server = createServer(async (request, response) => {
     if (override.botFileContents !== undefined) {
       botState.botFileContents = override.botFileContents
     }
+    if (override.bots !== undefined) {
+      botState.bots = override.bots
+    }
     json(response, 200, { ok: true })
     return
   }

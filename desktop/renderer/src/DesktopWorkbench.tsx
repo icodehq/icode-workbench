@@ -66,6 +66,8 @@ const RAIL_MIN_WIDTH = 220
 const RAIL_MAX_WIDTH = 420
 const RAIL_DEFAULT_WIDTH = 280
 const RAIL_WIDTH_KEY = 'icode.web.railWidth'
+const BOTS_HEIGHT_KEY = 'icode.web.sidebarBotsHeight'
+const BOTS_MIN_HEIGHT = 64
 
 function clampRailWidth(next: number): number {
   return Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(next)))
@@ -79,6 +81,16 @@ function readRailWidth(): number {
     // Per-browser layout preference only.
   }
   return RAIL_DEFAULT_WIDTH
+}
+
+function readBotsHeight(): number | null {
+  try {
+    const stored = Number(window.localStorage.getItem(BOTS_HEIGHT_KEY))
+    if (Number.isFinite(stored) && stored >= BOTS_MIN_HEIGHT) return Math.round(stored)
+  } catch {
+    // Per-browser layout preference only.
+  }
+  return null
 }
 
 export function DesktopWorkbench() {
@@ -128,9 +140,14 @@ export function DesktopWorkbench() {
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
   const attentionActionsRef = useRef<AttentionActions | null>(null)
   const railDrag = useRef<{ startX: number; startWidth: number } | null>(null)
+  const botsSectionRef = useRef<HTMLDivElement | null>(null)
+  const botsSplitDrag = useRef<{ startY: number; startHeight: number } | null>(null)
   const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([])
   const [attentionOpen, setAttentionOpen] = useState(false)
   const [railWidth, setRailWidth] = useState(readRailWidth)
+  const [botsHeight, setBotsHeight] = useState<number | null>(readBotsHeight)
+  const botsHeightRef = useRef(botsHeight)
+  botsHeightRef.current = botsHeight
   const workspace = useWorkspaceTabs()
   const [sessionActionPending, setSessionActionPending] = useState<{
     sessionId: string
@@ -800,6 +817,28 @@ export function DesktopWorkbench() {
     await revokeHost(host.id)
   }
 
+  function clampBotsHeight(next: number): number {
+    const parent = botsSectionRef.current?.parentElement
+    const parentHeight = parent?.clientHeight ?? 0
+    const max = parentHeight > 0 ? Math.max(BOTS_MIN_HEIGHT, parentHeight - 72) : BOTS_MIN_HEIGHT + 400
+    return Math.min(max, Math.max(BOTS_MIN_HEIGHT, Math.round(next)))
+  }
+
+  function applyBotsHeight(next: number): void {
+    const clamped = clampBotsHeight(next)
+    botsHeightRef.current = clamped
+    setBotsHeight(clamped)
+  }
+
+  function persistBotsHeight(next: number | null): void {
+    try {
+      if (next === null) window.localStorage.removeItem(BOTS_HEIGHT_KEY)
+      else window.localStorage.setItem(BOTS_HEIGHT_KEY, String(next))
+    } catch {
+      // Per-browser layout preference only.
+    }
+  }
+
   const railHostLabel = selectedBotEntry !== null
     ? `Local · ${selectedBotEntry.host.name}`
     : activeSelection === null
@@ -970,20 +1009,87 @@ export function DesktopWorkbench() {
           style={{ width: `${String(railWidth)}px` }}
         >
           <aside className="flex min-h-0 w-full flex-col overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-            <BotSidebar
-              entries={bots.entries}
-              loading={bots.loading}
-              error={bots.error}
-              selectedKey={selectedBotEntry?.key ?? null}
-              onRetry={() => { void bots.refresh() }}
-              onSelectBot={openBot}
-              onOpenSettings={openBotSettings}
-              onNewBot={() => setNewBotOpen(true)}
-              onRequestDelete={requestBotDelete}
-              onSessionUpdated={bots.updateSession}
-            />
-            <div className="mx-2 my-2 h-px bg-line" aria-hidden="true" />
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div
+              ref={botsSectionRef}
+              data-sidebar-bots-section=""
+              className={`relative flex shrink-0 flex-col overflow-hidden px-1 ${
+                botsHeight === null ? 'max-h-[40%]' : ''
+              }`}
+              style={botsHeight === null
+                ? { minHeight: BOTS_MIN_HEIGHT }
+                : { height: botsHeight, minHeight: BOTS_MIN_HEIGHT, maxHeight: 'calc(100% - 72px)' }}
+            >
+              <div data-sidebar-bots-scroll="" className="min-h-0 overflow-y-auto pb-1">
+                <BotSidebar
+                  entries={bots.entries}
+                  loading={bots.loading}
+                  error={bots.error}
+                  selectedKey={selectedBotEntry?.key ?? null}
+                  onRetry={() => { void bots.refresh() }}
+                  onSelectBot={openBot}
+                  onOpenSettings={openBotSettings}
+                  onNewBot={() => setNewBotOpen(true)}
+                  onRequestDelete={requestBotDelete}
+                  onSessionUpdated={bots.updateSession}
+                />
+              </div>
+            </div>
+            <div
+              role="separator"
+              data-sidebar-bots-resize-handle=""
+              aria-label={t('Resize bots and projects')}
+              aria-orientation="horizontal"
+              aria-valuemin={BOTS_MIN_HEIGHT}
+              aria-valuenow={botsHeight ?? undefined}
+              tabIndex={0}
+              title={t('Drag to resize; double-click to reset')}
+              className="group relative z-10 flex h-2 shrink-0 cursor-row-resize items-center px-2 outline-none"
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                const section = botsSectionRef.current
+                if (section === null) return
+                event.currentTarget.setPointerCapture(event.pointerId)
+                botsSplitDrag.current = { startY: event.clientY, startHeight: section.offsetHeight }
+              }}
+              onPointerMove={(event) => {
+                const current = botsSplitDrag.current
+                if (current === null) return
+                applyBotsHeight(current.startHeight + (event.clientY - current.startY))
+              }}
+              onPointerUp={(event) => {
+                if (botsSplitDrag.current === null) return
+                botsSplitDrag.current = null
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId)
+                }
+                const next = botsHeightRef.current
+                if (next !== null) persistBotsHeight(next)
+              }}
+              onPointerCancel={() => {
+                botsSplitDrag.current = null
+              }}
+              onDoubleClick={() => {
+                persistBotsHeight(null)
+                botsHeightRef.current = null
+                setBotsHeight(null)
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+                event.preventDefault()
+                const current = botsHeightRef.current ?? botsSectionRef.current?.offsetHeight ?? BOTS_MIN_HEIGHT
+                const next = clampBotsHeight(current + (event.key === 'ArrowDown' ? 16 : -16))
+                persistBotsHeight(next)
+                applyBotsHeight(next)
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="h-px w-full bg-line transition-colors group-hover:bg-line-strong group-focus-visible:bg-accent"
+              />
+            </div>
+            <div data-sidebar-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
             <HostTree
               selectedKey={botView !== null ? null : selectedKey}
               activeSessionId={botView !== null ? null : activeSessionId}
@@ -1014,6 +1120,7 @@ export function DesktopWorkbench() {
                 workspace.handleTreeSelection(next)
               }}
             />
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 border-t border-line/60 px-3 py-2 text-[11.5px] text-muted">
