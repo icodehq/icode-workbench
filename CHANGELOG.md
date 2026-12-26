@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.94.1] - 2026-12-26
+
+### Fixed
+
+- **Bots stay visible while Projects scrolls.** The left sidebar previously
+  used one shared scroll container, so scrolling a long Projects list pushed
+  the Bots section and its header out of view. Bots and Projects now scroll
+  independently: the Bots section is capped at 40% of the sidebar height
+  (natural height when shorter) with its own scroll and sticky header, and
+  Projects fills the remaining space. A horizontal separator between them can
+  be dragged, moved with the arrow keys, or double-clicked to reset, and its
+  height is remembered per browser.
+
 ## [0.94.0] - 2026-12-26
 
 ### Added

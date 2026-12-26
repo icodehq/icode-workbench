@@ -24,7 +24,7 @@ function defaultDeviceName(): string {
 }
 
 function appVersion(): string {
-  return Constants.expoConfig?.version ?? '0.94.0'
+  return Constants.expoConfig?.version ?? '0.94.1'
 }
 
 export async function completePairing(
