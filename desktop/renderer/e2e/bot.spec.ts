@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { resetFixture } from './helpers'
 
-async function gotoBotWorkbench(page: Page): Promise<void> {
+async function gotoBotWorkbench(page: Page, novaStatus = 'Idle'): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem('icode.desktop.locale', 'en')
     localStorage.setItem('icode.desktop.theme', 'light')
   })
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Nova, ${novaStatus}` })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Forge, Stopped' })).toBeVisible()
 }
 
@@ -252,7 +252,7 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
     },
   })
 
-  await gotoBotWorkbench(page)
+  await gotoBotWorkbench(page, 'Needs you')
   // A waiting worker makes the idle Bot row say Needs you.
   const botRow = page.getByRole('button', { name: 'Nova, Needs you' })
   await expect(botRow).toBeVisible()
@@ -400,7 +400,7 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
     },
   })
 
-  await gotoBotWorkbench(page)
+  await gotoBotWorkbench(page, 'Needs you')
   await page.getByRole('button', { name: 'Nova, Needs you' }).click()
   const workspace = page.locator('section[aria-label="Bot workspace"]')
   await expect(workspace.getByText('Needs you', { exact: true })).toBeVisible()

@@ -28,7 +28,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_local', hostName: 'Ubuntu WSL',
     hostOnline: true, folder: 'group-release-room', workspacePath: '/data/bots/group-release-room',
-    stopped: false, localMemberCount: 1,
+    stopped: false, replyMode: { kind: 'bot', botId: 'bot_nova' }, localMemberCount: 1,
     createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
     members: [
       member(),
@@ -48,6 +48,7 @@ async function renderPanel(props: Partial<Parameters<typeof BotGroupMembersPanel
     localHostId: 'hst_local',
     onOpenBotChat: vi.fn(),
     onMentionMember: vi.fn(),
+    onMakeCoordinator: vi.fn(),
     onRequestRemove: vi.fn(),
     onManageMembers: vi.fn(),
     ...props,
@@ -79,13 +80,14 @@ describe('BotGroupMembersPanel', () => {
   it('opens the member context menu with open, mention and remove actions', async () => {
     const onOpenBotChat = vi.fn()
     const onMentionMember = vi.fn()
+    const onMakeCoordinator = vi.fn()
     const onRequestRemove = vi.fn()
     const host = await renderPanel({ group: group({
       members: [
         member(),
         member({ id: 'gmem_patch', botId: 'bot_patch', name: 'Patch', role: 'Maintainer' }),
       ],
-    }), onOpenBotChat, onMentionMember, onRequestRemove })
+    }), onOpenBotChat, onMentionMember, onMakeCoordinator, onRequestRemove })
     const rows = Array.from(host.querySelectorAll<HTMLButtonElement>('.group-member-row'))
     await act(async () => {
       rows[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 40 }))
@@ -94,6 +96,7 @@ describe('BotGroupMembersPanel', () => {
     expect(items.map((item) => item.textContent?.trim())).toEqual([
       'Open Patch’s chat',
       'Mention @Patch',
+      'Make coordinator',
       'Remove Patch from room…',
     ])
     await act(async () => { items[0]?.click() })
@@ -107,7 +110,30 @@ describe('BotGroupMembersPanel', () => {
       rows[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 40 }))
     })
     await act(async () => { menuButtons()[2]?.click() })
+    expect(onMakeCoordinator).toHaveBeenCalledWith(expect.objectContaining({ name: 'Patch' }))
+    await act(async () => {
+      rows[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 40 }))
+    })
+    await act(async () => { menuButtons()[3]?.click() })
     expect(onRequestRemove).toHaveBeenCalledWith(expect.objectContaining({ name: 'Patch' }))
+  })
+
+  it('marks the coordinator and disables Make coordinator for that member', async () => {
+    const onMakeCoordinator = vi.fn()
+    const host = await renderPanel({ onMakeCoordinator })
+    const rows = Array.from(host.querySelectorAll<HTMLButtonElement>('.group-member-row'))
+    expect(rows[0]?.getAttribute('data-group-coordinator')).toBe('')
+    expect(rows[0]?.textContent).toContain('Coordinator')
+    expect(rows[1]?.getAttribute('data-group-coordinator')).toBeNull()
+    await act(async () => {
+      rows[0]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 40 }))
+    })
+    const make = menuButtons().find((item) => item.textContent?.includes('Make coordinator'))
+    expect(make?.disabled).toBe(true)
+    expect(make?.title).toBe('Already coordinator')
+    onMakeCoordinator.mockClear()
+    await act(async () => { make?.click() })
+    expect(onMakeCoordinator).not.toHaveBeenCalled()
   })
 
   it('disables removing the last local member with the rule tooltip', async () => {

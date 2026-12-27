@@ -17,6 +17,7 @@ export interface BotGroupMembersPanelProps {
   localHostId: string | null
   onOpenBotChat: (member: BotGroupMember) => void
   onMentionMember: (member: BotGroupMember) => void
+  onMakeCoordinator: (member: BotGroupMember) => void
   onRequestRemove: (member: BotGroupMember) => void
   onManageMembers: () => void
 }
@@ -37,6 +38,7 @@ export function BotGroupMembersPanel({
   localHostId,
   onOpenBotChat,
   onMentionMember,
+  onMakeCoordinator,
   onRequestRemove,
   onManageMembers,
 }: BotGroupMembersPanelProps) {
@@ -45,6 +47,10 @@ export function BotGroupMembersPanel({
   const menuMember = menu === null
     ? undefined
     : group.members.find((member) => member.id === menu.memberId)
+  const currentReplyMode = group.replyMode
+  const coordinator = currentReplyMode.kind === 'bot'
+    ? group.members.find((member) => member.botId === currentReplyMode.botId)
+    : undefined
 
   useEffect(() => {
     if (menu === null) return
@@ -64,6 +70,7 @@ export function BotGroupMembersPanel({
   function menuItemsFor(member: BotGroupMember): MenuItem[] {
     const localMembers = group.members.filter((candidate) => candidate.botHostId === group.hostId)
     const removeDisabled = member.botHostId === group.hostId && localMembers.length <= 1
+    const isCoordinator = coordinator?.id === member.id
     return [
       {
         key: 'open',
@@ -76,6 +83,13 @@ export function BotGroupMembersPanel({
         label: t('Mention @{name}', { name: member.name }),
         icon: <MessageSquare className="h-3.5 w-3.5" />,
         onSelect: () => onMentionMember(member),
+      },
+      {
+        key: 'coordinator',
+        label: t('Make coordinator'),
+        disabled: isCoordinator,
+        title: isCoordinator ? t('Already coordinator') : undefined,
+        onSelect: () => onMakeCoordinator(member),
       },
       {
         key: 'remove',
@@ -111,6 +125,7 @@ export function BotGroupMembersPanel({
             member.role !== '' ? member.role : null,
             memberHostLabel(member, localHostId, t),
           ].filter((value): value is string => value !== null && value !== '').join(' · ')
+          const isCoordinator = coordinator?.id === member.id
           return (
             <button
               key={member.id}
@@ -118,6 +133,7 @@ export function BotGroupMembersPanel({
               className="group-member-row"
               data-group-member={member.name}
               data-group-host={member.botHostId === localHostId ? 'local' : 'remote'}
+              data-group-coordinator={isCoordinator ? '' : undefined}
               aria-haspopup="menu"
               aria-label={t('{name}, {role}, {status}', { name: member.name, role: roleLine, status: t(presence) })}
               title={roleLine}
@@ -143,7 +159,12 @@ export function BotGroupMembersPanel({
                 seed={member.botId}
               />
               <span className="group-member-main">
-                <span className="group-member-name">{member.name}</span>
+                <span className="group-member-name-row">
+                  <span className="group-member-name">{member.name}</span>
+                  {isCoordinator ? (
+                    <span className="group-member-tag">{t('Coordinator')}</span>
+                  ) : null}
+                </span>
                 <span className="group-member-role">{roleLine}</span>
               </span>
               <span

@@ -11,7 +11,7 @@ function summary(overrides: Partial<BotGroupSummary> = {}): BotGroupSummary {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_1', hostName: 'Dev', hostOnline: true,
     folder: 'group-release-room', workspacePath: '/data/bots/group-release-room',
-    stopped: false, localMemberCount: 1, members: [], workingCount: 0, needsYouCount: 0,
+    stopped: false, replyMode: { kind: 'mentions' }, localMemberCount: 1, members: [], workingCount: 0, needsYouCount: 0,
     createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
     ...overrides,
   }

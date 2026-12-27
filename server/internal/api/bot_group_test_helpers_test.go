@@ -680,6 +680,17 @@ func (e *groupTestEnv) createRoom(t *testing.T, hostID, name string, members ...
 	return decodeGroup(t, body)
 }
 
+func (e *groupTestEnv) createRoomWithReplyMode(t *testing.T, hostID, name string, replyMode any, members ...map[string]string) BotGroupSnapshot {
+	t.Helper()
+	status, body := groupHTTP(t, e, "POST", "/v1/hosts/"+hostID+"/groups", map[string]any{
+		"name": name, "members": members, "replyMode": replyMode,
+	})
+	if status != 200 {
+		t.Fatalf("create room with reply mode: %d %s", status, body)
+	}
+	return decodeGroup(t, body)
+}
+
 func (e *groupTestEnv) post(t *testing.T, groupID, text string) BotGroupSnapshot {
 	t.Helper()
 	status, body := groupHTTP(t, e, "POST", "/v1/groups/"+groupID+"/posts", map[string]any{"text": text})

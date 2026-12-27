@@ -15,6 +15,7 @@ import {
   respondBotGroupRequest,
   retryBotGroupTurn,
   stopBotGroup,
+  updateBotGroup,
 } from './groups'
 import { createGroupEventsTicket } from './ws-tickets'
 
@@ -52,12 +53,14 @@ describe('groups api', () => {
     await createBotGroup('hst_1', {
       name: 'Release room',
       members: [{ hostId: 'hst_1', botId: 'bot_nova' }],
+      replyMode: { kind: 'bot', botId: 'bot_nova' },
     })
     expect(call(1)[0]).toBe('/v1/hosts/hst_1/groups')
     expect(call(1)[1].method).toBe('POST')
     expect(JSON.parse(String(call(1)[1].body))).toEqual({
       name: 'Release room',
       members: [{ hostId: 'hst_1', botId: 'bot_nova' }],
+      replyMode: { kind: 'bot', botId: 'bot_nova' },
     })
     expect((call(1)[1].headers as Headers).get('X-CSRF-Token')).toBe('csrf-token')
 
@@ -74,6 +77,14 @@ describe('groups api', () => {
     await deleteBotGroup('grp_1')
     expect(call(4)[0]).toBe('/v1/groups/grp_1')
     expect(call(4)[1].method).toBe('DELETE')
+  })
+
+  it('updates reply mode with PATCH', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { group: { id: 'grp_1' } }))
+    await updateBotGroup('grp_1', { replyMode: { kind: 'all' } })
+    expect(call(0)[0]).toBe('/v1/groups/grp_1')
+    expect(call(0)[1].method).toBe('PATCH')
+    expect(JSON.parse(String(call(0)[1].body))).toEqual({ replyMode: { kind: 'all' } })
   })
 
   it('posts, retries, stops, manages members and responds to requests', async () => {

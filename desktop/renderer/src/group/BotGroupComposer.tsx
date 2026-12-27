@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 
 import { appendGroupMention } from '@shared/bot/group-mentions'
@@ -29,6 +30,8 @@ export interface BotGroupComposerProps {
   /** True while the room host is offline or the room has no local member. */
   disabled: boolean
   disabledReason: string | null
+  /** Optional Replies picker rendered in the composer's hint row. */
+  replies?: ReactNode
   onSubmit: (text: string) => Promise<boolean>
 }
 
@@ -38,7 +41,7 @@ export interface BotGroupComposerProps {
  * intentionally absent rather than a placeholder.
  */
 export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupComposerProps>(
-  function BotGroupComposer({ roomName, members, disabled, disabledReason, onSubmit }, ref) {
+  function BotGroupComposer({ roomName, members, disabled, disabledReason, replies, onSubmit }, ref) {
     const t = useT()
     const [draft, setDraft] = useState('')
     const [submitting, setSubmitting] = useState(false)
@@ -160,6 +163,7 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
             />
             <div className="flex flex-wrap items-center gap-x-1 gap-y-1 pt-0.5">
               <div className="flex min-w-0 items-center gap-1">
+                {replies}
                 <span className="group-composer-hint">{t('Bots reply under your post')}</span>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1.5">

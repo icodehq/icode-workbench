@@ -19,7 +19,7 @@ function summary(overrides: Partial<BotGroupSummary> = {}): BotGroupSummary {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_local', hostName: 'Ubuntu WSL', hostOnline: true,
     folder: 'group-release-room', workspacePath: '/data/bots/group-release-room', stopped: false,
-    localMemberCount: 1,
+    replyMode: { kind: 'mentions' }, localMemberCount: 1,
     members: [{
       id: 'gmem_nova', botHostId: 'hst_local', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
       avatarShape: 'orb', avatarColor: 'ink', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',

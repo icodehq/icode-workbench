@@ -1,5 +1,40 @@
 import { ApiError } from '@shared/client/api/client'
+import type { BotGroupReplyMode } from '@shared/client/types/group'
+import type { BotGroupNameSuggestion } from '@shared/bot/group-pick'
 import type { Translator } from '../i18n'
+
+/** The suggested new-room name, in the current language. */
+export function formatGroupNameSuggestion(
+  suggestion: BotGroupNameSuggestion,
+  t: Translator,
+): string {
+  switch (suggestion.kind) {
+    case 'two':
+      return t('{a} & {b}', { a: suggestion.a, b: suggestion.b })
+    case 'three':
+      return t('{a}, {b} & {c}', { a: suggestion.a, b: suggestion.b, c: suggestion.c })
+    case 'more':
+      return t('{a}, {b} & {count} more', {
+        a: suggestion.a,
+        b: suggestion.b,
+        count: suggestion.count,
+      })
+  }
+}
+
+/** Words for a room's reply mode, using the current member list when known. */
+export function replyModeLabel(
+  mode: BotGroupReplyMode,
+  members: readonly { botId: string; name: string }[],
+  t: Translator,
+): string {
+  if (mode.kind === 'all') return t('All bots')
+  if (mode.kind === 'bot') {
+    const member = members.find((candidate) => candidate.botId === mode.botId)
+    return member !== undefined ? member.name : t('Only when mentioned')
+  }
+  return t('Only when mentioned')
+}
 
 /** Map group API errors and host RPC codes to readable messages. */
 export function describeGroupError(cause: unknown, fallback: string, t: Translator): string {

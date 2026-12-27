@@ -170,7 +170,7 @@ test('manages members, mentions from the member menu, opens chats, and guards th
   // Add/remove dialog enforces the local member rule and applies removals.
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
   await sidebar.getByRole('button', { name: 'Add or remove members' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add or remove members' })
+  const dialog = page.getByRole('dialog', { name: 'Manage members' })
   await expect(dialog).toBeVisible()
   for (const name of ['Nova', 'Patch', 'Forge']) {
     await dialog.getByRole('checkbox', { name: new RegExp(name) }).uncheck()
@@ -209,12 +209,16 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
 
   // Create a room from the Bots section.
   await page.getByRole('button', { name: 'New group chat' }).click()
-  const createDialog = page.getByRole('dialog', { name: 'New group chat' })
+  const createDialog = page.getByRole('dialog', { name: 'New group' })
   await expect(createDialog).toBeVisible()
-  await createDialog.locator('input[placeholder="e.g. Release room"]').fill('Launch room')
+  await createDialog.locator('input[placeholder="Name your group"]').fill('Launch room')
   await expect(createDialog.getByRole('button', { name: 'Create group' })).toBeDisabled()
   await createDialog.getByRole('checkbox', { name: /Nova/ }).check()
+  await expect(createDialog.getByText('Pick 2 or more bots')).toBeVisible()
+  await expect(createDialog.getByRole('button', { name: 'Create group' })).toBeDisabled()
   await createDialog.getByRole('checkbox', { name: /Patch/ }).check()
+  await expect(createDialog.getByText('2 members · Replies: Nova')).toBeVisible()
+  await expect(createDialog.getByText('Shared workspace on E2E Desktop')).toBeVisible()
   await createDialog.getByRole('button', { name: 'Create group' }).click()
   await expect(createDialog).toHaveCount(0)
   const workspace = page.locator('section[aria-label="Group workspace"]')
@@ -234,8 +238,9 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
   await expect(workspace.getByRole('article', { name: 'Reply from Nova' })).toBeVisible()
   await expect(workspace.getByRole('article', { name: 'Reply from Patch' })).toBeVisible()
   const state = await (await request.get('/v1/e2e/state')).json()
-  expect(state.groups.some((group: { name: string; members: unknown[] }) =>
-    group.name === 'Launch room' && group.members.length === 2)).toBe(true)
+  expect(state.groups.some((group: { name: string; members: unknown[]; replyMode: unknown }) =>
+    group.name === 'Launch room' && group.members.length === 2 &&
+    JSON.stringify(group.replyMode) === JSON.stringify({ kind: 'bot', botId: 'bot_nova' }))).toBe(true)
 
   // Rename from the sidebar context menu updates the sidebar, header, and composer.
   const launchRow = page.getByRole('button', { name: 'Launch room, Idle' })
@@ -266,4 +271,137 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
   await expect(deleteDialog).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Launch room II, Idle' })).toHaveCount(0)
   await expect(page.locator('section[aria-label="Group workspace"]')).toHaveCount(0)
+})
+
+function remoteBot(id: string, name: string, role: string, shape: string, color: string) {
+  return {
+    id, name, role, avatarShape: shape, avatarColor: color, harness: 'claude', providerId: '',
+    permissionMode: 'ask', model: '', instructions: '',
+    workspacePath: `/home/e2e/.icode/bots/${id}`, workspaceManaged: true,
+    coordinatorApprovals: false,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }
+}
+
+test('creates a room on another computer when the local computer has no bots', async ({ page, request }) => {
+  await resetFixture(request, {
+    turns: [],
+    items: [],
+    requests: [],
+    bots: [],
+    extraHosts: [{
+      id: 'hst_remote',
+      name: 'Studio Mac',
+      online: true,
+      bots: [
+        remoteBot('bot_scribe', 'Scribe', 'Writer', 'drop', 'teal'),
+        remoteBot('bot_quill', 'Quill', 'Editor', 'orb', 'plum'),
+      ],
+    }],
+  })
+  await page.addInitScript(() => {
+    localStorage.setItem('icode.desktop.locale', 'en')
+    localStorage.setItem('icode.desktop.theme', 'light')
+  })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Release room, Idle' })).toBeVisible()
+  await page.getByRole('button', { name: 'New group chat' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New group' })
+  await expect(dialog).toBeVisible()
+  await dialog.locator('input[placeholder="Name your group"]').fill('Studio room')
+  await dialog.getByRole('checkbox', { name: /Scribe/ }).check()
+  await dialog.getByRole('checkbox', { name: /Quill/ }).check()
+  await expect(dialog.getByText('Shared workspace on Studio Mac')).toBeVisible()
+  await expect(dialog.getByText('2 members · Replies: Scribe')).toBeVisible()
+  // No local-computer requirement when every selected bot lives elsewhere.
+  await expect(dialog.getByText(/at least one bot/i)).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Create group' }).click()
+  const workspace = page.locator('section[aria-label="Group workspace"]')
+  await expect(workspace.getByText('Studio room', { exact: true })).toBeVisible()
+  const state = await (await request.get('/v1/e2e/state')).json()
+  const created = state.groups.find((group: { name: string }) => group.name === 'Studio room')
+  expect(created.hostId).toBe('hst_remote')
+  expect(created.members.map((member: { botHostId: string }) => member.botHostId))
+    .toEqual(['hst_remote', 'hst_remote'])
+  expect(created.replyMode).toEqual({ kind: 'bot', botId: 'bot_scribe' })
+
+  // An unaddressed post wakes the coordinator on the remote room host.
+  await workspace.locator('textarea').fill('status check')
+  await workspace.locator('textarea').press('Enter')
+  await expect(workspace.getByRole('article', { name: 'Reply from Scribe' })).toContainText(
+    'Outlined the notes',
+  )
+})
+
+test('chooses a coordinator, switches Replies, shows unasked posts, and falls back on removal', async ({ page }) => {
+  await gotoGroupWorkbench(page)
+  await page.getByRole('button', { name: 'New group chat' }).click()
+  const createDialog = page.getByRole('dialog', { name: 'New group' })
+  await createDialog.locator('input[placeholder="Name your group"]').fill('Desk room')
+  await createDialog.getByRole('checkbox', { name: /Nova/ }).check()
+  await createDialog.getByRole('checkbox', { name: /Patch/ }).check()
+  // Pick Patch as the room's coordinator (default replier).
+  await createDialog.locator('button[data-coordinator-bot="bot_patch"]').click()
+  await expect(createDialog.getByText('2 members · Replies: Patch')).toBeVisible()
+  await createDialog.getByRole('button', { name: 'Create group' }).click()
+  const workspace = page.locator('section[aria-label="Group workspace"]')
+  await expect(workspace.getByText('Desk room', { exact: true })).toBeVisible()
+  const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await expect(sidebar.locator('[data-group-member="Patch"]')).toHaveAttribute('data-group-coordinator', '')
+  await expect(sidebar.locator('[data-group-member="Patch"]')).toContainText('Coordinator')
+
+  // Replies picker shows the coordinator; unaddressed posts wake it.
+  const replies = workspace.locator('button[data-group-replies]')
+  await expect(replies).toHaveAttribute('aria-label', 'Replies: Patch')
+  const textarea = workspace.locator('textarea')
+  await textarea.fill('status update')
+  await textarea.press('Enter')
+  await expect(workspace.getByRole('article', { name: 'Reply from Patch' })).toContainText(
+    'Reviewed the change',
+  )
+  await expect(workspace.locator('[data-group-unasked]')).toHaveCount(0)
+
+  // Switch to All bots: unaddressed posts reach every member.
+  await replies.click()
+  await page.getByRole('menuitemradio', { name: 'All bots' }).click()
+  await expect(replies).toHaveAttribute('aria-label', 'Replies: All bots')
+  await textarea.fill('broadcast update')
+  await textarea.press('Enter')
+  await expect(workspace.getByRole('article', { name: 'Reply from Nova' })).toBeVisible()
+  await expect(workspace.getByRole('article', { name: 'Reply from Patch' }).last()).toBeVisible()
+
+  // Switch to Only when mentioned: unaddressed posts ask nobody and show the notice.
+  await replies.click()
+  await page.getByRole('menuitemradio', { name: 'Only when mentioned' }).click()
+  await expect(replies).toHaveAttribute('aria-label', 'Replies: Only when mentioned')
+  await textarea.fill('quiet update')
+  await textarea.press('Enter')
+  const lastPost = workspace.locator('.group-transcript .chat-row.chat-user').last()
+  await expect(lastPost).toContainText('quiet update')
+  await expect(workspace.locator('[data-group-unasked]').last()).toHaveText(
+    'No bot was asked. Mention one with @Name or change Replies.',
+  )
+
+  // Put Patch back as coordinator, then remove it from Manage members: the dialog
+  // explains the fallback and the room ends in Only when mentioned.
+  await replies.click()
+  await page.getByRole('menuitemradio', { name: 'Patch' }).click()
+  await expect(replies).toHaveAttribute('aria-label', 'Replies: Patch')
+  await sidebar.getByRole('button', { name: 'Add or remove members' }).click()
+  const manage = page.getByRole('dialog', { name: 'Manage members' })
+  await expect(manage).toBeVisible()
+  await manage.getByRole('checkbox', { name: /Patch/ }).uncheck()
+  await expect(manage.getByText('Removing Patch changes Replies to Only when mentioned.')).toBeVisible()
+  await manage.getByRole('button', { name: 'Apply changes' }).click()
+  await expect(manage).toHaveCount(0)
+  await expect(replies).toHaveAttribute('aria-label', 'Replies: Only when mentioned')
+  await expect(sidebar.locator('[data-group-member="Patch"]')).toHaveCount(0)
+
+  // Make coordinator from the member menu sets Nova as the default replier.
+  await sidebar.locator('[data-group-member="Nova"]').click({ button: 'right' })
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem', { name: 'Make coordinator' })).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Make coordinator' }).click()
+  await expect(replies).toHaveAttribute('aria-label', 'Replies: Nova')
+  await expect(sidebar.locator('[data-group-member="Nova"]')).toHaveAttribute('data-group-coordinator', '')
 })

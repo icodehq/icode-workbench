@@ -204,6 +204,14 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 		fmt.Fprintf(&b, "You were woken by a hand-off from %s (depth %d).\n", parentName, turn.Depth)
 	case turn.TriggerKind == "retry":
 		b.WriteString("You were woken to retry your reply to the owner's post.\n")
+	case turn.TriggerKind == groupTriggerDefaultReplier:
+		b.WriteString("You were woken as this room's default replier because the owner's post did not mention any member.\n")
+	case turn.TriggerKind == groupTriggerAll:
+		b.WriteString("You were woken because this room sends posts that mention no one to all bots.\n")
+	case turn.TriggerKind == groupTriggerEveryone:
+		b.WriteString("You were woken by @everyone in the owner's post in this room.\n")
+	case turn.TriggerKind == groupTriggerMention:
+		b.WriteString("You were woken by an explicit mention in the owner's post in this room.\n")
 	default:
 		b.WriteString("You were woken by the owner's post in this room.\n")
 	}

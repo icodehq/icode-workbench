@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -305,6 +305,13 @@ CREATE TABLE bot_group_cleanups (
 CREATE INDEX bot_group_cleanups_host_idx ON bot_group_cleanups(host_id, created_at, id);
 `
 
+// schemaV8 adds the room's default reply mode. Existing rows get an empty
+// string, which decodes as "only when mentioned" so migrated rooms never wake
+// a bot unexpectedly.
+const schemaV8 = `
+ALTER TABLE bot_groups ADD COLUMN reply_mode TEXT NOT NULL DEFAULT '';
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -466,6 +473,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 7"); err != nil {
+			return err
+		}
+	}
+	if version < 8 {
+		if _, err := tx.Exec(schemaV8); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 8"); err != nil {
 			return err
 		}
 	}

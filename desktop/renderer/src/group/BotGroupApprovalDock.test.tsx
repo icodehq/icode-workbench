@@ -18,7 +18,7 @@ function group(): BotGroup {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_1', hostName: 'Dev', hostOnline: true,
     folder: 'group-release-room', workspacePath: '/data/bots/group-release-room',
-    stopped: false, localMemberCount: 1,
+    stopped: false, replyMode: { kind: 'mentions' }, localMemberCount: 1,
     createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
     members: [{
       id: 'gmem_forge', botHostId: 'hst_1', botId: 'bot_forge', name: 'Forge', role: 'Builder',

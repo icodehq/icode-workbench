@@ -9,6 +9,7 @@ import type { BotEntry } from '../use-bot-directory'
 const groupsApi = vi.hoisted(() => ({
   addBotGroupMember: vi.fn(),
   removeBotGroupMember: vi.fn(),
+  updateBotGroup: vi.fn(),
 }))
 vi.mock('@shared/client/api/groups', () => groupsApi)
 
@@ -46,7 +47,7 @@ function group(): BotGroup {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_local', hostName: 'Ubuntu WSL', hostOnline: true,
     folder: 'group-release-room', workspacePath: '/data/bots/group-release-room', stopped: false,
-    localMemberCount: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
+    replyMode: { kind: 'bot', botId: 'bot_nova' }, localMemberCount: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
     members: [
       {
         id: 'gmem_nova', botHostId: 'hst_local', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
@@ -114,12 +115,13 @@ describe('BotGroupMembersDialog', () => {
   beforeEach(() => {
     groupsApi.addBotGroupMember.mockReset()
     groupsApi.removeBotGroupMember.mockReset()
+    groupsApi.updateBotGroup.mockReset()
   })
 
   it('shows online bots grouped by computer and marks current members checked', async () => {
     await renderDialog()
     const text = document.body.textContent ?? ''
-    expect(text).toContain('Add or remove members')
+    expect(text).toContain('Manage members')
     expect(text).toContain('Studio Mac')
     expect(text).not.toContain('Old Laptop')
     const inputs = checkboxes()
@@ -179,5 +181,88 @@ describe('BotGroupMembersDialog', () => {
     expect(document.body.textContent).toContain('host is offline')
     expect(onClose).not.toHaveBeenCalled()
     expect(onApplied).not.toHaveBeenCalled()
+  })
+
+  it('renames the room and changes the coordinator in one update', async () => {
+    const current = group()
+    const updated: BotGroup = {
+      ...current,
+      name: 'Launch room',
+      replyMode: { kind: 'bot', botId: 'bot_scribe' },
+    }
+    groupsApi.updateBotGroup.mockResolvedValue({ group: updated })
+    const { onClose, onGroupUpdated } = await renderDialog({ group: current })
+    const nameInput = document.querySelector<HTMLInputElement>('input[placeholder="Name your group"]')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(nameInput, 'Launch room')
+      nameInput?.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const scribeRadio = document.querySelector<HTMLButtonElement>('button[data-coordinator-bot="bot_scribe"]')
+    await act(async () => { scribeRadio?.click() })
+    expect(applyButton()?.disabled).toBe(false)
+    await act(async () => { applyButton()?.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+    expect(groupsApi.updateBotGroup).toHaveBeenCalledWith('grp_1', {
+      name: 'Launch room',
+      replyMode: { kind: 'bot', botId: 'bot_scribe' },
+    })
+    expect(groupsApi.addBotGroupMember).not.toHaveBeenCalled()
+    expect(groupsApi.removeBotGroupMember).not.toHaveBeenCalled()
+    expect(onGroupUpdated).toHaveBeenCalledWith(updated)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('notes removing the coordinator and falls back to only when mentioned', async () => {
+    const current: BotGroup = {
+      ...group(),
+      members: [
+        {
+          id: 'gmem_nova', botHostId: 'hst_local', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
+          avatarShape: 'orb', avatarColor: 'ink', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
+          joinedAt: '2026-12-01T10:00:00Z',
+        },
+        {
+          id: 'gmem_forge', botHostId: 'hst_local', botId: 'bot_forge', name: 'Forge', role: 'Builder',
+          avatarShape: 'orb', avatarColor: 'amber', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
+          joinedAt: '2026-12-01T10:01:00Z',
+        },
+      ],
+      replyMode: { kind: 'bot', botId: 'bot_nova' },
+    }
+    const afterRemove: BotGroup = {
+      ...current,
+      members: current.members.filter((member) => member.botId === 'bot_forge'),
+      replyMode: { kind: 'mentions' },
+    }
+    groupsApi.removeBotGroupMember.mockResolvedValue({ group: afterRemove })
+    const { onClose } = await renderDialog({ group: current })
+    const inputs = checkboxes()
+    // Nova (local) is first, Forge (local), Scribe, Patch (remote).
+    await act(async () => { inputs[0]?.click() })
+    expect(document.body.textContent).toContain('Removing Nova changes Replies to Only when mentioned.')
+    await act(async () => { applyButton()?.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+    expect(groupsApi.removeBotGroupMember).toHaveBeenCalledWith('grp_1', 'gmem_nova')
+    expect(groupsApi.updateBotGroup).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('filters bots by name and role, and exposes the delete action', async () => {
+    const onRequestDelete = vi.fn()
+    await renderDialog({ onRequestDelete })
+    const filter = document.querySelector<HTMLInputElement>('input[aria-label="Filter bots"]')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(filter, 'writer')
+      filter?.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(document.body.textContent).toContain('Scribe')
+    expect(document.body.textContent).not.toContain('Forge')
+    const deleteButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.trim() === 'Delete group')
+    expect(deleteButton).toBeDefined()
+    await act(async () => { deleteButton?.click() })
+    expect(onRequestDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'grp_1' }))
   })
 })

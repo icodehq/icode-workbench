@@ -266,9 +266,15 @@ function GroupPostBlock({
   onRefuseFileLink: (rawPath: string) => void
 }) {
   const t = useT()
+  const unasked = post.unasked ?? post.turns.length === 0
   return (
     <>
       <GroupPostRow text={post.text} createdAt={post.createdAt} members={members} />
+      {unasked ? (
+        <p className="group-unasked" data-group-unasked="">
+          {t('No bot was asked. Mention one with @Name or change Replies.')}
+        </p>
+      ) : null}
       {post.turns.length > 0 || post.receipts.length > 0 ? (
         <div className="group-replies">
           {post.turns.map((turn) => (

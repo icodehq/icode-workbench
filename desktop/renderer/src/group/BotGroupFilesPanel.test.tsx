@@ -28,7 +28,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_local', hostName: 'Ubuntu WSL', hostOnline: true,
     folder: 'group-release-room', workspacePath: '/home/olive/.icode/host/hst_local/bots/group-release-room',
-    stopped: false, localMemberCount: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
+    stopped: false, replyMode: { kind: 'mentions' }, localMemberCount: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
     members: [
       {
         id: 'gmem_nova', botHostId: 'hst_local', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',

@@ -3,6 +3,15 @@ import type { BotWorkerPendingRequest } from './worker'
 
 export type BotGroupMemberPresence = 'idle' | 'working' | 'needs' | 'offline'
 
+/**
+ * Who answers an owner post that mentions nobody: one default replier (the
+ * room's Coordinator), every active member, or nobody.
+ */
+export type BotGroupReplyMode =
+  | { kind: 'bot'; botId: string }
+  | { kind: 'all' }
+  | { kind: 'mentions' }
+
 export type BotGroupTurnStatus =
   | 'queued'
   | 'waiting_host'
@@ -74,6 +83,8 @@ export interface BotGroupPost {
   seq: number
   text: string
   handoffLimitReached: boolean
+  /** True when the post reached no bot, e.g. unaddressed in mentions-only mode. */
+  unasked?: boolean
   createdAt: string
   turns: BotGroupTurn[]
   receipts: BotGroupReceipt[]
@@ -109,6 +120,7 @@ export interface BotGroup {
   folder: string
   workspacePath: string
   stopped: boolean
+  replyMode: BotGroupReplyMode
   localMemberCount: number
   createdAt: string
   updatedAt: string
@@ -127,6 +139,7 @@ export interface BotGroupSummary {
   folder: string
   workspacePath: string
   stopped: boolean
+  replyMode: BotGroupReplyMode
   localMemberCount: number
   members: BotGroupMember[]
   workingCount: number
@@ -146,6 +159,13 @@ export interface BotGroupCreateInput {
   memberBotIds?: string[]
   /** Members across hosts (room host included). */
   members?: BotGroupCreateMemberInput[]
+  /** Omitted defaults to the first member as the default replier. */
+  replyMode?: BotGroupReplyMode
+}
+
+export interface BotGroupUpdateInput {
+  name?: string
+  replyMode?: BotGroupReplyMode
 }
 
 export interface BotGroupRespondInput {

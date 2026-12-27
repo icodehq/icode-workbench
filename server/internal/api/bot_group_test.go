@@ -155,7 +155,7 @@ func TestGroupPostMentionsDeliveryAndHandoffs(t *testing.T) {
 		testGroupBot("bot_patch", "Patch", "Maintainer"),
 	)
 	remoteHost := env.enrollHost(t, "remote-host", testGroupBot("bot_scribe", "Scribe", "Writer"))
-	snap := env.createRoom(t, roomHost.hostID, "Release room",
+	snap := env.createRoomWithReplyMode(t, roomHost.hostID, "Release room", BotGroupReplyMode{Kind: groupReplyModeMentions},
 		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
 		map[string]string{"hostId": roomHost.hostID, "botId": "bot_novabot"},
 		map[string]string{"hostId": roomHost.hostID, "botId": "bot_patch"},

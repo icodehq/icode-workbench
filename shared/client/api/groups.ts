@@ -3,6 +3,7 @@ import type {
   BotGroupCreateInput,
   BotGroupRespondInput,
   BotGroupSummary,
+  BotGroupUpdateInput,
 } from '../types/group'
 import type { FileContent, FileListing, WorkspaceFileListOptions, WorkspaceFileSource } from '../types/files'
 import { apiPath } from './base'
@@ -32,8 +33,15 @@ export function getBotGroup(groupId: string): Promise<{ group: BotGroup }> {
   return request<{ group: BotGroup }>(groupPath(groupId))
 }
 
+export function updateBotGroup(
+  groupId: string,
+  input: BotGroupUpdateInput,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId), { method: 'PATCH', body: input })
+}
+
 export function renameBotGroup(groupId: string, name: string): Promise<{ group: BotGroup }> {
-  return request<{ group: BotGroup }>(groupPath(groupId), { method: 'PATCH', body: { name } })
+  return updateBotGroup(groupId, { name })
 }
 
 export function deleteBotGroup(groupId: string): Promise<{ deleted: boolean }> {

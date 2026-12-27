@@ -31,7 +31,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
     id: 'grp_1', name: 'Release room', hostId: 'hst_1', hostName: 'Dev',
     hostOnline: true, folder: 'group-release-room',
     workspacePath: '/home/u/.icode/host/hst_1/bots/group-release-room',
-    stopped: false, localMemberCount: 1,
+    stopped: false, replyMode: { kind: 'bot', botId: 'bot_nova' }, localMemberCount: 1,
     createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
     members: [{
       id: 'gmem_nova', botHostId: 'hst_1', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
@@ -163,5 +163,33 @@ describe('BotGroupTranscript', () => {
     })
     expect(pending.textContent).toContain('@Nova just posted')
     expect(pending.querySelector('.chat-pending')).not.toBeNull()
+  })
+
+  it('shows the unasked notice for posts that reached no bot', async () => {
+    const host = await renderTranscript({
+      group: group({
+        posts: [{
+          id: 'gpost_1', groupId: 'grp_1', seq: 1, text: 'nobody was mentioned',
+          handoffLimitReached: false, unasked: true, createdAt: '2026-12-01T10:00:00.000Z',
+          turns: [], receipts: [],
+        }],
+      }),
+    })
+    const notice = host.querySelector('[data-group-unasked]')
+    expect(notice?.textContent)
+      .toBe('No bot was asked. Mention one with @Name or change Replies.')
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    const explicit = await renderTranscript({
+      group: group({
+        posts: [{
+          id: 'gpost_2', groupId: 'grp_1', seq: 1, text: 'data still loading',
+          handoffLimitReached: false, unasked: false, createdAt: '2026-12-01T10:00:00.000Z',
+          turns: [], receipts: [],
+        }],
+      }),
+    })
+    expect(explicit.querySelector('[data-group-unasked]')).toBeNull()
   })
 })

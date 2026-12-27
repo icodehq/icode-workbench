@@ -74,6 +74,7 @@ function freshBotState() {
       version: 'test', revoked: false, lastSeenAt: now(),
     },
     bots: [nova, patch, forge],
+    extraHosts: {},
     chatsByBot: {
       bot_nova: [novaHome],
       bot_patch: [patchHome],
@@ -130,6 +131,15 @@ function groupMember(id, bot, hostId, hostName, extra = {}) {
   }
 }
 
+function normalizeGroupReplyMode(raw) {
+  if (raw === null || typeof raw !== 'object') return null
+  const kind = String(raw.kind ?? '').trim()
+  if (kind === 'all') return { kind: 'all' }
+  if (kind === 'mentions') return { kind: 'mentions' }
+  if (kind === 'bot') return { kind: 'bot', botId: String(raw.botId ?? '').trim() }
+  return null
+}
+
 function groupTurn(id, postId, groupId, member, extra = {}) {
   return {
     id,
@@ -175,6 +185,7 @@ function freshGroupState() {
     seq: 1,
     text: postText,
     handoffLimitReached: false,
+    unasked: false,
     createdAt: GROUP_T0,
     turns: [
       groupTurn('gturn_1', 'gpost_1', groupId, nova, {
@@ -205,6 +216,7 @@ function freshGroupState() {
     folder: 'group-release-room',
     workspacePath: `/home/e2e/.icode/host/${localHost.id}/bots/group-release-room`,
     stopped: false,
+    replyMode: { kind: 'bot', botId: 'bot_nova' },
     localMemberCount: 3,
     createdAt: GROUP_T0,
     updatedAt: '2026-01-01T00:00:18.000Z',
@@ -273,6 +285,9 @@ function groupById(groupId) {
 
 function syncGroup(group) {
   if (group === null) return
+  if (group.replyMode === undefined || group.replyMode === null) {
+    group.replyMode = { kind: 'mentions' }
+  }
   const pending = []
   for (const post of group.posts ?? []) {
     for (const turn of post.turns ?? []) {
@@ -301,7 +316,7 @@ function syncGroup(group) {
       member.presence = 'idle'
     }
   }
-  group.localMemberCount = (group.members ?? []).filter((member) => member.botHostId === botState.host.id).length
+  group.localMemberCount = (group.members ?? []).filter((member) => member.botHostId === group.hostId).length
 }
 
 function groupSummary(group) {
@@ -315,6 +330,7 @@ function groupSummary(group) {
     folder: group.folder,
     workspacePath: group.workspacePath,
     stopped: group.stopped,
+    replyMode: group.replyMode,
     localMemberCount: group.localMemberCount,
     members: group.members,
     workingCount: group.members.filter((member) => member.presence === 'working').length,
@@ -398,12 +414,12 @@ function slugifyGroupName(value) {
   return slug === '' ? 'room' : slug
 }
 
-function groupMentionedMembers(group, text) {
+function groupPostTargets(group, text) {
   const masked = text
     .replace(/```[\s\S]*?```/g, (match) => ' '.repeat(match.length))
     .replace(/`[^`]*`/g, (match) => ' '.repeat(match.length))
   if (/(^|[^A-Za-z0-9_])@everyone(?![A-Za-z0-9_])/i.test(masked)) {
-    return [...group.members]
+    return { targets: [...group.members], triggerKind: 'everyone' }
   }
   const sorted = [...group.members].sort((left, right) => right.name.length - left.name.length)
   const chosen = []
@@ -412,7 +428,21 @@ function groupMentionedMembers(group, text) {
     const pattern = new RegExp(`(^|[^A-Za-z0-9_])@${escaped}(?![A-Za-z0-9_])`, 'i')
     if (pattern.test(masked)) chosen.push(member)
   }
-  return group.members.filter((member) => chosen.includes(member))
+  if (chosen.length > 0) {
+    return {
+      targets: group.members.filter((member) => chosen.includes(member)),
+      triggerKind: 'mention',
+    }
+  }
+  const mode = group.replyMode ?? { kind: 'mentions' }
+  if (mode.kind === 'all') {
+    return { targets: [...group.members], triggerKind: 'all' }
+  }
+  if (mode.kind === 'bot') {
+    const target = group.members.find((member) => member.botId === mode.botId)
+    return { targets: target ? [target] : [], triggerKind: 'default_replier' }
+  }
+  return { targets: [], triggerKind: 'mention' }
 }
 
 function groupReplyText(group, member, text) {
@@ -458,15 +488,17 @@ function createGroupPost(group, rawText) {
     seq: groupState.seq,
     text,
     handoffLimitReached: /handoff[- ]limit/i.test(text),
+    unasked: false,
     createdAt: stamp,
     turns: [],
     receipts: [],
   }
-  const targets = groupMentionedMembers(group, text)
+  const { targets, triggerKind } = groupPostTargets(group, text)
   const targetIds = new Set(targets.map((member) => member.id))
   for (const member of targets) {
     if (!member.hostOnline) {
       appendGroupTurn(group, post, member, {
+        triggerKind,
         status: 'waiting_host',
         error: undefined,
       })
@@ -476,6 +508,7 @@ function createGroupPost(group, rawText) {
       groupState.requestSeq += 1
       const requestId = `req_perm_${groupState.requestSeq}`
       appendGroupTurn(group, post, member, {
+        triggerKind,
         status: 'waiting',
         replyText: undefined,
         pendingRequest: {
@@ -497,6 +530,7 @@ function createGroupPost(group, rawText) {
       groupState.requestSeq += 1
       const requestId = `req_question_${groupState.requestSeq}`
       appendGroupTurn(group, post, member, {
+        triggerKind,
         status: 'waiting',
         replyText: undefined,
         pendingRequest: {
@@ -513,6 +547,7 @@ function createGroupPost(group, rawText) {
     }
     if (member.botId === 'bot_forge' && /\bfail\b/i.test(text)) {
       appendGroupTurn(group, post, member, {
+        triggerKind,
         status: 'failed',
         replyText: undefined,
         error: 'The provider stopped unexpectedly.',
@@ -520,6 +555,7 @@ function createGroupPost(group, rawText) {
       continue
     }
     appendGroupTurn(group, post, member, {
+      triggerKind,
       status: 'completed',
       replyText: groupReplyText(group, member, text),
     })
@@ -539,6 +575,7 @@ function createGroupPost(group, rawText) {
       }
     }
   }
+  post.unasked = post.turns.length === 0
   group.posts.push(post)
   group.stopped = false
   group.updatedAt = stamp
@@ -595,8 +632,8 @@ async function handleGroupRequest(request, response, url, path, method) {
     }
     if (method === 'POST') {
       const body = await readJson()
-      const host = botState.host
-      if (hostId !== host.id || !host.online) {
+      const host = hostRecord(hostId)
+      if (host === null || !host.online) {
         groupError(response, 503, 'host_offline', 'room host is offline')
         return true
       }
@@ -625,8 +662,13 @@ async function handleGroupRequest(request, response, url, path, method) {
       let hasLocal = false
       for (const target of targets) {
         if (target.hostId === hostId) hasLocal = true
-        if (target.hostId !== host.id) {
+        const targetHost = hostRecord(target.hostId)
+        if (targetHost === null) {
           groupError(response, 404, 'bot_not_found', 'bot not found')
+          return true
+        }
+        if (!targetHost.online) {
+          groupError(response, 503, 'host_offline', "a member's host is offline")
           return true
         }
       }
@@ -639,7 +681,7 @@ async function handleGroupRequest(request, response, url, path, method) {
       groupState.seq += 1
       const stamp = now()
       for (const target of targets) {
-        const bot = botFor(target.botId)
+        const bot = botForHost(target.hostId, target.botId)
         if (bot === null) {
           groupError(response, 404, 'bot_not_found', 'bot not found')
           return true
@@ -650,7 +692,31 @@ async function handleGroupRequest(request, response, url, path, method) {
           return true
         }
         seenNames.add(nameKey)
-        members.push(groupMember(`gmem_${groupState.seq}_${members.length + 1}`, bot, host.id, host.name))
+        const targetHost = hostRecord(target.hostId)
+        members.push(groupMember(
+          `gmem_${groupState.seq}_${members.length + 1}`, bot, target.hostId, targetHost.name,
+        ))
+      }
+      let replyMode = members.length > 0
+        ? { kind: 'bot', botId: members[0].botId }
+        : { kind: 'mentions' }
+      if (body.replyMode !== undefined && body.replyMode !== null) {
+        const normalized = normalizeGroupReplyMode(body.replyMode)
+        if (normalized === null) {
+          groupError(response, 400, 'invalid_request', 'replyMode.kind must be one of bot, all, mentions')
+          return true
+        }
+        if (normalized.kind === 'bot') {
+          if (normalized.botId === '') {
+            groupError(response, 400, 'invalid_request', 'replyMode.botId is required')
+            return true
+          }
+          if (!members.some((member) => member.botId === normalized.botId)) {
+            groupError(response, 400, 'invalid_request', 'replyMode.botId must be a current member of this group')
+            return true
+          }
+        }
+        replyMode = normalized
       }
       const groupId = `grp_${groupState.seq}`
       const folder = `group-${slugifyGroupName(name)}`
@@ -663,6 +729,7 @@ async function handleGroupRequest(request, response, url, path, method) {
         folder,
         workspacePath: `/home/e2e/.icode/host/${host.id}/bots/${folder}`,
         stopped: false,
+        replyMode,
         localMemberCount: members.length,
         createdAt: stamp,
         updatedAt: stamp,
@@ -700,12 +767,41 @@ async function handleGroupRequest(request, response, url, path, method) {
   }
   if (tail === '' && method === 'PATCH') {
     const body = await readJson()
-    const name = String(body.name ?? '').trim()
-    if (name === '' || name.length > 120) {
-      groupError(response, 400, 'invalid_request', 'name must be 1-120 characters')
+    const hasName = body.name !== undefined && body.name !== null
+    const hasMode = body.replyMode !== undefined && body.replyMode !== null
+    if (!hasName && !hasMode) {
+      groupError(response, 400, 'invalid_request', 'name or replyMode is required')
       return true
     }
-    group.name = name
+    let name = group.name
+    if (hasName) {
+      name = String(body.name).trim()
+      if (name === '' || name.length > 120) {
+        groupError(response, 400, 'invalid_request', 'name must be 1-120 characters')
+        return true
+      }
+    }
+    let replyMode = group.replyMode
+    if (hasMode) {
+      const normalized = normalizeGroupReplyMode(body.replyMode)
+      if (normalized === null) {
+        groupError(response, 400, 'invalid_request', 'replyMode.kind must be one of bot, all, mentions')
+        return true
+      }
+      if (normalized.kind === 'bot') {
+        if (normalized.botId === '') {
+          groupError(response, 400, 'invalid_request', 'replyMode.botId is required')
+          return true
+        }
+        if (!group.members.some((member) => member.botId === normalized.botId)) {
+          groupError(response, 400, 'invalid_request', 'replyMode.botId must be a current member of this group')
+          return true
+        }
+      }
+      replyMode = normalized
+    }
+    if (hasName) group.name = name
+    if (hasMode) group.replyMode = replyMode
     group.updatedAt = now()
     publishGroupChange(group.id)
     json(response, 200, { group })
@@ -788,12 +884,13 @@ async function handleGroupRequest(request, response, url, path, method) {
     const body = await readJson()
     const hostId = String(body.hostId ?? '').trim()
     const botId = String(body.botId ?? '').trim()
-    const bot = botId === '' ? null : botFor(botId)
+    const targetHost = hostRecord(hostId)
+    const bot = botId === '' ? null : botForHost(hostId, botId)
     if (hostId === '' || botId === '') {
       groupError(response, 400, 'invalid_request', 'member hostId and botId are required')
       return true
     }
-    if (hostId !== botState.host.id || bot === null) {
+    if (targetHost === null || bot === null) {
       groupError(response, 404, 'bot_not_found', 'bot not found')
       return true
     }
@@ -806,7 +903,7 @@ async function handleGroupRequest(request, response, url, path, method) {
       return true
     }
     groupState.seq += 1
-    group.members.push(groupMember(`gmem_${groupState.seq}`, bot, hostId, botState.host.name))
+    group.members.push(groupMember(`gmem_${groupState.seq}`, bot, hostId, targetHost.name))
     group.updatedAt = now()
     syncGroup(group)
     publishGroupChange(group.id)
@@ -823,10 +920,13 @@ async function handleGroupRequest(request, response, url, path, method) {
       return true
     }
     if (memberTail === '' && method === 'DELETE') {
-      const localCount = group.members.filter((entry) => entry.botHostId === botState.host.id).length
-      if (member.botHostId === botState.host.id && localCount <= 1) {
+      const roomHostCount = group.members.filter((entry) => entry.botHostId === group.hostId).length
+      if (member.botHostId === group.hostId && roomHostCount <= 1) {
         groupError(response, 409, 'group_last_local_member', 'A group needs at least one bot on this computer')
         return true
+      }
+      if (group.replyMode?.kind === 'bot' && group.replyMode.botId === member.botId) {
+        group.replyMode = { kind: 'mentions' }
       }
       const stamp = now()
       for (const post of group.posts) {
@@ -1069,8 +1169,35 @@ function handleGroupUpgrade(request, socket, head) {
 
 groupState = freshGroupState()
 
+function botForHost(hostId, id) {
+  if (hostId === botState.host.id) {
+    return botState.bots.find((entry) => entry.id === id) ?? null
+  }
+  return botState.extraHosts?.[hostId]?.bots.find((entry) => entry.id === id) ?? null
+}
+
+function botsForHost(hostId) {
+  if (hostId === botState.host.id) return botState.bots
+  return botState.extraHosts?.[hostId]?.bots ?? []
+}
+
+function hostRecord(hostId) {
+  if (hostId === botState.host.id) return botState.host
+  return botState.extraHosts?.[hostId]?.host ?? null
+}
+
+function extraHosts() {
+  return Object.values(botState.extraHosts ?? {}).map((entry) => entry.host)
+}
+
 function botFor(id) {
-  return botState.bots.find((entry) => entry.id === id) ?? null
+  const local = botState.bots.find((entry) => entry.id === id)
+  if (local !== undefined) return local
+  for (const extra of Object.values(botState.extraHosts ?? {})) {
+    const found = extra.bots.find((entry) => entry.id === id)
+    if (found !== undefined) return found
+  }
+  return null
 }
 
 function botSessionFor(id) {
@@ -1300,6 +1427,27 @@ const server = createServer(async (request, response) => {
     if (override.bots !== undefined) {
       botState.bots = override.bots
     }
+    if (Array.isArray(override.extraHosts)) {
+      botState.extraHosts = {}
+      for (const spec of override.extraHosts) {
+        const id = String(spec?.id ?? '').trim()
+        if (id === '') continue
+        const host = {
+          id,
+          name: String(spec.name ?? id),
+          online: spec.online !== false,
+          platform: spec.platform ?? 'darwin',
+          arch: spec.arch ?? 'arm64',
+          version: 'test',
+          revoked: false,
+          lastSeenAt: now(),
+        }
+        botState.extraHosts[id] = {
+          host,
+          bots: Array.isArray(spec.bots) ? spec.bots : [],
+        }
+      }
+    }
     json(response, 200, { ok: true })
     return
   }
@@ -1309,7 +1457,8 @@ const server = createServer(async (request, response) => {
       session: state.session, sessions: state.sessions, turns: state.turns,
       items: state.items, requests: state.requests, queue: state.queue,
       attachments: state.attachments, stoppedTaskIds: state.stoppedTaskIds, seq,
-      bots: botState.bots, workers: botState.workersByBot,
+      bots: botState.bots, hosts: [botState.host, ...extraHosts()],
+      workers: botState.workersByBot,
       botSessions: botState.sessions,
       lastWorkerRespond: botState.lastWorkerRespond,
       lastWorkerCleanup: botState.lastWorkerCleanup,
@@ -1339,7 +1488,7 @@ const server = createServer(async (request, response) => {
   }
 
   if (path === '/v1/hosts' && method === 'GET') {
-    json(response, 200, { hosts: [botState.host] })
+    json(response, 200, { hosts: [botState.host, ...extraHosts()] })
     return
   }
 
@@ -1479,7 +1628,7 @@ const server = createServer(async (request, response) => {
 
   if (rest === '/bots' && method === 'GET') {
     json(response, 200, {
-      bots: botState.bots,
+      bots: botsForHost(hostId),
       workspaceRoot: BOT_WORKSPACE_ROOT,
     })
     return

@@ -27,8 +27,9 @@ func (s *Server) handleHostGroupsList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name         string   `json:"name"`
-		MemberBotIDs []string `json:"memberBotIds"`
+		Name         string             `json:"name"`
+		MemberBotIDs []string           `json:"memberBotIds"`
+		ReplyMode    *BotGroupReplyMode `json:"replyMode"`
 		Members      []struct {
 			HostID string `json:"hostId"`
 			BotID  string `json:"botId"`
@@ -46,7 +47,7 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	for _, member := range body.Members {
 		inputs = append(inputs, groupMemberInput{HostID: member.HostID, BotID: member.BotID})
 	}
-	snap, err := s.groups.createGroup(r.Context(), hostID, body.Name, inputs)
+	snap, err := s.groups.createGroup(r.Context(), hostID, body.Name, inputs, body.ReplyMode)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return
@@ -65,13 +66,14 @@ func (s *Server) handleGroupGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGroupPatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name string `json:"name"`
+		Name      *string            `json:"name"`
+		ReplyMode *BotGroupReplyMode `json:"replyMode"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	snap, err := s.groups.renameGroup(r.Context(), r.PathValue("groupId"), body.Name)
+	snap, err := s.groups.updateGroup(r.Context(), r.PathValue("groupId"), body.Name, body.ReplyMode)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return

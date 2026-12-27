@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { createGroupFileSource, createGroupMemberFileSource, getBotGroup, removeBotGroupMember, respondBotGroupRequest, retryBotGroupTurn, stopBotGroup, createBotGroupPost } from '@shared/client/api/groups'
+import { createGroupFileSource, createGroupMemberFileSource, getBotGroup, removeBotGroupMember, respondBotGroupRequest, retryBotGroupTurn, stopBotGroup, createBotGroupPost, updateBotGroup } from '@shared/client/api/groups'
 import { ApiError } from '@shared/client/api/client'
 import { normalizeBotWorkspacePath } from '@shared/bot/bot-files'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
@@ -9,7 +9,7 @@ import {
   groupRoomStatusLabel,
   groupSnapshotRoomStatus,
 } from '@shared/bot/group-status'
-import type { BotGroup, BotGroupMember, BotGroupRespondInput, BotGroupTurn } from '@shared/client/types/group'
+import type { BotGroup, BotGroupMember, BotGroupReplyMode, BotGroupRespondInput, BotGroupTurn } from '@shared/client/types/group'
 import type { Host } from '@shared/client/types/host'
 import type { WorkspaceFileSource } from '@shared/client/types/files'
 import { useNow } from '@shared/session/chat/use-now'
@@ -25,6 +25,7 @@ import { BotGroupComposer, type BotGroupComposerHandle } from './BotGroupCompose
 import { BotGroupFilesPanel } from './BotGroupFilesPanel'
 import { BotGroupMembersDialog } from './BotGroupMembersDialog'
 import { BotGroupMembersPanel } from './BotGroupMembersPanel'
+import { BotGroupReplyPicker } from './BotGroupReplyPicker'
 import { BotGroupTranscript, type BotGroupOptimisticPost } from './BotGroupTranscript'
 import { describeGroupError } from './form'
 import { groupFileTabLabel } from './format'
@@ -463,6 +464,41 @@ export function BotGroupWorkspace({
     })
   }
 
+  async function changeReplyMode(mode: BotGroupReplyMode): Promise<boolean> {
+    const current = groupRef.current
+    if (current === null) return false
+    setFeedback(null)
+    try {
+      const result = await updateBotGroup(current.id, { replyMode: mode })
+      applyGroup(result.group)
+      return true
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The reply settings could not be updated.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+      return false
+    }
+  }
+
+  async function makeCoordinator(member: BotGroupMember): Promise<void> {
+    const current = groupRef.current
+    if (current === null) return
+    setFeedback(null)
+    try {
+      const result = await updateBotGroup(current.id, {
+        replyMode: { kind: 'bot', botId: member.botId },
+      })
+      applyGroup(result.group)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The reply settings could not be updated.'), t),
+      })
+    }
+  }
+
   function openMemberChat(member: BotGroupMember): void {
     setFeedback(null)
     const opened = onOpenBotChat(member)
@@ -726,6 +762,7 @@ export function BotGroupWorkspace({
                 members={group.members}
                 disabled={composerDisabled}
                 disabledReason={composerDisabledReason}
+                replies={<BotGroupReplyPicker group={group} onChange={changeReplyMode} />}
                 onSubmit={sendPost}
               />
             </div>
@@ -788,6 +825,7 @@ export function BotGroupWorkspace({
               localHostId={localHostId}
               onOpenBotChat={openMemberChat}
               onMentionMember={mentionMember}
+              onMakeCoordinator={(member) => { void makeCoordinator(member) }}
               onRequestRemove={requestRemoveMember}
               onManageMembers={() => setMembersOpen(true)}
             />
@@ -822,6 +860,10 @@ export function BotGroupWorkspace({
         onClose={() => setMembersOpen(false)}
         onGroupUpdated={(updated) => applyGroup(updated)}
         onApplied={() => setFeedback(null)}
+        onRequestDelete={(target) => {
+          setMembersOpen(false)
+          onRequestDelete(target)
+        }}
       />
       <Dialog
         open={removeTarget !== null}

@@ -106,6 +106,7 @@ export function groupSummaryFromSnapshot(group: BotGroup, previous?: BotGroupSum
     folder: group.folder,
     workspacePath: group.workspacePath,
     stopped: group.stopped,
+    replyMode: group.replyMode,
     localMemberCount: counts.localMemberCount,
     members: group.members,
     workingCount: counts.workingCount,

@@ -17,6 +17,7 @@ type BotGroup struct {
 	WorkspacePath string
 	Stopped       bool
 	StoppedAt     *time.Time
+	ReplyMode     BotGroupReplyMode
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -123,21 +124,23 @@ const (
 	groupTurnCancelled   = "cancelled"
 )
 
-const botGroupColumns = `id, host_id, name, folder, workspace_path, stopped, stopped_at, created_at, updated_at`
+const botGroupColumns = `id, host_id, name, folder, workspace_path, stopped, stopped_at, reply_mode, created_at, updated_at`
 
 func scanBotGroup(row interface{ Scan(...any) error }) (BotGroup, error) {
 	var (
 		rec                  BotGroup
 		stopped              int
 		stoppedAt            sql.NullInt64
+		replyMode            string
 		createdAt, updatedAt int64
 	)
 	if err := row.Scan(&rec.ID, &rec.HostID, &rec.Name, &rec.Folder, &rec.WorkspacePath,
-		&stopped, &stoppedAt, &createdAt, &updatedAt); err != nil {
+		&stopped, &stoppedAt, &replyMode, &createdAt, &updatedAt); err != nil {
 		return BotGroup{}, err
 	}
 	rec.Stopped = stopped != 0
 	rec.StoppedAt = msTime(stoppedAt)
+	rec.ReplyMode = decodeGroupReplyMode(replyMode)
 	rec.CreatedAt = timeFromMS(createdAt)
 	rec.UpdatedAt = timeFromMS(updatedAt)
 	return rec, nil
@@ -145,9 +148,10 @@ func scanBotGroup(row interface{ Scan(...any) error }) (BotGroup, error) {
 
 func (s *store) insertBotGroup(ctx context.Context, rec BotGroup) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_groups (`+botGroupColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.HostID, rec.Name, rec.Folder, rec.WorkspacePath,
-		boolInt(rec.Stopped), msTimePtr(rec.StoppedAt), ms(rec.CreatedAt), ms(rec.UpdatedAt))
+		boolInt(rec.Stopped), msTimePtr(rec.StoppedAt), encodeGroupReplyMode(rec.ReplyMode),
+		ms(rec.CreatedAt), ms(rec.UpdatedAt))
 	return err
 }
 
@@ -199,6 +203,12 @@ WHERE host_id = ? ORDER BY created_at, id`, hostID)
 func (s *store) updateBotGroupName(ctx context.Context, id, name string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET name = ?, updated_at = ? WHERE id = ?`,
 		name, ms(now), id)
+	return err
+}
+
+func (s *store) updateBotGroupReplyMode(ctx context.Context, id string, mode BotGroupReplyMode, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET reply_mode = ?, updated_at = ? WHERE id = ?`,
+		encodeGroupReplyMode(mode), ms(now), id)
 	return err
 }
 

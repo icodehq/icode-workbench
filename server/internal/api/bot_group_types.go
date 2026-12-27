@@ -1,6 +1,74 @@
 package api
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+const (
+	groupReplyModeBot      = "bot"
+	groupReplyModeAll      = "all"
+	groupReplyModeMentions = "mentions"
+
+	groupTriggerMention        = "mention"
+	groupTriggerEveryone       = "everyone"
+	groupTriggerDefaultReplier = "default_replier"
+	groupTriggerAll            = "all"
+)
+
+// BotGroupReplyMode says who answers an owner post that mentions nobody.
+// `bot` is the room's default replier (Coordinator); a removed replier falls
+// back to `mentions`.
+type BotGroupReplyMode struct {
+	Kind  string `json:"kind"`
+	BotID string `json:"botId,omitempty"`
+}
+
+// encodeGroupReplyMode stores the mode as JSON; an empty string decodes to
+// mentions so pre-v8 rows never wake a bot unexpectedly.
+func encodeGroupReplyMode(mode BotGroupReplyMode) string {
+	switch mode.Kind {
+	case groupReplyModeBot:
+		if strings.TrimSpace(mode.BotID) == "" {
+			return ""
+		}
+		data, err := json.Marshal(BotGroupReplyMode{Kind: groupReplyModeBot, BotID: strings.TrimSpace(mode.BotID)})
+		if err != nil {
+			return ""
+		}
+		return string(data)
+	case groupReplyModeAll:
+		return `{"kind":"all"}`
+	case groupReplyModeMentions:
+		return `{"kind":"mentions"}`
+	default:
+		return ""
+	}
+}
+
+func decodeGroupReplyMode(raw string) BotGroupReplyMode {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return BotGroupReplyMode{Kind: groupReplyModeMentions}
+	}
+	var mode BotGroupReplyMode
+	if err := json.Unmarshal([]byte(raw), &mode); err != nil {
+		return BotGroupReplyMode{Kind: groupReplyModeMentions}
+	}
+	switch strings.TrimSpace(mode.Kind) {
+	case groupReplyModeBot:
+		botID := strings.TrimSpace(mode.BotID)
+		if botID == "" {
+			return BotGroupReplyMode{Kind: groupReplyModeMentions}
+		}
+		return BotGroupReplyMode{Kind: groupReplyModeBot, BotID: botID}
+	case groupReplyModeAll:
+		return BotGroupReplyMode{Kind: groupReplyModeAll}
+	default:
+		return BotGroupReplyMode{Kind: groupReplyModeMentions}
+	}
+}
 
 // BotGroupMemberSnapshot is one active room member plus live presence.
 type BotGroupMemberSnapshot struct {
@@ -62,14 +130,18 @@ type BotGroupTurnSnapshot struct {
 
 // BotGroupPostSnapshot is one owner post with its turns and receipts.
 type BotGroupPostSnapshot struct {
-	ID                  string                    `json:"id"`
-	GroupID             string                    `json:"groupId"`
-	Seq                 int64                     `json:"seq"`
-	Text                string                    `json:"text"`
-	HandoffLimitReached bool                      `json:"handoffLimitReached"`
-	CreatedAt           time.Time                 `json:"createdAt"`
-	Turns               []BotGroupTurnSnapshot    `json:"turns"`
-	Receipts            []BotGroupReceiptSnapshot `json:"receipts"`
+	ID                  string `json:"id"`
+	GroupID             string `json:"groupId"`
+	Seq                 int64  `json:"seq"`
+	Text                string `json:"text"`
+	HandoffLimitReached bool   `json:"handoffLimitReached"`
+	// Unasked is true when the post reached no bot (for example an
+	// unaddressed post in "only when mentioned" mode). Always sent so the UI
+	// can tell an intentionally quiet post from missing turn data.
+	Unasked   bool                      `json:"unasked"`
+	CreatedAt time.Time                 `json:"createdAt"`
+	Turns     []BotGroupTurnSnapshot    `json:"turns"`
+	Receipts  []BotGroupReceiptSnapshot `json:"receipts"`
 }
 
 // BotGroupPendingRequestSnapshot is one approval dock card candidate.
@@ -105,6 +177,7 @@ type BotGroupSnapshot struct {
 	Folder           string                           `json:"folder"`
 	WorkspacePath    string                           `json:"workspacePath"`
 	Stopped          bool                             `json:"stopped"`
+	ReplyMode        BotGroupReplyMode                `json:"replyMode"`
 	LocalMemberCount int                              `json:"localMemberCount"`
 	CreatedAt        time.Time                        `json:"createdAt"`
 	UpdatedAt        time.Time                        `json:"updatedAt"`
@@ -124,6 +197,7 @@ type BotGroupSummary struct {
 	Folder           string                   `json:"folder"`
 	WorkspacePath    string                   `json:"workspacePath"`
 	Stopped          bool                     `json:"stopped"`
+	ReplyMode        BotGroupReplyMode        `json:"replyMode"`
 	LocalMemberCount int                      `json:"localMemberCount"`
 	Members          []BotGroupMemberSnapshot `json:"members"`
 	WorkingCount     int                      `json:"workingCount"`

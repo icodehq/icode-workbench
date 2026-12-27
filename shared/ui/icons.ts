@@ -35,6 +35,7 @@ export {
   Paperclip,
   Plus,
   Quote,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,

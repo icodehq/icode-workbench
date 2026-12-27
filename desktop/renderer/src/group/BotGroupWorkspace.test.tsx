@@ -13,6 +13,7 @@ const groupsApi = vi.hoisted(() => ({
   stopBotGroup: vi.fn(),
   createBotGroupPost: vi.fn(),
   addBotGroupMember: vi.fn(),
+  updateBotGroup: vi.fn(),
 }))
 vi.mock('@shared/client/api/groups', () => groupsApi)
 vi.mock('./use-group-events', () => ({ useGroupEvents: () => false }))
@@ -33,7 +34,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
   return {
     id: 'grp_1', name: 'Release room', hostId: 'hst_local', hostName: 'Ubuntu WSL', hostOnline: true,
     folder: 'group-release-room', workspacePath: '/home/u/.icode/host/hst_local/bots/group-release-room',
-    stopped: false, localMemberCount: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
+    stopped: false, replyMode: { kind: 'bot', botId: 'bot_nova' }, localMemberCount: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
     members: [{
       id: 'gmem_nova', botHostId: 'hst_local', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
       avatarShape: 'orb', avatarColor: 'ink', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
@@ -152,5 +153,69 @@ describe('BotGroupWorkspace', () => {
     expect(host.querySelector('.chat-pending')).toBeNull()
     expect(host.textContent).toContain('Network down')
     expect(host.querySelector('textarea')?.value).toBe('@Nova hello')
+  })
+
+  it('shows the Replies picker from the room snapshot', async () => {
+    const host = await renderWorkspace(group({
+      replyMode: { kind: 'bot', botId: 'bot_nova' },
+    }))
+    const replies = host.querySelector<HTMLButtonElement>('button[data-group-replies]')
+    expect(replies?.getAttribute('aria-label')).toBe('Replies: Nova')
+    expect(replies?.textContent).toContain('Replies:')
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    const all = await renderWorkspace(group({ replyMode: { kind: 'all' } }))
+    expect(all.querySelector('button[data-group-replies]')?.getAttribute('aria-label'))
+      .toBe('Replies: All bots')
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    const mentions = await renderWorkspace(group({ replyMode: { kind: 'mentions' } }))
+    expect(mentions.querySelector('button[data-group-replies]')?.getAttribute('aria-label'))
+      .toBe('Replies: Only when mentioned')
+  })
+
+  it('makes a member coordinator from the member menu', async () => {
+    const updated = group({
+      replyMode: { kind: 'bot', botId: 'bot_patch' },
+      members: [
+        ...group().members,
+        {
+          id: 'gmem_patch', botHostId: 'hst_local', botId: 'bot_patch', name: 'Patch', role: 'Maintainer',
+          avatarShape: 'hex', avatarColor: 'cobalt', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
+          joinedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+    })
+    groupsApi.updateBotGroup.mockResolvedValue({ group: updated })
+    const host = await renderWorkspace(group({
+      members: updated.members,
+      replyMode: { kind: 'bot', botId: 'bot_nova' },
+    }))
+    const patchRow = host.querySelector<HTMLButtonElement>('[data-group-member="Patch"]')
+    await act(async () => {
+      patchRow?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 40 }))
+    })
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button[role="menuitem"]'))
+      .find((button) => button.textContent?.trim() === 'Make coordinator')
+    expect(item).toBeDefined()
+    await act(async () => { item?.click() })
+    await flush()
+    expect(groupsApi.updateBotGroup).toHaveBeenCalledWith('grp_1', {
+      replyMode: { kind: 'bot', botId: 'bot_patch' },
+    })
+    expect(host.querySelector('[data-group-member="Patch"]')?.getAttribute('data-group-coordinator')).toBe('')
+  })
+
+  it('renders the unasked notice under a post with no turns', async () => {
+    const host = await renderWorkspace(group({
+      posts: [{
+        id: 'gpost_quiet', groupId: 'grp_1', seq: 1, text: 'unaddressed', handoffLimitReached: false,
+        unasked: true, createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+      }],
+    }))
+    expect(host.querySelector('[data-group-unasked]')?.textContent)
+      .toBe('No bot was asked. Mention one with @Name or change Replies.')
   })
 })

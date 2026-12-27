@@ -322,8 +322,42 @@ type groupMemberInput struct {
 	BotID  string
 }
 
-// createGroup creates a room on hostID with optional initial members.
-func (g *botGroupService) createGroup(ctx context.Context, hostID, rawName string, inputs []groupMemberInput) (BotGroupSnapshot, error) {
+func validateGroupReplyMode(mode BotGroupReplyMode, memberBotIDs []string) (BotGroupReplyMode, error) {
+	switch strings.TrimSpace(mode.Kind) {
+	case groupReplyModeBot:
+		botID := strings.TrimSpace(mode.BotID)
+		if botID == "" {
+			return BotGroupReplyMode{}, protocol.Errorf(protocol.ErrInvalidRequest, "replyMode.botId is required")
+		}
+		for _, candidate := range memberBotIDs {
+			if candidate == botID {
+				return BotGroupReplyMode{Kind: groupReplyModeBot, BotID: botID}, nil
+			}
+		}
+		return BotGroupReplyMode{}, protocol.Errorf(protocol.ErrInvalidRequest,
+			"replyMode.botId must be a current member of this group")
+	case groupReplyModeAll:
+		return BotGroupReplyMode{Kind: groupReplyModeAll}, nil
+	case groupReplyModeMentions:
+		return BotGroupReplyMode{Kind: groupReplyModeMentions}, nil
+	default:
+		return BotGroupReplyMode{}, protocol.Errorf(protocol.ErrInvalidRequest,
+			"replyMode.kind must be one of bot, all, mentions")
+	}
+}
+
+func activeMemberBotIDs(members []BotGroupMember) []string {
+	out := make([]string, 0, len(members))
+	for _, member := range members {
+		out = append(out, member.BotID)
+	}
+	return out
+}
+
+// createGroup creates a room on hostID with optional initial members. When
+// replyMode is omitted the first member becomes the default replier so older
+// callers keep their previous "unaddressed posts reach someone" behavior.
+func (g *botGroupService) createGroup(ctx context.Context, hostID, rawName string, inputs []groupMemberInput, replyMode *BotGroupReplyMode) (BotGroupSnapshot, error) {
 	g.opMu.Lock()
 	defer g.opMu.Unlock()
 	name, err := normalizeGroupName(rawName)
@@ -387,6 +421,21 @@ func (g *botGroupService) createGroup(ctx context.Context, hostID, rawName strin
 		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrGroupLastLocalMember,
 			"A group needs at least one bot on this computer")
 	}
+	memberBotIDs := make([]string, 0, len(prepared))
+	for _, entry := range prepared {
+		memberBotIDs = append(memberBotIDs, entry.bot.ID)
+	}
+	resolvedReplyMode := BotGroupReplyMode{Kind: groupReplyModeMentions}
+	if len(memberBotIDs) > 0 {
+		resolvedReplyMode = BotGroupReplyMode{Kind: groupReplyModeBot, BotID: memberBotIDs[0]}
+	}
+	if replyMode != nil {
+		resolvedReplyMode = *replyMode
+	}
+	resolvedReplyMode, err = validateGroupReplyMode(resolvedReplyMode, memberBotIDs)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
 	groupID := "grp_" + randomHex(12)
 	baseFolder := "group-" + slugifyGroupName(name)
 	var workspace protocol.GroupWorkspaceSnapshot
@@ -413,7 +462,8 @@ func (g *botGroupService) createGroup(ctx context.Context, hostID, rawName strin
 	now := g.now().UTC()
 	group := BotGroup{
 		ID: groupID, HostID: hostID, Name: name, Folder: workspace.Folder,
-		WorkspacePath: workspace.WorkspacePath, CreatedAt: now, UpdatedAt: now,
+		WorkspacePath: workspace.WorkspacePath, ReplyMode: resolvedReplyMode,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := g.s.store.insertBotGroup(ctx, group); err != nil {
 		_ = g.callHost(ctx, hostID, protocol.MethodGroupWorkspaceDelete,
@@ -527,7 +577,7 @@ func (g *botGroupService) summaryLocked(ctx context.Context, group BotGroup, hos
 		ID: group.ID, Name: group.Name, HostID: group.HostID,
 		HostName: hostNameOf(hosts, group.HostID), HostOnline: hostOnline,
 		Folder: group.Folder, WorkspacePath: group.WorkspacePath, Stopped: group.Stopped,
-		LocalMemberCount: local, Members: snapMembers,
+		ReplyMode: group.ReplyMode, LocalMemberCount: local, Members: snapMembers,
 		WorkingCount: working, NeedsYouCount: needs,
 		CreatedAt: group.CreatedAt, UpdatedAt: group.UpdatedAt,
 	}, nil
@@ -664,8 +714,8 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		}
 		postsOut = append(postsOut, BotGroupPostSnapshot{
 			ID: post.ID, GroupID: post.GroupID, Seq: post.Seq, Text: post.Text,
-			HandoffLimitReached: post.HandoffLimitReached, CreatedAt: post.CreatedAt,
-			Turns: postTurns, Receipts: postReceipts,
+			HandoffLimitReached: post.HandoffLimitReached, Unasked: len(postTurns) == 0,
+			CreatedAt: post.CreatedAt, Turns: postTurns, Receipts: postReceipts,
 		})
 	}
 	sort.SliceStable(pending, func(i, j int) bool {
@@ -699,7 +749,8 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		ID: group.ID, Name: group.Name, HostID: group.HostID,
 		HostName: hostNameOf(hosts, group.HostID), HostOnline: hostOnline,
 		Folder: group.Folder, WorkspacePath: group.WorkspacePath, Stopped: group.Stopped,
-		LocalMemberCount: localCount, CreatedAt: group.CreatedAt, UpdatedAt: group.UpdatedAt,
+		ReplyMode: group.ReplyMode, LocalMemberCount: localCount,
+		CreatedAt: group.CreatedAt, UpdatedAt: group.UpdatedAt,
 		Members: membersOut, Posts: postsOut, PendingRequests: pending, Files: filesOut,
 	}, nil
 }
@@ -721,22 +772,51 @@ func activeTurnsByMember(turns []BotGroupTurn) map[string]*BotGroupTurn {
 	return out
 }
 
-func (g *botGroupService) renameGroup(ctx context.Context, groupID, rawName string) (BotGroupSnapshot, error) {
+// updateGroup applies an optional rename and/or reply-mode change. At least
+// one field must be supplied.
+func (g *botGroupService) updateGroup(ctx context.Context, groupID string, rawName *string, replyMode *BotGroupReplyMode) (BotGroupSnapshot, error) {
 	g.opMu.Lock()
 	defer g.opMu.Unlock()
-	name, err := normalizeGroupName(rawName)
-	if err != nil {
-		return BotGroupSnapshot{}, err
+	if rawName == nil && replyMode == nil {
+		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "name or replyMode is required")
+	}
+	var name string
+	var err error
+	if rawName != nil {
+		name, err = normalizeGroupName(*rawName)
+		if err != nil {
+			return BotGroupSnapshot{}, err
+		}
 	}
 	group, err := g.requireGroup(ctx, groupID)
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
-	now := g.now().UTC()
-	if err := g.s.store.updateBotGroupName(ctx, group.ID, name, now); err != nil {
-		return BotGroupSnapshot{}, err
+	var resolvedReplyMode *BotGroupReplyMode
+	if replyMode != nil {
+		active, listErr := g.s.store.listBotGroupMembers(ctx, group.ID, false)
+		if listErr != nil {
+			return BotGroupSnapshot{}, listErr
+		}
+		mode, modeErr := validateGroupReplyMode(*replyMode, activeMemberBotIDs(active))
+		if modeErr != nil {
+			return BotGroupSnapshot{}, modeErr
+		}
+		resolvedReplyMode = &mode
 	}
-	group.Name = name
+	now := g.now().UTC()
+	if rawName != nil {
+		if err := g.s.store.updateBotGroupName(ctx, group.ID, name, now); err != nil {
+			return BotGroupSnapshot{}, err
+		}
+		group.Name = name
+	}
+	if resolvedReplyMode != nil {
+		if err := g.s.store.updateBotGroupReplyMode(ctx, group.ID, *resolvedReplyMode, now); err != nil {
+			return BotGroupSnapshot{}, err
+		}
+		group.ReplyMode = *resolvedReplyMode
+	}
 	group.UpdatedAt = now
 	snap, err := g.snapshotLocked(ctx, group, g.hostMap(ctx))
 	if err != nil {
@@ -1080,6 +1160,14 @@ func (g *botGroupService) removeMember(ctx context.Context, groupID, memberID st
 	if err := g.s.store.markBotGroupMemberRemoved(ctx, member.ID, now); err != nil {
 		return BotGroupSnapshot{}, err
 	}
+	if group.ReplyMode.Kind == groupReplyModeBot && group.ReplyMode.BotID == member.BotID {
+		fallback := BotGroupReplyMode{Kind: groupReplyModeMentions}
+		if err := g.s.store.updateBotGroupReplyMode(ctx, group.ID, fallback, now); err != nil {
+			return BotGroupSnapshot{}, err
+		}
+		group.ReplyMode = fallback
+		group.UpdatedAt = now
+	}
 	g.cancelMemberTurnsLocked(ctx, group, member, "The member was removed from the room.", now)
 	snap, err := g.snapshotLocked(ctx, group, hosts)
 	if err != nil {
@@ -1128,6 +1216,10 @@ func (g *botGroupService) cleanupBot(ctx context.Context, hostID, botID string) 
 			continue
 		}
 		_ = g.s.store.markBotGroupMemberRemoved(ctx, member.ID, now)
+		if group.ReplyMode.Kind == groupReplyModeBot && group.ReplyMode.BotID == member.BotID {
+			_ = g.s.store.updateBotGroupReplyMode(ctx, group.ID,
+				BotGroupReplyMode{Kind: groupReplyModeMentions}, now)
+		}
 		g.cancelMemberTurnsLocked(ctx, group, member, "This bot was deleted.", now)
 		g.hub.markAll()
 		g.hub.markGroup(group.ID)
@@ -1148,6 +1240,10 @@ func (g *botGroupService) cleanupHost(ctx context.Context, hostID string) {
 			continue
 		}
 		_ = g.s.store.markBotGroupMemberRemoved(ctx, member.ID, now)
+		if group.ReplyMode.Kind == groupReplyModeBot && group.ReplyMode.BotID == member.BotID {
+			_ = g.s.store.updateBotGroupReplyMode(ctx, group.ID,
+				BotGroupReplyMode{Kind: groupReplyModeMentions}, now)
+		}
 		g.cancelMemberTurnsLocked(ctx, group, member, "This computer was removed.", now)
 		g.hub.markAll()
 		g.hub.markGroup(group.ID)
@@ -1209,10 +1305,25 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	}
 	mentions := parseGroupMentions(text, members, true)
 	var targets []BotGroupMember
-	if mentions.Everyone {
+	trigger := groupTriggerMention
+	switch {
+	case mentions.Everyone:
 		targets = append(targets, members...)
-	} else {
+		trigger = groupTriggerEveryone
+	case len(mentions.Members) > 0:
 		targets = append(targets, mentions.Members...)
+		trigger = groupTriggerMention
+	case group.ReplyMode.Kind == groupReplyModeBot:
+		for _, member := range members {
+			if member.BotID == group.ReplyMode.BotID {
+				targets = append(targets, member)
+				trigger = groupTriggerDefaultReplier
+				break
+			}
+		}
+	case group.ReplyMode.Kind == groupReplyModeAll:
+		targets = append(targets, members...)
+		trigger = groupTriggerAll
 	}
 	truncated := false
 	if len(targets) > groupMaxTurnsPerPost {
@@ -1222,10 +1333,6 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	queueSeq := int64(0)
 	for _, member := range targets {
 		queueSeq++
-		trigger := "mention"
-		if mentions.Everyone {
-			trigger = "everyone"
-		}
 		turn := BotGroupTurn{
 			ID: "gturn_" + randomHex(12), PostID: post.ID, GroupID: group.ID,
 			MemberID: member.ID, Depth: 0, Attempt: 1, QueueSeq: queueSeq,
