@@ -368,10 +368,11 @@ func TestGroupTurnFilesSnapshotDiffAndBotWake(t *testing.T) {
 		State: session.StateLive, Activity: activity.Summary{State: activity.StateIdle},
 	}
 	backend.promptTurn = "trn_group_1"
-	wakeAgent := *agent
-	wakeAgent.backend = backend
+	previousBackend := agent.backend
+	agent.backend = backend
+	t.Cleanup(func() { agent.backend = previousBackend })
 
-	result, err := wakeAgent.handleRequest(ctx, protocol.MethodBotWake, mustJSON(t, protocol.BotWakeParams{
+	result, err := agent.handleRequest(ctx, protocol.MethodBotWake, mustJSON(t, protocol.BotWakeParams{
 		BotID: bot.ID, ChatID: seat.ID, Text: "Do the work", Origin: "group", OriginRef: "post_1",
 	}))
 	if err != nil {
@@ -388,7 +389,7 @@ func TestGroupTurnFilesSnapshotDiffAndBotWake(t *testing.T) {
 	writeBotFile(t, ws.WorkspacePath, "notes/tag-check.md", "# Tag check\n")
 	writeBotFile(t, ws.WorkspacePath, "logs/build.log", "ok\n")
 	writeBotFile(t, ws.WorkspacePath, "node_modules/ignored.js", "ignored\n")
-	files, err := wakeAgent.handleRequest(ctx, protocol.MethodGroupMemberTurnFiles,
+	files, err := agent.handleRequest(ctx, protocol.MethodGroupMemberTurnFiles,
 		mustJSON(t, protocol.GroupMemberTurnFilesParams{GroupID: "grp_turns", SessionID: seat.ID, TurnID: "trn_group_1"}))
 	if err != nil {
 		t.Fatal(err)
@@ -407,13 +408,13 @@ func TestGroupTurnFilesSnapshotDiffAndBotWake(t *testing.T) {
 	// Modifying an existing file reports modified, and a missing snapshot is empty.
 	writeBotFile(t, ws.WorkspacePath, "notes/tag-check.md", "# Tag check v2\n")
 	backend.promptTurn = "trn_group_2"
-	if _, err := wakeAgent.handleRequest(ctx, protocol.MethodBotWake, mustJSON(t, protocol.BotWakeParams{
+	if _, err := agent.handleRequest(ctx, protocol.MethodBotWake, mustJSON(t, protocol.BotWakeParams{
 		BotID: bot.ID, ChatID: seat.ID, Text: "Second", Origin: "group", OriginRef: "post_2",
 	})); err != nil {
 		t.Fatal(err)
 	}
 	writeBotFile(t, ws.WorkspacePath, "notes/tag-check.md", "# Tag check version three\n")
-	files, err = wakeAgent.handleRequest(ctx, protocol.MethodGroupMemberTurnFiles,
+	files, err = agent.handleRequest(ctx, protocol.MethodGroupMemberTurnFiles,
 		mustJSON(t, protocol.GroupMemberTurnFilesParams{GroupID: "grp_turns", SessionID: seat.ID, TurnID: "trn_group_2"}))
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +423,7 @@ func TestGroupTurnFilesSnapshotDiffAndBotWake(t *testing.T) {
 	if len(got) != 1 || got[0].Path != "notes/tag-check.md" || got[0].Change != "modified" {
 		t.Fatalf("modified files = %+v", got)
 	}
-	missing, err := wakeAgent.handleRequest(ctx, protocol.MethodGroupMemberTurnFiles,
+	missing, err := agent.handleRequest(ctx, protocol.MethodGroupMemberTurnFiles,
 		mustJSON(t, protocol.GroupMemberTurnFilesParams{GroupID: "grp_turns", SessionID: seat.ID, TurnID: "trn_missing"}))
 	if err != nil {
 		t.Fatal(err)
