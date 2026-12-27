@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.95.1] - 2026-12-27
+
+### Added
+
+- **Group Coordinator (总管) and Replies modes.** A room now decides who
+  answers posts that mention nobody: a chosen member (the Coordinator, 总管),
+  all bots, or only mentioned bots. `Replies:` sits beside the composer and
+  switches between All bots, any current member, and Only when mentioned;
+  explicit `@Name` and `@everyone` always override it. Default repliers can
+  hand work off by mentioning other members, the Members dock marks the
+  Coordinator and its context menu gains Make coordinator, and removing the
+  Coordinator falls back to Only when mentioned. Posts that reach no bot show
+  "No bot was asked. Mention one with @Name or change Replies." The API
+  stores `replyMode` (database v8; migrated rooms default to mentioned-only),
+  accepts it on create and update, and exposes it in room snapshots.
+- **Orca-style grouping UI.** New group and Manage members now share one
+  picker: a name with a face-cluster preview and a suggestion built from the
+  picked bots, at least two bots when creating, search, picked count, role
+  and computer grouping, distinct-name checks, and the specific reason the
+  form cannot be submitted. The Coordinator can be chosen while creating.
+
+### Fixed
+
+- **Shared workspace computer is derived, not asked.** The New group dialog
+  no longer defaults Room computer to a host with no bots, which made Create
+  impossible when every bot lived on another computer. The shared workspace
+  computer now follows the picked bots (same computer, or the local one when
+  picked, otherwise the first picked bot's computer) and can only be
+  overridden among computers the picked bots live on.
+
 ## [0.95.0] - 2026-12-27
 
 ### Added
