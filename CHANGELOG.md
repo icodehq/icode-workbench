@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-27
+
+### Added
+
+- **Bot group chats.** Bots can now work together in a group room alongside
+  single Bots in the Bots sidebar: a room row shows stacked member faces,
+  status, and working / Needs you counts. Rooms can be created, renamed,
+  stopped, and deleted from the sidebar or room menu, and can mix Bots from
+  the room's computer and other connected computers.
+- **Mention posts and grouped replies.** Post in a room and mention members
+  with `@Name` or `@everyone` (multi-word names supported; code spans
+  ignored). Each mentioned Bot runs its own turn in its dedicated room
+  session and its reply appears under the post, with avatars, roles, relative
+  times, working / queued / offline / failed states, retry, and file links.
+  Members can mention each other to hand work off, with per-post turn budgets
+  that stop loops.
+- **Room approvals.** Member permission and question requests are pinned
+  above the composer in a group approval dock; any room viewer can answer,
+  the first answer wins, and the decision leaves a receipt in the room.
+  Pending requests survive room and API restarts.
+- **Shared room workspace.** Every room host gets a `group-<slug>` workspace
+  folder; members hosted there run in it, and the room's **Files** dock
+  browses it with writer attribution, opening files in the centered viewer
+  with `Room Chat` + file tabs, cross-file links, and clickable workspace
+  paths in replies. Files changed by members on other computers are grouped
+  under their computer and member, and open through that Bot's workspace.
+- **Members dock and member menu.** The room's right dock has **Members** and
+  **Files** tabs. Members shows each Bot's role, computer, and presence;
+  **Add or remove members** manages the roster with duplicate-name and
+  at-least-one-local-Bot validation. Right-click a member to open its chat,
+  insert a mention, or remove it from the room with confirmation.
+- **Host, API, and live updates.** Host schema v15 adds group workspaces and
+  room member sessions (hidden from a Bot's Home Chat list and cleaned up
+  with the Bot), with `group.workspace.*`, `group.member.*`, and
+  `group.files.*` RPCs. The API server adds room timeline/orchestration
+  tables and a group service for mention fan-out, turn polling, hand-offs,
+  approvals, offline host queueing, recovery, and cleanup, plus group HTTP
+  routes and a `/v1/groups/events` WebSocket for live room updates.
+
 ## [0.94.1] - 2026-12-26
 
 ### Fixed
