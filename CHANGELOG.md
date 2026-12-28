@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Image paste in group rooms.** Paste an image from the clipboard (Ctrl/Cmd+V)
+  into a group room composer to preview, remove, and send it with optional text.
+  The image shows in the posted message and persists across reloads, and bots
+  in the room can open and read the attached image — remote members receive a
+  staged copy on their own computer. Bot chat image paste keeps working through
+  the shared composer.
+
 ## [0.95.1] - 2026-12-27
 
 ### Added

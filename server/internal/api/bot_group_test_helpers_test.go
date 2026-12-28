@@ -80,6 +80,7 @@ type fakeGroupHost struct {
 	groupPreviewCalls     []protocol.GroupFilePreviewParams
 	stageFileCalls        []protocol.SessionStageFileParams
 	uploadErr             error
+	uploadResultOverride  *protocol.GroupAttachmentUploadResult
 	deleteAttachmentErr   error
 	groupPreviewErr       error
 	stageFileErr          error
@@ -240,6 +241,46 @@ func (h *fakeGroupHost) workspace(hostID string) (protocol.GroupWorkspaceSnapsho
 }
 
 var fakeGroupAttachmentSeq atomic.Int64
+
+// fakeSafeGroupAttachmentName mirrors the host's ASCII sanitizer closely
+// enough for API tests: 96 bytes including the extension.
+func fakeSafeGroupAttachmentName(name string, kind imagex.Kind) string {
+	base := filepath.Base(strings.TrimSpace(name))
+	if base == "." || base == ".." || base == "" {
+		base = "image"
+	}
+	var builder strings.Builder
+	for _, r := range base {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '.' || r == '-' || r == '_' {
+			builder.WriteByte(byte(r))
+		} else {
+			builder.WriteByte('_')
+		}
+		if builder.Len() >= 96 {
+			break
+		}
+	}
+	out := builder.String()
+	if out == "" || out == "." || out == ".." {
+		out = "image"
+	}
+	ext := imagex.ExtensionForKind(kind)
+	if ext != "" && imagex.KindForPath(out) != kind {
+		maxStem := 96 - len(ext)
+		if len(out) > maxStem {
+			out = out[:maxStem]
+		}
+		if out == "" || out == "." || out == ".." {
+			out = "image"
+		}
+		if len(out) > maxStem {
+			out = out[:maxStem]
+		}
+		out += ext
+	}
+	return out
+}
 
 var fakePNGBytes = []byte{
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -585,25 +626,24 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		if !ok || !imagex.Validate(kind, data) {
 			return nil, protocol.Errorf(protocol.ErrChatAttachmentInvalid, "unsupported media type")
 		}
-		name := filepath.Base(strings.TrimSpace(req.Name))
-		if name == "." || name == ".." || name == "" {
-			name = "image"
-		}
-		if imagex.KindForPath(name) != kind {
-			name += imagex.ExtensionForKind(kind)
-		}
+		name := fakeSafeGroupAttachmentName(req.Name, kind)
 		id := fmt.Sprintf("gatt_%024x", fakeGroupAttachmentSeq.Add(1))
+		result := protocol.GroupAttachmentUploadResult{
+			AttachmentID: id, Name: name, Mime: mime, Size: int64(len(data)),
+			Path: ".icode/attachments/" + id + "-" + name,
+		}
+		if h.uploadResultOverride != nil {
+			result = *h.uploadResultOverride
+		}
 		attachment := fakeGroupAttachment{
-			ID: id, Name: name, Mime: mime, Size: int64(len(data)),
-			Path: ".icode/attachments/" + id + "-" + name, Data: data,
+			ID: result.AttachmentID, Name: result.Name, Mime: result.Mime,
+			Size: result.Size, Path: result.Path, Data: data,
 		}
 		if h.attachments[req.GroupID] == nil {
 			h.attachments[req.GroupID] = make(map[string]fakeGroupAttachment)
 		}
-		h.attachments[req.GroupID][id] = attachment
-		return protocol.GroupAttachmentUploadResult{
-			AttachmentID: id, Name: name, Mime: mime, Size: attachment.Size, Path: attachment.Path,
-		}, nil
+		h.attachments[req.GroupID][result.AttachmentID] = attachment
+		return result, nil
 	case protocol.MethodGroupAttachmentDelete:
 		var req protocol.GroupAttachmentDeleteParams
 		if err := protocol.Decode(params, &req); err != nil {

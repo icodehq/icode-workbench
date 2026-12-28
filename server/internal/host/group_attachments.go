@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/icodehq/icode-workbench/server/internal/bot"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -277,6 +276,23 @@ func pathWithinRoot(root, target string) bool {
 	return !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
+// validGroupAttachmentName accepts one sanitized attachment filename: an
+// ASCII allowlist of at most 96 bytes with a raster image extension.
+func validGroupAttachmentName(name string) bool {
+	if name == "" || name == "." || name == ".." || len(name) > maxGroupAttachmentNameBytes {
+		return false
+	}
+	for index := 0; index < len(name); index++ {
+		ch := name[index]
+		if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+			ch == '.' || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return imagex.IsRaster(imagex.KindForPath(name))
+}
+
 // validGroupAttachmentPath accepts only `.icode/attachments/<id>-<safeName>`
 // for the same attachment ID.
 func validGroupAttachmentPath(attachmentID, filePath string) (string, bool) {
@@ -288,52 +304,62 @@ func validGroupAttachmentPath(attachmentID, filePath string) (string, bool) {
 		return "", false
 	}
 	suffix := strings.TrimPrefix(filePath, prefix)
-	if suffix == "" || suffix == "." || suffix == ".." || len(suffix) > maxGroupAttachmentNameBytes {
-		return "", false
-	}
-	for _, r := range suffix {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' && r != '-' && r != '_' {
-			return "", false
-		}
-	}
-	if !imagex.IsRaster(imagex.KindForPath(suffix)) {
+	if !validGroupAttachmentName(suffix) {
 		return "", false
 	}
 	return suffix, true
 }
 
-// safeGroupAttachmentName keeps the user's base name with only filename-safe
-// characters, bounded to 96 bytes, and guarantees an extension matching the
-// stored image kind so previews and bot file tools recognize the file.
+// safeGroupAttachmentName keeps the user's base name with only ASCII
+// filename-safe characters, bounded to 96 bytes including the extension, and
+// guarantees an extension matching the stored image kind so previews and bot
+// file tools recognize the file.
 func safeGroupAttachmentName(name string, kind imagex.Kind) string {
 	base := filepath.Base(strings.TrimSpace(name))
 	if base == "." || base == ".." || base == "" || base == string(filepath.Separator) {
 		base = fallbackGroupAttachmentName
 	}
-	out := sanitizeGroupAttachmentRunes(base, maxGroupAttachmentNameBytes)
-	if out == "" || out == "." || out == ".." {
-		out = fallbackGroupAttachmentName
+	sanitized := sanitizeGroupAttachmentASCII(base)
+	if sanitized == "" || sanitized == "." || sanitized == ".." {
+		sanitized = fallbackGroupAttachmentName
 	}
-	if ext := imagex.ExtensionForKind(kind); ext != "" && imagex.KindForPath(out) != kind {
-		out = sanitizeGroupAttachmentRunes(out, maxGroupAttachmentNameBytes-len(ext))
-		if out == "" || out == "." || out == ".." {
-			out = fallbackGroupAttachmentName
+	ext := imagex.ExtensionForKind(kind)
+	if ext == "" {
+		return sanitized
+	}
+	suffix := ""
+	if imagex.KindForPath(sanitized) == kind {
+		if dot := strings.LastIndexByte(sanitized, '.'); dot > 0 {
+			suffix = sanitized[dot:]
+			sanitized = sanitized[:dot]
 		}
-		out += ext
 	}
-	return out
+	if suffix == "" {
+		suffix = ext
+	}
+	maxStem := maxGroupAttachmentNameBytes - len(suffix)
+	if len(sanitized) > maxStem {
+		sanitized = sanitized[:maxStem]
+	}
+	if sanitized == "" || sanitized == "." || sanitized == ".." {
+		sanitized = fallbackGroupAttachmentName
+		if len(sanitized) > maxStem {
+			sanitized = sanitized[:maxStem]
+		}
+	}
+	return sanitized + suffix
 }
 
-func sanitizeGroupAttachmentRunes(value string, limit int) string {
+func sanitizeGroupAttachmentASCII(value string) string {
 	var builder strings.Builder
 	for _, r := range value {
-		switch {
-		case unicode.IsLetter(r), unicode.IsDigit(r), r == '.', r == '-', r == '_':
-			builder.WriteRune(r)
-		default:
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '.' || r == '-' || r == '_' {
+			builder.WriteByte(byte(r))
+		} else {
 			builder.WriteByte('_')
 		}
-		if builder.Len() >= limit {
+		if builder.Len() >= maxGroupAttachmentNameBytes {
 			break
 		}
 	}

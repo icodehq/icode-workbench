@@ -516,3 +516,389 @@ func TestGroupRemoteMemberAttachmentStagingAndFailure(t *testing.T) {
 	}
 	_ = postID
 }
+
+func TestGroupAttachmentHostResultValidationAndCleanup(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	snap := env.createRoom(t, roomHost.hostID, "Release room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+	)
+	groupID := snap.ID
+
+	longName := strings.Repeat("a", 97) + ".png"
+	multibyteName := strings.Repeat("测", 30) + "a" + "测"
+	cases := []struct {
+		name   string
+		result protocol.GroupAttachmentUploadResult
+	}{
+		{
+			name: "multibyte name",
+			result: protocol.GroupAttachmentUploadResult{
+				AttachmentID: "gatt_111111111111111111111111", Name: multibyteName, Mime: "image/png",
+				Size: int64(len(fakePNGBytes)),
+				Path: ".icode/attachments/gatt_111111111111111111111111-" + multibyteName,
+			},
+		},
+		{
+			name: "overlong name",
+			result: protocol.GroupAttachmentUploadResult{
+				AttachmentID: "gatt_222222222222222222222222", Name: longName, Mime: "image/png",
+				Size: int64(len(fakePNGBytes)),
+				Path: ".icode/attachments/gatt_222222222222222222222222-" + longName,
+			},
+		},
+		{
+			name: "non-raster extension",
+			result: protocol.GroupAttachmentUploadResult{
+				AttachmentID: "gatt_333333333333333333333333", Name: "shot.txt", Mime: "image/png",
+				Size: int64(len(fakePNGBytes)),
+				Path: ".icode/attachments/gatt_333333333333333333333333-shot.txt",
+			},
+		},
+		{
+			name: "traversal path",
+			result: protocol.GroupAttachmentUploadResult{
+				AttachmentID: "gatt_444444444444444444444444", Name: "shot.png", Mime: "image/png",
+				Size: int64(len(fakePNGBytes)), Path: "../shot.png",
+			},
+		},
+		{
+			name: "name does not match path suffix",
+			result: protocol.GroupAttachmentUploadResult{
+				AttachmentID: "gatt_555555555555555555555555", Name: "other.png", Mime: "image/png",
+				Size: int64(len(fakePNGBytes)),
+				Path: ".icode/attachments/gatt_555555555555555555555555-shot.png",
+			},
+		},
+	}
+	for _, testCase := range cases {
+		override := testCase.result
+		roomHost.mu.Lock()
+		roomHost.uploadResultOverride = &override
+		beforeDeletes := len(roomHost.deleteAttachmentCalls)
+		roomHost.mu.Unlock()
+		status, body := env.uploadGroupAttachment(t, groupID, "shot.png", "image/png", fakePNGBytes)
+		if status != http.StatusInternalServerError || !strings.Contains(string(body), "host returned an invalid attachment") {
+			t.Fatalf("%s: upload = %d %s", testCase.name, status, body)
+		}
+		rows, err := env.app.store.listBotGroupAttachmentsForGroup(context.Background(), groupID)
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("%s: rows after invalid host result = %+v, %v", testCase.name, rows, err)
+		}
+		roomHost.mu.Lock()
+		calls := append([]protocol.GroupAttachmentDeleteParams(nil), roomHost.deleteAttachmentCalls...)
+		_, hostFile := roomHost.attachments[groupID][override.AttachmentID]
+		roomHost.uploadResultOverride = nil
+		roomHost.mu.Unlock()
+		if len(calls) != beforeDeletes+1 {
+			t.Fatalf("%s: delete calls = %d -> %d", testCase.name, beforeDeletes, len(calls))
+		}
+		last := calls[len(calls)-1]
+		if last.GroupID != groupID || last.AttachmentID != override.AttachmentID || last.Path != override.Path {
+			t.Fatalf("%s: cleanup delete = %+v", testCase.name, last)
+		}
+		if hostFile {
+			t.Fatalf("%s: host file left behind", testCase.name)
+		}
+	}
+
+	// A multibyte user name is sanitized by the host and accepted by the API.
+	status, body := env.uploadGroupAttachment(t, groupID, multibyteName, "image/png", fakePNGBytes)
+	if status != http.StatusOK {
+		t.Fatalf("multibyte upload: %d %s", status, body)
+	}
+	upload := decodeGroupAttachmentUpload(t, body)
+	if len(upload.Name) > 96 || !strings.HasSuffix(upload.Name, ".png") {
+		t.Fatalf("multibyte upload name = %q (%d bytes)", upload.Name, len(upload.Name))
+	}
+	for index := 0; index < len(upload.Name); index++ {
+		ch := upload.Name[index]
+		if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+			ch == '.' || ch == '-' || ch == '_' {
+			continue
+		}
+		t.Fatalf("multibyte upload name is not ASCII: %q", upload.Name)
+	}
+	if upload.Path != ".icode/attachments/"+upload.AttachmentID+"-"+upload.Name {
+		t.Fatalf("multibyte upload path = %q, name = %q", upload.Path, upload.Name)
+	}
+	status, body = groupHTTP(t, env, http.MethodDelete, "/v1/groups/"+groupID+"/attachments/"+upload.AttachmentID, nil)
+	if status != http.StatusOK {
+		t.Fatalf("delete sanitized upload: %d %s", status, body)
+	}
+}
+
+func TestGroupAttachmentStagedTTLUnblocksCap(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	snap := env.createRoom(t, roomHost.hostID, "Release room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+	)
+	groupID := snap.ID
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	clock := base
+	env.app.groups.now = func() time.Time { return clock }
+
+	ids := make([]string, 0, groupMaxPostAttachments)
+	for index := 0; index < groupMaxPostAttachments; index++ {
+		status, body := env.uploadGroupAttachment(t, groupID, "img.png", "image/png", fakePNGBytes)
+		if status != http.StatusOK {
+			t.Fatalf("upload %d: %d %s", index, status, body)
+		}
+		ids = append(ids, decodeGroupAttachmentUpload(t, body).AttachmentID)
+	}
+	status, body := env.uploadGroupAttachment(t, groupID, "extra.png", "image/png", fakePNGBytes)
+	if status != http.StatusBadRequest || !strings.Contains(string(body), "up to 8 images") {
+		t.Fatalf("ninth fresh upload = %d %s", status, body)
+	}
+
+	// Advance past the staged TTL: the next upload cleans the old rows/files first.
+	clock = base.Add(groupAttachmentStagedTTL + time.Minute)
+	roomHost.mu.Lock()
+	beforeDeletes := len(roomHost.deleteAttachmentCalls)
+	roomHost.mu.Unlock()
+	status, body = env.uploadGroupAttachment(t, groupID, "fresh.png", "image/png", fakePNGBytes)
+	if status != http.StatusOK {
+		t.Fatalf("upload after TTL: %d %s", status, body)
+	}
+	fresh := decodeGroupAttachmentUpload(t, body)
+	roomHost.mu.Lock()
+	deletes := append([]protocol.GroupAttachmentDeleteParams(nil), roomHost.deleteAttachmentCalls...)
+	hostFiles := len(roomHost.attachments[groupID])
+	roomHost.mu.Unlock()
+	if len(deletes) != beforeDeletes+len(ids) {
+		t.Fatalf("expired host deletes = %d, want %d", len(deletes)-beforeDeletes, len(ids))
+	}
+	for _, id := range ids {
+		if _, err := env.app.store.getBotGroupAttachment(context.Background(), groupID, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expired row %s still exists: %v", id, err)
+		}
+	}
+	if hostFiles != 1 {
+		t.Fatalf("host files after cleanup = %d, want 1", hostFiles)
+	}
+	rows, err := env.app.store.listBotGroupAttachmentsForGroup(context.Background(), groupID)
+	if err != nil || len(rows) != 1 || rows[0].ID != fresh.AttachmentID || rows[0].State != "staged" {
+		t.Fatalf("rows after cleanup = %+v, %v", rows, err)
+	}
+	roomHost.mu.Lock()
+	_, freshExists := roomHost.attachments[groupID][fresh.AttachmentID]
+	roomHost.mu.Unlock()
+	if !freshExists {
+		t.Fatal("fresh attachment file missing")
+	}
+}
+
+func TestGroupAttachmentStagedTTLExpiredCannotBeSent(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host",
+		testGroupBot("bot_nova", "Nova", "Coordinator"),
+		testGroupBot("bot_patch", "Patch", "Maintainer"),
+	)
+	snap := env.createRoom(t, roomHost.hostID, "Release room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_patch"},
+	)
+	groupID := snap.ID
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	clock := base
+	env.app.groups.now = func() time.Time { return clock }
+
+	oldIDs := make([]string, 0, 2)
+	for index := 0; index < 2; index++ {
+		status, body := env.uploadGroupAttachment(t, groupID, "old.png", "image/png", fakePNGBytes)
+		if status != http.StatusOK {
+			t.Fatalf("old upload %d: %d %s", index, status, body)
+		}
+		oldIDs = append(oldIDs, decodeGroupAttachmentUpload(t, body).AttachmentID)
+	}
+	clock = base.Add(20 * time.Minute)
+	status, body := env.uploadGroupAttachment(t, groupID, "fresh.png", "image/png", fakePNGBytes)
+	if status != http.StatusOK {
+		t.Fatalf("fresh upload: %d %s", status, body)
+	}
+	fresh := decodeGroupAttachmentUpload(t, body)
+
+	// At t+31m the first two rows are expired and the fresh row is still valid.
+	clock = base.Add(groupAttachmentStagedTTL + time.Minute)
+	status, body = groupHTTP(t, env, http.MethodPost, "/v1/groups/"+groupID+"/posts", map[string]any{
+		"text": "@Nova send the expired image", "attachments": []string{oldIDs[0]},
+	})
+	if status != http.StatusBadRequest || !strings.Contains(string(body), "attachment is not available") {
+		t.Fatalf("post expired attachment = %d %s", status, body)
+	}
+	if posts := env.getGroup(t, groupID).Posts; len(posts) != 0 {
+		t.Fatalf("expired post was created: %+v", posts)
+	}
+	for _, id := range oldIDs {
+		if _, err := env.app.store.getBotGroupAttachment(context.Background(), groupID, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expired row %s still exists: %v", id, err)
+		}
+		roomHost.mu.Lock()
+		_, exists := roomHost.attachments[groupID][id]
+		roomHost.mu.Unlock()
+		if exists {
+			t.Fatalf("expired host file %s still exists", id)
+		}
+	}
+	if _, err := env.app.store.getBotGroupAttachment(context.Background(), groupID, fresh.AttachmentID); err != nil {
+		t.Fatalf("unexpired row was removed: %v", err)
+	}
+
+	// The unexpired attachment can still be sent.
+	status, body = groupHTTP(t, env, http.MethodPost, "/v1/groups/"+groupID+"/posts", map[string]any{
+		"text": "@Nova send the fresh image", "attachments": []string{fresh.AttachmentID},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("post fresh attachment: %d %s", status, body)
+	}
+	posted := decodeGroup(t, body).Posts[0]
+	if len(posted.Attachments) != 1 || posted.Attachments[0].ID != fresh.AttachmentID {
+		t.Fatalf("fresh post attachments = %+v", posted.Attachments)
+	}
+}
+
+func TestGroupAttachmentStagedTTLHostDeleteFailureRetries(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	snap := env.createRoom(t, roomHost.hostID, "Release room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+	)
+	groupID := snap.ID
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	clock := base
+	env.app.groups.now = func() time.Time { return clock }
+
+	for index := 0; index < groupMaxPostAttachments; index++ {
+		status, body := env.uploadGroupAttachment(t, groupID, "old.png", "image/png", fakePNGBytes)
+		if status != http.StatusOK {
+			t.Fatalf("old upload %d: %d %s", index, status, body)
+		}
+	}
+	clock = base.Add(groupAttachmentStagedTTL + time.Minute)
+	roomHost.mu.Lock()
+	roomHost.deleteAttachmentErr = protocol.Errorf(protocol.ErrInternal, "delete failed")
+	roomHost.mu.Unlock()
+
+	// Failed host deletes keep expired rows, but they no longer count against the cap.
+	status, body := env.uploadGroupAttachment(t, groupID, "new-1.png", "image/png", fakePNGBytes)
+	if status != http.StatusOK {
+		t.Fatalf("upload with failing cleanup: %d %s", status, body)
+	}
+	firstNew := decodeGroupAttachmentUpload(t, body)
+	roomHost.mu.Lock()
+	deleteCalls := len(roomHost.deleteAttachmentCalls)
+	hostFiles := len(roomHost.attachments[groupID])
+	roomHost.mu.Unlock()
+	if deleteCalls != groupMaxPostAttachments || hostFiles != groupMaxPostAttachments+1 {
+		t.Fatalf("after failed cleanup: deleteCalls=%d hostFiles=%d", deleteCalls, hostFiles)
+	}
+	if count, err := env.app.store.countStagedBotGroupAttachments(context.Background(), groupID); err != nil ||
+		count != groupMaxPostAttachments+1 {
+		t.Fatalf("staged rows after failed cleanup = %d, %v", count, err)
+	}
+
+	// Once the host delete succeeds, the next upload retries and removes every old row/file.
+	roomHost.mu.Lock()
+	roomHost.deleteAttachmentErr = nil
+	roomHost.mu.Unlock()
+	status, body = env.uploadGroupAttachment(t, groupID, "new-2.png", "image/png", fakePNGBytes)
+	if status != http.StatusOK {
+		t.Fatalf("upload after recovery: %d %s", status, body)
+	}
+	secondNew := decodeGroupAttachmentUpload(t, body)
+	roomHost.mu.Lock()
+	deleteCalls = len(roomHost.deleteAttachmentCalls)
+	hostFiles = len(roomHost.attachments[groupID])
+	roomHost.mu.Unlock()
+	if deleteCalls != groupMaxPostAttachments*2 || hostFiles != 2 {
+		t.Fatalf("after retried cleanup: deleteCalls=%d hostFiles=%d", deleteCalls, hostFiles)
+	}
+	rows, err := env.app.store.listBotGroupAttachmentsForGroup(context.Background(), groupID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows after retried cleanup = %+v, %v", rows, err)
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		seen[row.ID] = true
+	}
+	if !seen[firstNew.AttachmentID] || !seen[secondNew.AttachmentID] {
+		t.Fatalf("fresh rows missing after cleanup: %+v", rows)
+	}
+}
+
+func TestGroupAttachmentDeliveryWaitsWhileRoomHostOffline(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	remoteHost := env.enrollHost(t, "remote-host", testGroupBot("bot_scribe", "Scribe", "Writer"))
+	snap := env.createRoomWithReplyMode(t, roomHost.hostID, "Release room", BotGroupReplyMode{Kind: groupReplyModeMentions},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+		map[string]string{"hostId": remoteHost.hostID, "botId": "bot_scribe"},
+	)
+	groupID := snap.ID
+	status, body := env.uploadGroupAttachment(t, groupID, "shot.png", "image/png", fakePNGBytes)
+	if status != http.StatusOK {
+		t.Fatalf("upload: %d %s", status, body)
+	}
+	upload := decodeGroupAttachmentUpload(t, body)
+	status, body = groupHTTP(t, env, http.MethodPost, "/v1/groups/"+groupID+"/posts", map[string]any{
+		"text": "@Nova @Scribe inspect the screenshot", "attachments": []string{upload.AttachmentID},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("post: %d %s", status, body)
+	}
+	postID := decodeGroup(t, body).Posts[0].ID
+
+	// With the room host offline, neither the local member nor the remote member fails.
+	env.disconnectHost(t, roomHost)
+	env.tick(t)
+	waiting := findPost(env.getGroup(t, groupID), postID)
+	if waiting == nil || len(waiting.Turns) != 2 {
+		t.Fatalf("waiting post = %+v", waiting)
+	}
+	for _, turn := range waiting.Turns {
+		if turn.Status != groupTurnWaitingHost || turn.Error != "" {
+			t.Fatalf("turn while room host offline = %+v", turn)
+		}
+	}
+	if remoteHost.wakeCount() != 0 {
+		t.Fatalf("remote member woken while room host offline: %+v", remoteHost.wakeParams)
+	}
+
+	// Once the room host reconnects, the local path is used directly and the remote
+	// member receives a staged member-local copy in its prompt.
+	env.reconnectHost(t, roomHost)
+	env.tick(t)
+	delivered := findPost(env.getGroup(t, groupID), postID)
+	if delivered == nil || len(delivered.Turns) != 2 {
+		t.Fatalf("delivered post = %+v", delivered)
+	}
+	for _, turn := range delivered.Turns {
+		if turn.Status != groupTurnRunning || turn.Error != "" {
+			t.Fatalf("delivered turn = %+v", turn)
+		}
+	}
+	roomHost.mu.Lock()
+	var novaWake protocol.BotWakeParams
+	for _, params := range roomHost.wakeParams {
+		if params.BotID == "bot_nova" {
+			novaWake = params
+		}
+	}
+	roomHost.mu.Unlock()
+	if novaWake.BotID != "bot_nova" || !strings.Contains(novaWake.Text, upload.Path) ||
+		!strings.Contains(novaWake.Text, "Images attached to the owner's post:") {
+		t.Fatalf("local wake prompt = %+v", novaWake)
+	}
+	remoteHost.mu.Lock()
+	stageCalls := append([]protocol.SessionStageFileParams(nil), remoteHost.stageFileCalls...)
+	remoteHost.mu.Unlock()
+	if len(stageCalls) != 1 || stageCalls[0].Name != "shot.png" {
+		t.Fatalf("stage file calls = %+v", stageCalls)
+	}
+	remoteWake := remoteHost.lastWake()
+	if remoteWake.BotID != "bot_scribe" || !strings.Contains(remoteWake.Text, ".icode/drops/shot.png") ||
+		!strings.Contains(remoteWake.Text, "Images attached to the owner's post:") {
+		t.Fatalf("remote wake prompt = %+v", remoteWake)
+	}
+}

@@ -21,7 +21,10 @@ type groupRespondInput struct {
 
 const groupAttachmentDeliveryError = "The attached image could not be delivered to the member's host."
 
-var errGroupAttachmentDelivery = errors.New(groupAttachmentDeliveryError)
+var (
+	errGroupAttachmentDelivery        = errors.New(groupAttachmentDeliveryError)
+	errGroupAttachmentRoomHostOffline = errors.New("group room host is offline")
+)
 
 type groupPromptAttachment struct {
 	Path string
@@ -97,6 +100,12 @@ func (g *botGroupService) deliverQueuedTurnsLocked(ctx context.Context) {
 		}
 		prompt, err := g.buildGroupTurnPromptLocked(ctx, group, post, member, turn, seat)
 		if err != nil {
+			if errors.Is(err, errGroupAttachmentRoomHostOffline) {
+				_ = g.s.store.markBotGroupTurnWaitingHost(ctx, turn.ID, g.now().UTC())
+				delete(busy, turn.MemberID)
+				g.hub.markGroup(group.ID)
+				continue
+			}
 			if errors.Is(err, errGroupAttachmentDelivery) {
 				g.failGroupTurnLocked(ctx, group, turn, groupAttachmentDeliveryError)
 			} else {
@@ -213,6 +222,9 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 				if err := g.callHost(ctx, group.HostID, protocol.MethodGroupFilePreview,
 					protocol.GroupFilePreviewParams{GroupID: group.ID, Path: attachment.Path},
 					&preview, 20*time.Second); err != nil {
+					if rpcErrorCode(err) == protocol.ErrHostOffline {
+						return "", errGroupAttachmentRoomHostOffline
+					}
 					return "", errGroupAttachmentDelivery
 				}
 				data, err := protocol.DecodeBase64(preview.DataB64, int(imagex.MaxPreviewBytes))

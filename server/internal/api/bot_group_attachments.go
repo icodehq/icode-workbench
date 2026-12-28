@@ -12,7 +12,11 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
-const groupMaxPostAttachments = 8
+const (
+	groupMaxPostAttachments     = 8
+	maxGroupAttachmentNameBytes = 96
+	groupAttachmentStagedTTL    = 30 * time.Minute
+)
 
 var groupAttachmentIDPattern = regexp.MustCompile(`^gatt_[0-9a-f]+$`)
 
@@ -47,7 +51,9 @@ func (g *botGroupService) uploadGroupAttachment(
 	if !g.s.hosts.IsOnline(group.HostID) {
 		return BotGroupAttachmentUpload{}, protocol.Errorf(protocol.ErrHostOffline, "room host is offline")
 	}
-	staged, err := g.s.store.countStagedBotGroupAttachments(ctx, group.ID)
+	now := g.now().UTC()
+	g.cleanupExpiredGroupAttachmentsLocked(ctx, group, now)
+	staged, err := g.s.store.countStagedBotGroupAttachmentsAfter(ctx, group.ID, expiredGroupAttachmentCutoff(now))
 	if err != nil {
 		return BotGroupAttachmentUpload{}, err
 	}
@@ -62,17 +68,17 @@ func (g *botGroupService) uploadGroupAttachment(
 		}, &result, 30*time.Second); err != nil {
 		return BotGroupAttachmentUpload{}, err
 	}
-	if !groupAttachmentIDPattern.MatchString(result.AttachmentID) {
-		return BotGroupAttachmentUpload{}, protocol.Errorf(protocol.ErrInternal, "host returned an invalid attachment id")
-	}
-	if !validHostGroupAttachmentPath(result.AttachmentID, result.Path) {
-		_ = g.callHost(ctx, group.HostID, protocol.MethodGroupAttachmentDelete,
-			protocol.GroupAttachmentDeleteParams{GroupID: group.ID, AttachmentID: result.AttachmentID, Path: result.Path},
-			nil, 15*time.Second)
-		return BotGroupAttachmentUpload{}, protocol.Errorf(protocol.ErrInternal, "host returned an invalid attachment path")
-	}
-	if strings.TrimSpace(result.Name) == "" {
-		result.Name = "image"
+	validResult := groupAttachmentIDPattern.MatchString(result.AttachmentID) &&
+		validHostGroupAttachmentName(result.Name) &&
+		validHostGroupAttachmentPath(result.AttachmentID, result.Path) &&
+		strings.HasSuffix(result.Path, "-"+result.Name)
+	if !validResult {
+		if result.Path != "" {
+			_ = g.callHost(ctx, group.HostID, protocol.MethodGroupAttachmentDelete,
+				protocol.GroupAttachmentDeleteParams{GroupID: group.ID, AttachmentID: result.AttachmentID, Path: result.Path},
+				nil, 15*time.Second)
+		}
+		return BotGroupAttachmentUpload{}, protocol.Errorf(protocol.ErrInternal, "host returned an invalid attachment")
 	}
 	if imagex.NormalizeMIME(result.Mime) == "" {
 		result.Mime = normalizedMime
@@ -80,7 +86,6 @@ func (g *botGroupService) uploadGroupAttachment(
 	if result.Size <= 0 {
 		result.Size = int64(len(data))
 	}
-	now := g.now().UTC()
 	rec := BotGroupAttachment{
 		ID: result.AttachmentID, GroupID: group.ID, Name: result.Name, Mime: result.Mime,
 		Size: result.Size, Path: result.Path, State: "staged", CreatedAt: now,
@@ -135,23 +140,68 @@ func (g *botGroupService) deleteGroupAttachment(ctx context.Context, groupID, at
 	return nil
 }
 
+func validHostGroupAttachmentName(name string) bool {
+	if name == "" || name == "." || name == ".." || len(name) > maxGroupAttachmentNameBytes {
+		return false
+	}
+	for index := 0; index < len(name); index++ {
+		ch := name[index]
+		if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+			ch == '.' || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return imagex.IsRaster(imagex.KindForPath(name))
+}
+
 func validHostGroupAttachmentPath(attachmentID, value string) bool {
 	prefix := ".icode/attachments/" + attachmentID + "-"
 	if !strings.HasPrefix(value, prefix) {
 		return false
 	}
-	suffix := strings.TrimPrefix(value, prefix)
-	if suffix == "" || suffix == "." || suffix == ".." || len(suffix) > 96 {
-		return false
-	}
-	return !strings.ContainsAny(suffix, `/\`)
+	return validHostGroupAttachmentName(strings.TrimPrefix(value, prefix))
 }
 
-func (g *botGroupService) validatePostAttachments(ctx context.Context, groupID string, attachmentIDs []string) error {
+func expiredGroupAttachmentCutoff(now time.Time) time.Time {
+	return now.Add(-groupAttachmentStagedTTL)
+}
+
+// cleanupExpiredGroupAttachmentsLocked removes staged rows older than the TTL
+// after their host file is deleted. Rows whose host delete fails stay for the
+// next attempt; callers still treat them as expired when sending.
+func (g *botGroupService) cleanupExpiredGroupAttachmentsLocked(ctx context.Context, group BotGroup, now time.Time) {
+	staged, err := g.s.store.listStagedBotGroupAttachments(ctx, group.ID)
+	if err != nil {
+		return
+	}
+	if !g.s.hosts.IsOnline(group.HostID) {
+		return
+	}
+	cutoff := expiredGroupAttachmentCutoff(now)
+	for _, attachment := range staged {
+		if attachment.CreatedAt.After(cutoff) {
+			continue
+		}
+		var result protocol.GroupAttachmentDeleteResult
+		if err := g.callHost(ctx, group.HostID, protocol.MethodGroupAttachmentDelete,
+			protocol.GroupAttachmentDeleteParams{
+				GroupID: group.ID, AttachmentID: attachment.ID, Path: attachment.Path,
+			}, &result, 15*time.Second); err != nil {
+			continue
+		}
+		_, _ = g.s.store.deleteStagedBotGroupAttachment(ctx, group.ID, attachment.ID)
+	}
+}
+
+func (g *botGroupService) validatePostAttachments(
+	ctx context.Context, groupID string, attachmentIDs []string, now time.Time,
+) error {
 	if len(attachmentIDs) > groupMaxPostAttachments {
 		return protocol.Errorf(protocol.ErrInvalidRequest,
 			fmt.Sprintf("a post can include at most %d images", groupMaxPostAttachments))
 	}
+	cutoff := expiredGroupAttachmentCutoff(now)
 	seen := make(map[string]bool, len(attachmentIDs))
 	for _, attachmentID := range attachmentIDs {
 		attachmentID = strings.TrimSpace(attachmentID)
@@ -163,7 +213,8 @@ func (g *botGroupService) validatePostAttachments(ctx context.Context, groupID s
 		}
 		seen[attachmentID] = true
 		rec, err := g.s.store.getBotGroupAttachment(ctx, groupID, attachmentID)
-		if errors.Is(err, ErrNotFound) || (err == nil && (rec.State != "staged" || rec.GroupID != groupID)) {
+		if errors.Is(err, ErrNotFound) || (err == nil && (rec.State != "staged" ||
+			rec.GroupID != groupID || !rec.CreatedAt.After(cutoff))) {
 			return protocol.Errorf(protocol.ErrInvalidRequest, "attachment is not available")
 		}
 		if err != nil {

@@ -8,8 +8,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
+
+func isASCIIAttachmentName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for index := 0; index < len(name); index++ {
+		ch := name[index]
+		if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+			ch == '.' || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 var hostTestGroupPNG = []byte{
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -81,6 +97,36 @@ func TestGroupAttachmentUploadValidationAndNameSafety(t *testing.T) {
 	fallback := result.(protocol.GroupAttachmentUploadResult)
 	if fallback.Name != "image.png" || !strings.HasSuffix(fallback.Path, "-image.png") {
 		t.Fatalf("fallback upload = %+v", fallback)
+	}
+
+	// Long ASCII, multibyte and control-character names stay ASCII, <=96 bytes
+	// including the extension, and keep a raster extension.
+	for index, name := range []string{
+		strings.Repeat("a", 140) + ".png",
+		strings.Repeat("测", 30) + "a" + "测",
+		strings.Repeat("😀", 120) + ".png",
+		"bad\x00name\n\t.png",
+	} {
+		result, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentUpload,
+			mustJSON(t, protocol.GroupAttachmentUploadParams{
+				GroupID: "grp_attach", Name: name, Mime: "image/png",
+				DataB64: protocol.EncodeBase64(hostTestGroupPNG),
+			}))
+		if err != nil {
+			t.Fatalf("name #%d upload: %v", index, err)
+		}
+		uploaded := result.(protocol.GroupAttachmentUploadResult)
+		if len(uploaded.Name) > maxGroupAttachmentNameBytes || !strings.HasSuffix(uploaded.Name, ".png") ||
+			!isASCIIAttachmentName(uploaded.Name) ||
+			uploaded.Path != ".icode/attachments/"+uploaded.AttachmentID+"-"+uploaded.Name {
+			t.Fatalf("name #%d sanitized = %q (%d bytes), path %q", index, uploaded.Name, len(uploaded.Name), uploaded.Path)
+		}
+		if _, err := os.Stat(filepath.Join(ws.WorkspacePath, filepath.FromSlash(uploaded.Path))); err != nil {
+			t.Fatalf("name #%d was not written: %v", index, err)
+		}
+	}
+	if got := safeGroupAttachmentName(strings.Repeat("测", 30)+"a"+"测", imagex.PNG); len(got) > 96 || !isASCIIAttachmentName(got) || !strings.HasSuffix(got, ".png") {
+		t.Fatalf("multibyte name = %q (%d bytes)", got, len(got))
 	}
 
 	// Traversal-shaped names stay inside the attachments folder.
@@ -233,6 +279,8 @@ func TestGroupAttachmentDeleteSafetyAndIdempotency(t *testing.T) {
 		".icode/attachments/" + upload.AttachmentID + "-shot.txt",
 		".icode/attachments/" + upload.AttachmentID + "-",
 		".icode/attachments/" + upload.AttachmentID + "-" + strings.Repeat("a", 97) + ".png",
+		".icode/attachments/" + upload.AttachmentID + "-测.png",
+		".icode/attachments/" + upload.AttachmentID + "-shot name.png",
 		".icode/attachments/" + upload.AttachmentID + "-sub/shot.png",
 		".icode/attachments/" + otherID + "-shot.png",
 		"notes/shot.png",

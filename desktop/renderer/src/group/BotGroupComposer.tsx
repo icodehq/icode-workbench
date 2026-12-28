@@ -242,6 +242,10 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
           throw cause
         }
         if (sent) {
+          for (const attachment of attachments) {
+            const url = previewsRef.current.get(attachment.attachmentId)
+            if (url !== undefined && objectUrlsRef.current.delete(url)) URL.revokeObjectURL(url)
+          }
           updateDraft('')
           updateAttachments([])
           updatePreviews(new Map())

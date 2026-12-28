@@ -486,6 +486,34 @@ WHERE group_id = ? AND state = 'staged'`, groupID).Scan(&count)
 	return count, err
 }
 
+func (s *store) listStagedBotGroupAttachments(ctx context.Context, groupID string) ([]BotGroupAttachment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupAttachmentColumns+`
+FROM bot_group_attachments WHERE group_id = ? AND state = 'staged'
+ORDER BY created_at, id`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupAttachment
+	for rows.Next() {
+		rec, err := scanBotGroupAttachment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// countStagedBotGroupAttachmentsAfter counts staged rows newer than cutoff.
+// Expired rows are ignored even when their host cleanup is still pending.
+func (s *store) countStagedBotGroupAttachmentsAfter(ctx context.Context, groupID string, cutoff time.Time) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bot_group_attachments
+WHERE group_id = ? AND state = 'staged' AND created_at > ?`, groupID, ms(cutoff)).Scan(&count)
+	return count, err
+}
+
 func (s *store) deleteStagedBotGroupAttachment(ctx context.Context, groupID, id string) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `DELETE FROM bot_group_attachments
 WHERE group_id = ? AND id = ? AND state = 'staged'`, groupID, id)
@@ -689,7 +717,7 @@ SET status = 'delivering', updated_at = ? WHERE id = ? AND status IN ('queued','
 
 func (s *store) markBotGroupTurnWaitingHost(ctx context.Context, id string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
-SET status = 'waiting_host', updated_at = ? WHERE id = ? AND status IN ('queued','waiting_host')`,
+SET status = 'waiting_host', updated_at = ? WHERE id = ? AND status IN ('queued','waiting_host','delivering')`,
 		ms(now), id)
 	return err
 }

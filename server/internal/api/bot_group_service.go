@@ -1287,7 +1287,9 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
-	if err := g.validatePostAttachments(ctx, group.ID, attachmentIDs); err != nil {
+	now := g.now().UTC()
+	g.cleanupExpiredGroupAttachmentsLocked(ctx, group, now)
+	if err := g.validatePostAttachments(ctx, group.ID, attachmentIDs, now); err != nil {
 		return BotGroupSnapshot{}, err
 	}
 	hosts := g.hostMap(ctx)
@@ -1309,7 +1311,6 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrGroupLastLocalMember,
 			"A group needs at least one bot on this computer")
 	}
-	now := g.now().UTC()
 	if group.Stopped {
 		if err := g.s.store.setBotGroupStopped(ctx, group.ID, false, now); err != nil {
 			return BotGroupSnapshot{}, err
