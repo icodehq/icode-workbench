@@ -43,6 +43,7 @@ type fakeGroupSession struct {
 	Activity       string
 	TurnID         string
 	TurnState      string
+	StreamingText  string
 	Reply          string
 	TurnError      string
 	Origin         string
@@ -150,6 +151,7 @@ func (h *fakeGroupHost) completeSeat(sessionID, reply string) {
 	defer h.mu.Unlock()
 	if sess, ok := h.sessions[sessionID]; ok {
 		sess.TurnState = "completed"
+		sess.StreamingText = ""
 		sess.Reply = reply
 		sess.TurnError = ""
 		sess.Activity = "idle"
@@ -200,6 +202,14 @@ func (h *fakeGroupHost) resolveSeatRequestExternally(sessionID, requestID string
 		sess.TurnState = "streaming"
 		sess.Activity = "working"
 		return
+	}
+}
+
+func (h *fakeGroupHost) setStreamingText(sessionID, text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if sess, ok := h.sessions[sessionID]; ok {
+		sess.StreamingText = text
 	}
 }
 
@@ -449,6 +459,7 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		sess.TurnID = fmt.Sprintf("trn_seat_%d", h.turnSeq)
 		sess.TurnState = "streaming"
 		sess.Activity = "working"
+		sess.StreamingText = ""
 		sess.Reply = ""
 		sess.TurnError = ""
 		sess.Requests = nil
@@ -494,7 +505,11 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			})
 		}
 		requests := append([]protocol.ChatRequestSnapshot(nil), sess.Requests...)
-		return protocol.SessionChatHistoryResult{Turns: turns, Items: items, Requests: requests}, nil
+		var streaming *protocol.ChatStreamingSnapshot
+		if sess.StreamingText != "" && sess.TurnID != "" {
+			streaming = &protocol.ChatStreamingSnapshot{TurnID: sess.TurnID, Text: sess.StreamingText}
+		}
+		return protocol.SessionChatHistoryResult{Turns: turns, Items: items, Requests: requests, Streaming: streaming}, nil
 	case protocol.MethodSessionCancelTurn:
 		var req protocol.SessionCancelTurnParams
 		if err := protocol.Decode(params, &req); err != nil {

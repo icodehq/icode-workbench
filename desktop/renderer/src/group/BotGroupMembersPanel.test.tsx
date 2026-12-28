@@ -77,6 +77,22 @@ describe('BotGroupMembersPanel', () => {
     expect(scribeDot?.getAttribute('title')).toBe('Offline')
   })
 
+  it('shows active background workers on a member row', async () => {
+    const groupValue = group({
+      members: [
+        member({
+          presence: 'working',
+          activeWorkers: [{ id: 'wrk_1', title: 'IT-002 paste images', status: 'running' }],
+        }),
+      ],
+    })
+    const host = await renderPanel({ group: groupValue })
+    expect(host.textContent).toContain('1 worker')
+    const row = host.querySelector<HTMLButtonElement>('[data-group-member="Nova"]')
+    expect(row?.getAttribute('title')).toContain('IT-002 paste images')
+    expect(row?.textContent).toContain('Coordinator · Ubuntu WSL · 1 worker')
+  })
+
   it('opens the member context menu with open, mention and remove actions', async () => {
     const onOpenBotChat = vi.fn()
     const onMentionMember = vi.fn()

@@ -183,6 +183,7 @@ func groupErrorText(err error) string {
 
 func (g *botGroupService) failGroupTurnLocked(ctx context.Context, group BotGroup, turn BotGroupTurn, message string) {
 	now := g.now().UTC()
+	g.clearStreamingLocked(turn.ID)
 	_, _ = g.s.store.finishBotGroupTurn(ctx, turn.ID, groupTurnFailed, "", message, now)
 	g.hub.markAll()
 	g.hub.markGroup(group.ID)
@@ -326,8 +327,9 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 			}
 		}
 	}
-	b.WriteString("\nWrite your reply as a single Markdown message. It will be posted under this post in the room under your name. ")
-	b.WriteString("Mention @Name only when you want to hand off work to another member; mention @everyone only if you truly need every member. ")
+	b.WriteString("\nWrite your reply as a single Markdown message for the room owner: outcome, evidence links, and decisions needed — keep it concise and put long details in workspace files. ")
+	b.WriteString("Hand-offs exist only when you mention @Name in this reply; writing about a hand-off in prose or files does not wake anyone. Never claim you handed work to a member or started verification with them unless you mention @Name here (or their reply is already shown above). ")
+	b.WriteString("Mention @Name only for a concrete task or question that needs a reply; never mention someone merely to acknowledge, thank, confirm, or restate status — end with no mentions when the chain should stop. Mention @everyone only if you truly need every member. ")
 	if memberSessionSharedWorkspace(group, member) {
 		b.WriteString("Your working folder is the room's shared workspace; link files with workspace-relative paths.")
 	} else {
@@ -388,6 +390,7 @@ func (g *botGroupService) pollActiveTurnsLocked(ctx context.Context) {
 			}
 			continue
 		}
+		g.recordStreamingLocked(turn, &history)
 		now := g.now().UTC()
 		// A pending permission/question request always puts the turn in waiting.
 		if pendingReq, ok := pendingWorkerRequest(history, turn.HostTurnID); ok {
@@ -447,6 +450,7 @@ func (g *botGroupService) pollActiveTurnsLocked(ctx context.Context) {
 				g.failGroupTurnLocked(ctx, group, turn, message)
 				continue
 			case "cancelled":
+				g.clearStreamingLocked(turn.ID)
 				_, _ = g.s.store.finishBotGroupTurn(ctx, turn.ID, groupTurnCancelled, "",
 					"the member was stopped before finishing", now)
 				g.hub.markAll()
@@ -587,6 +591,7 @@ func (g *botGroupService) completeGroupTurnLocked(
 	if err != nil || !ok {
 		return
 	}
+	g.clearStreamingLocked(turn.ID)
 	g.hub.markAll()
 	g.hub.markGroup(group.ID)
 	if !group.Stopped && strings.TrimSpace(reply) != "" {

@@ -123,6 +123,26 @@ describe('BotGroupTranscript', () => {
     expect(host.textContent).toContain('Queued')
   })
 
+  it('streams partial reply text and shows actual hand-off targets', async () => {
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova plan',
+        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [
+          turn({ id: 'gturn_stream', status: 'running', replyText: '', streamingText: 'Partial plan text' }),
+          turn({ id: 'gturn_done', memberName: 'Nova', replyText: 'Done.', handoffTo: ['Patch'] }),
+        ],
+        receipts: [],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    expect(host.querySelector('[data-group-streaming]')?.textContent).toContain('Partial plan text')
+    expect(host.textContent).toContain('Working…')
+    const handoff = host.querySelector('[data-group-handoff-to]')
+    expect(handoff?.textContent).toContain('Handed off to Patch')
+    expect(handoff?.getAttribute('data-group-handoff-to')).toBe('Patch')
+  })
+
   it('renders failed, waiting, cancelled and offline turn states with Retry', async () => {
     const onRetryTurn = vi.fn()
     const failed = turn({ id: 'gturn_fail', status: 'failed', error: 'model crashed', replyText: '' })

@@ -71,6 +71,14 @@
   font-size: 11px;
   line-height: 1.45;
 }
+.group-reply-stream {
+  opacity: 0.92;
+}
+.group-turn-handoff {
+  margin-top: 5px;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+}
 .group-turn-state {
   display: inline-flex;
   align-items: center;

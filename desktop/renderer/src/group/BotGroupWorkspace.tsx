@@ -530,7 +530,7 @@ export function BotGroupWorkspace({
         group.id,
         group.posts.map((post) => [
           post.id,
-          post.turns.map((turn) => `${turn.id}:${turn.status}:${turn.replyText?.length ?? 0}:${turn.pendingRequest?.requestId ?? ''}`).join(','),
+          post.turns.map((turn) => `${turn.id}:${turn.status}:${turn.replyText?.length ?? 0}:${turn.streamingText?.length ?? 0}:${(turn.handoffTo ?? []).length}:${turn.pendingRequest?.requestId ?? ''}`).join(','),
           post.receipts.length,
         ].join('|')).join(';'),
         optimisticPosts.map((post) => post.id).join(','),

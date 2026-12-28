@@ -70,21 +70,31 @@ func decodeGroupReplyMode(raw string) BotGroupReplyMode {
 	}
 }
 
+// BotGroupWorkerSnapshot is one active background repository worker owned by
+// a room member. The room shows it so "member idle" never hides running work.
+type BotGroupWorkerSnapshot struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Branch string `json:"branch,omitempty"`
+}
+
 // BotGroupMemberSnapshot is one active room member plus live presence.
 type BotGroupMemberSnapshot struct {
-	ID           string    `json:"id"`
-	BotHostID    string    `json:"botHostId"`
-	BotID        string    `json:"botId"`
-	Name         string    `json:"name"`
-	Role         string    `json:"role"`
-	AvatarShape  string    `json:"avatarShape"`
-	AvatarColor  string    `json:"avatarColor"`
-	SessionID    string    `json:"sessionId,omitempty"`
-	HostName     string    `json:"hostName"`
-	HostOnline   bool      `json:"hostOnline"`
-	Presence     string    `json:"presence"`
-	ActiveTurnID string    `json:"activeTurnId,omitempty"`
-	JoinedAt     time.Time `json:"joinedAt"`
+	ID            string                   `json:"id"`
+	BotHostID     string                   `json:"botHostId"`
+	BotID         string                   `json:"botId"`
+	Name          string                   `json:"name"`
+	Role          string                   `json:"role"`
+	AvatarShape   string                   `json:"avatarShape"`
+	AvatarColor   string                   `json:"avatarColor"`
+	SessionID     string                   `json:"sessionId,omitempty"`
+	HostName      string                   `json:"hostName"`
+	HostOnline    bool                     `json:"hostOnline"`
+	Presence      string                   `json:"presence"`
+	ActiveTurnID  string                   `json:"activeTurnId,omitempty"`
+	ActiveWorkers []BotGroupWorkerSnapshot `json:"activeWorkers,omitempty"`
+	JoinedAt      time.Time                `json:"joinedAt"`
 }
 
 // BotGroupReceiptSnapshot is one durable approval/answer receipt line.
@@ -120,6 +130,8 @@ type BotGroupTurnSnapshot struct {
 	TriggerKind      string                `json:"triggerKind"`
 	HostTurnID       string                `json:"hostTurnId,omitempty"`
 	ReplyText        string                `json:"replyText,omitempty"`
+	StreamingText    string                `json:"streamingText,omitempty"`
+	HandoffTo        []string              `json:"handoffTo,omitempty"`
 	Error            string                `json:"error,omitempty"`
 	PendingRequest   *WorkerPendingRequest `json:"pendingRequest,omitempty"`
 	CreatedAt        time.Time             `json:"createdAt"`

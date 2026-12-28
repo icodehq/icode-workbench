@@ -15,6 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the room can open and read the attached image — remote members receive a
   staged copy on their own computer. Bot chat image paste keeps working through
   the shared composer.
+- **Group room progress and hand-off visibility.** A running member turn now
+  streams its partial reply while working; a completed reply lists the members
+  it actually handed off to (`Handed off to …`); and a member whose background
+  repository worker is running shows `N worker(s)` plus Working presence even
+  when its seat has no active turn. Room prompts tell bots to keep replies
+  concise, use `@Name` only for concrete hand-offs (no acknowledgement
+  ping-pong), and never claim a hand-off or verification that was not mentioned.
+- **Automatic WSL Bot API access.** A managed WSL host now gets a guest-local
+  Bot API forwarder from `wsl-bridge` (bound to the WSL-facing interface) and
+  the API CA copied into the guest, so `icodectl` inside Bot chats reaches the
+  control plane through `https://127.0.0.1:<port>` without a manual relay or
+  per-command `ICODE_API_URL`/`ICODE_API_CA` overrides. The forwarder follows
+  the API's ephemeral port across restarts.
 
 ## [0.95.1] - 2026-12-27
 

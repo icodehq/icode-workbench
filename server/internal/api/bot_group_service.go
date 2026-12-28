@@ -119,13 +119,20 @@ type botGroupService struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	once   sync.Once
+
+	// streaming holds the latest live partial assistant text per active turn.
+	// It is intentionally in-memory: a restart re-derives it on the next poll.
+	streaming map[string]string
 }
 
 func newBotGroupService(s *Server, interval time.Duration) *botGroupService {
 	if interval <= 0 {
 		interval = 500 * time.Millisecond
 	}
-	return &botGroupService{s: s, interval: interval, now: s.opts.Now, hub: newGroupEventHub(), done: make(chan struct{})}
+	return &botGroupService{
+		s: s, interval: interval, now: s.opts.Now, hub: newGroupEventHub(),
+		done: make(chan struct{}), streaming: make(map[string]string),
+	}
 }
 
 func (g *botGroupService) Start() {
@@ -547,6 +554,7 @@ func (g *botGroupService) summaryLocked(ctx context.Context, group BotGroup, hos
 		return BotGroupSummary{}, err
 	}
 	activeByMember := activeTurnsByMember(turns)
+	workersByMember := g.activeWorkersByMember(ctx)
 	hostOnline := hostOnlineOf(hosts, group.HostID)
 	snapMembers := make([]BotGroupMemberSnapshot, 0, len(members))
 	working, needs, local := 0, 0, 0
@@ -556,6 +564,10 @@ func (g *botGroupService) summaryLocked(ctx context.Context, group BotGroup, hos
 		}
 		memberHostOnline := hostOnlineOf(hosts, member.BotHostID)
 		presence, activeTurnID := groupPresence(member, memberHostOnline, activeByMember[member.ID])
+		workers := activeWorkersForMember(workersByMember, member)
+		if presence == "idle" && memberHostOnline && len(workers) > 0 {
+			presence = "working"
+		}
 		switch presence {
 		case "working":
 			working++
@@ -570,7 +582,8 @@ func (g *botGroupService) summaryLocked(ctx context.Context, group BotGroup, hos
 			Name: member.Name, Role: member.Role, AvatarShape: member.AvatarShape,
 			AvatarColor: member.AvatarColor, SessionID: member.SessionID,
 			HostName: hostNameOf(hosts, member.BotHostID), HostOnline: memberHostOnline,
-			Presence: presence, ActiveTurnID: activeTurnID, JoinedAt: member.JoinedAt,
+			Presence: presence, ActiveTurnID: activeTurnID, ActiveWorkers: workers,
+			JoinedAt: member.JoinedAt,
 		})
 	}
 	return BotGroupSummary{
@@ -611,6 +624,7 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		return BotGroupSnapshot{}, err
 	}
 	activeByMember := activeTurnsByMember(turns)
+	workersByMember := g.activeWorkersByMember(ctx)
 	hostOnline := hostOnlineOf(hosts, group.HostID)
 	membersOut := make([]BotGroupMemberSnapshot, 0, len(activeMembers))
 	localCount := 0
@@ -620,12 +634,17 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		}
 		memberHostOnline := hostOnlineOf(hosts, member.BotHostID)
 		presence, activeTurnID := groupPresence(member, memberHostOnline, activeByMember[member.ID])
+		workers := activeWorkersForMember(workersByMember, member)
+		if presence == "idle" && memberHostOnline && len(workers) > 0 {
+			presence = "working"
+		}
 		membersOut = append(membersOut, BotGroupMemberSnapshot{
 			ID: member.ID, BotHostID: member.BotHostID, BotID: member.BotID,
 			Name: member.Name, Role: member.Role, AvatarShape: member.AvatarShape,
 			AvatarColor: member.AvatarColor, SessionID: member.SessionID,
 			HostName: hostNameOf(hosts, member.BotHostID), HostOnline: memberHostOnline,
-			Presence: presence, ActiveTurnID: activeTurnID, JoinedAt: member.JoinedAt,
+			Presence: presence, ActiveTurnID: activeTurnID, ActiveWorkers: workers,
+			JoinedAt: member.JoinedAt,
 		})
 	}
 	posts, err := g.s.store.listBotGroupPosts(ctx, group.ID)
@@ -654,6 +673,27 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 	turnByID := make(map[string]BotGroupTurn, len(turns))
 	for _, turn := range turns {
 		turnByID[turn.ID] = turn
+	}
+	handoffTo := make(map[string][]string)
+	for _, turn := range turns {
+		if turn.ParentTurnID == "" {
+			continue
+		}
+		name := memberByID[turn.MemberID].Name
+		if name == "" {
+			continue
+		}
+		existing := handoffTo[turn.ParentTurnID]
+		seen := false
+		for _, candidate := range existing {
+			if candidate == name {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			handoffTo[turn.ParentTurnID] = append(existing, name)
+		}
 	}
 	turnsByPost := make(map[string][]BotGroupTurn)
 	for _, turn := range turns {
@@ -694,6 +734,10 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 					MemberName: member.Name, Request: pendingRequest, CreatedAt: turn.CreatedAt,
 				})
 			}
+			streamingText := ""
+			if turn.Status == groupTurnRunning || turn.Status == groupTurnDelivering {
+				streamingText = g.streaming[turn.ID]
+			}
 			postTurns = append(postTurns, BotGroupTurnSnapshot{
 				ID: turn.ID, PostID: post.ID, GroupID: turn.GroupID,
 				MemberID: turn.MemberID, MemberName: member.Name, MemberRole: member.Role,
@@ -701,9 +745,10 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 				ParentTurnID: turn.ParentTurnID, ParentMemberName: parentName,
 				Handoff: turn.ParentTurnID != "", Depth: turn.Depth, Attempt: turn.Attempt,
 				Status: turn.Status, TriggerKind: turn.TriggerKind,
-				HostTurnID: turn.HostTurnID, ReplyText: turn.ReplyText, Error: turn.Error,
-				PendingRequest: pendingRequest,
-				CreatedAt:      turn.CreatedAt, StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
+				HostTurnID: turn.HostTurnID, ReplyText: turn.ReplyText,
+				StreamingText: streamingText, HandoffTo: handoffTo[turn.ID],
+				Error: turn.Error, PendingRequest: pendingRequest,
+				CreatedAt: turn.CreatedAt, StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
 				UpdatedAt: turn.UpdatedAt,
 			})
 		}
@@ -772,6 +817,53 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		CreatedAt: group.CreatedAt, UpdatedAt: group.UpdatedAt,
 		Members: membersOut, Posts: postsOut, PendingRequests: pending, Files: filesOut,
 	}, nil
+}
+
+func (g *botGroupService) activeWorkersByMember(ctx context.Context) map[string][]BotGroupWorkerSnapshot {
+	dispatches, err := g.s.store.listActiveBotDispatches(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string][]BotGroupWorkerSnapshot)
+	for _, dispatch := range dispatches {
+		key := dispatch.BotHostID + "\x00" + dispatch.BotID
+		out[key] = append(out[key], BotGroupWorkerSnapshot{
+			ID: dispatch.ID, Title: dispatch.Title, Status: dispatch.Status, Branch: dispatch.Branch,
+		})
+	}
+	return out
+}
+
+func activeWorkersForMember(workers map[string][]BotGroupWorkerSnapshot, member BotGroupMember) []BotGroupWorkerSnapshot {
+	if len(workers) == 0 {
+		return nil
+	}
+	return workers[member.BotHostID+"\x00"+member.BotID]
+}
+
+func (g *botGroupService) recordStreamingLocked(turn BotGroupTurn, history *protocol.SessionChatHistoryResult) {
+	if turn.Status != groupTurnRunning && turn.Status != groupTurnDelivering {
+		return
+	}
+	if history == nil || history.Streaming == nil || strings.TrimSpace(history.Streaming.Text) == "" {
+		return
+	}
+	if history.Streaming.TurnID != "" && history.Streaming.TurnID != turn.HostTurnID {
+		return
+	}
+	text := limitUTF8(history.Streaming.Text, groupMaxReplyBytes)
+	if g.streaming[turn.ID] == text {
+		return
+	}
+	if g.streaming == nil {
+		g.streaming = make(map[string]string)
+	}
+	g.streaming[turn.ID] = text
+	g.hub.markGroup(turn.GroupID)
+}
+
+func (g *botGroupService) clearStreamingLocked(turnID string) {
+	delete(g.streaming, turnID)
 }
 
 func activeTurnsByMember(turns []BotGroupTurn) map[string]*BotGroupTurn {

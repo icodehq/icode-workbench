@@ -22,6 +22,13 @@ export type BotGroupTurnStatus =
   | 'failed'
   | 'cancelled'
 
+export interface BotGroupWorker {
+  id: string
+  title: string
+  status: string
+  branch?: string
+}
+
 export interface BotGroupMember {
   id: string
   botHostId: string
@@ -35,6 +42,7 @@ export interface BotGroupMember {
   hostOnline: boolean
   presence: BotGroupMemberPresence
   activeTurnId?: string
+  activeWorkers?: BotGroupWorker[]
   joinedAt: string
 }
 
@@ -69,6 +77,8 @@ export interface BotGroupTurn {
   triggerKind: string
   hostTurnId?: string
   replyText?: string
+  streamingText?: string
+  handoffTo?: string[]
   error?: string
   pendingRequest?: BotWorkerPendingRequest
   createdAt: string

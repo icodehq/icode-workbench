@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/icodehq/icode-workbench/server/internal/host"
 	"github.com/icodehq/icode-workbench/server/internal/legacy"
+	"github.com/icodehq/icode-workbench/server/internal/netproxy"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
@@ -511,6 +513,7 @@ type guestProcess struct {
 	distro    string
 	port      int
 	secret    string
+	proxy     net.Listener
 	waitCh    <-chan error
 	lines     <-chan string
 	logger    *slog.Logger
@@ -551,6 +554,9 @@ func (b *lockedBuffer) String() string {
 func (g *guestProcess) Close() {
 	g.closeOnce.Do(func() {
 		g.cancel()
+		if g.proxy != nil {
+			_ = g.proxy.Close()
+		}
 		if g.cmd.Process != nil {
 			_ = g.cmd.Process.Kill()
 		}
@@ -559,6 +565,96 @@ func (g *guestProcess) Close() {
 		case <-time.After(3 * time.Second):
 		}
 	})
+}
+
+// apiProxyTarget turns the Windows loopback API URL into a TCP host:port
+// target for the local forwarder.
+func apiProxyTarget(apiURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(apiURL))
+	if err != nil || parsed.Hostname() == "" {
+		return "", fmt.Errorf("invalid API URL %q", apiURL)
+	}
+	port := parsed.Port()
+	if port == "" {
+		if parsed.Scheme == "http" {
+			port = "80"
+		} else {
+			port = "443"
+		}
+	}
+	return net.JoinHostPort(parsed.Hostname(), port), nil
+}
+
+// guestDefaultGateway returns the Windows host address as seen from inside
+// the WSL guest. An empty string means it could not be determined.
+func guestDefaultGateway(ctx context.Context, distro string) string {
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := wslExec(callCtx, distro, "sh", "-c", `ip -4 route show default 2>/dev/null | awk '{print $3; exit}'`)
+	if err != nil {
+		return ""
+	}
+	value := strings.TrimSpace(decodeWSLOutput(out))
+	if net.ParseIP(value) == nil {
+		return ""
+	}
+	return value
+}
+
+// startGuestAPIProxy listens on a Windows address reachable from the guest
+// and forwards raw TLS bytes to the loopback API. The guest host forwards
+// 127.0.0.1:<random> to it so Bot CLI traffic keeps the 127.0.0.1 certificate
+// identity. Bind the WSL-facing interface when possible, falling back to
+// loopback for mirrored networking.
+func startGuestAPIProxy(ctx context.Context, opts Options, distro string) (string, net.Listener) {
+	target, err := apiProxyTarget(opts.APIURL)
+	if err != nil {
+		opts.Logger.Warn("wsl bot API proxy disabled", "error", err)
+		return "", nil
+	}
+	hosts := make([]string, 0, 2)
+	if gateway := guestDefaultGateway(ctx, distro); gateway != "" {
+		hosts = append(hosts, gateway)
+	}
+	hosts = append(hosts, "127.0.0.1")
+	seen := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		if seen[host] {
+			continue
+		}
+		seen[host] = true
+		ln, listenErr := net.Listen("tcp", net.JoinHostPort(host, "0"))
+		if listenErr != nil {
+			continue
+		}
+		netproxy.Serve(ctx, ln, target)
+		opts.Logger.Info("wsl bot API proxy listening", "addr", ln.Addr().String(), "target", target)
+		return ln.Addr().String(), ln
+	}
+	opts.Logger.Warn("wsl bot API proxy disabled", "error", "no reachable listen address")
+	return "", nil
+}
+
+func provisionGuestCA(ctx context.Context, distro, scope, caFile string) error {
+	data, err := os.ReadFile(caFile)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	script := `set -e
+root="$HOME/.icode/host/$1"
+mkdir -p "$root"
+umask 077
+cat > "$root/api-ca.pem"`
+	cmd := wslShellCommand(callCtx, distro, script, scope)
+	cmd.Stdin = bytes.NewReader(data)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("wslbridge: install API CA: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func startGuest(ctx context.Context, opts Options, distro, scope string, identity host.Identity, bridgeNode string) (*guestProcess, error) {
@@ -574,22 +670,44 @@ func startGuest(ctx context.Context, opts Options, distro, scope string, identit
 	if name == "" {
 		name = displayName(distro)
 	}
+	guestCtx, cancel := context.WithCancel(ctx)
+	caArg := ""
+	if strings.TrimSpace(opts.CAFile) != "" {
+		if err := provisionGuestCA(guestCtx, distro, scope, opts.CAFile); err != nil {
+			opts.Logger.Warn("wsl guest API CA install failed", "error", err)
+		} else {
+			caArg = ` --api-ca "$HOME/.icode/host/$1/api-ca.pem"`
+		}
+	}
+	proxyAddr, proxyLn := startGuestAPIProxy(guestCtx, opts, distro)
 	script := `mkdir -p "$HOME/.icode/locations"
 exec "$HOME/.icode/host/$1/icodelet" run --serve 0.0.0.0:0 --host-id "$2" --host-name "$3" --data-dir "$HOME/.icode/host/$1" --worktree-root "$HOME/.icode/worktrees/$1" --location-file "$HOME/.icode/locations/$1.json"`
 	args := []string{scope, identity.HostID, name}
-	if bridgeNode != "" {
-		script += ` --bridge-node "$4" --bridge-script "$HOME/.icode/host/$1/icode-bridge.mjs"`
-		args = append(args, bridgeNode)
+	addArg := func(value string) string {
+		args = append(args, value)
+		return "$" + strconv.Itoa(len(args))
 	}
-	guestCtx, cancel := context.WithCancel(ctx)
+	if bridgeNode != "" {
+		script += ` --bridge-node "` + addArg(bridgeNode) + `" --bridge-script "$HOME/.icode/host/$1/icode-bridge.mjs"`
+	}
+	if proxyAddr != "" {
+		script += ` --api-proxy "` + addArg(proxyAddr) + `"`
+	}
+	script += caArg
 	cmd := wslShellCommand(guestCtx, distro, script, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		if proxyLn != nil {
+			_ = proxyLn.Close()
+		}
 		cancel()
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		if proxyLn != nil {
+			_ = proxyLn.Close()
+		}
 		cancel()
 		return nil, err
 	}
@@ -651,7 +769,7 @@ exec "$HOME/.icode/host/$1/icodelet" run --serve 0.0.0.0:0 --host-id "$2" --host
 			}
 			guest := &guestProcess{
 				cmd: cmd, cancel: cancel, distro: distro, port: port, secret: secret,
-				waitCh: waitCh, lines: lines, logger: opts.Logger,
+				proxy: proxyLn, waitCh: waitCh, lines: lines, logger: opts.Logger,
 			}
 			go guest.drainLines()
 			opts.Logger.Info("wsl guest ready", "distro", distro, "port", port)

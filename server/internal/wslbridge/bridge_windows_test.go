@@ -16,3 +16,23 @@ func TestNodePathFromLoginOutput(t *testing.T) {
 		t.Fatalf("nodejs path = %q", got)
 	}
 }
+
+func TestAPIProxyTarget(t *testing.T) {
+	cases := []struct {
+		url  string
+		want string
+	}{
+		{"https://127.0.0.1:60916", "127.0.0.1:60916"},
+		{"https://127.0.0.1", "127.0.0.1:443"},
+		{"http://localhost:8787/prefix", "localhost:8787"},
+	}
+	for _, tc := range cases {
+		got, err := apiProxyTarget(tc.url)
+		if err != nil || got != tc.want {
+			t.Fatalf("apiProxyTarget(%q) = %q, %v; want %q", tc.url, got, err, tc.want)
+		}
+	}
+	if _, err := apiProxyTarget("not a url"); err == nil {
+		t.Fatal("expected invalid URL error")
+	}
+}

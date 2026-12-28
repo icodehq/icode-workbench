@@ -246,6 +246,8 @@ function GroupTurnCard({
     refuse: onRefuseFileLink,
   }), [onOpenFileLink, onRefuseFileLink, turn.memberId])
   const reply = (turn.replyText ?? '').trim()
+  const streaming = (turn.streamingText ?? '').trim()
+  const handoffTo = turn.handoffTo ?? []
   const pendingKind = turn.pendingRequest?.kind
   return (
     <article
@@ -278,11 +280,23 @@ function GroupTurnCard({
           ? <GroupReplyMarkdown text={turn.replyText ?? ''} rowKey={turn.id} links={links} />
           : <p className="m-0 text-[11.5px] text-muted">{t('The member finished without a reply.')}</p>
       ) : null}
-      {turn.status === 'running' || turn.status === 'delivering' ? (
-        <div className="group-turn-state" role="status">
-          <span className="group-turn-dots" aria-hidden="true"><span /><span /><span /></span>
-          {t('Working…')}
+      {handoffTo.length > 0 ? (
+        <div className="group-turn-handoff" data-group-handoff-to={handoffTo.join(',')}>
+          ↪ {t('Handed off to {names}', { names: handoffTo.join(', ') })}
         </div>
+      ) : null}
+      {turn.status === 'running' || turn.status === 'delivering' ? (
+        <>
+          {streaming !== '' ? (
+            <div className="group-reply-stream" data-group-streaming="">
+              <GroupReplyMarkdown text={turn.streamingText ?? ''} rowKey={`${turn.id}:stream`} links={links} />
+            </div>
+          ) : null}
+          <div className="group-turn-state" role="status">
+            <span className="group-turn-dots" aria-hidden="true"><span /><span /><span /></span>
+            {t('Working…')}
+          </div>
+        </>
       ) : null}
       {turn.status === 'queued' ? (
         <div className="group-turn-state">{t('Queued')}</div>

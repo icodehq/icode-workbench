@@ -121,10 +121,18 @@ export function BotGroupMembersPanel({
           </div>
         ) : group.members.map((member) => {
           const presence = memberPresenceLabelKey(member.presence)
+          const workers = member.activeWorkers ?? []
+          const workerLine = workers.length === 0
+            ? null
+            : t(workers.length === 1 ? '{count} worker' : '{count} workers', { count: workers.length })
           const roleLine = [
             member.role !== '' ? member.role : null,
             memberHostLabel(member, localHostId, t),
+            workerLine,
           ].filter((value): value is string => value !== null && value !== '').join(' · ')
+          const workerTitle = workers.length === 0
+            ? undefined
+            : workers.map((worker) => worker.title !== '' ? worker.title : worker.id).join('\n')
           const isCoordinator = coordinator?.id === member.id
           return (
             <button
@@ -136,7 +144,7 @@ export function BotGroupMembersPanel({
               data-group-coordinator={isCoordinator ? '' : undefined}
               aria-haspopup="menu"
               aria-label={t('{name}, {role}, {status}', { name: member.name, role: roleLine, status: t(presence) })}
-              title={roleLine}
+              title={workerTitle === undefined ? roleLine : `${roleLine}\n${workerTitle}`}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
                 openMenu(member, { x: rect.left + 12, y: rect.bottom, element: event.currentTarget })

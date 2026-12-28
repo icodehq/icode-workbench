@@ -17,6 +17,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/botcli"
 	"github.com/icodehq/icode-workbench/server/internal/host"
 	"github.com/icodehq/icode-workbench/server/internal/legacy"
+	"github.com/icodehq/icode-workbench/server/internal/netproxy"
 	"github.com/icodehq/icode-workbench/server/internal/storage"
 	"github.com/icodehq/icode-workbench/server/internal/wslbridge"
 )
@@ -106,6 +107,7 @@ func runAgent(args []string) {
 	caFile := flags.String("api-ca", "", "extra CA certificate PEM")
 	insecure := flags.Bool("insecure-dev", false, "allow plaintext loopback API")
 	serveAddr := flags.String("serve", "", "serve a local bridge listener on this address")
+	apiProxy := flags.String("api-proxy", "", "forward Bot CLI API traffic to this host:port (serve mode)")
 	hostID := flags.String("host-id", "", "host ID for bridge serving")
 	hostName := flags.String("host-name", "", "host display name for bridge serving")
 	bridgeNode := flags.String("bridge-node", os.Getenv("ICODE_BRIDGE_NODE"), "Node executable for icode-bridge")
@@ -150,8 +152,18 @@ func runAgent(args []string) {
 		if secret == "" {
 			fatal(fmt.Errorf("bridge secret is required on stdin"))
 		}
+		apiURL := "https://127.0.0.1"
+		if proxyTarget := strings.TrimSpace(*apiProxy); proxyTarget != "" {
+			proxyLn, err := netproxy.Forward(ctx, "127.0.0.1:0", proxyTarget)
+			if err != nil {
+				fatal(fmt.Errorf("start bot API proxy: %w", err))
+			}
+			defer proxyLn.Close()
+			apiURL = "https://" + proxyLn.Addr().String()
+			logger.Info("bot API proxy listening", "addr", proxyLn.Addr().String(), "target", proxyTarget)
+		}
 		identity := host.Identity{
-			APIURL:     "https://127.0.0.1",
+			APIURL:     apiURL,
 			HostID:     *hostID,
 			HostToken:  "bridge",
 			Name:       *hostName,
@@ -160,7 +172,7 @@ func runAgent(args []string) {
 		agent, err := host.New(host.Options{
 			DataDir: *dataDir, WorktreeRoot: *worktreeRoot, LocationFile: *locationFile,
 			Version: version, Logger: logger, Identity: identity,
-			BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
+			CAFile: *caFile, BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
 		})
 		if err != nil {
 			fatal(err)
