@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-29
+
 ### Added
 
 - **Image paste in group rooms.** Paste an image from the clipboard (Ctrl/Cmd+V)
@@ -22,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when its seat has no active turn. Room prompts tell bots to keep replies
   concise, use `@Name` only for concrete hand-offs (no acknowledgement
   ping-pong), and never claim a hand-off or verification that was not mentioned.
+
+### Fixed
+
 - **Automatic WSL Bot API access.** A managed WSL host now gets a guest-local
   Bot API forwarder from `wsl-bridge` (bound to the WSL-facing interface) and
   the API CA copied into the guest, so `icodectl` inside Bot chats reaches the
