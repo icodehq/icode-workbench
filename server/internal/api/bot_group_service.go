@@ -632,6 +632,17 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
+	attachments, err := g.s.store.listBotGroupAttachmentsForGroup(ctx, group.ID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	attachmentsByPost := make(map[string][]BotGroupAttachment)
+	for _, attachment := range attachments {
+		if attachment.State != "sent" || attachment.PostID == "" {
+			continue
+		}
+		attachmentsByPost[attachment.PostID] = append(attachmentsByPost[attachment.PostID], attachment)
+	}
 	receipts, err := g.s.store.listBotGroupReceipts(ctx, group.ID)
 	if err != nil {
 		return BotGroupSnapshot{}, err
@@ -712,10 +723,18 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 				CreatedAt: receipt.CreatedAt,
 			})
 		}
+		postAttachments := make([]BotGroupAttachmentSnapshot, 0, len(attachmentsByPost[post.ID]))
+		for _, attachment := range attachmentsByPost[post.ID] {
+			postAttachments = append(postAttachments, BotGroupAttachmentSnapshot{
+				ID: attachment.ID, Name: attachment.Name, Mime: attachment.Mime,
+				Size: attachment.Size, Path: attachment.Path, CreatedAt: attachment.CreatedAt,
+			})
+		}
 		postsOut = append(postsOut, BotGroupPostSnapshot{
 			ID: post.ID, GroupID: post.GroupID, Seq: post.Seq, Text: post.Text,
 			HandoffLimitReached: post.HandoffLimitReached, Unasked: len(postTurns) == 0,
-			CreatedAt: post.CreatedAt, Turns: postTurns, Receipts: postReceipts,
+			CreatedAt: post.CreatedAt, Attachments: postAttachments,
+			Turns: postTurns, Receipts: postReceipts,
 		})
 	}
 	sort.SliceStable(pending, func(i, j int) bool {
@@ -1250,11 +1269,15 @@ func (g *botGroupService) cleanupHost(ctx context.Context, hostID string) {
 	}
 }
 
-func (g *botGroupService) createPost(ctx context.Context, groupID, rawText string) (BotGroupSnapshot, error) {
+func (g *botGroupService) createPost(ctx context.Context, groupID, rawText string, rawAttachmentIDs []string) (BotGroupSnapshot, error) {
 	g.opMu.Lock()
 	defer g.opMu.Unlock()
 	text := strings.TrimSpace(rawText)
-	if text == "" {
+	attachmentIDs := make([]string, 0, len(rawAttachmentIDs))
+	for _, attachmentID := range rawAttachmentIDs {
+		attachmentIDs = append(attachmentIDs, strings.TrimSpace(attachmentID))
+	}
+	if text == "" && len(attachmentIDs) == 0 {
 		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "post text is required")
 	}
 	if len(text) > groupMaxPostBytes {
@@ -1262,6 +1285,9 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	}
 	group, err := g.requireGroup(ctx, groupID)
 	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	if err := g.validatePostAttachments(ctx, group.ID, attachmentIDs); err != nil {
 		return BotGroupSnapshot{}, err
 	}
 	hosts := g.hostMap(ctx)
@@ -1300,7 +1326,10 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 		ID: "gpost_" + randomHex(12), GroupID: group.ID, Seq: seq + 1,
 		Text: text, CreatedAt: now,
 	}
-	if err := g.s.store.insertBotGroupPost(ctx, post); err != nil {
+	if err := g.s.store.insertBotGroupPostWithAttachments(ctx, post, attachmentIDs); err != nil {
+		if errors.Is(err, errGroupAttachmentUnavailable) {
+			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "attachment is not available")
+		}
 		return BotGroupSnapshot{}, err
 	}
 	mentions := parseGroupMentions(text, members, true)

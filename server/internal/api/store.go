@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 8
+const schemaVersion = 9
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -312,6 +312,24 @@ const schemaV8 = `
 ALTER TABLE bot_groups ADD COLUMN reply_mode TEXT NOT NULL DEFAULT '';
 `
 
+// schemaV9 stages pasted images for group posts before they are sent. Rows
+// point at files inside the room's shared workspace on the room host.
+const schemaV9 = `
+CREATE TABLE bot_group_attachments (
+  id         TEXT PRIMARY KEY NOT NULL,
+  group_id   TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  post_id    TEXT NOT NULL DEFAULT '',
+  name       TEXT NOT NULL,
+  mime       TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  path       TEXT NOT NULL,
+  state      TEXT NOT NULL CHECK (state IN ('staged','sent')),
+  created_at INTEGER NOT NULL,
+  sent_at    INTEGER
+) STRICT;
+CREATE INDEX bot_group_attachments_group_idx ON bot_group_attachments(group_id, state);
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -481,6 +499,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 8"); err != nil {
+			return err
+		}
+	}
+	if version < 9 {
+		if _, err := tx.Exec(schemaV9); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 9"); err != nil {
 			return err
 		}
 	}

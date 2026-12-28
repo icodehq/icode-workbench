@@ -4,6 +4,7 @@ import type {
   BotGroupRespondInput,
   BotGroupSummary,
   BotGroupUpdateInput,
+  BotGroupUploadedAttachment,
 } from '../types/group'
 import type { FileContent, FileListing, WorkspaceFileListOptions, WorkspaceFileSource } from '../types/files'
 import { apiPath } from './base'
@@ -52,11 +53,42 @@ export function stopBotGroup(groupId: string): Promise<{ group: BotGroup }> {
   return request<{ group: BotGroup }>(groupPath(groupId, '/stop'), { method: 'POST', body: {} })
 }
 
-export function createBotGroupPost(groupId: string, text: string): Promise<{ group: BotGroup }> {
+export function createBotGroupPost(
+  groupId: string,
+  text: string,
+  attachmentIds: string[] = [],
+): Promise<{ group: BotGroup }> {
+  const body: { text: string; attachments?: string[] } = { text }
+  if (attachmentIds.length > 0) body.attachments = attachmentIds
   return request<{ group: BotGroup }>(groupPath(groupId, '/posts'), {
     method: 'POST',
-    body: { text },
+    body,
   })
+}
+
+export function uploadGroupAttachment(
+  groupId: string,
+  file: File,
+): Promise<{ attachment: BotGroupUploadedAttachment }> {
+  const query = new URLSearchParams({ name: file.name || 'image' })
+  return request<{ attachment: BotGroupUploadedAttachment }>(
+    groupPath(groupId, `/attachments?${query.toString()}`),
+    {
+      method: 'POST',
+      rawBody: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    },
+  )
+}
+
+export function deleteGroupAttachment(
+  groupId: string,
+  attachmentId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    groupPath(groupId, `/attachments/${encodeURIComponent(attachmentId)}`),
+    { method: 'DELETE' },
+  )
 }
 
 export function retryBotGroupTurn(

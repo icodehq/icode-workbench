@@ -29,6 +29,7 @@ import { BotGroupReplyPicker } from './BotGroupReplyPicker'
 import { BotGroupTranscript, type BotGroupOptimisticPost } from './BotGroupTranscript'
 import { describeGroupError } from './form'
 import { groupFileTabLabel } from './format'
+import { takeOptimisticGroupAttachments } from './optimistic-attachments'
 import { useGroupEvents } from './use-group-events'
 
 type GroupFileTab =
@@ -364,18 +365,19 @@ export function BotGroupWorkspace({
     ? null
     : fileTabs.open.find((tab) => tab.key === fileTabs.activeKey) ?? null
 
-  async function sendPost(text: string): Promise<boolean> {
+  async function sendPost(text: string, attachmentIds: string[]): Promise<boolean> {
     const current = groupRef.current
     if (current === null) return false
     const temp: BotGroupOptimisticPost = {
       id: `temp_${Date.now()}_${Math.random().toString(36).slice(2)}`,
       text,
       createdAt: new Date().toISOString(),
+      attachments: takeOptimisticGroupAttachments(attachmentIds),
     }
     setOptimisticPosts((posts) => [...posts, temp])
     setFeedback(null)
     try {
-      const result = await createBotGroupPost(current.id, text)
+      const result = await createBotGroupPost(current.id, text, attachmentIds)
       setOptimisticPosts((posts) => posts.filter((post) => post.id !== temp.id))
       applyGroup(result.group)
       return true
@@ -758,6 +760,7 @@ export function BotGroupWorkspace({
               <BotGroupApprovalDock group={group} onRespond={respondRequest} />
               <BotGroupComposer
                 ref={composerRef}
+                groupId={group.id}
                 roomName={group.name}
                 members={group.members}
                 disabled={composerDisabled}

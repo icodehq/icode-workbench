@@ -77,6 +77,25 @@ export interface BotGroupTurn {
   updatedAt: string
 }
 
+export interface BotGroupAttachment {
+  id: string
+  name: string
+  mime: string
+  size: number
+  /** Workspace-relative path inside the room's shared workspace. */
+  path: string
+  createdAt: string
+}
+
+export interface BotGroupUploadedAttachment {
+  attachmentId: string
+  name: string
+  mime: string
+  size: number
+  path: string
+  createdAt: string
+}
+
 export interface BotGroupPost {
   id: string
   groupId: string
@@ -86,6 +105,7 @@ export interface BotGroupPost {
   /** True when the post reached no bot, e.g. unaddressed in mentions-only mode. */
   unasked?: boolean
   createdAt: string
+  attachments: BotGroupAttachment[]
   turns: BotGroupTurn[]
   receipts: BotGroupReceipt[]
 }

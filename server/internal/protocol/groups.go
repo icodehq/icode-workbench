@@ -80,3 +80,32 @@ type GroupFilePreviewParams struct {
 	GroupID string `json:"groupId"`
 	Path    string `json:"path"`
 }
+
+// GroupAttachmentUploadParams stages one pasted image inside a room's shared
+// workspace on its host. DataB64 is the raw image file.
+type GroupAttachmentUploadParams struct {
+	GroupID string `json:"groupId"`
+	Name    string `json:"name"`
+	Mime    string `json:"mime"`
+	DataB64 string `json:"dataB64"`
+}
+
+// GroupAttachmentUploadResult describes the staged file. Path is relative to
+// the room workspace and slash-separated.
+type GroupAttachmentUploadResult struct {
+	AttachmentID string `json:"attachmentId"`
+	Name         string `json:"name"`
+	Mime         string `json:"mime"`
+	Size         int64  `json:"size"`
+	Path         string `json:"path"`
+}
+
+type GroupAttachmentDeleteParams struct {
+	GroupID      string `json:"groupId"`
+	AttachmentID string `json:"attachmentId"`
+	Path         string `json:"path"`
+}
+
+type GroupAttachmentDeleteResult struct {
+	OK bool `json:"ok"`
+}

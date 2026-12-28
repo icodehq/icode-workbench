@@ -5,6 +5,7 @@ import {
   createBotGroup,
   createBotGroupPost,
   deleteBotGroup,
+  deleteGroupAttachment,
   getBotGroup,
   listBotGroupFiles,
   listBotGroupMemberFiles,
@@ -16,6 +17,7 @@ import {
   retryBotGroupTurn,
   stopBotGroup,
   updateBotGroup,
+  uploadGroupAttachment,
 } from './groups'
 import { createGroupEventsTicket } from './ws-tickets'
 
@@ -109,6 +111,37 @@ describe('groups api', () => {
     await respondBotGroupRequest('grp_1', 'req_1', { decision: 'allow' })
     expect(call(5)[0]).toBe('/v1/groups/grp_1/requests/req_1/respond')
     expect(JSON.parse(String(call(5)[1].body))).toEqual({ decision: 'allow' })
+  })
+
+  it('posts with attachment ids, uploads raw images and deletes attachments', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, { group: { id: 'grp_1' } })))
+    await createBotGroupPost('grp_1', 'Look', ['gatt_1'])
+    expect(call(0)[0]).toBe('/v1/groups/grp_1/posts')
+    expect(JSON.parse(String(call(0)[1].body))).toEqual({
+      text: 'Look',
+      attachments: ['gatt_1'],
+    })
+    await createBotGroupPost('grp_1', 'Plain')
+    expect(JSON.parse(String(call(1)[1].body))).toEqual({ text: 'Plain' })
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, {
+      attachment: {
+        attachmentId: 'gatt_1', name: 'shot.png', mime: 'image/png', size: 4,
+        path: '.icode/attachments/gatt_1-shot.png', createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    }))
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'shot.png', { type: 'image/png' })
+    const uploaded = await uploadGroupAttachment('grp/1', file)
+    expect(call(2)[0]).toBe('/v1/groups/grp%2F1/attachments?name=shot.png')
+    expect(call(2)[1].method).toBe('POST')
+    expect(call(2)[1].body).toBe(file)
+    expect((call(2)[1].headers as Headers).get('Content-Type')).toBe('image/png')
+    expect(uploaded.attachment.attachmentId).toBe('gatt_1')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }))
+    await deleteGroupAttachment('grp_1', 'gatt_1')
+    expect(call(3)[0]).toBe('/v1/groups/grp_1/attachments/gatt_1')
+    expect(call(3)[1].method).toBe('DELETE')
   })
 
   it('reads room and member files and builds preview URLs', async () => {

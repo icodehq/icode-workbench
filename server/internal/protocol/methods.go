@@ -69,6 +69,8 @@ const (
 	MethodGroupFileList              = "group.files.list"
 	MethodGroupFileRead              = "group.file.read"
 	MethodGroupFilePreview           = "group.file.preview"
+	MethodGroupAttachmentUpload      = "group.attachment.upload"
+	MethodGroupAttachmentDelete      = "group.attachment.delete"
 	MethodWorkerStart                = "orchestration.workerStart"
 	MethodWorkerSend                 = "orchestration.workerSend"
 	MethodWorkerStop                 = "orchestration.workerStop"

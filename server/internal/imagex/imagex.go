@@ -74,6 +74,48 @@ func MIME(kind Kind) string {
 	return kindMIME[kind]
 }
 
+// NormalizeMIME lowercases a media type and strips any parameters.
+func NormalizeMIME(value string) string {
+	if index := strings.IndexByte(value, ';'); index >= 0 {
+		value = value[:index]
+	}
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+// KindForMIME maps an inline chat image media type to its image kind. Only
+// PNG, JPEG, WebP, and GIF are accepted from clipboard pastes.
+func KindForMIME(value string) (Kind, bool) {
+	switch NormalizeMIME(value) {
+	case "image/png":
+		return PNG, true
+	case "image/jpeg":
+		return JPEG, true
+	case "image/webp":
+		return WebP, true
+	case "image/gif":
+		return GIF, true
+	default:
+		return "", false
+	}
+}
+
+// ExtensionForKind returns the canonical file extension used to store one
+// inline chat image.
+func ExtensionForKind(kind Kind) string {
+	switch kind {
+	case PNG:
+		return ".png"
+	case JPEG:
+		return ".jpg"
+	case WebP:
+		return ".webp"
+	case GIF:
+		return ".gif"
+	default:
+		return ""
+	}
+}
+
 // Validate checks the leading bytes of data against the kind's container
 // signature. It does not decode the image. SVG is deliberately unsupported.
 func Validate(kind Kind, data []byte) bool {

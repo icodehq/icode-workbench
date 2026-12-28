@@ -1,21 +1,37 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
 type fakeGroupFile struct {
 	data string
+}
+
+type fakeGroupAttachment struct {
+	ID   string
+	Name string
+	Mime string
+	Size int64
+	Path string
+	Data []byte
 }
 
 type fakeGroupSession struct {
@@ -46,20 +62,30 @@ type fakeGroupHost struct {
 	sessions   map[string]*fakeGroupSession
 	seatIndex  map[string]string
 
-	wakeParams           []protocol.BotWakeParams
-	workspaceCreateCalls []protocol.GroupWorkspaceCreateParams
-	workspaceDeleteCalls []string
-	closeCalls           []protocol.GroupMemberCloseParams
-	turnFilesCalls       []protocol.GroupMemberTurnFilesParams
-	deleteWorkspaceErr   error
-	busyReasons          map[string]string
-	turnFiles            map[string][]protocol.GroupTurnFile
-	groupFiles           map[string]map[string]fakeGroupFile
-	groupListings        map[string]map[string][]protocol.FileEntry
-	botListings          map[string]map[string][]protocol.FileEntry
-	botContents          map[string]map[string]string
-	turnSeq              int
-	seatSeq              int
+	wakeParams            []protocol.BotWakeParams
+	workspaceCreateCalls  []protocol.GroupWorkspaceCreateParams
+	workspaceDeleteCalls  []string
+	closeCalls            []protocol.GroupMemberCloseParams
+	turnFilesCalls        []protocol.GroupMemberTurnFilesParams
+	deleteWorkspaceErr    error
+	busyReasons           map[string]string
+	turnFiles             map[string][]protocol.GroupTurnFile
+	groupFiles            map[string]map[string]fakeGroupFile
+	groupListings         map[string]map[string][]protocol.FileEntry
+	botListings           map[string]map[string][]protocol.FileEntry
+	botContents           map[string]map[string]string
+	attachments           map[string]map[string]fakeGroupAttachment
+	uploadCalls           []protocol.GroupAttachmentUploadParams
+	deleteAttachmentCalls []protocol.GroupAttachmentDeleteParams
+	groupPreviewCalls     []protocol.GroupFilePreviewParams
+	stageFileCalls        []protocol.SessionStageFileParams
+	uploadErr             error
+	deleteAttachmentErr   error
+	groupPreviewErr       error
+	stageFileErr          error
+	turnSeq               int
+	seatSeq               int
+	stageSeq              int
 }
 
 func newFakeGroupHost(hostID, name string, bots ...protocol.BotSnapshot) *fakeGroupHost {
@@ -75,6 +101,7 @@ func newFakeGroupHost(hostID, name string, bots ...protocol.BotSnapshot) *fakeGr
 		groupListings: make(map[string]map[string][]protocol.FileEntry),
 		botListings:   make(map[string]map[string][]protocol.FileEntry),
 		botContents:   make(map[string]map[string]string),
+		attachments:   make(map[string]map[string]fakeGroupAttachment),
 	}
 	for _, bot := range bots {
 		h.bots[bot.ID] = bot
@@ -211,6 +238,8 @@ func (h *fakeGroupHost) workspace(hostID string) (protocol.GroupWorkspaceSnapsho
 	ws, ok := h.workspaces[hostID]
 	return ws, ok
 }
+
+var fakeGroupAttachmentSeq atomic.Int64
 
 var fakePNGBytes = []byte{
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -524,6 +553,10 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &req); err != nil {
 			return nil, protocol.InvalidParamsError("invalid group file preview")
 		}
+		h.groupPreviewCalls = append(h.groupPreviewCalls, req)
+		if h.groupPreviewErr != nil {
+			return nil, h.groupPreviewErr
+		}
 		if _, ok := h.workspaces[req.GroupID]; !ok {
 			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
 		}
@@ -531,6 +564,89 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			Path: req.Path, DataB64: base64.StdEncoding.EncodeToString(fakePNGBytes),
 			Size: int64(len(fakePNGBytes)), ETag: "etag-" + req.Path,
 		}, nil
+	case protocol.MethodGroupAttachmentUpload:
+		var req protocol.GroupAttachmentUploadParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group attachment upload")
+		}
+		h.uploadCalls = append(h.uploadCalls, req)
+		if h.uploadErr != nil {
+			return nil, h.uploadErr
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		data, err := protocol.DecodeBase64(req.DataB64, protocol.MaxChatAttachmentBytes)
+		if err != nil || len(data) == 0 {
+			return nil, protocol.Errorf(protocol.ErrChatAttachmentInvalid, "attachment data is invalid")
+		}
+		mime := imagex.NormalizeMIME(req.Mime)
+		kind, ok := imagex.KindForMIME(mime)
+		if !ok || !imagex.Validate(kind, data) {
+			return nil, protocol.Errorf(protocol.ErrChatAttachmentInvalid, "unsupported media type")
+		}
+		name := filepath.Base(strings.TrimSpace(req.Name))
+		if name == "." || name == ".." || name == "" {
+			name = "image"
+		}
+		if imagex.KindForPath(name) != kind {
+			name += imagex.ExtensionForKind(kind)
+		}
+		id := fmt.Sprintf("gatt_%024x", fakeGroupAttachmentSeq.Add(1))
+		attachment := fakeGroupAttachment{
+			ID: id, Name: name, Mime: mime, Size: int64(len(data)),
+			Path: ".icode/attachments/" + id + "-" + name, Data: data,
+		}
+		if h.attachments[req.GroupID] == nil {
+			h.attachments[req.GroupID] = make(map[string]fakeGroupAttachment)
+		}
+		h.attachments[req.GroupID][id] = attachment
+		return protocol.GroupAttachmentUploadResult{
+			AttachmentID: id, Name: name, Mime: mime, Size: attachment.Size, Path: attachment.Path,
+		}, nil
+	case protocol.MethodGroupAttachmentDelete:
+		var req protocol.GroupAttachmentDeleteParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group attachment delete")
+		}
+		h.deleteAttachmentCalls = append(h.deleteAttachmentCalls, req)
+		if h.deleteAttachmentErr != nil {
+			return nil, h.deleteAttachmentErr
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		if group := h.attachments[req.GroupID]; group != nil {
+			if attachment, ok := group[req.AttachmentID]; ok && attachment.Path == req.Path {
+				delete(group, req.AttachmentID)
+			}
+		}
+		return protocol.GroupAttachmentDeleteResult{OK: true}, nil
+	case protocol.MethodSessionStageFile:
+		var req protocol.SessionStageFileParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid stage file request")
+		}
+		h.stageFileCalls = append(h.stageFileCalls, req)
+		if h.stageFileErr != nil {
+			return nil, h.stageFileErr
+		}
+		if _, ok := h.sessions[req.SessionID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		data, err := protocol.DecodeBase64(req.Data, protocol.MaxChatStagedFileBytes)
+		if err != nil {
+			return nil, protocol.Errorf(protocol.ErrChatAttachmentInvalid, "invalid file data")
+		}
+		name := filepath.Base(strings.TrimSpace(req.Name))
+		if name == "." || name == ".." || name == "" {
+			name = "file"
+		}
+		h.stageSeq++
+		if h.stageSeq > 1 {
+			name = fmt.Sprintf("%d-%s", h.stageSeq, name)
+		}
+		return protocol.SessionStageFileResult{Path: ".icode/drops/" + name, Name: name, Size: int64(len(data))}, nil
 	case protocol.MethodBotFileList:
 		var req protocol.BotFileListParams
 		if err := protocol.Decode(params, &req); err != nil {
@@ -698,6 +814,39 @@ func (e *groupTestEnv) post(t *testing.T, groupID, text string) BotGroupSnapshot
 		t.Fatalf("post: %d %s", status, body)
 	}
 	return decodeGroup(t, body)
+}
+
+func (e *groupTestEnv) uploadGroupAttachment(
+	t *testing.T, groupID, name, mime string, data []byte,
+) (int, []byte) {
+	t.Helper()
+	query := url.Values{}
+	query.Set("name", name)
+	req, err := http.NewRequest(http.MethodPost,
+		e.server.URL+"/v1/groups/"+groupID+"/attachments?"+query.Encode(), bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer admin_test")
+	req.Header.Set("Content-Type", mime)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, body
+}
+
+func decodeGroupAttachmentUpload(t *testing.T, data []byte) BotGroupAttachmentUpload {
+	t.Helper()
+	var response struct {
+		Attachment BotGroupAttachmentUpload `json:"attachment"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		t.Fatalf("decode attachment upload: %v (%s)", err, data)
+	}
+	return response.Attachment
 }
 
 func (e *groupTestEnv) getGroup(t *testing.T, groupID string) BotGroupSnapshot {

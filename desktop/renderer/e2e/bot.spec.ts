@@ -753,6 +753,83 @@ test('browses Bot workspace files, opens file tabs and links chat paths', async 
   await expect(dock.getByText('audit-pagination-rollout.md')).toBeVisible()
 })
 
+test('pastes an image into the Bot home chat and keeps it after reload', async ({ page, request }) => {
+  await resetFixture(request, { turns: [], items: [], requests: [] })
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
+  await expect(workspace.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  const textarea = page.locator('.chat-pane:visible textarea')
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const pasteIntoBotChat = async (name: string) => {
+    await textarea.evaluate((target, { name, data }) => {
+      const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], name, { type: 'image/png' }))
+      target.dispatchEvent(new ClipboardEvent('paste', {
+        bubbles: true, cancelable: true, clipboardData: transfer,
+      }))
+    }, { name, data: png.toString('base64') })
+  }
+
+  await pasteIntoBotChat('bot-shot.png')
+  await expect(page.locator('.chat-composer .chat-attachment-image img[alt="bot-shot.png"]')).toHaveCount(1)
+  await expect(page.locator('.chat-composer .chat-attachment-image img[alt="bot-shot.png"]').first()).toBeVisible()
+  await textarea.fill('What is in this screenshot?')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.locator('.chat-composer .chat-attachment-image')).toHaveCount(0)
+  const userRow = page.locator('.chat-user', { hasText: 'What is in this screenshot?' })
+  await expect(userRow.locator('.chat-row-attachment-image img[alt="bot-shot.png"]')).toBeVisible()
+  expect(await userRow.locator('img[alt="bot-shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
+
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const reloadedRow = page.locator('.chat-user', { hasText: 'What is in this screenshot?' })
+  await expect(reloadedRow.locator('.chat-row-attachment-image img[alt="bot-shot.png"]')).toBeVisible()
+  expect(await reloadedRow.locator('img[alt="bot-shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
+})
+
+test('pastes an image into a fresh Bot conversation', async ({ page, request }) => {
+  await resetFixture(request, { turns: [], items: [], requests: [] })
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Start fresh…' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Start fresh' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const freshTextarea = page.locator('.chat-pane:visible textarea')
+  await freshTextarea.evaluate((target, { data }) => {
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([bytes], 'fresh-shot.png', { type: 'image/png' }))
+    target.dispatchEvent(new ClipboardEvent('paste', {
+      bubbles: true, cancelable: true, clipboardData: transfer,
+    }))
+  }, { data: png.toString('base64') })
+  await expect(page.locator('.chat-composer .chat-attachment-image img[alt="fresh-shot.png"]')).toHaveCount(1)
+  await expect(page.locator('.chat-composer .chat-attachment-image img[alt="fresh-shot.png"]').first()).toBeVisible()
+  await freshTextarea.fill('Check this screenshot')
+  await page.getByRole('button', { name: 'Send' }).click()
+  const userRow = page.locator('.chat-user', { hasText: 'Check this screenshot' })
+  await expect(userRow.locator('.chat-row-attachment-image img[alt="fresh-shot.png"]')).toBeVisible()
+  expect(await userRow.locator('img[alt="fresh-shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
+})
+
 test('keeps Bots visible while Projects scrolls and lets the split resize', async ({ page, request }) => {
   const bots = Array.from({ length: 12 }, (_, index) => ({
     id: `bot_lab_${index + 1}`,

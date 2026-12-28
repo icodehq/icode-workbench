@@ -273,6 +273,76 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
   await expect(page.locator('section[aria-label="Group workspace"]')).toHaveCount(0)
 })
 
+test('pastes images into a room post, removes and re-pastes, and keeps them after reload', async ({ page, request }) => {
+  await gotoGroupWorkbench(page)
+  const workspace = await openReleaseRoom(page)
+  const textarea = workspace.locator('textarea')
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const pasteFile = async (name: string, mime: string) => {
+    await page.evaluate(({ name, mime, data }) => {
+      const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], name, { type: mime }))
+      const target = document.querySelector('section[aria-label="Group workspace"] textarea')
+      target?.dispatchEvent(new ClipboardEvent('paste', {
+        bubbles: true, cancelable: true, clipboardData: transfer,
+      }))
+    }, { name, mime, data: png.toString('base64') })
+  }
+
+  // Paste shows a preview; removing it clears the attachment and disables Send.
+  await pasteFile('shot.png', 'image/png')
+  await expect(workspace.locator('.chat-attachment-image img[alt="shot.png"]')).toHaveCount(1)
+  await expect(workspace.locator('.chat-attachment-image img[alt="shot.png"]').first()).toBeVisible()
+  await workspace.getByRole('button', { name: 'Remove image' }).click()
+  await expect(workspace.locator('.chat-attachment-image')).toHaveCount(0)
+  await expect(workspace.getByRole('button', { name: 'Send' })).toBeDisabled()
+
+  // Unsupported clipboard files show a clear inline error and insert no text.
+  await pasteFile('notes.txt', 'text/plain')
+  await expect(workspace.getByText('Only PNG, JPEG, WebP, or GIF images can be attached.')).toBeVisible()
+  await expect(textarea).toHaveValue('')
+
+  // Paste again with optional text and send; the post shows the image.
+  await pasteFile('shot.png', 'image/png')
+  await expect(workspace.locator('.chat-attachment-image img[alt="shot.png"]')).toHaveCount(1)
+  await expect(workspace.locator('.chat-attachment-image img[alt="shot.png"]').first()).toBeVisible()
+  await textarea.fill('@Nova read the screenshot')
+  await workspace.getByRole('button', { name: 'Send' }).click()
+  await expect(textarea).toHaveValue('')
+  const postedRow = workspace.locator('.group-transcript .chat-row.chat-user').last()
+  await expect(postedRow.locator('.chat-row-attachment-image img[alt="shot.png"]')).toBeVisible()
+  expect(await postedRow.locator('img[alt="shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
+  await expect(workspace.getByRole('article', { name: 'Reply from Nova' }).last()).toContainText('Plan updated')
+
+  // Reloading the room keeps the image in the post.
+  await gotoGroupWorkbench(page)
+  const reopened = await openReleaseRoom(page)
+  const persistedRow = reopened.locator('.group-transcript .chat-row.chat-user').last()
+  await expect(persistedRow.locator('.chat-row-attachment-image img[alt="shot.png"]')).toBeVisible()
+  expect(await persistedRow.locator('img[alt="shot.png"]').evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth,
+  )).toBeGreaterThan(0)
+  const state = await (await request.get('/v1/e2e/state')).json()
+  const room = state.groups.find((entry: { id: string }) => entry.id === 'grp_release')
+  const latestPost = room.posts.at(-1)
+  expect(latestPost.attachments).toHaveLength(1)
+  expect(latestPost.attachments[0].name).toBe('shot.png')
+  expect(latestPost.attachments[0].path).toMatch(/^\.icode\/attachments\/gatt_[0-9a-f]+-shot\.png$/)
+
+  // Image-only posts send without text.
+  await pasteFile('only.png', 'image/png')
+  await reopened.getByRole('button', { name: 'Send' }).click()
+  const onlyRow = reopened.locator('.group-transcript .chat-row.chat-user').last()
+  await expect(onlyRow.locator('.chat-row-attachment-image img[alt="only.png"]')).toBeVisible()
+  await expect(onlyRow.locator('.chat-user-text')).toHaveCount(0)
+})
+
 function remoteBot(id: string, name: string, role: string, shape: string, color: string) {
   return {
     id, name, role, avatarShape: shape, avatarColor: color, harness: 'claude', providerId: '',

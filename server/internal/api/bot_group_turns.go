@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/imagex"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
@@ -16,6 +17,17 @@ type groupRespondInput struct {
 	Decision string   `json:"decision,omitempty"`
 	Answers  []string `json:"answers,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
+}
+
+const groupAttachmentDeliveryError = "The attached image could not be delivered to the member's host."
+
+var errGroupAttachmentDelivery = errors.New(groupAttachmentDeliveryError)
+
+type groupPromptAttachment struct {
+	Path string
+	Name string
+	Mime string
+	Size int64
 }
 
 func (g *botGroupService) deliverQueuedTurnsLocked(ctx context.Context) {
@@ -72,11 +84,6 @@ func (g *botGroupService) deliverQueuedTurnsLocked(ctx context.Context) {
 			continue
 		}
 		busy[turn.MemberID] = true
-		prompt, err := g.buildGroupTurnPromptLocked(ctx, group, post, member, turn)
-		if err != nil {
-			g.failGroupTurnLocked(ctx, group, turn, "The room prompt could not be prepared: "+err.Error())
-			continue
-		}
 		seat, err := g.ensureMemberSeat(ctx, group, &member)
 		if err != nil {
 			code := rpcErrorCode(err)
@@ -86,6 +93,15 @@ func (g *botGroupService) deliverQueuedTurnsLocked(ctx context.Context) {
 				continue
 			}
 			g.failGroupTurnLocked(ctx, group, turn, "The member session could not be started: "+groupErrorText(err))
+			continue
+		}
+		prompt, err := g.buildGroupTurnPromptLocked(ctx, group, post, member, turn, seat)
+		if err != nil {
+			if errors.Is(err, errGroupAttachmentDelivery) {
+				g.failGroupTurnLocked(ctx, group, turn, groupAttachmentDeliveryError)
+			} else {
+				g.failGroupTurnLocked(ctx, group, turn, "The room prompt could not be prepared: "+err.Error())
+			}
 			continue
 		}
 		var wake protocol.BotWakeResult
@@ -169,6 +185,7 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 	post BotGroupPost,
 	member BotGroupMember,
 	turn BotGroupTurn,
+	seat protocol.SessionSnapshot,
 ) (string, error) {
 	turns, err := g.s.store.listBotGroupTurnsForPost(ctx, post.ID)
 	if err != nil {
@@ -177,6 +194,43 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 	members, err := g.s.store.listBotGroupMembers(ctx, group.ID, true)
 	if err != nil {
 		return "", err
+	}
+	attachments, err := g.s.store.listBotGroupAttachmentsForPost(ctx, post.ID)
+	if err != nil {
+		return "", err
+	}
+	promptAttachments := make([]groupPromptAttachment, 0, len(attachments))
+	if len(attachments) > 0 {
+		if member.BotHostID == group.HostID {
+			for _, attachment := range attachments {
+				promptAttachments = append(promptAttachments, groupPromptAttachment{
+					Path: attachment.Path, Name: attachment.Name, Mime: attachment.Mime, Size: attachment.Size,
+				})
+			}
+		} else {
+			for _, attachment := range attachments {
+				var preview protocol.FilePreviewResult
+				if err := g.callHost(ctx, group.HostID, protocol.MethodGroupFilePreview,
+					protocol.GroupFilePreviewParams{GroupID: group.ID, Path: attachment.Path},
+					&preview, 20*time.Second); err != nil {
+					return "", errGroupAttachmentDelivery
+				}
+				data, err := protocol.DecodeBase64(preview.DataB64, int(imagex.MaxPreviewBytes))
+				if err != nil || len(data) == 0 || strings.TrimSpace(seat.ID) == "" {
+					return "", errGroupAttachmentDelivery
+				}
+				var staged protocol.SessionStageFileResult
+				if err := g.callHost(ctx, member.BotHostID, protocol.MethodSessionStageFile,
+					protocol.SessionStageFileParams{
+						SessionID: seat.ID, Name: attachment.Name, Data: protocol.EncodeBase64(data),
+					}, &staged, 30*time.Second); err != nil || strings.TrimSpace(staged.Path) == "" {
+					return "", errGroupAttachmentDelivery
+				}
+				promptAttachments = append(promptAttachments, groupPromptAttachment{
+					Path: staged.Path, Name: attachment.Name, Mime: attachment.Mime, Size: attachment.Size,
+				})
+			}
+		}
 	}
 	memberByID := make(map[string]BotGroupMember, len(members))
 	for _, entry := range members {
@@ -216,8 +270,20 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 		b.WriteString("You were woken by the owner's post in this room.\n")
 	}
 	b.WriteString("\nPost from the owner:\n")
-	b.WriteString(strings.TrimSpace(post.Text))
+	ownerText := strings.TrimSpace(post.Text)
+	if ownerText == "" {
+		ownerText = "(no text)"
+	}
+	b.WriteString(ownerText)
 	b.WriteString("\n")
+	if len(promptAttachments) > 0 {
+		b.WriteString("\nImages attached to the owner's post:\n")
+		for _, attachment := range promptAttachments {
+			fmt.Fprintf(&b, "- %s (%s, %s, %d bytes)\n",
+				attachment.Path, attachment.Name, attachment.Mime, attachment.Size)
+		}
+		b.WriteString("Open the image file(s) with your file tools to view them.\n")
+	}
 	completed := make([]BotGroupTurn, 0)
 	for _, entry := range turns {
 		if entry.ID == turn.ID || entry.Status != groupTurnCompleted || strings.TrimSpace(entry.ReplyText) == "" {

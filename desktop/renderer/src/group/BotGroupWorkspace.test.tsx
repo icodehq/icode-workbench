@@ -14,6 +14,10 @@ const groupsApi = vi.hoisted(() => ({
   createBotGroupPost: vi.fn(),
   addBotGroupMember: vi.fn(),
   updateBotGroup: vi.fn(),
+  uploadGroupAttachment: vi.fn(),
+  deleteGroupAttachment: vi.fn(),
+  botGroupImagePreviewPath: vi.fn((groupId: string, path: string) =>
+    `/v1/groups/${encodeURIComponent(groupId)}/file/preview?path=${encodeURIComponent(path)}`),
 }))
 vi.mock('@shared/client/api/groups', () => groupsApi)
 vi.mock('./use-group-events', () => ({ useGroupEvents: () => false }))
@@ -89,6 +93,10 @@ describe('BotGroupWorkspace', () => {
     for (const fn of Object.values(groupsApi)) fn.mockReset()
     groupsApi.createGroupFileSource.mockImplementation(() => fakeSource())
     groupsApi.createGroupMemberFileSource.mockImplementation(() => fakeSource())
+    groupsApi.botGroupImagePreviewPath.mockImplementation(
+      (groupId: string, path: string) =>
+        `/v1/groups/${encodeURIComponent(groupId)}/file/preview?path=${encodeURIComponent(path)}`,
+    )
   })
 
   it('renders an offline room host read-only with a banner', async () => {
@@ -101,7 +109,7 @@ describe('BotGroupWorkspace', () => {
       }],
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
-        createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+        attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     }))
     expect(host.textContent).toContain(
@@ -146,13 +154,70 @@ describe('BotGroupWorkspace', () => {
     await act(async () => { send?.click() })
     await flush()
     expect(host.querySelector('.chat-pending')?.textContent).toContain('@Nova hello')
-    expect(groupsApi.createBotGroupPost).toHaveBeenCalledWith('grp_1', '@Nova hello')
+    expect(groupsApi.createBotGroupPost).toHaveBeenCalledWith('grp_1', '@Nova hello', [])
 
     await act(async () => { rejectPost(new Error('Network down')) })
     await flush()
     expect(host.querySelector('.chat-pending')).toBeNull()
     expect(host.textContent).toContain('Network down')
     expect(host.querySelector('textarea')?.value).toBe('@Nova hello')
+  })
+
+  it('shows an optimistic image preview until the posted snapshot lands', async () => {
+    groupsApi.uploadGroupAttachment.mockResolvedValue({
+      attachment: {
+        attachmentId: 'gatt_1', name: 'shot.png', mime: 'image/png', size: 4,
+        path: '.icode/attachments/gatt_1-shot.png', createdAt: '2026-12-01T10:00:00Z',
+      },
+    })
+    let resolvePost: (value: unknown) => void = () => {}
+    groupsApi.createBotGroupPost.mockImplementation(() => new Promise((resolve) => {
+      resolvePost = resolve
+    }))
+    const host = await renderWorkspace(group())
+    const textarea = host.querySelector('textarea')!
+    await act(async () => {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', {
+        value: {
+          files: [new File([new Uint8Array([1, 2, 3, 4])], 'shot.png', { type: 'image/png' })],
+          getData: () => '',
+        },
+      })
+      textarea.dispatchEvent(event)
+    })
+    await flush()
+    expect(host.querySelector('.chat-attachment-image img[alt="shot.png"]')).not.toBeNull()
+    const send = host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')
+    expect(send?.disabled).toBe(false)
+    await act(async () => { send?.click() })
+    await flush()
+    expect(groupsApi.createBotGroupPost).toHaveBeenCalledWith('grp_1', '', ['gatt_1'])
+    const pending = host.querySelector('.chat-pending')
+    expect(pending?.querySelector('.chat-row-attachments img[alt="shot.png"]')).not.toBeNull()
+
+    await act(async () => {
+      resolvePost({
+        group: group({
+          posts: [{
+            id: 'gpost_new', groupId: 'grp_1', seq: 1, text: '', handoffLimitReached: false,
+            attachments: [{
+              id: 'gatt_1', name: 'shot.png', mime: 'image/png', size: 4,
+              path: '.icode/attachments/gatt_1-shot.png', createdAt: '2026-12-01T10:00:00Z',
+            }],
+            createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+          }],
+        }),
+      })
+    })
+    await flush()
+    expect(host.querySelector('.chat-pending')).toBeNull()
+    const persisted = host.querySelector<HTMLImageElement>(
+      '.group-transcript .chat-row.chat-user .chat-row-attachments img[alt="shot.png"]',
+    )
+    expect(persisted).not.toBeNull()
+    expect(persisted?.getAttribute('src'))
+      .toBe('/v1/groups/grp_1/file/preview?path=.icode%2Fattachments%2Fgatt_1-shot.png')
   })
 
   it('shows the Replies picker from the room snapshot', async () => {
@@ -212,7 +277,7 @@ describe('BotGroupWorkspace', () => {
     const host = await renderWorkspace(group({
       posts: [{
         id: 'gpost_quiet', groupId: 'grp_1', seq: 1, text: 'unaddressed', handoffLimitReached: false,
-        unasked: true, createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+        attachments: [], unasked: true, createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     }))
     expect(host.querySelector('[data-group-unasked]')?.textContent)

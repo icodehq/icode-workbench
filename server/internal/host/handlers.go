@@ -372,6 +372,10 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleGroupFileRead(ctx, params)
 	case protocol.MethodGroupFilePreview:
 		return a.handleGroupFilePreview(ctx, params)
+	case protocol.MethodGroupAttachmentUpload:
+		return a.handleGroupAttachmentUpload(ctx, params)
+	case protocol.MethodGroupAttachmentDelete:
+		return a.handleGroupAttachmentDelete(ctx, params)
 	case protocol.MethodSessionChatActivity:
 		return a.handleSessionChatActivity(ctx, params)
 	case protocol.MethodWorkerStart:

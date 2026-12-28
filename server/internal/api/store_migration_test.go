@@ -197,6 +197,112 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	}
 }
 
+func TestSchemaV9AddsGroupAttachments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 8"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO hosts
+(id, name, token_hash, token_prefix, created_at)
+VALUES ('hst_old', 'old host', ?, 'hstt_old', 1)`, []byte("old-hash")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO bot_groups
+(id, host_id, name, folder, workspace_path, stopped, created_at, updated_at)
+VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var version int
+	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+	if schemaVersion != 9 {
+		t.Fatalf("schemaVersion = %d, want 9", schemaVersion)
+	}
+	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, kind       string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			t.Fatal(err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	for _, column := range []string{
+		"id", "group_id", "post_id", "name", "mime", "size", "path", "state", "created_at", "sent_at",
+	} {
+		if !columns[column] {
+			t.Fatalf("bot_group_attachments missing column %q", column)
+		}
+	}
+	var indexRows int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM pragma_index_list('bot_group_attachments')
+WHERE name = 'bot_group_attachments_group_idx'`).Scan(&indexRows); err != nil {
+		t.Fatal(err)
+	}
+	if indexRows != 1 {
+		t.Fatalf("attachment index count = %d, want 1", indexRows)
+	}
+	now := time.Now().UTC()
+	rec := BotGroupAttachment{
+		ID: "gatt_0123456789abcdef01234567", GroupID: "grp_old", Name: "shot.png",
+		Mime: "image/png", Size: 12, Path: ".icode/attachments/gatt_0123456789abcdef01234567-shot.png",
+		State: "staged", CreatedAt: now,
+	}
+	if err := st.insertBotGroupAttachment(context.Background(), rec); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := st.getBotGroupAttachment(context.Background(), "grp_old", rec.ID)
+	if err != nil || stored.Name != rec.Name || stored.Path != rec.Path || stored.State != "staged" {
+		t.Fatalf("stored attachment = %+v, %v", stored, err)
+	}
+	// Deleting the group cascades its attachment rows.
+	if _, err := st.db.Exec(`DELETE FROM bot_groups WHERE id = 'grp_old'`); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM bot_group_attachments WHERE group_id = 'grp_old'`).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Fatalf("attachments after group delete = %d", remaining)
+	}
+}
+
 func TestFirstAdminIsTransactional(t *testing.T) {
 	st, err := openStore(filepath.Join(t.TempDir(), "api.db"))
 	if err != nil {

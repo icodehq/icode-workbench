@@ -128,6 +128,17 @@ type BotGroupTurnSnapshot struct {
 	UpdatedAt        time.Time             `json:"updatedAt"`
 }
 
+// BotGroupAttachmentSnapshot is one image attached to an owner post. Path is
+// relative to the room workspace on its host.
+type BotGroupAttachmentSnapshot struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Mime      string    `json:"mime"`
+	Size      int64     `json:"size"`
+	Path      string    `json:"path"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // BotGroupPostSnapshot is one owner post with its turns and receipts.
 type BotGroupPostSnapshot struct {
 	ID                  string `json:"id"`
@@ -138,10 +149,21 @@ type BotGroupPostSnapshot struct {
 	// Unasked is true when the post reached no bot (for example an
 	// unaddressed post in "only when mentioned" mode). Always sent so the UI
 	// can tell an intentionally quiet post from missing turn data.
-	Unasked   bool                      `json:"unasked"`
-	CreatedAt time.Time                 `json:"createdAt"`
-	Turns     []BotGroupTurnSnapshot    `json:"turns"`
-	Receipts  []BotGroupReceiptSnapshot `json:"receipts"`
+	Unasked     bool                         `json:"unasked"`
+	CreatedAt   time.Time                    `json:"createdAt"`
+	Attachments []BotGroupAttachmentSnapshot `json:"attachments"`
+	Turns       []BotGroupTurnSnapshot       `json:"turns"`
+	Receipts    []BotGroupReceiptSnapshot    `json:"receipts"`
+}
+
+// BotGroupAttachmentUpload is the composer-facing response for a staged image.
+type BotGroupAttachmentUpload struct {
+	AttachmentID string    `json:"attachmentId"`
+	Name         string    `json:"name"`
+	Mime         string    `json:"mime"`
+	Size         int64     `json:"size"`
+	Path         string    `json:"path"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 
 // BotGroupPendingRequestSnapshot is one approval dock card candidate.

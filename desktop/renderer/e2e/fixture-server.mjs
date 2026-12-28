@@ -186,6 +186,7 @@ function freshGroupState() {
     text: postText,
     handoffLimitReached: false,
     unasked: false,
+    attachments: [],
     createdAt: GROUP_T0,
     turns: [
       groupTurn('gturn_1', 'gpost_1', groupId, nova, {
@@ -274,7 +275,65 @@ function freshGroupState() {
     requestSeq: 0,
     wsTickets: new Set(),
     wsClients: new Set(),
+    stagedAttachments: { [groupId]: [] },
+    attachmentFiles: { [groupId]: {} },
+    attachmentSeq: 0,
   }
+}
+
+const GROUP_IMAGE_EXTENSIONS = new Map([
+  ['image/png', '.png'],
+  ['image/jpeg', '.jpg'],
+  ['image/webp', '.webp'],
+  ['image/gif', '.gif'],
+])
+
+function normalizeGroupMime(value) {
+  return String(value ?? '').split(';')[0].trim().toLowerCase()
+}
+
+function groupImageBytesMatch(mime, data) {
+  switch (mime) {
+    case 'image/png':
+      return data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47
+        && data[4] === 0x0d && data[5] === 0x0a && data[6] === 0x1a && data[7] === 0x0a
+    case 'image/jpeg':
+      return data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff
+    case 'image/gif': {
+      if (data.length < 6) return false
+      const header = data.subarray(0, 6).toString('ascii')
+      return header === 'GIF87a' || header === 'GIF89a'
+    }
+    case 'image/webp':
+      return data.length >= 12 && data.subarray(0, 4).toString('ascii') === 'RIFF'
+        && data.subarray(8, 12).toString('ascii') === 'WEBP'
+    default:
+      return false
+  }
+}
+
+function safeGroupAttachmentName(name, mime) {
+  let base = String(name ?? '').trim().split(/[\\/]/u).pop() ?? 'image'
+  if (base === '' || base === '.' || base === '..') base = 'image'
+  base = Array.from(base)
+    .map((char) => (/[A-Za-z0-9._-]/u.test(char) ? char : '_'))
+    .join('')
+    .slice(0, 96)
+  if (base === '' || base === '.' || base === '..') base = 'image'
+  const ext = GROUP_IMAGE_EXTENSIONS.get(mime) ?? ''
+  if (ext !== '') {
+    const lower = base.toLowerCase()
+    const matches = ext === '.jpg'
+      ? lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+      : lower.endsWith(ext)
+    if (!matches) base = `${base.slice(0, 96 - ext.length)}${ext}`
+  }
+  return base
+}
+
+function newGroupAttachmentId() {
+  groupState.attachmentSeq += 1
+  return `gatt_${String(groupState.attachmentSeq).padStart(24, '0')}`
 }
 
 let groupState = null
@@ -478,7 +537,7 @@ function appendGroupTurn(group, post, member, extra = {}) {
   return turn
 }
 
-function createGroupPost(group, rawText) {
+function createGroupPost(group, rawText, attachments = []) {
   const text = String(rawText ?? '').trim()
   groupState.seq += 1
   const stamp = now()
@@ -489,9 +548,26 @@ function createGroupPost(group, rawText) {
     text,
     handoffLimitReached: /handoff[- ]limit/i.test(text),
     unasked: false,
+    attachments: attachments.map((attachment) => ({
+      id: attachment.id,
+      name: attachment.name,
+      mime: attachment.mime,
+      size: attachment.size,
+      path: attachment.path,
+      createdAt: attachment.createdAt,
+    })),
     createdAt: stamp,
     turns: [],
     receipts: [],
+  }
+  if (attachments.length > 0) {
+    const selected = new Set(attachments.map((attachment) => attachment.id))
+    for (const attachment of attachments) {
+      attachment.state = 'sent'
+      attachment.postId = post.id
+    }
+    groupState.stagedAttachments[group.id] = (groupState.stagedAttachments[group.id] ?? [])
+      .filter((attachment) => !selected.has(attachment.id))
   }
   const { targets, triggerKind } = groupPostTargets(group, text)
   const targetIds = new Set(targets.map((member) => member.id))
@@ -743,6 +819,8 @@ async function handleGroupRequest(request, response, url, path, method) {
       groupState.fileContents[groupId] = {}
       groupState.memberFiles[groupId] = {}
       groupState.memberFileContents[groupId] = {}
+      groupState.stagedAttachments[groupId] = []
+      groupState.attachmentFiles[groupId] = {}
       syncGroup(group)
       publishGroupChange(group.id)
       json(response, 200, { group })
@@ -840,13 +918,95 @@ async function handleGroupRequest(request, response, url, path, method) {
   if (tail === '/posts' && method === 'POST') {
     const body = await readJson()
     const text = String(body.text ?? '').trim()
-    if (text === '') {
+    const rawAttachments = Array.isArray(body.attachments) ? body.attachments.map((id) => String(id)) : []
+    if (text === '' && rawAttachments.length === 0) {
       groupError(response, 400, 'invalid_request', 'post text is required')
       return true
     }
-    createGroupPost(group, text)
+    if (rawAttachments.length > 8) {
+      groupError(response, 400, 'invalid_request', 'a post can include at most 8 images')
+      return true
+    }
+    const seen = new Set()
+    for (const id of rawAttachments) {
+      if (seen.has(id)) {
+        groupError(response, 400, 'invalid_request', 'duplicate attachment')
+        return true
+      }
+      seen.add(id)
+    }
+    const staged = groupState.stagedAttachments[groupId] ?? []
+    const selected = []
+    for (const id of rawAttachments) {
+      const attachment = staged.find((entry) => entry.id === id && entry.state === 'staged')
+      if (attachment === undefined) {
+        groupError(response, 400, 'invalid_request', 'attachment is not available')
+        return true
+      }
+      selected.push(attachment)
+    }
+    createGroupPost(group, text, selected)
     publishGroupChange(group.id)
     json(response, 200, { group })
+    return true
+  }
+  if (tail === '/attachments' && method === 'POST') {
+    const data = await readBody(request)
+    const mime = normalizeGroupMime(request.headers['content-type'])
+    if (data.length === 0) {
+      groupError(response, 400, 'chat_attachment_invalid', 'attachment is empty')
+      return true
+    }
+    if (data.length > 3 * 1024 * 1024) {
+      groupError(response, 413, 'invalid_request', 'attachment is too large')
+      return true
+    }
+    if (!GROUP_IMAGE_EXTENSIONS.has(mime)) {
+      groupError(response, 400, 'chat_attachment_invalid', 'unsupported media type')
+      return true
+    }
+    if (!groupImageBytesMatch(mime, data)) {
+      groupError(response, 400, 'chat_attachment_invalid', 'image data does not match its media type')
+      return true
+    }
+    const staged = groupState.stagedAttachments[groupId] ??= []
+    if (staged.length >= 8) {
+      groupError(response, 400, 'chat_attachment_invalid', 'you can attach up to 8 images')
+      return true
+    }
+    const id = newGroupAttachmentId()
+    const name = safeGroupAttachmentName(url.searchParams.get('name'), mime)
+    const attachmentPath = `.icode/attachments/${id}-${name}`
+    const createdAt = now()
+    const row = {
+      id, groupId, postId: '', name, mime, size: data.length, path: attachmentPath,
+      state: 'staged', createdAt,
+    }
+    staged.push(row)
+    groupState.attachmentFiles[groupId] ??= {}
+    groupState.attachmentFiles[groupId][id] = {
+      name, mime, size: data.length, path: attachmentPath, data,
+    }
+    json(response, 200, {
+      attachment: { attachmentId: id, name, mime, size: data.length, path: attachmentPath, createdAt },
+    })
+    return true
+  }
+  const attachmentDeleteMatch = tail.match(/^\/attachments\/([^/]+)$/)
+  if (attachmentDeleteMatch !== null && method === 'DELETE') {
+    const attachmentId = decodeURIComponent(attachmentDeleteMatch[1])
+    const staged = groupState.stagedAttachments[groupId] ?? []
+    const index = staged.findIndex((entry) => entry.id === attachmentId)
+    if (index === -1) {
+      const sent = group.posts.some((post) =>
+        (post.attachments ?? []).some((entry) => entry.id === attachmentId))
+      if (sent) groupError(response, 400, 'invalid_request', 'attachment was already sent')
+      else groupError(response, 404, 'chat_attachment_not_found', 'attachment not found')
+      return true
+    }
+    staged.splice(index, 1)
+    delete groupState.attachmentFiles[groupId]?.[attachmentId]
+    json(response, 200, { ok: true })
     return true
   }
   const retryMatch = tail.match(/^\/turns\/([^/]+)\/retry$/)
@@ -1055,6 +1215,26 @@ async function handleGroupRequest(request, response, url, path, method) {
       entries: groupFileListing(table, requested),
       truncated: false,
     })
+    return true
+  }
+  if (tail === '/file/preview' && method === 'GET') {
+    const requested = url.searchParams.get('path') ?? ''
+    if (requested.includes('..') || requested.startsWith('/')) {
+      groupError(response, 400, 'invalid_request', 'path escapes the room workspace')
+      return true
+    }
+    const files = groupState.attachmentFiles[groupId] ?? {}
+    const entry = Object.values(files).find((file) => file.path === requested)
+    if (entry === undefined) {
+      groupError(response, 404, 'path_not_found', 'path not found')
+      return true
+    }
+    response.writeHead(200, {
+      'Content-Type': entry.mime,
+      'Cache-Control': 'private, no-store',
+      'Content-Length': entry.data.length,
+    })
+    response.end(entry.data)
     return true
   }
   if (tail === '/file' && method === 'GET') {
@@ -1362,6 +1542,22 @@ function simulateTurn(sessionId, text, attachments) {
   state.attachments = state.attachments.filter(
     (attachment) => !(attachments ?? []).includes(attachment.attachmentId),
   )
+  if (botSessionFor(sessionId) !== null) {
+    const history = botState.histories[sessionId] ?? { turns: [], items: [], requests: [] }
+    botState.histories[sessionId] = history
+    history.turns = history.turns ?? []
+    history.items = history.items ?? []
+    history.requests = history.requests ?? []
+    history.turns.push({
+      turnId, state: 'completed', prompt: text, attachments: attachmentNames, attachmentRefs,
+      startedAt: now(), endedAt: now(),
+    })
+    history.items.push({
+      ordinal: ++ordinal, turnId, kind: 'message.completed',
+      payload: { messageId: `msg_${turnCounter}`, text: `Echo: ${text}` },
+      createdAt: now(), updatedAt: now(),
+    })
+  }
   emit(sessionId, 'turn.started', {}, turnId)
   if (state.holdTurns) {
     setTimeout(() => {

@@ -48,6 +48,22 @@ type BotGroupPost struct {
 	CreatedAt           time.Time
 }
 
+// BotGroupAttachment is one staged or sent pasted image for a room.
+type BotGroupAttachment struct {
+	ID        string
+	GroupID   string
+	PostID    string
+	Name      string
+	Mime      string
+	Size      int64
+	Path      string
+	State     string
+	CreatedAt time.Time
+	SentAt    *time.Time
+}
+
+var errGroupAttachmentUnavailable = errors.New("api: group attachment is not available")
+
 // BotGroupTurn is one member turn queued under a post.
 type BotGroupTurn struct {
 	ID                string
@@ -358,6 +374,126 @@ func (s *store) insertBotGroupPost(ctx context.Context, rec BotGroupPost) error 
 VALUES (?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached), ms(rec.CreatedAt))
 	return err
+}
+
+// insertBotGroupPostWithAttachments inserts the post and marks every staged
+// attachment as sent in one transaction. When any attachment is no longer
+// staged for the group, nothing is written.
+func (s *store) insertBotGroupPostWithAttachments(ctx context.Context, rec BotGroupPost, attachmentIDs []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO bot_group_posts (`+botGroupPostColumns+`)
+VALUES (?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached), ms(rec.CreatedAt)); err != nil {
+		return err
+	}
+	for _, attachmentID := range attachmentIDs {
+		result, err := tx.ExecContext(ctx, `UPDATE bot_group_attachments
+SET state = 'sent', post_id = ?, sent_at = ?
+WHERE id = ? AND group_id = ? AND state = 'staged'`, rec.ID, ms(rec.CreatedAt), attachmentID, rec.GroupID)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed != 1 {
+			return errGroupAttachmentUnavailable
+		}
+	}
+	return tx.Commit()
+}
+
+const botGroupAttachmentColumns = `id, group_id, post_id, name, mime, size, path, state, created_at, sent_at`
+
+func scanBotGroupAttachment(row interface{ Scan(...any) error }) (BotGroupAttachment, error) {
+	var (
+		rec       BotGroupAttachment
+		createdAt int64
+		sentAt    sql.NullInt64
+	)
+	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.PostID, &rec.Name, &rec.Mime,
+		&rec.Size, &rec.Path, &rec.State, &createdAt, &sentAt); err != nil {
+		return BotGroupAttachment{}, err
+	}
+	rec.CreatedAt = timeFromMS(createdAt)
+	rec.SentAt = msTime(sentAt)
+	return rec, nil
+}
+
+func (s *store) insertBotGroupAttachment(ctx context.Context, rec BotGroupAttachment) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_attachments (`+botGroupAttachmentColumns+`)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.GroupID, rec.PostID, rec.Name, rec.Mime, rec.Size, rec.Path, rec.State,
+		ms(rec.CreatedAt), msTimePtr(rec.SentAt))
+	return err
+}
+
+func (s *store) getBotGroupAttachment(ctx context.Context, groupID, id string) (BotGroupAttachment, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+botGroupAttachmentColumns+`
+FROM bot_group_attachments WHERE group_id = ? AND id = ?`, groupID, id)
+	rec, err := scanBotGroupAttachment(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BotGroupAttachment{}, ErrNotFound
+	}
+	return rec, err
+}
+
+func (s *store) listBotGroupAttachmentsForGroup(ctx context.Context, groupID string) ([]BotGroupAttachment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupAttachmentColumns+`
+FROM bot_group_attachments WHERE group_id = ? ORDER BY created_at, id`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupAttachment
+	for rows.Next() {
+		rec, err := scanBotGroupAttachment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) listBotGroupAttachmentsForPost(ctx context.Context, postID string) ([]BotGroupAttachment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupAttachmentColumns+`
+FROM bot_group_attachments WHERE post_id = ? AND state = 'sent' ORDER BY created_at, id`, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupAttachment
+	for rows.Next() {
+		rec, err := scanBotGroupAttachment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) countStagedBotGroupAttachments(ctx context.Context, groupID string) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bot_group_attachments
+WHERE group_id = ? AND state = 'staged'`, groupID).Scan(&count)
+	return count, err
+}
+
+func (s *store) deleteStagedBotGroupAttachment(ctx context.Context, groupID, id string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM bot_group_attachments
+WHERE group_id = ? AND id = ? AND state = 'staged'`, groupID, id)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	return changed > 0, err
 }
 
 func (s *store) getBotGroupPost(ctx context.Context, id string) (BotGroupPost, error) {

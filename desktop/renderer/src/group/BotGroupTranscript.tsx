@@ -4,8 +4,10 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
 import { splitGroupMentions, type GroupMentionMember } from '@shared/bot/group-mentions'
+import { botGroupImagePreviewPath } from '@shared/client/api/groups'
 import type {
   BotGroup,
+  BotGroupAttachment,
   BotGroupMember,
   BotGroupPost,
   BotGroupReceipt,
@@ -19,15 +21,17 @@ import {
 } from '@shared/session/chat/transcript/bot-file-links'
 import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/markdown-plugins'
 import { remarkBotFileLinks } from '@shared/markdown/remark-bot-file-links'
-import { Button } from '@shared/ui'
-import { Copy } from '@shared/ui/icons'
+import { Button, Dialog } from '@shared/ui'
+import { Copy, ImageOff } from '@shared/ui/icons'
 import { useT } from '../i18n'
 import { groupTurnTimeLabel } from './format'
+import type { OptimisticGroupAttachment } from './optimistic-attachments'
 
 export interface BotGroupOptimisticPost {
   id: string
   text: string
   createdAt: string
+  attachments?: readonly OptimisticGroupAttachment[]
 }
 
 export interface BotGroupTranscriptProps {
@@ -62,20 +66,89 @@ function postTimeLabel(createdAt: string): string {
   return new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).format(date)
 }
 
+function GroupPostImage({ name, src }: { name: string; src: string }) {
+  const t = useT()
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
+  const viewLabel = `${t('View image')}: ${name}`
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="icon"
+        title={name}
+        aria-label={viewLabel}
+        className="chat-row-attachment-image size-16 overflow-hidden rounded-md border-line bg-panel-raised p-0 text-muted pointer-coarse:size-16"
+        onClick={() => setOpen(true)}
+      >
+        {failed ? (
+          <ImageOff className="size-4" aria-hidden="true" />
+        ) : (
+          <img
+            src={src}
+            alt={name}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+            onError={() => setFailed(true)}
+          />
+        )}
+      </Button>
+      <Dialog open={open} title={name} onClose={() => setOpen(false)} className="max-w-3xl">
+        {failed ? (
+          <p className="py-8 text-center text-label text-muted">{t('Preview unavailable')}</p>
+        ) : (
+          <img
+            src={src}
+            alt={name}
+            className="mx-auto max-h-[70vh] w-auto max-w-full object-contain"
+          />
+        )}
+      </Dialog>
+    </>
+  )
+}
+
+interface GroupPostAttachmentView {
+  key: string
+  name: string
+  src: string
+}
+
 function GroupPostRow({
   text,
   createdAt,
   members,
+  groupId,
+  persistedAttachments = [],
+  optimisticAttachments = [],
   pending = false,
 }: {
   text: string
   createdAt: string
   members: readonly GroupMentionMember[]
+  groupId: string
+  persistedAttachments?: readonly BotGroupAttachment[]
+  optimisticAttachments?: readonly OptimisticGroupAttachment[]
   pending?: boolean
 }) {
   const t = useT()
   const segments = useMemo(() => splitGroupMentions(text, members), [text, members])
   const [copied, setCopied] = useState(false)
+  const attachments = useMemo<GroupPostAttachmentView[]>(() => [
+    ...persistedAttachments.map((attachment) => ({
+      key: attachment.id,
+      name: attachment.name,
+      src: botGroupImagePreviewPath(groupId, attachment.path),
+    })),
+    ...optimisticAttachments
+      .filter((attachment) => attachment.previewUrl !== null && attachment.previewUrl !== '')
+      .map((attachment) => ({
+        key: attachment.id,
+        name: attachment.name,
+        src: attachment.previewUrl ?? '',
+      })),
+  ], [groupId, optimisticAttachments, persistedAttachments])
 
   async function copy(): Promise<void> {
     try {
@@ -90,23 +163,34 @@ function GroupPostRow({
 
   return (
     <div className={`chat-row chat-user${pending ? ' chat-pending' : ''}`} aria-busy={pending || undefined}>
-      <div className="chat-user-text">
-        {segments.map((segment, index) => (
-          segment.type === 'mention'
-            ? <span key={index} className="group-mention">{segment.text}</span>
-            : <span key={index}>{segment.text}</span>
-        ))}
-      </div>
+      {text !== '' ? (
+        <div className="chat-user-text">
+          {segments.map((segment, index) => (
+            segment.type === 'mention'
+              ? <span key={index} className="group-mention">{segment.text}</span>
+              : <span key={index}>{segment.text}</span>
+          ))}
+        </div>
+      ) : null}
+      {attachments.length > 0 ? (
+        <div className="chat-row-attachments">
+          {attachments.map((attachment) => (
+            <GroupPostImage key={attachment.key} name={attachment.name} src={attachment.src} />
+          ))}
+        </div>
+      ) : null}
       <div className="chat-user-meta is-hover-only">
-        <button
-          type="button"
-          className="chat-action-button chat-copy-button"
-          aria-label={t('Copy message')}
-          title={copied ? t('Copied') : t('Copy message')}
-          onClick={() => { void copy() }}
-        >
-          <Copy className="h-3 w-3" aria-hidden="true" />
-        </button>
+        {text !== '' ? (
+          <button
+            type="button"
+            className="chat-action-button chat-copy-button"
+            aria-label={t('Copy message')}
+            title={copied ? t('Copied') : t('Copy message')}
+            onClick={() => { void copy() }}
+          >
+            <Copy className="h-3 w-3" aria-hidden="true" />
+          </button>
+        ) : null}
         <time className="chat-message-time">{postTimeLabel(createdAt)}</time>
       </div>
     </div>
@@ -250,6 +334,7 @@ function GroupReceiptLine({ receipt }: { receipt: BotGroupReceipt }) {
 
 function GroupPostBlock({
   post,
+  groupId,
   members,
   now,
   retryingTurnId,
@@ -258,6 +343,7 @@ function GroupPostBlock({
   onRefuseFileLink,
 }: {
   post: BotGroupPost
+  groupId: string
   members: readonly GroupMentionMember[]
   now: number
   retryingTurnId: string | null
@@ -269,7 +355,13 @@ function GroupPostBlock({
   const unasked = post.unasked ?? post.turns.length === 0
   return (
     <>
-      <GroupPostRow text={post.text} createdAt={post.createdAt} members={members} />
+      <GroupPostRow
+        text={post.text}
+        createdAt={post.createdAt}
+        members={members}
+        groupId={groupId}
+        persistedAttachments={post.attachments ?? []}
+      />
       {unasked ? (
         <p className="group-unasked" data-group-unasked="">
           {t('No bot was asked. Mention one with @Name or change Replies.')}
@@ -326,6 +418,7 @@ export function BotGroupTranscript({
         <GroupPostBlock
           key={post.id}
           post={post}
+          groupId={group.id}
           members={members}
           now={now}
           retryingTurnId={retryingTurnId}
@@ -335,7 +428,15 @@ export function BotGroupTranscript({
         />
       ))}
       {optimisticPosts.map((post) => (
-        <GroupPostRow key={post.id} text={post.text} createdAt={post.createdAt} members={members} pending />
+        <GroupPostRow
+          key={post.id}
+          text={post.text}
+          createdAt={post.createdAt}
+          members={members}
+          groupId={group.id}
+          optimisticAttachments={post.attachments ?? []}
+          pending
+        />
       ))}
     </div>
   )

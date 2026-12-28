@@ -106,3 +106,34 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestKindForMIMEAndExtension(t *testing.T) {
+	tests := []struct {
+		mime string
+		kind Kind
+		ok   bool
+	}{
+		{"image/png", PNG, true},
+		{" IMAGE/JPEG; charset=binary", JPEG, true},
+		{"image/webp", WebP, true},
+		{"image/gif", GIF, true},
+		{"image/svg+xml", "", false},
+		{"image/avif", "", false},
+		{"text/plain", "", false},
+		{"", "", false},
+	}
+	for _, test := range tests {
+		kind, ok := KindForMIME(test.mime)
+		if kind != test.kind || ok != test.ok {
+			t.Errorf("KindForMIME(%q) = %q, %v, want %q, %v", test.mime, kind, ok, test.kind, test.ok)
+		}
+	}
+	if NormalizeMIME(" Image/PNG ; q=1 ") != "image/png" {
+		t.Errorf("NormalizeMIME = %q", NormalizeMIME(" Image/PNG ; q=1 "))
+	}
+	for kind, want := range map[Kind]string{PNG: ".png", JPEG: ".jpg", WebP: ".webp", GIF: ".gif", SVG: ""} {
+		if got := ExtensionForKind(kind); got != want {
+			t.Errorf("ExtensionForKind(%q) = %q, want %q", kind, got, want)
+		}
+	}
+}

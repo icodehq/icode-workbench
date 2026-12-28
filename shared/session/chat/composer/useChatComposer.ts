@@ -32,6 +32,7 @@ import {
   shellCopiedFilesReader,
   type ShellCopiedClipboardFile,
 } from './clipboard-files'
+import { MAX_CHAT_IMAGES, isChatImageMime } from './image-attachments'
 import {
   deriveComposerPicker,
   formatMentionPath,
@@ -40,8 +41,6 @@ import {
   type ComposerPicker,
 } from './prompt'
 import type { PromptEditorHandle } from './PromptEditor'
-
-const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 export interface UseChatComposerOptions {
   hostId: string
@@ -229,9 +228,9 @@ export function useChatComposer({
   const attachFiles = useCallback(async (files: File[]) => {
     if (session === null || files.length === 0) return
     setAttachmentError(null)
-    const imageSlots = Math.max(0, 8 - attachments.length)
+    const imageSlots = Math.max(0, MAX_CHAT_IMAGES - attachments.length)
     const images = harness?.capabilities.chatImages === true
-      ? files.filter((file) => INLINE_IMAGE_TYPES.has(file.type)).slice(0, imageSlots)
+      ? files.filter((file) => isChatImageMime(file.type)).slice(0, imageSlots)
       : []
     const staged = files.filter((file) => !images.includes(file))
     if (images.length > 0) {

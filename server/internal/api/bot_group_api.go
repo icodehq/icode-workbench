@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -100,18 +101,42 @@ func (s *Server) handleGroupStop(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGroupPostCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		Text        string   `json:"text"`
+		Attachments []string `json:"attachments"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	snap, err := s.groups.createPost(r.Context(), r.PathValue("groupId"), body.Text)
+	snap, err := s.groups.createPost(r.Context(), r.PathValue("groupId"), body.Text, body.Attachments)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleGroupAttachmentUpload(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, protocol.MaxChatAttachmentBytes))
+	if err != nil {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrInvalidRequest, "attachment is too large")
+		return
+	}
+	name := r.URL.Query().Get("name")
+	upload, err := s.groups.uploadGroupAttachment(r.Context(), r.PathValue("groupId"), name, r.Header.Get("Content-Type"), body)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"attachment": upload})
+}
+
+func (s *Server) handleGroupAttachmentDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.groups.deleteGroupAttachment(r.Context(), r.PathValue("groupId"), r.PathValue("attachmentId")); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleGroupTurnRetry(w http.ResponseWriter, r *http.Request) {

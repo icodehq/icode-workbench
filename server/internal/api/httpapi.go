@@ -152,6 +152,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/groups/{groupId}", s.user(s.handleGroupDelete))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/stop", s.user(s.handleGroupStop))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/posts", s.user(s.handleGroupPostCreate))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/attachments", s.user(s.handleGroupAttachmentUpload))
+	s.mux.HandleFunc("DELETE /v1/groups/{groupId}/attachments/{attachmentId}", s.user(s.handleGroupAttachmentDelete))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/turns/{turnId}/retry", s.user(s.handleGroupTurnRetry))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/members", s.user(s.handleGroupMemberAdd))
 	s.mux.HandleFunc("DELETE /v1/groups/{groupId}/members/{memberId}", s.user(s.handleGroupMemberRemove))
