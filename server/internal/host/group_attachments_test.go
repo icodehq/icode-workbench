@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -23,6 +24,21 @@ func isASCIIAttachmentName(name string) bool {
 			continue
 		}
 		return false
+	}
+	return true
+}
+
+// symlinkOrSkip creates a symlink for traversal assertions. Windows needs
+// SeCreateSymbolicLinkPrivilege (or Developer Mode) which unprivileged local
+// runs may not have; the test still covers the non-symlink cases there.
+func symlinkOrSkip(t *testing.T, target, link string) bool {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Logf("skipping symlink assertion on Windows: %v", err)
+			return false
+		}
+		t.Fatalf("symlink: %v", err)
 	}
 	return true
 }
@@ -66,13 +82,17 @@ func TestGroupAttachmentUploadValidationAndNameSafety(t *testing.T) {
 	if err != nil || string(data) != string(hostTestGroupPNG) {
 		t.Fatalf("stored file = %d bytes, %v", len(data), err)
 	}
-	info, err := os.Stat(fullPath)
-	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("file mode = %v, %v", info, err)
-	}
-	dirInfo, err := os.Stat(filepath.Dir(fullPath))
-	if err != nil || dirInfo.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("dir mode = %v, %v", dirInfo, err)
+	if runtime.GOOS != "windows" {
+		// Windows does not implement POSIX permission bits; the 0600/0700
+		// intent is enforced by the OS ACL on the profile directory instead.
+		info, err := os.Stat(fullPath)
+		if err != nil || info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("file mode = %v, %v", info, err)
+		}
+		dirInfo, err := os.Stat(filepath.Dir(fullPath))
+		if err != nil || dirInfo.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("dir mode = %v, %v", dirInfo, err)
+		}
 	}
 	// The existing room preview RPC reads the hidden attachment folder.
 	preview, err := agent.handleRequest(ctx, protocol.MethodGroupFilePreview,
@@ -194,19 +214,18 @@ func TestGroupAttachmentUploadValidationAndNameSafety(t *testing.T) {
 	// A symlinked .icode folder is refused and nothing is written outside.
 	symWS := groupTestWorkspace(t, agent, "grp_sym", "Symlink room", "group-symlink-room")
 	linkTarget := t.TempDir()
-	if err := os.Symlink(linkTarget, filepath.Join(symWS.WorkspacePath, ".icode")); err != nil {
-		t.Fatal(err)
-	}
-	_, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentUpload,
-		mustJSON(t, protocol.GroupAttachmentUploadParams{
-			GroupID: "grp_sym", Name: "shot.png", Mime: "image/png",
-			DataB64: protocol.EncodeBase64(hostTestGroupPNG),
-		}))
-	if err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
-		t.Fatalf("symlinked .icode upload error = %v", err)
-	}
-	if entries, err := os.ReadDir(linkTarget); err != nil || len(entries) != 0 {
-		t.Fatalf("symlinked .icode target entries = %v, %v", entries, err)
+	if symlinkOrSkip(t, linkTarget, filepath.Join(symWS.WorkspacePath, ".icode")) {
+		_, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentUpload,
+			mustJSON(t, protocol.GroupAttachmentUploadParams{
+				GroupID: "grp_sym", Name: "shot.png", Mime: "image/png",
+				DataB64: protocol.EncodeBase64(hostTestGroupPNG),
+			}))
+		if err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+			t.Fatalf("symlinked .icode upload error = %v", err)
+		}
+		if entries, err := os.ReadDir(linkTarget); err != nil || len(entries) != 0 {
+			t.Fatalf("symlinked .icode target entries = %v, %v", entries, err)
+		}
 	}
 
 	// A missing workspace folder is reported as a missing room workspace.
@@ -326,18 +345,17 @@ func TestGroupAttachmentDeleteSafetyAndIdempotency(t *testing.T) {
 	}
 	symID := "gatt_111111111111111111111111"
 	symLink := filepath.Join(symDir, symID+"-shot.png")
-	if err := os.Symlink(victim, symLink); err != nil {
-		t.Fatal(err)
-	}
-	_, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentDelete,
-		mustJSON(t, protocol.GroupAttachmentDeleteParams{
-			GroupID: "grp_del_sym", AttachmentID: symID, Path: ".icode/attachments/" + symID + "-shot.png",
-		}))
-	if err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
-		t.Fatalf("symlinked attachment delete error = %v", err)
-	}
-	if _, err := os.Stat(victim); err != nil {
-		t.Fatalf("symlink target was removed: %v", err)
+	if symlinkOrSkip(t, victim, symLink) {
+		_, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentDelete,
+			mustJSON(t, protocol.GroupAttachmentDeleteParams{
+				GroupID: "grp_del_sym", AttachmentID: symID, Path: ".icode/attachments/" + symID + "-shot.png",
+			}))
+		if err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+			t.Fatalf("symlinked attachment delete error = %v", err)
+		}
+		if _, err := os.Stat(victim); err != nil {
+			t.Fatalf("symlink target was removed: %v", err)
+		}
 	}
 
 	// A symlinked .icode folder is refused as well.
@@ -351,18 +369,17 @@ func TestGroupAttachmentDeleteSafetyAndIdempotency(t *testing.T) {
 	if err := os.WriteFile(outsideFile, hostTestGroupPNG, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(symWS2.WorkspacePath, ".icode")); err != nil {
-		t.Fatal(err)
-	}
-	_, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentDelete,
-		mustJSON(t, protocol.GroupAttachmentDeleteParams{
-			GroupID: "grp_del_sym2", AttachmentID: symID, Path: ".icode/attachments/" + symID + "-shot.png",
-		}))
-	if err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
-		t.Fatalf("symlinked .icode delete error = %v", err)
-	}
-	if _, err := os.Stat(outsideFile); err != nil {
-		t.Fatalf("symlinked .icode target was removed: %v", err)
+	if symlinkOrSkip(t, outside, filepath.Join(symWS2.WorkspacePath, ".icode")) {
+		_, err = agent.handleRequest(ctx, protocol.MethodGroupAttachmentDelete,
+			mustJSON(t, protocol.GroupAttachmentDeleteParams{
+				GroupID: "grp_del_sym2", AttachmentID: symID, Path: ".icode/attachments/" + symID + "-shot.png",
+			}))
+		if err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+			t.Fatalf("symlinked .icode delete error = %v", err)
+		}
+		if _, err := os.Stat(outsideFile); err != nil {
+			t.Fatalf("symlinked .icode target was removed: %v", err)
+		}
 	}
 
 	// Deleting an existing staged file works and is idempotent.
