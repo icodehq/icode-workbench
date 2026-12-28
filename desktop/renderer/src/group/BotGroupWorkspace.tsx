@@ -20,8 +20,8 @@ import { BotFileViewer } from '../bot/BotFileViewer'
 import { BotWorkspaceTabs, type BotWorkspaceFileTab } from '../BotWorkspaceTabs'
 import { useT } from '../i18n'
 import type { BotEntry } from '../use-bot-directory'
+import type { ChatComposerHandle } from '@shared/session/chat/composer/ChatComposer'
 import { BotGroupApprovalDock } from './BotGroupApprovalDock'
-import { BotGroupComposer, type BotGroupComposerHandle } from './BotGroupComposer'
 import { BotGroupFilesPanel } from './BotGroupFilesPanel'
 import { BotGroupMembersDialog } from './BotGroupMembersDialog'
 import { BotGroupMembersPanel } from './BotGroupMembersPanel'
@@ -29,6 +29,7 @@ import { BotGroupReplyPicker } from './BotGroupReplyPicker'
 import { BotGroupTranscript, type BotGroupOptimisticPost } from './BotGroupTranscript'
 import { describeGroupError } from './form'
 import { groupFileTabLabel } from './format'
+import { BotGroupRoomComposer } from './group-composer-room'
 import { takeOptimisticGroupAttachments } from './optimistic-attachments'
 import { useGroupEvents } from './use-group-events'
 
@@ -104,7 +105,7 @@ export function BotGroupWorkspace({
   const groupRef = useRef<BotGroup | null>(null)
   const fetchSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const composerRef = useRef<BotGroupComposerHandle | null>(null)
+  const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const openMembersHandledRef = useRef(0)
   const onGroupUpdatedRef = useRef(onGroupUpdated)
@@ -461,7 +462,7 @@ export function BotGroupWorkspace({
   function mentionMember(member: BotGroupMember): void {
     setFileTabs((current) => ({ ...current, activeKey: null }))
     window.requestAnimationFrame(() => {
-      composerRef.current?.insertMention(member.name)
+      composerRef.current?.insertMention?.(member.name)
       composerRef.current?.focus()
     })
   }
@@ -758,7 +759,7 @@ export function BotGroupWorkspace({
                 </div>
               </div>
               <BotGroupApprovalDock group={group} onRespond={respondRequest} />
-              <BotGroupComposer
+              <BotGroupRoomComposer
                 ref={composerRef}
                 groupId={group.id}
                 roomName={group.name}
