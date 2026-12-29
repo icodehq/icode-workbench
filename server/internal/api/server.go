@@ -36,6 +36,9 @@ type Options struct {
 	// DispatchPollInterval controls how often Bot workers are reconciled and
 	// pending reports are delivered. Zero uses one second.
 	DispatchPollInterval time.Duration
+	// DispatchAutoCleanInterval controls how often settled worker-created
+	// worktrees are considered for automatic cleanup. Zero uses 30 minutes.
+	DispatchAutoCleanInterval time.Duration
 	// GroupPollInterval controls how often group rooms deliver and poll member
 	// turns. Zero uses 500ms.
 	GroupPollInterval time.Duration

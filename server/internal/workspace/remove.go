@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -25,6 +26,16 @@ type RemoveWorktreeResult struct {
 	WorktreeID        string
 	BranchDeleted     bool
 	BranchDeleteError string
+}
+
+// RemoveWorktreeOptions controls a managed worktree removal.
+type RemoveWorktreeOptions struct {
+	DeleteBranch bool
+	// RequireMergedAndClean refuses removal unless the worktree has no
+	// uncommitted or untracked changes and its branch is already merged into
+	// the recorded base ref or the repository default branch. It is intended
+	// for unattended cleanup; any failed check leaves the worktree untouched.
+	RequireMergedAndClean bool
 }
 
 // PreviewRemoval inspects a managed worktree without changing it.
@@ -82,6 +93,12 @@ func (s *Service) PreviewRemoval(ctx context.Context, worktreeID string) (Remova
 // RemoveWorktree removes a managed checkout. It refuses to remove the primary
 // checkout or a worktree that still has sessions.
 func (s *Service) RemoveWorktree(ctx context.Context, worktreeID string, deleteBranch bool) (RemoveWorktreeResult, error) {
+	return s.RemoveWorktreeWithOptions(ctx, worktreeID, RemoveWorktreeOptions{DeleteBranch: deleteBranch})
+}
+
+// RemoveWorktreeWithOptions removes a managed checkout under stricter
+// preconditions when requested.
+func (s *Service) RemoveWorktreeWithOptions(ctx context.Context, worktreeID string, opts RemoveWorktreeOptions) (RemoveWorktreeResult, error) {
 	record, err := s.store.Worktrees().Get(ctx, worktreeID)
 	if err != nil {
 		if errors.Is(err, hostdata.ErrNotFound) {
@@ -91,6 +108,11 @@ func (s *Service) RemoveWorktree(ctx context.Context, worktreeID string, deleteB
 	}
 	if err := s.validateManagedWorktree(record); err != nil {
 		return RemoveWorktreeResult{}, err
+	}
+	if opts.RequireMergedAndClean {
+		if err := s.verifyMergedAndClean(ctx, record); err != nil {
+			return RemoveWorktreeResult{}, err
+		}
 	}
 	var previous hostdata.Worktree
 	if err := s.store.WithTx(ctx, func(tx *hostdata.Tx) error {
@@ -157,7 +179,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, worktreeID string, deleteB
 	}
 
 	result := RemoveWorktreeResult{WorktreeID: record.ID}
-	if deleteBranch && record.Branch != "" {
+	if opts.DeleteBranch && record.Branch != "" {
 		// A missing checkout has no HEAD to compare. When the person asks to
 		// delete the branch while cleaning up a missing worktree, trust the
 		// stored branch name; git still refuses to delete a branch checked out
@@ -180,6 +202,94 @@ func (s *Service) RemoveWorktree(ctx context.Context, worktreeID string, deleteB
 	s.invalidateFileIndex(record.ID)
 	s.publishWorktreeRemoved(record.ID)
 	return result, nil
+}
+
+// CheckMergedAndClean verifies the unattended-cleanup preconditions without
+// changing the worktree: the checkout is clean and its branch is merged.
+func (s *Service) CheckMergedAndClean(ctx context.Context, worktreeID string) error {
+	record, err := s.store.Worktrees().Get(ctx, worktreeID)
+	if err != nil {
+		if errors.Is(err, hostdata.ErrNotFound) {
+			return worktreeNotFound(worktreeID)
+		}
+		return err
+	}
+	if err := s.validateManagedWorktree(record); err != nil {
+		return err
+	}
+	return s.verifyMergedAndClean(ctx, record)
+}
+
+// verifyMergedAndClean checks the unattended-cleanup preconditions: the
+// checkout is clean (or already missing) and the branch head is an ancestor of
+// the recorded base ref or the repository default branch. Check errors are
+// returned so the caller can leave the worktree untouched and retry later.
+func (s *Service) verifyMergedAndClean(ctx context.Context, record hostdata.Worktree) error {
+	repo, err := s.store.Repositories().Get(ctx, record.RepoID)
+	if err != nil {
+		return fmt.Errorf("%w: repository row is missing", ErrWorktreeInconsistent)
+	}
+	engineRepo, err := s.git.OpenRepository(ctx, repo.Path)
+	if err != nil {
+		return mapRepoOpenError(err)
+	}
+	if _, statErr := os.Stat(record.Path); statErr == nil {
+		checkout, err := s.git.OpenWorktree(ctx, record.Path)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrWorktreeInconsistent, err)
+		}
+		status, err := checkout.Status(ctx, gitx.StatusOptions{})
+		if err != nil {
+			return err
+		}
+		if status.LimitHit || status.StatusLength > 0 {
+			return fmt.Errorf("%w: %s", ErrWorktreeDirty, record.ID)
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	return checkBranchMerged(ctx, engineRepo, record, repo.DefaultBranch)
+}
+
+func checkBranchMerged(ctx context.Context, repo *gitx.Repository, record hostdata.Worktree, defaultBranch string) error {
+	if record.Branch == "" {
+		return fmt.Errorf("%w: worktree has no branch", ErrWorktreeNotMerged)
+	}
+	branchOID, err := repo.ResolveRef(ctx, "refs/heads/"+record.Branch)
+	if err != nil {
+		if errors.Is(err, gitx.ErrRefNotFound) || errors.Is(err, gitx.ErrNotFound) {
+			return fmt.Errorf("%w: branch %q was not found", ErrWorktreeNotMerged, record.Branch)
+		}
+		return err
+	}
+	seen := make(map[string]bool)
+	checked := false
+	for _, candidate := range []string{record.BaseRef, defaultBranch} {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" || candidate == record.Branch || seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		baseOID, resolveErr := repo.ResolveCommit(ctx, candidate)
+		if resolveErr != nil {
+			if errors.Is(resolveErr, gitx.ErrNotFound) || errors.Is(resolveErr, gitx.ErrRefNotFound) {
+				continue
+			}
+			return resolveErr
+		}
+		checked = true
+		merged, mergeErr := repo.IsAncestor(ctx, branchOID, baseOID)
+		if mergeErr != nil {
+			return mergeErr
+		}
+		if merged {
+			return nil
+		}
+	}
+	if !checked {
+		return fmt.Errorf("%w: no base ref could be resolved for %s", ErrWorktreeNotMerged, record.ID)
+	}
+	return fmt.Errorf("%w: %s is not merged into %s", ErrWorktreeNotMerged, record.Branch, record.BaseRef)
 }
 
 func (s *Service) validateManagedWorktree(record hostdata.Worktree) error {

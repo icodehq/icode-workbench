@@ -5,7 +5,11 @@ import "time"
 // WorkerStartParams starts a repository worker: a managed worktree plus one
 // normal chat session that receives the initial prompt.
 type WorkerStartParams struct {
-	RepoID         string `json:"repoId"`
+	RepoID string `json:"repoId"`
+	// WorktreeID starts the worker in an existing managed worktree instead of
+	// creating a new worktree and branch. It cannot be combined with Branch or
+	// BaseRef.
+	WorktreeID     string `json:"worktreeId,omitempty"`
 	Branch         string `json:"branch,omitempty"`
 	BaseRef        string `json:"baseRef,omitempty"`
 	Title          string `json:"title"`

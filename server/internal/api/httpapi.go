@@ -2933,6 +2933,7 @@ func statusForCode(code string) int {
 		protocol.ErrTerminalUnavailable, protocol.ErrStaleIncarnation, protocol.ErrInputLeaseHeld,
 		protocol.ErrRepoExists, protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary,
 		protocol.ErrWorktreeLocked, protocol.ErrWorktreeNotReady, protocol.ErrWorktreeInconsistent,
+		protocol.ErrWorktreeNotMerged, protocol.ErrWorktreeDirty, protocol.ErrWorktreeInUse,
 		protocol.ErrBranchExists, protocol.ErrSetupRequired, protocol.ErrSetupComplete,
 		protocol.ErrLastAdmin, protocol.ErrUsernameTaken, protocol.ErrRepoNotReady,
 		protocol.ErrCloneDestinationExists, protocol.ErrCloneBusy,

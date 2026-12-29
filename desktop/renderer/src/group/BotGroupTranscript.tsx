@@ -20,6 +20,7 @@ import {
   normalizeWorkerStatus,
   workerStatusLabel,
   workerStatusTone,
+  workerBranchLabel,
 } from '@shared/bot/worker-status'
 import { ChatMarkdownRowContext, chatMarkdownComponents } from '@shared/session/chat/transcript/actions/ChatCodeBlock'
 import {
@@ -288,7 +289,7 @@ function GroupTurnWorkers({
               <span className="group-turn-worker-top">
                 <span className="group-turn-worker-title">{title}</span>
                 <span className="group-turn-worker-meta">
-                  {[statusLabel, worker.branch ?? '', elapsed].filter((part) => part !== '').join(' · ')}
+                  {[statusLabel, workerBranchLabel(worker), elapsed].filter((part) => part !== '').join(' · ')}
                 </span>
               </span>
               {preview !== '' ? (

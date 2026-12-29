@@ -80,6 +80,10 @@ func TestGroupPromptKeepsRoomDiscipline(t *testing.T) {
 		"Hand-offs exist only when you mention @Name",
 		"Never claim you handed work",
 		"never mention someone merely to acknowledge",
+		"Prefer reuse over more worktrees",
+		"verification and checks reuse the same worktree",
+		"follow-ups use `worker send`",
+		"keep docs, specs, and evidence in the workspace folder",
 	} {
 		if !strings.Contains(wake.Text, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, wake.Text)
