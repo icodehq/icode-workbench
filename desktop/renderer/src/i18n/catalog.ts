@@ -1792,4 +1792,9 @@ export const zhCN: Record<string, string> = {
   "Member approval": "成员审批",
   "Allow this action?": "允许此操作？",
   "The agent needs an answer.": "智能体需要一个回答。",
+  "Activity panel": "动态面板",
+  "Resize sidebar": "调整侧栏宽度",
+  "Room activity": "房间动态",
+  "Nothing needs you": "暂无需要你处理的事项",
+  "Member questions and dispatched workers for this room appear here.": "成员的问题和派发的 Worker 会显示在这里。",
 }

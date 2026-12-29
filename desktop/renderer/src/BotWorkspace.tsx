@@ -29,7 +29,8 @@ import {
 } from '@shared/session/session-lifecycle'
 import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/SessionStatusView'
 import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
-import { CloseIcon, FilesIcon, MoreIcon, PlusIcon } from '@shared/workbench/icons'
+import { FilesIcon, MoreIcon, PlusIcon } from '@shared/workbench/icons'
+import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { ChatWorkerReportActionsContext } from '@shared/session/chat/transcript/rows/ChatWorkerReportRow'
 import { RemoveWorktreeDialog } from '@shared/workbench/actions/RemoveWorktreeDialog'
 import { BotWorkerStrip } from './bot/BotWorkerStrip'
@@ -109,7 +110,7 @@ export function BotWorkspace({
   const [session, setSession] = useState<Session | null>(null)
   const [pending, setPending] = useState<'stop' | 'resume' | null>(null)
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
-  const [sidePanel, setSidePanel] = useState<'workers' | 'files' | null>(null)
+  const [sidePanel, setSidePanel] = useState<'activity' | 'files' | null>(null)
   const [fileTabs, setFileTabs] = useState<{ open: string[]; active: string | null }>({
     open: [],
     active: null,
@@ -360,7 +361,7 @@ export function BotWorkspace({
     }
   }
 
-  function toggleSidePanel(panel: 'workers' | 'files'): void {
+  function toggleSidePanel(panel: 'activity' | 'files'): void {
     setSidePanel((current) => (current === panel ? null : panel))
   }
 
@@ -486,15 +487,15 @@ export function BotWorkspace({
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                aria-pressed={sidePanel === 'workers'}
-                aria-label={t('Workers')}
-                title={t('Workers')}
-                onClick={() => toggleSidePanel('workers')}
+                aria-pressed={sidePanel === 'activity'}
+                aria-label={t('Activity')}
+                title={t('Activity')}
+                onClick={() => toggleSidePanel('activity')}
                 className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                  sidePanel === 'workers' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+                  sidePanel === 'activity' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
                 }`}
               >
-                <span>{t('Workers')}</span>
+                <span>{t('Activity')}</span>
                 {workers.length > 0 ? (
                   <span
                     className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[9px] tabular-nums ${
@@ -632,75 +633,52 @@ export function BotWorkspace({
       )}
       </section>
       {phase === 'ready' && sidePanel !== null ? (
-        <aside
-          aria-label={t('Bot sidebar')}
-          className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel"
-        >
-          <div
-            role="tablist"
-            aria-label={t('Bot sidebar')}
-            className="flex h-10 shrink-0 items-center gap-4 border-b border-line px-3"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidePanel === 'workers'}
-              onClick={() => setSidePanel('workers')}
-              className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0 text-[12px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'workers' ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              <span>{t('Workers')}</span>
-              {waitingWorkers > 0 ? <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidePanel === 'files'}
-              onClick={() => setSidePanel('files')}
-              className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0 text-[12px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'files' ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              <span>{t('Files')}</span>
-            </button>
-            <button
-              type="button"
-              aria-label={t('Close side panel')}
-              title={t('Close side panel')}
-              onClick={() => setSidePanel(null)}
-              className="ml-auto grid h-6 w-6 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-            >
-              <CloseIcon className="h-3 w-3" />
-            </button>
-          </div>
-          <div className={sidePanel === 'workers' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-            <BotWorkersBody
-              botName={bot.name}
-              workers={workers}
-              error={workersError}
-              stoppingId={stoppingWorkerId}
-              cleaningId={cleaningWorkerId}
-              onOpenWorker={(worker) => { void openWorker(worker) }}
-              onStopWorker={(worker) => { void stopWorker(worker) }}
-              onCleanUpWorker={(worker) => { void openCleanup(worker) }}
-              onRetry={() => setWorkerRefreshNonce((value) => value + 1)}
-            />
-          </div>
-          <div className={sidePanel === 'files' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-            <BotFilesPanel
-              hostId={host.id}
-              botId={bot.id}
-              botName={bot.name}
-              workspacePath={bot.workspacePath}
-              active={sidePanel === 'files'}
-              activePath={fileTabs.active}
-              localHostId={localHostId}
-              onOpenFile={openBotFile}
-              onRevealPath={onRevealPath}
-            />
-          </div>
-        </aside>
+        <RightSidebar
+          label={t('Bot sidebar')}
+          tabs={[
+            {
+              key: 'activity',
+              label: t('Activity'),
+              dot: waitingWorkers > 0,
+              count: activeWorkers > 0 ? activeWorkers : workers.length > 0 ? workers.length : undefined,
+            },
+            { key: 'files', label: t('Files'), icon: <FilesIcon className="h-3.5 w-3.5" /> },
+          ]}
+          active={sidePanel}
+          onSelect={(key) => setSidePanel(key === 'activity' ? 'activity' : 'files')}
+          onClose={() => setSidePanel(null)}
+          closeLabel={t('Close side panel')}
+          resizeLabel={t('Resize sidebar')}
+          widthKey="icode.bot.sidebarWidth"
+          content={{
+            activity: (
+              <BotWorkersBody
+                botName={bot.name}
+                workers={workers}
+                error={workersError}
+                stoppingId={stoppingWorkerId}
+                cleaningId={cleaningWorkerId}
+                onOpenWorker={(worker) => { void openWorker(worker) }}
+                onStopWorker={(worker) => { void stopWorker(worker) }}
+                onCleanUpWorker={(worker) => { void openCleanup(worker) }}
+                onRetry={() => setWorkerRefreshNonce((value) => value + 1)}
+              />
+            ),
+            files: (
+              <BotFilesPanel
+                hostId={host.id}
+                botId={bot.id}
+                botName={bot.name}
+                workspacePath={bot.workspacePath}
+                active={sidePanel === 'files'}
+                activePath={fileTabs.active}
+                localHostId={localHostId}
+                onOpenFile={openBotFile}
+                onRevealPath={onRevealPath}
+              />
+            ),
+          }}
+        />
       ) : null}
       {cleanupTarget !== null ? (
         <RemoveWorktreeDialog

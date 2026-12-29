@@ -629,6 +629,34 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			Path: req.Path, Data: file.data, Size: int64(len(file.data)), ETag: "etag-" + req.Path,
 			Binary: false, TooLarge: false,
 		}, nil
+	case protocol.MethodGroupFileStat:
+		var req protocol.GroupFileStatParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group file stat")
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		file, ok := h.groupFiles[req.GroupID][req.Path]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+		}
+		return protocol.FileStatResult{
+			Path: req.Path, Kind: "file", Size: int64(len(file.data)), ETag: "etag-" + req.Path,
+		}, nil
+	case protocol.MethodGroupFileRange:
+		var req protocol.GroupFileRangeParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid group file range")
+		}
+		if _, ok := h.workspaces[req.GroupID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrGroupNotFound, "group workspace not found")
+		}
+		file, ok := h.groupFiles[req.GroupID][req.Path]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+		}
+		return fakeFileRange(req.Path, []byte(file.data), req.Offset, req.Length), nil
 	case protocol.MethodGroupFilePreview:
 		var req protocol.GroupFilePreviewParams
 		if err := protocol.Decode(params, &req); err != nil {
@@ -756,6 +784,34 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			Path: req.Path, Data: data, Size: int64(len(data)), ETag: "etag-" + req.Path,
 			Binary: false, TooLarge: false,
 		}, nil
+	case protocol.MethodBotFileStat:
+		var req protocol.BotFileStatParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot file stat")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		data, ok := h.botContents[req.BotID][req.Path]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+		}
+		return protocol.FileStatResult{
+			Path: req.Path, Kind: "file", Size: int64(len(data)), ETag: "etag-" + req.Path,
+		}, nil
+	case protocol.MethodBotFileRange:
+		var req protocol.BotFileRangeParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot file range")
+		}
+		if _, ok := h.bots[req.BotID]; !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		data, ok := h.botContents[req.BotID][req.Path]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrPathNotFound, "path not found")
+		}
+		return fakeFileRange(req.Path, []byte(data), req.Offset, req.Length), nil
 	case protocol.MethodBotFilePreview:
 		var req protocol.BotFilePreviewParams
 		if err := protocol.Decode(params, &req); err != nil {
@@ -770,6 +826,23 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		}, nil
 	default:
 		return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+	}
+}
+
+func fakeFileRange(path string, data []byte, offset, length int64) protocol.FileRangeResult {
+	size := int64(len(data))
+	if offset > size {
+		offset = size
+	}
+	end := offset + length
+	if end > size {
+		end = size
+	}
+	chunk := data[offset:end]
+	return protocol.FileRangeResult{
+		Path: path, Offset: offset, Length: int64(len(chunk)), Size: size,
+		EOF: end >= size, ETag: "etag-" + path,
+		DataB64: protocol.EncodeBase64(chunk),
 	}
 }
 

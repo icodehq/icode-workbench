@@ -84,6 +84,22 @@ func toWireFileListing(value fsx.Listing) protocol.FileListing {
 	}
 }
 
+func toWireFileStat(value fsx.Stat) protocol.FileStatResult {
+	return protocol.FileStatResult{
+		Path: value.Path, Kind: value.Kind.String(), Size: value.Size,
+		ETag: value.ETag, ModifiedAtMillis: value.ModifiedAtMillis,
+		ResolvedPath: value.ResolvedPath,
+	}
+}
+
+func toWireFileRange(value fsx.FileRange) protocol.FileRangeResult {
+	return protocol.FileRangeResult{
+		Path: value.Path, Offset: value.Offset, Length: int64(len(value.Data)),
+		Size: value.Size, ETag: value.ETag, EOF: value.EOF,
+		DataB64: protocol.EncodeBase64(value.Data),
+	}
+}
+
 func toWireFileContent(value fsx.Content) protocol.FileContent {
 	content := protocol.FileContent{
 		Path: value.Path, Size: value.Size, ETag: value.ETag,

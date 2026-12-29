@@ -29,6 +29,14 @@ export function WorktreeIcon() {
   )
 }
 
+export function ActivityIcon({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M1.5 8.5h3L6.2 4l3.1 8 1.7-3.5h3.5" />
+    </svg>
+  )
+}
+
 export function SessionIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

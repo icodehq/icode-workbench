@@ -161,9 +161,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/groups/{groupId}/files", s.user(s.handleGroupFileList))
 	s.mux.HandleFunc("GET /v1/groups/{groupId}/file", s.user(s.handleGroupFileRead))
 	s.mux.HandleFunc("GET /v1/groups/{groupId}/file/preview", s.user(s.handleGroupFilePreview))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/file/media", s.user(s.handleGroupFileMedia))
 	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/files", s.user(s.handleGroupMemberFileList))
 	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/file", s.user(s.handleGroupMemberFileRead))
 	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/file/preview", s.user(s.handleGroupMemberFilePreview))
+	s.mux.HandleFunc("GET /v1/groups/{groupId}/members/{memberId}/file/media", s.user(s.handleGroupMemberFileMedia))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots", s.user(s.handleBotsList))
 	s.mux.HandleFunc("POST /v1/hosts/{hostId}/bots", s.user(s.handleBotCreate))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}", s.user(s.handleBotGet))
@@ -179,6 +181,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/files", s.user(s.handleBotFileList))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/file", s.user(s.handleBotFileRead))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/file/preview", s.user(s.handleBotFilePreview))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/file/media", s.user(s.handleBotFileMedia))
 	s.mux.HandleFunc("GET /v1/bot/repos", s.botCLI(s.handleBotCLIRepos))
 	s.mux.HandleFunc("GET /v1/bot/workers", s.botCLI(s.handleBotCLIWorkersList))
 	s.mux.HandleFunc("POST /v1/bot/workers", s.botCLI(s.handleBotCLIWorkerStart))
@@ -982,21 +985,7 @@ func (s *Server) fetchDownloadChunk(
 	if err := s.callHost(ctx, conn, protocol.MethodFileRange, params, &result, 20*time.Second); err != nil {
 		return nil, err
 	}
-	if result.Offset != offset || result.Size != size || result.Length > length {
-		return nil, protocol.Errorf(protocol.ErrFileChanged, "file changed during download")
-	}
-	if etag != "" && result.ETag != etag {
-		return nil, protocol.Errorf(protocol.ErrFileChanged, "file changed during download")
-	}
-	data, err := protocol.DecodeBase64(result.DataB64, int(protocol.MaxFileRangeBytes))
-	if err != nil || int64(len(data)) != result.Length || int64(len(data)) > length {
-		return nil, protocol.Errorf(protocol.ErrInternal, "host returned an invalid file range")
-	}
-	// A short chunk is only valid at the exact end of the file.
-	if int64(len(data)) < length && !(result.EOF && offset+int64(len(data)) == size) {
-		return nil, protocol.Errorf(protocol.ErrFileChanged, "file changed during download")
-	}
-	return data, nil
+	return validateHostRange(result, offset, length, size, etag)
 }
 
 // handleFileDownload streams one file as an attachment. The API fetches

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { botImagePreviewPath, listBotFiles, readBotFile } from './bot-files'
+import { botFileMediaPath, botImagePreviewPath, createBotFileSource, listBotFiles, readBotFile } from './bot-files'
 
 function jsonResponse(status: number, value: unknown): Response {
   return new Response(JSON.stringify(value), {
@@ -79,5 +79,14 @@ describe('bot file api', () => {
     expect(url).toContain('/v1/hosts/hst_1/bots/bot_nova/file/preview?')
     expect(url).toContain('path=notes%2Fplot.png')
     expect(url).toContain('v=etag-1')
+  })
+
+  it('builds a ranged media URL and exposes it on the file source', () => {
+    const url = botFileMediaPath('hst/1', 'bot/two', 'clips/demo clip.mp4', 'v 1')
+    expect(url).toContain('/v1/hosts/hst%2F1/bots/bot%2Ftwo/file/media?')
+    expect(url).toContain('path=clips%2Fdemo+clip.mp4')
+    expect(url).toContain('v=v+1')
+    const source = createBotFileSource('hst_1', 'bot_nova')
+    expect(source.mediaPath?.('clips/demo.mp4', 'etag')).toContain('/v1/hosts/hst_1/bots/bot_nova/file/media?')
   })
 })

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"errors"
 	"io"
@@ -562,13 +563,16 @@ func (s *Server) handleHTMLPreviewFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 	w.Header().Set("Content-Security-Policy", htmlPreviewContentSecurityPolicy)
 	reader := &hostRangeReadSeeker{
-		ctx:        r.Context(),
-		server:     s,
-		conn:       conn,
-		worktreeID: grant.worktreeID,
-		path:       resolved,
-		size:       stat.Size,
-		etag:       stat.ETag,
+		ctx:  r.Context(),
+		size: stat.Size,
+		etag: stat.ETag,
+		fetch: func(ctx context.Context, offset, length int64) (protocol.FileRangeResult, error) {
+			var result protocol.FileRangeResult
+			err := s.callHost(ctx, conn, protocol.MethodFileRange, protocol.FileRangeParams{
+				WorktreeID: grant.worktreeID, Path: resolved, Offset: offset, Length: length,
+			}, &result, 20*time.Second)
+			return result, err
+		},
 	}
 	if shouldInjectHTMLPreviewBridge(r, contentType) {
 		data, err := io.ReadAll(io.LimitReader(reader, stat.Size+1))

@@ -7,14 +7,17 @@ import {
   type ComponentType,
 } from 'react'
 
-import { botImagePreviewPath, readBotFile } from '@shared/client/api/bot-files'
+import { botFileMediaPath, botImagePreviewPath, readBotFile } from '@shared/client/api/bot-files'
 import {
   MAX_IMAGE_PREVIEW_BYTES,
   imageKindForPath,
   isRasterImageKind,
   svgDataURL,
 } from '@shared/client/image-kinds'
+import { mediaKindForPath } from '@shared/client/media-kinds'
 import type { FileContent, WorkspaceFileSource } from '@shared/client/types/files'
+import { MediaPreview } from '@shared/media/MediaPreview'
+import type { MediaLabels } from '@shared/media/types'
 import { loadMarkdownPreview } from '@shared/markdown/lazy'
 import { isMarkdownPath } from '@shared/markdown/markdown-kinds'
 import type { MarkdownLabels, MarkdownPreviewProps } from '@shared/markdown/types'
@@ -102,6 +105,7 @@ export function BotFileViewer({
     list: () => Promise.reject(new Error('file listing is handled by the files panel')),
     read: (path, signal) => readBotFile(hostId, botId, path, signal),
     previewPath: (path, version) => botImagePreviewPath(hostId, botId, path, version),
+    mediaPath: (path, version) => botFileMediaPath(hostId, botId, path, version),
   }, [source, hostId, botId])
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [reloadNonce, setReloadNonce] = useState(0)
@@ -114,12 +118,14 @@ export function BotFileViewer({
   const imageKind = imageKindForPath(path)
   const raster = isRasterImageKind(imageKind)
   const isSvg = imageKind === 'svg'
+  const mediaKind = mediaKindForPath(path)
 
   useEffect(() => {
     setMarkdownView('preview')
   }, [path])
 
   useEffect(() => {
+    if (mediaKind !== null) return
     const controller = new AbortController()
     setState({ kind: 'loading' })
     fileSource.read(path, controller.signal).then(
@@ -136,7 +142,7 @@ export function BotFileViewer({
       },
     )
     return () => controller.abort()
-  }, [fileSource, path, reloadNonce, t])
+  }, [fileSource, mediaKind, path, reloadNonce, t])
 
   useEffect(() => {
     if (!isMarkdown) return
@@ -188,6 +194,12 @@ export function BotFileViewer({
     }
     return null
   }, [etag, fileSource])
+
+  const mediaLabels = useMemo<MediaLabels>(() => ({
+    unsupported: t('This media format is not supported in the preview.'),
+    loadFailed: t('Could not load this media file.'),
+    retry: t('Retry'),
+  }), [t])
 
   const imageLabels = useMemo(() => ({
     fit: t('Fit'),
@@ -304,6 +316,7 @@ export function BotFileViewer({
   }
 
   const showMarkdownToggle = isMarkdown && content !== null && !content.tooLarge && !content.binary
+  const mediaSrc = mediaKind !== null ? fileSource.mediaPath?.(path, String(reloadNonce)) : undefined
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
@@ -324,7 +337,7 @@ export function BotFileViewer({
           size="icon-sm"
           aria-label={t('Reload file')}
           title={t('Reload from disk')}
-          disabled={state.kind === 'loading'}
+          disabled={mediaKind === null && state.kind === 'loading'}
           onClick={() => setReloadNonce((value) => value + 1)}
         >
           <RefreshIcon className="h-3.5 w-3.5" />
@@ -351,7 +364,24 @@ export function BotFileViewer({
         ) : null}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {state.kind === 'loading' ? (
+        {mediaKind !== null ? (
+          mediaSrc !== undefined ? (
+            <MediaPreview
+              key={`${path}:${reloadNonce}`}
+              kind={mediaKind}
+              src={mediaSrc}
+              fileName={path}
+              stateKey={`${fileSource.key}\u0000${path}`}
+              labels={mediaLabels}
+              onRetry={() => setReloadNonce((value) => value + 1)}
+            />
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 p-8 text-center">
+              <strong className="text-[12px] font-medium text-ink">{t('This file can’t be previewed.')}</strong>
+              <p className="text-[11px] text-muted">{path}</p>
+            </div>
+          )
+        ) : state.kind === 'loading' ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-[12px] text-muted" aria-busy="true">
             {t('Loading file…')}
           </div>

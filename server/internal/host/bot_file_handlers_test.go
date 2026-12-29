@@ -182,4 +182,33 @@ func TestBotFileHandlersListReadPreview(t *testing.T) {
 	})); rpcErrorCode(t, err) != protocol.ErrUnsupportedMedia {
 		t.Fatalf("non-image preview error = %v", err)
 	}
+
+	writeBotFile(t, bot.WorkspacePath, "clips/demo.mp4", "0123456789abcdef")
+	statRaw, err := agent.handleRequest(ctx, protocol.MethodBotFileStat, mustJSON(t, protocol.BotFileStatParams{
+		BotID: bot.ID, Path: "clips/demo.mp4",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := statRaw.(protocol.FileStatResult)
+	if stat.Kind != "file" || stat.Size != 16 || stat.ETag == "" {
+		t.Fatalf("stat = %+v", stat)
+	}
+	rangeRaw, err := agent.handleRequest(ctx, protocol.MethodBotFileRange, mustJSON(t, protocol.BotFileRangeParams{
+		BotID: bot.ID, Path: "clips/demo.mp4", Offset: 4, Length: 6,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileRange := rangeRaw.(protocol.FileRangeResult)
+	decodedRange, err := base64.StdEncoding.DecodeString(fileRange.DataB64)
+	if err != nil || string(decodedRange) != "456789" || fileRange.Offset != 4 || fileRange.Length != 6 ||
+		fileRange.Size != 16 || fileRange.EOF || fileRange.ETag == "" {
+		t.Fatalf("range = %+v (%v)", fileRange, err)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodBotFileRange, mustJSON(t, protocol.BotFileRangeParams{
+		BotID: bot.ID, Path: "clips/demo.mp4", Offset: 0, Length: protocol.MaxFileRangeBytes + 1,
+	})); err == nil {
+		t.Fatal("oversized range should be rejected")
+	}
 }

@@ -16,12 +16,14 @@ import type { WorkspaceFileSource } from '@shared/client/types/files'
 import { useNow } from '@shared/session/chat/use-now'
 import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
 import { Ellipsis, Folder, Users } from '@shared/ui/icons'
-import { PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
+import { ActivityIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
+import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { BotFileViewer } from '../bot/BotFileViewer'
 import { BotWorkspaceTabs, type BotWorkspaceFileTab } from '../BotWorkspaceTabs'
 import { useT } from '../i18n'
 import type { BotEntry } from '../use-bot-directory'
 import type { ChatComposerHandle } from '@shared/session/chat/composer/ChatComposer'
+import { BotGroupActivityPanel } from './BotGroupActivityPanel'
 import { BotGroupApprovalDock } from './BotGroupApprovalDock'
 import { BotGroupFilesPanel } from './BotGroupFilesPanel'
 import { BotGroupMembersDialog } from './BotGroupMembersDialog'
@@ -90,7 +92,7 @@ export function BotGroupWorkspace({
   const [loadNonce, setLoadNonce] = useState(0)
   const [snapshotNonce, setSnapshotNonce] = useState(0)
   const [snapshotVersion, setSnapshotVersion] = useState(0)
-  const [sidePanel, setSidePanel] = useState<'members' | 'files' | null>('members')
+  const [sidePanel, setSidePanel] = useState<'activity' | 'members' | 'files' | null>('activity')
   const [fileTabs, setFileTabs] = useState<{ open: GroupFileTab[]; activeKey: string | null }>({
     open: [],
     activeKey: null,
@@ -158,7 +160,7 @@ export function BotGroupWorkspace({
     setPhase('loading')
     setMissing(false)
     setLoadError(null)
-    setSidePanel('members')
+    setSidePanel('activity')
     setFileTabs({ open: [], activeKey: null })
     setFeedback(null)
     setOptimisticPosts([])
@@ -671,6 +673,12 @@ export function BotGroupWorkspace({
       ? t('Add a bot on this computer to post.')
       : null
   const membersCount = group.members.length
+  const groupActiveWorkers = group.members.reduce(
+    (total, member) => total + (member.activeWorkers?.length ?? 0),
+    0,
+  )
+  const groupActivityNeedsYou = group.pendingRequests.length > 0 ||
+    group.members.some((member) => (member.activeWorkers ?? []).some((worker) => worker.status === 'waiting'))
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 gap-2" aria-label={t('Group workspace')}>
@@ -688,6 +696,22 @@ export function BotGroupWorkspace({
             />
           ) : null}
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-pressed={sidePanel === 'activity'}
+              aria-label={t('Activity panel')}
+              title={t('Activity panel')}
+              onClick={() => setSidePanel((current) => (current === 'activity' ? null : 'activity'))}
+              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                sidePanel === 'activity' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+              }`}
+            >
+              <ActivityIcon className="h-3.5 w-3.5" />
+              <span>{t('Activity')}</span>
+              {groupActivityNeedsYou ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              ) : null}
+            </button>
             <button
               type="button"
               aria-pressed={sidePanel === 'members'}
@@ -837,62 +861,68 @@ export function BotGroupWorkspace({
         </div>
       </section>
       {sidePanel !== null ? (
-        <aside
-          aria-label={t('Group sidebar')}
-          className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel"
-        >
-          <div
-            role="tablist"
-            aria-label={t('Group sidebar')}
-            className="flex h-10 shrink-0 items-center gap-4 border-b border-line px-3"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidePanel === 'members'}
-              onClick={() => setSidePanel('members')}
-              className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0 text-[12px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'members' ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              <span>{t('Members')}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidePanel === 'files'}
-              onClick={() => setSidePanel('files')}
-              className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0 text-[12px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'files' ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              <span>{t('Files')}</span>
-            </button>
-          </div>
-          <div className={sidePanel === 'members' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-            <BotGroupMembersPanel
-              group={group}
-              localHostId={localHostId}
-              onOpenBotChat={openMemberChat}
-              onMentionMember={mentionMember}
-              onMakeCoordinator={(member) => { void makeCoordinator(member) }}
-              onRequestRemove={requestRemoveMember}
-              onManageMembers={() => setMembersOpen(true)}
-            />
-          </div>
-          <div className={sidePanel === 'files' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-            <BotGroupFilesPanel
-              group={group}
-              active={sidePanel === 'files'}
-              activeFileKey={activeTab?.key ?? null}
-              localHostId={localHostId}
-              refreshKey={snapshotVersion}
-              onOpenGroupFile={openGroupFile}
-              onOpenMemberFile={openMemberFile}
-              onRevealPath={onRevealPath}
-            />
-          </div>
-        </aside>
+        <RightSidebar
+          label={t('Group sidebar')}
+          tabs={[
+            {
+              key: 'activity',
+              label: t('Activity'),
+              icon: <ActivityIcon className="h-3.5 w-3.5" />,
+              dot: groupActivityNeedsYou,
+              count: groupActiveWorkers > 0 ? groupActiveWorkers : undefined,
+            },
+            {
+              key: 'members',
+              label: t('Members'),
+              icon: <Users className="h-3.5 w-3.5" aria-hidden="true" />,
+              count: membersCount,
+            },
+            {
+              key: 'files',
+              label: t('Files'),
+              icon: <Folder className="h-3.5 w-3.5" aria-hidden="true" />,
+            },
+          ]}
+          active={sidePanel}
+          onSelect={(key) => setSidePanel(key === 'activity' ? 'activity' : key === 'members' ? 'members' : 'files')}
+          onClose={() => setSidePanel(null)}
+          closeLabel={t('Close side panel')}
+          resizeLabel={t('Resize sidebar')}
+          widthKey="icode.group.sidebarWidth"
+          content={{
+            activity: (
+              <BotGroupActivityPanel
+                group={group}
+                stoppingWorkerId={stoppingWorkerId}
+                onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
+                onStopWorker={(worker) => { void stopWorker(worker) }}
+              />
+            ),
+            members: (
+              <BotGroupMembersPanel
+                group={group}
+                localHostId={localHostId}
+                onOpenBotChat={openMemberChat}
+                onMentionMember={mentionMember}
+                onMakeCoordinator={(member) => { void makeCoordinator(member) }}
+                onRequestRemove={requestRemoveMember}
+                onManageMembers={() => setMembersOpen(true)}
+              />
+            ),
+            files: (
+              <BotGroupFilesPanel
+                group={group}
+                active={sidePanel === 'files'}
+                activeFileKey={activeTab?.key ?? null}
+                localHostId={localHostId}
+                refreshKey={snapshotVersion}
+                onOpenGroupFile={openGroupFile}
+                onOpenMemberFile={openMemberFile}
+                onRevealPath={onRevealPath}
+              />
+            ),
+          }}
+        />
       ) : null}
       <Menu
         open={headerMenu !== null}

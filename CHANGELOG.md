@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Unified chat composer.** Chat, Bot Chat and Group Chat now share the same
+  composer kernel, attachment handling and `@` mention picker. Group rooms use
+  the shared picker with keyboard, mouse and multi-word member filtering.
+- **Shared resizable right sidebar with Activity.** Bot Chat and Group Chat now
+  use one right-sidebar shell with persisted width, drag/keyboard resize and
+  closable tabs. Bot Chat's former Workers tab is **Activity** (needs-you,
+  working, finished); Group Chat opens on a new **Activity** tab aggregating
+  member pending requests and active workers, followed by **Members** and
+  **Files**.
+- **Audio and video preview for Bot, group and member files.** Media now streams
+  through new `/file/media` endpoints with HTTP byte ranges for rooms, group
+  members and Bot workspaces, backed by new `bot.file.stat/range` and
+  `group.file.stat/range` host methods. Bot and Group file viewers reuse the
+  shared `MediaPreview` player, so video seeking and audio playback work from
+  file trees and Markdown links instead of showing a binary fallback.
+
+### Changed
+
+- Bot Chat and Group Chat sidebars default to Activity-first layouts while
+  keeping inactive panels mounted so file trees survive tab switches.
+
 ## [0.97.0] - 2026-12-29
 
 ### Added

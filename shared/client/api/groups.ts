@@ -213,6 +213,31 @@ export function botGroupMemberImagePreviewPath(
   )
 }
 
+/** URL for inline audio/video playback from the room's shared workspace. */
+export function botGroupFileMediaPath(
+  groupId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(`/v1/groups/${encodeURIComponent(groupId)}/file/media?${query.toString()}`)
+}
+
+/** URL for inline audio/video playback from one member's Bot workspace. */
+export function botGroupMemberFileMediaPath(
+  groupId: string,
+  memberId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(
+    `/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}/file/media?${query.toString()}`,
+  )
+}
+
 /** A WorkspaceFileSource for the room's shared workspace on its host. */
 export function createGroupFileSource(groupId: string): WorkspaceFileSource {
   return {
@@ -220,6 +245,7 @@ export function createGroupFileSource(groupId: string): WorkspaceFileSource {
     list: (path, options = {}) => listBotGroupFiles(groupId, path, options),
     read: (path, signal) => readBotGroupFile(groupId, path, signal),
     previewPath: (path, version) => botGroupImagePreviewPath(groupId, path, version),
+    mediaPath: (path, version) => botGroupFileMediaPath(groupId, path, version),
   }
 }
 
@@ -233,5 +259,6 @@ export function createGroupMemberFileSource(
     list: (path, options = {}) => listBotGroupMemberFiles(groupId, memberId, path, options),
     read: (path, signal) => readBotGroupMemberFile(groupId, memberId, path, signal),
     previewPath: (path, version) => botGroupMemberImagePreviewPath(groupId, memberId, path, version),
+    mediaPath: (path, version) => botGroupMemberFileMediaPath(groupId, memberId, path, version),
   }
 }

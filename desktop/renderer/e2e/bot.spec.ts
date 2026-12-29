@@ -258,10 +258,10 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
   await expect(botRow).toBeVisible()
   await botRow.click()
 
-  // The Workers panel starts closed and opens from the header button.
+  // The Activity panel starts closed and opens from the header button.
   const dock = page.locator('aside[aria-label="Bot sidebar"]')
   await expect(dock).toHaveCount(0)
-  await page.getByRole('button', { name: 'Workers' }).click()
+  await page.getByRole('button', { name: 'Activity' }).click()
   await expect(dock).toBeVisible()
   await expect(dock.getByText('1 active · 1 waiting')).toBeVisible()
   await expect(dock.getByText('Review PR')).toBeVisible()
@@ -428,8 +428,8 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   const afterAllow = await (await request.get('/v1/e2e/state')).json()
   expect(afterAllow.lastWorkerRespond).toMatchObject({ workerId: 'wrk_perm', body: { requestId: 'req_perm', decision: 'allow' } })
 
-  // Workers panel starts hidden and groups the updated worker.
-  await page.getByRole('button', { name: 'Workers' }).click()
+  // Activity panel starts hidden and groups the updated worker.
+  await page.getByRole('button', { name: 'Activity' }).click()
   const dock = page.locator('aside[aria-label="Bot sidebar"]')
   await expect(dock.locator('[data-worker-id="wrk_perm"]')).toHaveAttribute('data-worker-status', 'running')
   await expect(dock.locator('[data-worker-id="wrk_q"]')).toHaveAttribute('data-worker-status', 'waiting')
@@ -541,7 +541,7 @@ test('cleans up a finished worker from the dock and the report card', async ({ p
   const card = page.locator('.chat-worker-report')
   await expect(card.getByRole('button', { name: 'Clean up…' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Workers' }).click()
+  await page.getByRole('button', { name: 'Activity' }).click()
   const dock = page.locator('aside[aria-label="Bot sidebar"]')
   const row = dock.locator('[data-worker-id="wrk_done"]')
   await row.hover()
@@ -746,8 +746,8 @@ test('browses Bot workspace files, opens file tabs and links chat paths', async 
   await expect(workspace.getByRole('tab', { name: 'Home Chat' })).toHaveCount(0)
   await expect(workspace.getByText('I wrote the notes to')).toBeVisible()
 
-  // The Workers tab switches the same dock without losing the Files tree.
-  await dock.getByRole('tab', { name: 'Workers', exact: true }).click()
+  // The Activity tab switches the same dock without losing the Files tree.
+  await dock.getByRole('tab', { name: 'Activity', exact: true }).click()
   await expect(dock.getByText('No workers yet')).toBeVisible()
   await dock.getByRole('tab', { name: 'Files', exact: true }).click()
   await expect(dock.getByText('audit-pagination-rollout.md')).toBeVisible()

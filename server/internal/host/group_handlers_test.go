@@ -335,6 +335,27 @@ func TestGroupFileHandlersAndTraversal(t *testing.T) {
 	if decoded, err := base64.StdEncoding.DecodeString(preview.(protocol.FilePreviewResult).DataB64); err != nil || len(decoded) == 0 {
 		t.Fatalf("preview = %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(ws.WorkspacePath, "clip.mp4"), []byte("0123456789abcdef"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	groupStatRaw, err := agent.handleRequest(ctx, protocol.MethodGroupFileStat,
+		mustJSON(t, protocol.GroupFileStatParams{GroupID: "grp_files", Path: "clip.mp4"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if groupStat := groupStatRaw.(protocol.FileStatResult); groupStat.Kind != "file" || groupStat.Size != 16 || groupStat.ETag == "" {
+		t.Fatalf("group stat = %+v", groupStat)
+	}
+	groupRangeRaw, err := agent.handleRequest(ctx, protocol.MethodGroupFileRange,
+		mustJSON(t, protocol.GroupFileRangeParams{GroupID: "grp_files", Path: "clip.mp4", Offset: 0, Length: 4}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupRange := groupRangeRaw.(protocol.FileRangeResult)
+	groupRangeData, err := base64.StdEncoding.DecodeString(groupRange.DataB64)
+	if err != nil || string(groupRangeData) != "0123" || groupRange.Size != 16 || groupRange.EOF {
+		t.Fatalf("group range = %+v (%v)", groupRange, err)
+	}
 	for _, bad := range []string{"../escape.md", "notes/../../escape.md", "/etc/passwd"} {
 		if _, err := agent.handleRequest(ctx, protocol.MethodGroupFileRead,
 			mustJSON(t, protocol.GroupFileReadParams{GroupID: "grp_files", Path: bad})); err == nil {
