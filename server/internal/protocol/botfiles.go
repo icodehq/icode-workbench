@@ -29,3 +29,17 @@ type BotFilePreviewParams struct {
 	BotID string `json:"botId"`
 	Path  string `json:"path"`
 }
+
+// BotFileStatParams reads one path's metadata inside a Bot's workspace.
+type BotFileStatParams struct {
+	BotID string `json:"botId"`
+	Path  string `json:"path"`
+}
+
+// BotFileRangeParams reads one bounded byte window inside a Bot's workspace.
+type BotFileRangeParams struct {
+	BotID  string `json:"botId"`
+	Path   string `json:"path"`
+	Offset int64  `json:"offset"`
+	Length int64  `json:"length"`
+}

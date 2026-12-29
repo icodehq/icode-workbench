@@ -356,6 +356,10 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleBotFileRead(ctx, params)
 	case protocol.MethodBotFilePreview:
 		return a.handleBotFilePreview(ctx, params)
+	case protocol.MethodBotFileStat:
+		return a.handleBotFileStat(ctx, params)
+	case protocol.MethodBotFileRange:
+		return a.handleBotFileRange(ctx, params)
 	case protocol.MethodGroupWorkspaceCreate:
 		return a.handleGroupWorkspaceCreate(ctx, params)
 	case protocol.MethodGroupWorkspaceDelete:
@@ -372,6 +376,10 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleGroupFileRead(ctx, params)
 	case protocol.MethodGroupFilePreview:
 		return a.handleGroupFilePreview(ctx, params)
+	case protocol.MethodGroupFileStat:
+		return a.handleGroupFileStat(ctx, params)
+	case protocol.MethodGroupFileRange:
+		return a.handleGroupFileRange(ctx, params)
 	case protocol.MethodGroupAttachmentUpload:
 		return a.handleGroupAttachmentUpload(ctx, params)
 	case protocol.MethodGroupAttachmentDelete:

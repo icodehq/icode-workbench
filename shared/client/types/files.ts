@@ -187,4 +187,6 @@ export interface WorkspaceFileSource {
   list: (path: string, options?: WorkspaceFileListOptions) => Promise<FileListing>
   read: (path: string, signal?: AbortSignal) => Promise<FileContent>
   previewPath: (path: string, version?: string) => string
+  /** URL for inline audio/video streaming with HTTP byte ranges. */
+  mediaPath?: (path: string, version?: string) => string
 }

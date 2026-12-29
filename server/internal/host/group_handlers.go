@@ -264,3 +264,44 @@ func (a *Agent) handleGroupFilePreview(ctx context.Context, params []byte) (any,
 		ETag:    content.ETag,
 	}, nil
 }
+
+func (a *Agent) handleGroupFileStat(ctx context.Context, params []byte) (any, error) {
+	var request protocol.GroupFileStatParams
+	if err := protocol.Decode(params, &request); err != nil ||
+		strings.TrimSpace(request.GroupID) == "" || request.Path == "" {
+		return nil, protocol.InvalidParamsError("invalid group file stat request")
+	}
+	handle, err := a.openGroupFiles(ctx, strings.TrimSpace(request.GroupID))
+	if err != nil {
+		return nil, err
+	}
+	defer handle.Close()
+	stat, err := handle.Stat(ctx, request.Path)
+	if err != nil {
+		return nil, hostRPCError(err)
+	}
+	return toWireFileStat(stat), nil
+}
+
+func (a *Agent) handleGroupFileRange(ctx context.Context, params []byte) (any, error) {
+	var request protocol.GroupFileRangeParams
+	if err := protocol.Decode(params, &request); err != nil ||
+		strings.TrimSpace(request.GroupID) == "" || request.Path == "" ||
+		request.Offset < 0 || request.Length <= 0 ||
+		request.Length > protocol.MaxFileRangeBytes {
+		return nil, protocol.InvalidParamsError("invalid group file range request")
+	}
+	handle, err := a.openGroupFiles(ctx, strings.TrimSpace(request.GroupID))
+	if err != nil {
+		return nil, err
+	}
+	defer handle.Close()
+	fileRange, err := handle.ReadRange(ctx, request.Path, request.Offset, request.Length)
+	if err != nil {
+		return nil, hostRPCError(err)
+	}
+	if int64(len(fileRange.Data)) > protocol.MaxFileRangeBytes {
+		return nil, protocol.Errorf(protocol.ErrFileTooLarge, "file range is too large")
+	}
+	return toWireFileRange(fileRange), nil
+}

@@ -39,6 +39,8 @@ test('opens a room, groups replies under mentions, and browses shared and member
 
   // Members dock: count, rows, host labels, and the management affordance.
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await expect(sidebar.getByRole('tab', { name: /Activity/ })).toHaveAttribute('aria-selected', 'true')
+  await workspace.getByRole('button', { name: 'Members panel' }).click()
   await expect(sidebar.getByText('4 bots · mention with @Name')).toBeVisible()
   await expect(sidebar.locator('[data-group-member="Nova"]')).toContainText('Chief of Staff · E2E Desktop')
   await expect(sidebar.locator('[data-group-member="Scribe"]')).toContainText('Writer · Studio Mac')
@@ -91,8 +93,11 @@ test('posts with mention chips, answers approvals, retries failures, and stops a
   const workspace = await openReleaseRoom(page)
   const textarea = workspace.locator('textarea')
 
-  // Mention hint chips append @Name to the draft.
-  await workspace.getByRole('button', { name: '@Nova' }).click()
+  // Typing @ opens the member menu; Enter inserts the highlighted member.
+  await textarea.fill('@No')
+  const picker = page.locator('.chat-mention-inline')
+  await expect(picker.getByRole('option', { name: '@Nova' })).toBeVisible()
+  await textarea.press('Enter')
   await expect(textarea).toHaveValue('@Nova ')
   await textarea.pressSequentially('plan the release')
   await textarea.press('Enter')
@@ -151,6 +156,7 @@ test('manages members, mentions from the member menu, opens chats, and guards th
   const workspace = await openReleaseRoom(page)
 
   // Member context menu mentions into Room Chat.
+  await workspace.getByRole('button', { name: 'Members panel' }).click()
   const patchRow = workspace.locator('[data-group-member="Patch"]')
   await patchRow.click({ button: 'right' })
   const menu = page.getByRole('menu')
@@ -169,6 +175,7 @@ test('manages members, mentions from the member menu, opens chats, and guards th
 
   // Add/remove dialog enforces the local member rule and applies removals.
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await workspace.getByRole('button', { name: 'Members panel' }).click()
   await sidebar.getByRole('button', { name: 'Add or remove members' }).click()
   const dialog = page.getByRole('dialog', { name: 'Manage members' })
   await expect(dialog).toBeVisible()
@@ -227,11 +234,13 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
   await expect(workspace.locator('textarea')).toHaveAttribute(
     'placeholder', 'Message Launch room — @ to mention a bot, @everyone for all',
   )
+  await workspace.getByRole('button', { name: 'Members panel' }).click()
   await expect(workspace.getByText('2 bots · mention with @Name')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Launch room, Idle' })).toBeVisible()
 
   // Posting in the new room creates replies under the post.
-  await workspace.getByRole('button', { name: '@everyone' }).click()
+  await workspace.getByRole('button', { name: 'Mention a member' }).click()
+  await page.locator('.chat-mention-inline').getByRole('option', { name: '@everyone' }).click()
   await expect(workspace.locator('textarea')).toHaveValue('@everyone ')
   await workspace.locator('textarea').pressSequentially('kickoff')
   await workspace.locator('textarea').press('Enter')
@@ -343,6 +352,147 @@ test('pastes images into a room post, removes and re-pastes, and keeps them afte
   await expect(onlyRow.locator('.chat-user-text')).toHaveCount(0)
 })
 
+test('mentions members from the @ picker with keyboard, mouse, multi-word names and @ button', async ({ page, request }) => {
+  const state = await (await request.get('/v1/e2e/state')).json()
+  const base = state.groups.find((group: { id: string }) => group.id === 'grp_release')
+  expect(base).toBeTruthy()
+  await resetFixture(request, {
+    turns: [],
+    items: [],
+    requests: [],
+    groups: [{
+      ...base,
+      members: [
+        ...base.members,
+        {
+          id: 'gmem_verity', botHostId: 'hst_remote', botId: 'bot_verity', name: 'Verity', role: 'Verifier',
+          avatarShape: 'bloom', avatarColor: 'rose', hostName: 'Studio Mac', hostOnline: true, presence: 'idle',
+          joinedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'gmem_novabot', botHostId: 'hst_e2e', botId: 'bot_novabot', name: 'Nova Bot', role: 'Assistant',
+          avatarShape: 'orb', avatarColor: 'teal', hostName: 'E2E Desktop', hostOnline: true, presence: 'idle',
+          joinedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'gmem_offline', botHostId: 'hst_offline', botId: 'bot_offline', name: 'Offline Bot', role: 'Helper',
+          avatarShape: 'cloud', avatarColor: 'slate', hostName: 'Studio Mac', hostOnline: false, presence: 'offline',
+          joinedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    }],
+  })
+  await gotoGroupWorkbench(page)
+  const workspace = await openReleaseRoom(page)
+  const textarea = workspace.locator('textarea')
+  const menu = page.locator('.chat-mention-inline')
+
+  // Typing @Ve filters to Verity; Enter inserts @Verity, then sending wakes it.
+  await textarea.fill('@Ve')
+  await expect(menu).toBeVisible()
+  const verityOption = menu.getByRole('option', { name: /@Verity/ })
+  await expect(verityOption).toBeVisible()
+  await expect(verityOption).toHaveAttribute('aria-selected', 'true')
+  const editor = workspace.locator('[data-composer-editor]')
+  await expect(editor).toHaveAttribute('aria-expanded', 'true')
+  const listbox = menu.getByRole('listbox')
+  const listboxId = await listbox.getAttribute('id')
+  expect(listboxId).toBeTruthy()
+  await expect(editor).toHaveAttribute('aria-controls', listboxId ?? '')
+  await expect(editor).toHaveAttribute('aria-activedescendant', await verityOption.getAttribute('id') ?? '')
+  await expect(textarea).toHaveAttribute('aria-controls', listboxId ?? '')
+  await expect(textarea).toHaveAttribute('aria-activedescendant', await verityOption.getAttribute('id') ?? '')
+  await textarea.press('Enter')
+  await expect(menu).toHaveCount(0)
+  await expect(textarea).toHaveValue('@Verity ')
+  await textarea.pressSequentially('please verify the release')
+  await textarea.press('Enter')
+  await expect(textarea).toHaveValue('')
+  const latestPost = workspace.locator('.group-transcript .chat-row.chat-user').last()
+  await expect(latestPost.locator('.group-mention')).toHaveText(['@Verity'])
+  await expect(latestPost).toContainText('please verify the release')
+  await expect(workspace.getByRole('article', { name: 'Reply from Verity' }).last()).toContainText('Done:')
+  const posted = await (await request.get('/v1/e2e/state')).json()
+  const verityPost = posted.groups.find((group: { id: string }) => group.id === 'grp_release').posts.at(-1)
+  expect(verityPost.turns[0]?.memberName).toBe('Verity')
+
+  // Arrow keys wrap; Tab inserts the highlighted member.
+  await textarea.fill('@')
+  await expect(menu).toBeVisible()
+  await expect(menu.locator('[role="option"][aria-selected="true"]')).toContainText('@Nova')
+  await textarea.press('ArrowUp')
+  await expect(menu.locator('[role="option"][aria-selected="true"]')).toContainText('@everyone')
+  await textarea.press('ArrowDown')
+  await expect(menu.locator('[role="option"][aria-selected="true"]')).toContainText('@Nova')
+  await textarea.press('ArrowDown')
+  await expect(menu.locator('[role="option"][aria-selected="true"]')).toContainText('@Patch')
+  await textarea.press('Tab')
+  await expect(textarea).toHaveValue('@Patch ')
+
+  // Mouse hover highlights and click inserts.
+  await textarea.fill('@Ve')
+  const mouseVerity = menu.getByRole('option', { name: /@Verity/ })
+  await mouseVerity.hover()
+  await expect(mouseVerity).toHaveAttribute('aria-selected', 'true')
+  await mouseVerity.click()
+  await expect(textarea).toHaveValue('@Verity ')
+
+  // Multi-word name: @Nova B only matches Nova Bot.
+  await textarea.fill('@Nova B')
+  await expect(menu.getByRole('option')).toHaveCount(1)
+  await expect(menu.getByRole('option', { name: /@Nova Bot/ })).toBeVisible()
+  await textarea.press('Enter')
+  await expect(textarea).toHaveValue('@Nova Bot ')
+
+  // Offline members stay selectable and show the host reason.
+  await textarea.fill('@Off')
+  const offlineOption = menu.getByRole('option', { name: /@Offline Bot/ })
+  await expect(offlineOption).toContainText('Studio Mac · offline')
+  await expect(offlineOption).toHaveClass(/is-offline/)
+  await offlineOption.click()
+  await expect(textarea).toHaveValue('@Offline Bot ')
+
+  // Esc closes and dismisses the trigger until it changes; a new token opens again.
+  await textarea.fill('@Ve')
+  await expect(menu).toBeVisible()
+  await textarea.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await textarea.pressSequentially('r')
+  await expect(textarea).toHaveValue('@Ver')
+  await expect(menu).toHaveCount(0)
+  await textarea.fill('hi @Pa')
+  await expect(menu).toBeVisible()
+
+  // No match shows the empty state and Enter never sends while the menu is open.
+  await textarea.fill('@zz')
+  await expect(menu.getByText('No matching member')).toBeVisible()
+  const postCount = await workspace.locator('.group-transcript .chat-row.chat-user').count()
+  await textarea.press('Enter')
+  await expect(menu.getByText('No matching member')).toBeVisible()
+  await expect(textarea).toHaveValue('@zz')
+  await expect(workspace.locator('.group-transcript .chat-row.chat-user')).toHaveCount(postCount)
+  await textarea.press('Escape')
+  await expect(menu).toHaveCount(0)
+
+  // The @ button opens the unfiltered menu, inserts at the caret, and closes on Esc/click-away.
+  await textarea.fill('hello')
+  await workspace.getByRole('button', { name: 'Mention a member' }).click()
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('option')).toHaveCount(8)
+  await menu.getByRole('option', { name: '@everyone' }).click()
+  await expect(textarea).toHaveValue('hello @everyone ')
+  await workspace.getByRole('button', { name: 'Mention a member' }).click()
+  await expect(menu).toBeVisible()
+  await textarea.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(textarea).toHaveValue('hello @everyone ')
+  await workspace.getByRole('button', { name: 'Mention a member' }).click()
+  await expect(menu).toBeVisible()
+  await workspace.locator('.group-transcript').click({ position: { x: 5, y: 5 } })
+  await expect(menu).toHaveCount(0)
+  await expect(textarea).toHaveValue('hello @everyone ')
+})
+
 function remoteBot(id: string, name: string, role: string, shape: string, color: string) {
   return {
     id, name, role, avatarShape: shape, avatarColor: color, harness: 'claude', providerId: '',
@@ -417,6 +567,7 @@ test('chooses a coordinator, switches Replies, shows unasked posts, and falls ba
   const workspace = page.locator('section[aria-label="Group workspace"]')
   await expect(workspace.getByText('Desk room', { exact: true })).toBeVisible()
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await workspace.getByRole('button', { name: 'Members panel' }).click()
   await expect(sidebar.locator('[data-group-member="Patch"]')).toHaveAttribute('data-group-coordinator', '')
   await expect(sidebar.locator('[data-group-member="Patch"]')).toContainText('Coordinator')
 

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -769,14 +770,18 @@ func TestGroupFilesRoutesAndMemberProxy(t *testing.T) {
 	roomHost.groupListings[groupID] = map[string][]protocol.FileEntry{
 		"": {{Name: "notes", Path: "notes", Kind: "directory"}, {Name: "plan.md", Path: "plan.md", Kind: "file"}},
 	}
+	groupClip := mediaFixture(4096)
 	roomHost.groupFiles[groupID] = map[string]fakeGroupFile{
-		"plan.md": {data: "# Plan"},
+		"plan.md":  {data: "# Plan"},
+		"clip.mp4": {data: string(groupClip)},
 	}
 	remoteHost.mu.Lock()
 	remoteHost.botListings["bot_scribe"] = map[string][]protocol.FileEntry{
 		"": {{Name: "draft.md", Path: "draft.md", Kind: "file"}},
 	}
-	remoteHost.botContents["bot_scribe"] = map[string]string{"draft.md": "# Draft"}
+	memberVoice := mediaFixture(2048)
+	remoteHost.botContents["bot_scribe"] = map[string]string{"draft.md": "# Draft", "voice.mp3": string(memberVoice)}
+	roomHost.botContents["bot_nova"] = map[string]string{"home-clip.mp4": string(groupClip)}
 	remoteHost.mu.Unlock()
 	roomHost.mu.Unlock()
 
@@ -809,6 +814,57 @@ func TestGroupFilesRoutesAndMemberProxy(t *testing.T) {
 	status, _ = groupHTTP(t, env, http.MethodGet, "/v1/groups/"+groupID+"/members/"+scribe.ID+"/file/preview?path=plot.png", nil)
 	if status != http.StatusOK {
 		t.Fatalf("member file preview = %d", status)
+	}
+	// Room, member and Bot media stream with HTTP byte ranges.
+	mediaGET := func(path, rangeHeader string) (*http.Response, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, env.server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer admin_test")
+		if rangeHeader != "" {
+			req.Header.Set("Range", rangeHeader)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return resp, body
+	}
+	resp, body := mediaGET("/v1/groups/"+groupID+"/file/media?path=clip.mp4", "bytes=100-299")
+	if resp.StatusCode != http.StatusPartialContent || string(body) != string(groupClip[100:300]) {
+		t.Fatalf("room media range = %d (%d bytes)", resp.StatusCode, len(body))
+	}
+	if got := resp.Header.Get("Content-Type"); got != "video/mp4" {
+		t.Fatalf("room media type = %q", got)
+	}
+	if got := resp.Header.Get("Content-Range"); got != "bytes 100-299/4096" {
+		t.Fatalf("room media content-range = %q", got)
+	}
+	resp, body = mediaGET("/v1/groups/"+groupID+"/members/"+scribe.ID+"/file/media?path=voice.mp3", "")
+	if resp.StatusCode != http.StatusOK || len(body) != len(memberVoice) {
+		t.Fatalf("member media = %d (%d bytes)", resp.StatusCode, len(body))
+	}
+	if got := resp.Header.Get("Content-Type"); got != "audio/mpeg" {
+		t.Fatalf("member media type = %q", got)
+	}
+	resp, body = mediaGET("/v1/hosts/"+roomHost.hostID+"/bots/bot_nova/file/media?path=home-clip.mp4", "bytes=0-9")
+	if resp.StatusCode != http.StatusPartialContent || string(body) != string(groupClip[:10]) {
+		t.Fatalf("bot media range = %d (%d bytes)", resp.StatusCode, len(body))
+	}
+	resp, body = mediaGET("/v1/groups/"+groupID+"/file/media?path=plan.md", "")
+	if resp.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("unsupported room media = %d %s", resp.StatusCode, body)
+	}
+	resp, body = mediaGET("/v1/groups/"+groupID+"/members/gmem_missing/file/media?path=voice.mp3", "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing member media = %d %s", resp.StatusCode, body)
 	}
 	status, _ = groupHTTP(t, env, http.MethodGet, "/v1/groups/"+groupID+"/members/gmem_missing/files", nil)
 	if status != http.StatusNotFound {

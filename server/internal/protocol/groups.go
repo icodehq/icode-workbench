@@ -81,6 +81,20 @@ type GroupFilePreviewParams struct {
 	Path    string `json:"path"`
 }
 
+// GroupFileStatParams reads one path's metadata inside a room workspace.
+type GroupFileStatParams struct {
+	GroupID string `json:"groupId"`
+	Path    string `json:"path"`
+}
+
+// GroupFileRangeParams reads one bounded byte window inside a room workspace.
+type GroupFileRangeParams struct {
+	GroupID string `json:"groupId"`
+	Path    string `json:"path"`
+	Offset  int64  `json:"offset"`
+	Length  int64  `json:"length"`
+}
+
 // GroupAttachmentUploadParams stages one pasted image inside a room's shared
 // workspace on its host. DataB64 is the raw image file.
 type GroupAttachmentUploadParams struct {

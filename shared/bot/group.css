@@ -181,36 +181,6 @@ html[data-motion='reduced'] .group-turn-dots > span { animation: none; opacity: 
   font-size: 11px;
   line-height: 1.45;
 }
-.group-mention-hint {
-  flex: none;
-  width: min(800px, calc(100% - 40px));
-  margin: 0 auto 6px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-.group-mention-label {
-  margin-right: 2px;
-  color: var(--ic-faint);
-  font-family: var(--ic-font-mono);
-  font-size: 9.5px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.group-mention-chip {
-  height: 22px;
-  padding: 0 7px;
-  border: 1px solid var(--ic-border);
-  border-radius: 999px;
-  background: var(--ic-bg);
-  color: var(--ic-muted);
-  font-size: 10.5px;
-  transition: background-color var(--ic-t-fast) var(--ic-ease), color var(--ic-t-fast) var(--ic-ease);
-}
-.group-mention-chip:hover { background: var(--ic-hover); color: var(--ic-text); }
-.group-mention-chip:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ic-ring); }
 .group-composer-hint { padding-left: 4px; color: var(--ic-faint); font-size: 10.5px; }
 
 .group-members-head { flex: none; padding: 10px 14px 2px; }

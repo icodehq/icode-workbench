@@ -129,7 +129,7 @@ export function MediaPreview({
           </div>
         )}
       </div>
-      {failure === null ? (
+      {failure === null && actions !== undefined ? (
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-3 py-2">
           {actions}
         </div>

@@ -198,6 +198,43 @@ describe('BotFileViewer', () => {
     expect(botFilesApi.botImagePreviewPath).not.toHaveBeenCalled()
   })
 
+  it('streams video and audio through the media URL without reading the whole file', async () => {
+    const read = vi.fn(() => Promise.reject(new Error('media must not be read as a file')))
+    const mediaPath = vi.fn((path: string, version?: string) => `http://test.local/media/${path}?v=${version ?? ''}`)
+    const host = await renderViewer({
+      path: 'clips/demo.mp4',
+      source: {
+        key: 'group:grp_1',
+        list: () => Promise.reject(new Error('unused')),
+        read,
+        previewPath: () => 'preview',
+        mediaPath,
+      },
+    })
+    expect(read).not.toHaveBeenCalled()
+    expect(mediaPath).toHaveBeenCalledWith('clips/demo.mp4', '0')
+    const video = host.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(video?.getAttribute('src')).toContain('/media/clips/demo.mp4')
+    expect(video?.controls).toBe(true)
+
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    const audioHost = await renderViewer({
+      path: 'clips/voice.mp3',
+      source: {
+        key: 'group:grp_1',
+        list: () => Promise.reject(new Error('unused')),
+        read,
+        previewPath: () => 'preview',
+        mediaPath: (path) => `http://test.local/media/${path}`,
+      },
+    })
+    expect(botFilesApi.readBotFile).not.toHaveBeenCalled()
+    expect(audioHost.querySelector('audio')).not.toBeNull()
+  })
+
   it('resolves relative Markdown links through onOpenFile', async () => {
     botFilesApi.readBotFile.mockResolvedValue(fileContent('notes/plan.md', { data: '[Spec](spec.md)\n' }))
     const onOpenFile = vi.fn()

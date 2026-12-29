@@ -3,6 +3,14 @@ import type { CommandTrigger } from '../command-picker'
 export type ComposerPicker =
   | { kind: 'mention'; query: string; tokenStart: number; tokenKey: string }
   | { kind: 'command'; trigger: CommandTrigger; query: string; tokenStart: number; tokenKey: string }
+  | {
+    kind: 'member'
+    query: string
+    tokenStart: number
+    tokenKey: string
+    /** `typed` follows an `@` in the draft; `button` opens from the hint-row `@` button. */
+    source: 'typed' | 'button'
+  }
 
 const LEADING_COMMAND_TRIGGER = /^\/(\S*)$/u
 const MID_COMMAND_TRIGGER = /\s\/(\S*)$/u

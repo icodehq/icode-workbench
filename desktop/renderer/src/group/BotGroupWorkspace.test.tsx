@@ -126,7 +126,7 @@ describe('BotGroupWorkspace', () => {
     expect(textarea?.disabled).toBe(true)
     expect(textarea?.title).toBe('The room host is offline.')
     expect(host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(true)
-    expect(host.querySelector<HTMLButtonElement>('button[data-group-mention="@Nova"]')?.disabled).toBe(true)
+    expect(host.querySelector<HTMLButtonElement>('button[data-composer-mention-button]')?.disabled).toBe(true)
   })
 
   it('shows the no-local-member banner and opens the add members dialog', async () => {

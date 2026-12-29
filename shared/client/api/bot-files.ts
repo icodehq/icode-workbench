@@ -64,6 +64,20 @@ export function botImagePreviewPath(
   )
 }
 
+/** URL for inline audio/video playback inside a Bot's workspace. */
+export function botFileMediaPath(
+  hostId: string,
+  botId: string,
+  path: string,
+  version?: string,
+): string {
+  const query = new URLSearchParams({ path })
+  if (version !== undefined && version !== '') query.set('v', version)
+  return apiPath(
+    `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/file/media?${query.toString()}`,
+  )
+}
+
 /** A WorkspaceFileSource backed by the Bot workspace file routes. */
 export function createBotFileSource(hostId: string, botId: string): WorkspaceFileSource {
   return {
@@ -71,5 +85,6 @@ export function createBotFileSource(hostId: string, botId: string): WorkspaceFil
     list: (path, options = {}) => listBotFiles(hostId, botId, path, options),
     read: (path, signal) => readBotFile(hostId, botId, path, signal),
     previewPath: (path, version) => botImagePreviewPath(hostId, botId, path, version),
+    mediaPath: (path, version) => botFileMediaPath(hostId, botId, path, version),
   }
 }

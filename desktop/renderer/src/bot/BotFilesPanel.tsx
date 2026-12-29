@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { listBotFiles } from '@shared/client/api/bot-files'
+import { botFileMediaPath, botImagePreviewPath, listBotFiles } from '@shared/client/api/bot-files'
 import type { FileEntry, WorkspaceFileSource } from '@shared/client/types/files'
 import { Alert, Button } from '@shared/ui'
 import { ChevronRight, Copy, ExternalLink } from '@shared/ui/icons'
@@ -106,7 +106,8 @@ export function BotFilesPanel({
     key: `${hostId}:${botId}`,
     list: (path, options = {}) => listBotFiles(hostId, botId, path, options),
     read: () => Promise.reject(new Error('file reads are handled by the viewer')),
-    previewPath: () => '',
+    previewPath: (path, version) => botImagePreviewPath(hostId, botId, path, version),
+    mediaPath: (path, version) => botFileMediaPath(hostId, botId, path, version),
   }, [source, hostId, botId])
   const [dirs, setDirs] = useState<Record<string, DirState>>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())

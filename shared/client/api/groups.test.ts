@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addBotGroupMember,
+  botGroupFileMediaPath,
   botGroupImagePreviewPath,
+  botGroupMemberFileMediaPath,
   createBotGroup,
   createBotGroupPost,
   deleteBotGroup,
@@ -159,6 +161,10 @@ describe('groups api', () => {
 
     expect(botGroupImagePreviewPath('grp_1', 'plot.png', 'etag'))
       .toBe('/v1/groups/grp_1/file/preview?path=plot.png&v=etag')
+    expect(botGroupFileMediaPath('grp_1', 'clips/demo.mp4', 'etag'))
+      .toBe('/v1/groups/grp_1/file/media?path=clips%2Fdemo.mp4&v=etag')
+    expect(botGroupMemberFileMediaPath('grp_1', 'gmem_1', 'clips/voice.mp3'))
+      .toBe('/v1/groups/grp_1/members/gmem_1/file/media?path=clips%2Fvoice.mp3')
   })
 
   it('requests a group-events ticket without a host id', async () => {
