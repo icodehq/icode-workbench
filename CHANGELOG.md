@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.99.2] - 2026-12-29
+
+### Fixed
+
+- **Windows test suite for worker worktree cleanup.** The worktree prune and
+  reconcile tests now assert the checkout's leaf name instead of the full path
+  git prints (which differs from `filepath.Join` in separator and letter case on
+  Windows). Fixes the Windows CI failure that blocked the v0.99.0/v0.99.1
+  release builds; no app behaviour change.
+
 ## [0.99.1] - 2026-12-29
 
 ### Fixed
