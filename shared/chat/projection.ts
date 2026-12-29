@@ -98,6 +98,41 @@ export interface ChatSubagentGroupRowData {
   agents: ChatSubagent[]
 }
 
+export interface ChatFileDiff {
+  id: string
+  path: string
+  oldPath?: string
+  changeKind?: ChatFileChangeKind
+  diff: string
+  additions: number
+  deletions: number
+}
+
+export interface ChatTurnDiffRowData {
+  kind: 'turn-diff'
+  id: string
+  files: ChatFileDiff[]
+  additions: number
+  deletions: number
+}
+
+export interface ChatCompactionRowData {
+  kind: 'compaction'
+  id: string
+  trigger: string
+  title: string
+  sizes?: string
+}
+
+export interface ChatTurnStatusRowData {
+  kind: 'turn-status'
+  id: string
+  turnId: string
+  state: 'working' | 'waiting' | 'compacting'
+  waitingKind?: 'permission' | 'question'
+  startedAt?: string
+}
+
 export type ChatRow =
   | {
       kind: 'user'
@@ -122,7 +157,10 @@ export type ChatRow =
   | ChatSubagentGroupRowData
   | ChatBackgroundTaskRowData
   | ChatWorkerReportRowData
+  | ChatTurnStatusRowData
   | { kind: 'turn-fold'; id: string; rows: ChatFoldableRow[]; durationMs?: number }
+  | ChatTurnDiffRowData
+  | ChatCompactionRowData
   | {
       kind: 'file'
       id: string
@@ -140,7 +178,9 @@ export type ChatRow =
 /** The active turn's frontier: the live activity line drawn after the rows. */
 export interface ChatLiveLine {
   turnId: string
-  label: 'thinking' | 'working' | 'compacting'
+  label: 'thinking' | 'working' | 'compacting' | 'waiting'
+  waitingKind?: 'permission' | 'question'
+  startedAt?: string
   reasoning: { text: string; key: string } | null
 }
 
@@ -183,22 +223,22 @@ function finiteNumberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
-function compactedNotice(item: ChatItemView): Extract<ChatRow, { kind: 'notice' }> {
+function compactedRow(item: ChatItemView): ChatCompactionRowData {
   const payload = item.payload ?? {}
-  const trigger = textOf(payload.trigger)
+  const trigger = textOf(payload.trigger) || 'manual'
   const preTokens = finiteNumberOf(payload.preTokens)
   const postTokens = finiteNumberOf(payload.postTokens)
-  const message = preTokens !== undefined && postTokens !== undefined
+  const sizes = preTokens !== undefined && postTokens !== undefined
     ? `${formatCompactTokens(preTokens)} → ${formatCompactTokens(postTokens)} tokens`
     : preTokens !== undefined
       ? `${formatCompactTokens(preTokens)} tokens summarized`
-      : 'Earlier messages summarized'
+      : undefined
   return {
-    kind: 'notice',
+    kind: 'compaction',
     id: item.id,
-    level: 'info',
+    trigger,
     title: trigger === 'auto' ? 'Context compacted automatically' : 'Context compacted',
-    message,
+    ...(sizes === undefined ? {} : { sizes }),
   }
 }
 
@@ -361,24 +401,6 @@ function fileRowsFromEventItem(item: ChatItemView, changes: ChatFileChange[]): C
   }]
 }
 
-function receiptFor(request: ChatRequest): ChatRow {
-  const payload = (request.payload ?? {}) as Record<string, unknown>
-  const response = (request.response ?? {}) as Record<string, unknown>
-  const answers = Array.isArray(response.answers) ? response.answers.map(String) : []
-  const answer = request.kind === 'question'
-    ? answers.join(', ') || request.state
-    : String(response.decision ?? request.state)
-  return {
-    kind: 'receipt',
-    id: 'receipt:' + request.requestId,
-    title: request.kind === 'question'
-      ? textOf(payload.question) || 'Question'
-      : textOf(payload.title) || 'Permission',
-    answer,
-    by: 'Answered',
-  }
-}
-
 function workerEventReceipt(turn: ChatTurn): Extract<ChatRow, { kind: 'receipt' }> {
   let payload: Record<string, unknown> = {}
   try {
@@ -444,6 +466,47 @@ function turnAttachments(turn: ChatTurn): ChatUserAttachment[] | undefined {
     return turn.attachments.map((name) => ({ name }))
   }
   return undefined
+}
+
+function isActiveTurnState(state: string): boolean {
+  return state === 'pending' || state === 'streaming' || state === 'waiting_input'
+}
+
+function rollupFileRows(rows: ChatRow[], turnId: string): ChatRow[] {
+  const files: ChatFileDiff[] = []
+  for (const row of rows) {
+    if (row.kind !== 'file') continue
+    files.push({
+      id: row.id,
+      path: row.path,
+      ...(row.oldPath === undefined ? {} : { oldPath: row.oldPath }),
+      ...(row.changeKind === undefined ? {} : { changeKind: row.changeKind }),
+      diff: row.diff,
+      additions: row.additions,
+      deletions: row.deletions,
+    })
+  }
+  if (files.length === 0) return rows
+  const rollup: ChatTurnDiffRowData = {
+    kind: 'turn-diff',
+    id: 'turn-diff:' + turnId,
+    files,
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
+  }
+  const result: ChatRow[] = []
+  let placed = false
+  for (const row of rows) {
+    if (row.kind === 'file') {
+      if (!placed) {
+        result.push(rollup)
+        placed = true
+      }
+      continue
+    }
+    result.push(row)
+  }
+  return result
 }
 
 export function projectChat(state: ChatTranscriptState): ChatProjection {
@@ -554,6 +617,30 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         text: turn.prompt,
         attachments,
         ...(timestamp === undefined ? {} : { timestamp }),
+      })
+    }
+    const activeTurn = isActiveTurnState(turn.state)
+    const pendingTurnRequest = state.requests.find(
+      (request) => request.state === 'pending' && request.turnId === turn.turnId,
+    )
+    const compactingTurn = state.compacting?.[turn.turnId] === true
+    const waitingTurn = turn.state === 'waiting_input' || pendingTurnRequest !== undefined
+    const statusState: ChatTurnStatusRowData['state'] = compactingTurn
+      ? 'compacting'
+      : waitingTurn
+        ? 'waiting'
+        : 'working'
+    const waitingKind: ChatTurnStatusRowData['waitingKind'] = waitingTurn
+      ? (pendingTurnRequest?.kind === 'question' ? 'question' : 'permission')
+      : undefined
+    if (activeTurn) {
+      turnRows.push({
+        kind: 'turn-status',
+        id: 'turn-status:' + turn.turnId,
+        turnId: turn.turnId,
+        state: statusState,
+        ...(waitingKind === undefined ? {} : { waitingKind }),
+        startedAt: turn.startedAt,
       })
     }
     const items = state.items
@@ -678,7 +765,7 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         turnRows.push({ kind: 'plan', id: item.id, text: textOf(payload.text), steps })
       } else if (item.kind === 'context.compacted') {
         flushWork()
-        turnRows.push(compactedNotice(item))
+        turnRows.push(compactedRow(item))
       } else if (item.kind === 'context.compact_failed') {
         flushWork()
         turnRows.push({
@@ -735,12 +822,19 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
     // A turn accepted by the host is working even before its first settled
     // item arrives; showing the indicator immediately prevents the transcript
     // from looking like the send failed.
-    if (turn.state === 'streaming' || turn.state === 'pending') {
-      const compacting = state.compacting?.[turn.turnId] === true
+    if (activeTurn) {
       liveLine = {
         turnId: turn.turnId,
-        label: compacting ? 'compacting' : liveReasoning !== '' ? 'thinking' : 'working',
-        reasoning: compacting
+        label: compactingTurn
+          ? 'compacting'
+          : waitingTurn
+            ? 'waiting'
+            : liveReasoning !== ''
+              ? 'thinking'
+              : 'working',
+        ...(waitingKind === undefined ? {} : { waitingKind }),
+        startedAt: turn.startedAt,
+        reasoning: compactingTurn
           ? null
           : liveReasoning !== ''
             ? { text: liveReasoning, key: 'reasoning:' + turn.turnId }
@@ -764,25 +858,21 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
         message: 'You stopped this turn.',
       })
     }
-    for (const request of state.requests) {
-      if (request.state === 'pending') continue
-      if (request.turnId === turn.turnId) turnRows.push(receiptFor(request))
-    }
-    const settled = turn.state !== 'streaming' && turn.state !== 'pending'
+    const settled = !activeTurn
     if (settled) {
+      // Settled turns present one diff rollup instead of one card per file.
+      const processedRows = rollupFileRows(turnRows, turn.turnId)
       // One action holder per turn: the final assistant response with text.
-      for (let index = turnRows.length - 1; index >= 0; index -= 1) {
-        const row = turnRows[index]
+      for (let index = processedRows.length - 1; index >= 0; index -= 1) {
+        const row = processedRows[index]
         if (row?.kind === 'assistant' && row.streaming !== true && row.text.trim() !== '') {
-          turnRows[index] = withMessageActions(row, false)
+          processedRows[index] = withMessageActions(row, false)
           break
         }
       }
-    }
-    if (settled) {
       // Settled turns fold their work runs behind one "Worked for" disclosure,
       // like Orca's turn fold; the answer, failures and receipts stay visible.
-      const workRows = turnRows.filter(isFoldableRow)
+      const workRows = processedRows.filter(isFoldableRow)
       if (workRows.length > 0) {
         const durationMs = turnDurationMs(turn)
         const foldRow: ChatRow = {
@@ -792,7 +882,7 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
           ...(durationMs !== undefined ? { durationMs } : {}),
         }
         let placed = false
-        for (const row of turnRows) {
+        for (const row of processedRows) {
           if (isFoldableRow(row)) {
             if (!placed) {
               rows.push(foldRow)
@@ -803,7 +893,7 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
           rows.push(row)
         }
       } else {
-        rows.push(...turnRows)
+        rows.push(...processedRows)
       }
     } else {
       rows.push(...turnRows)
@@ -811,10 +901,6 @@ export function projectChat(state: ChatTranscriptState): ChatProjection {
   }
   for (const entry of unplacedWorkRows.sort((a, b) => a.ordinal - b.ordinal)) {
     if (!placedWorkRows.has(entry.row.id)) rows.push(entry.row)
-  }
-  for (const request of state.requests) {
-    if (request.state === 'pending' || request.turnId !== undefined) continue
-    rows.push(receiptFor(request))
   }
   for (const pending of state.pending) {
     rows.push({ kind: 'user', id: 'pending:' + pending.id, text: pending.text, attachments: pending.attachments, pending: true })

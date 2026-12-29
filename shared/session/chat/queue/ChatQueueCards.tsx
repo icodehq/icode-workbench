@@ -7,7 +7,7 @@ export interface ChatQueueCardsProps {
   pause: ChatQueuePause | null
   busy: boolean
   canSteer: boolean
-  translate: (key: string) => string
+  translate: (key: string, vars?: Record<string, string | number>) => string
   onEdit: (queueId: string, text: string) => Promise<void>
   onDelete: (queueId: string) => Promise<void>
   onSteer: (queueId: string) => Promise<void>
@@ -53,8 +53,18 @@ export function ChatQueueCards({
       setBusyId(null)
     }
   }
+  const meta = busy
+    ? translate('Session is busy — new messages wait here')
+    : pause !== null
+      ? pauseLabel(pause, translate)
+      : translate('Waiting to send')
   return (
-    <div className="chat-queue">
+    <div className="chat-queue" data-chat-queue-count={items.length}>
+      <div className="chat-queue-head">
+        <span className="chat-queue-title">{translate('Queue')}</span>
+        <span className="chat-queue-count">{items.length}</span>
+        <span className="chat-queue-meta">{meta}</span>
+      </div>
       {pause !== null ? (
         <div className="chat-queue-header">
           <span className="chat-queue-pause">{pauseLabel(pause, translate)}</span>
@@ -87,9 +97,26 @@ export function ChatQueueCards({
             ) : (
               <>
                 <button type="button" onClick={() => { setEditing(item.queueId); setValue(item.text) }}>{translate('Edit')}</button>
-                {busy
-                  ? (canSteer ? <button type="button" title={translate('Send now, while the agent keeps working')} onClick={() => void run(item.queueId, () => onSteer(item.queueId))} disabled={busyId === item.queueId}>{translate('Steer')}</button> : null)
-                  : <button type="button" title={translate('Send this message now')} onClick={() => void run(item.queueId, () => onSend(item.queueId))} disabled={busyId === item.queueId}>{translate('Send')}</button>}
+                {busy && canSteer ? (
+                  <button
+                    type="button"
+                    title={translate('Send now, while the agent keeps working')}
+                    onClick={() => void run(item.queueId, () => onSteer(item.queueId))}
+                    disabled={busyId === item.queueId}
+                  >
+                    {translate('Steer')}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  title={busy
+                    ? translate('Stop or wait for the current turn to send this now')
+                    : translate('Send this message now')}
+                  onClick={() => void run(item.queueId, () => onSend(item.queueId))}
+                  disabled={busy || busyId === item.queueId}
+                >
+                  {translate('Send now')}
+                </button>
                 <button type="button" onClick={() => void run(item.queueId, () => onDelete(item.queueId))} disabled={busyId === item.queueId}>{translate('Delete')}</button>
               </>
             )}

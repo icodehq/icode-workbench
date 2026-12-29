@@ -1,0 +1,87 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Microsoft YaHei,30,&H00FFFFFF,&H000000FF,&H00141414,&H99000000,-1,0,0,0,100,100,0,0,3,1.5,0,2,150,150,42,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.50,Caption,,0,0,0,,C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。
+Dialogue: 0,0:00:02.50,0:00:05.33,Caption,,0,0,0,,C12/C03 已完成 Turn：Session pill 为 Idle + last turn completed；Done 由 fold + Idle 表达，无底部重复 spinner。
+Dialogue: 0,0:00:05.33,0:00:08.13,Caption,,0,0,0,,C17 composer 纯输入（无 Stop 主按钮）：输入 @ 打开真实 @ 提及选择器并选择 README.md。
+Dialogue: 0,0:00:08.13,0:00:10.08,Caption,,0,0,0,,C17 输入 / 打开斜杠命令选择器（保留 /review 等命令），随后清空输入。
+Dialogue: 0,0:00:10.08,0:00:14.51,Caption,,0,0,0,,C17 点击附件按钮打开真实文件选择器：添加图片附件 chip 后移除（附件能力保留）。
+Dialogue: 0,0:00:14.51,0:00:16.14,Caption,,0,0,0,,C04/I01 点击已完成 Turn 的 Worked for 折叠条，展开 work fold。
+Dialogue: 0,0:00:16.14,0:00:17.34,Caption,,0,0,0,,C04/I01 work fold 已展开：显示 work 汇总（Read/Edited 与 thought 数量），aria/chevron 同步。
+Dialogue: 0,0:00:17.34,0:00:21.97,Caption,,0,0,0,,C05 展开 work 内 reasoning 与 tool call：按序显示推理、工具结果/完成状态与最终 assistant 消息。
+Dialogue: 0,0:00:21.97,0:00:24.97,Caption,,0,0,0,,C07 收起 work fold 与 work 详情，查看已完成 Turn 的文件改动汇总。
+Dialogue: 0,0:00:24.97,0:00:26.37,Caption,,0,0,0,,C07 已完成 Turn 的 6 个真实文件改动聚合为 Turn diff rollup：6 changed files +7 −1。
+Dialogue: 0,0:00:26.37,0:00:28.66,Caption,,0,0,0,,C07/I03 点击首个文件行：只展开该文件的内联绿/红 diff，其他文件保持折叠。
+Dialogue: 0,0:00:28.66,0:00:31.15,Caption,,0,0,0,,C07 点击 Show 1 more：补齐第 6 个文件，按钮变为 Show less。
+Dialogue: 0,0:00:31.15,0:00:33.40,Caption,,0,0,0,,C08/I04 点击 subagent 卡片展开：显示 Prompt / Last / Operation、状态、耗时与 tokens。
+Dialogue: 0,0:00:33.40,0:00:34.81,Caption,,0,0,0,,C08/I04 inline 展开完成（chevron/aria 同步）；点击 Open 进入完整子历史。
+Dialogue: 0,0:00:34.81,0:00:36.21,Caption,,0,0,0,,C08 Open 进入完整子历史视图：独立子会话 transcript + Main agent 返回状态条。
+Dialogue: 0,0:00:36.21,0:00:38.61,Caption,,0,0,0,,C08 点击 Main agent 返回主会话，并收起 inline 详情。
+Dialogue: 0,0:00:38.61,0:00:41.53,Caption,,0,0,0,,C11 发送 Edit 提示：真实会话即将请求 Allow Edit 权限。
+Dialogue: 0,0:00:41.53,0:00:42.83,Caption,,0,0,0,,C11/I16 Session 进入 Waiting for approval：Session pill + Turn 状态行 Waiting，request 卡片含 Allow once / Allow for session / Deny。
+Dialogue: 0,0:00:42.83,0:00:44.33,Caption,,0,0,0,,C11/I07 点击 Allow once：请求卡消失，dock 出现 “Allowed once — you” receipt，真实 Turn 恢复 Working。
+Dialogue: 0,0:00:44.33,0:00:45.53,Caption,,0,0,0,,C03/C12/I16/I07 Working：活动 Turn 状态行显示 Working + elapsed + 单个 Stop；header pill Working，dock receipt 保留。
+Dialogue: 0,0:00:45.53,0:00:46.63,Caption,,0,0,0,,C06 活动 Turn 的 Edit diff card 默认折叠：Edited / src/active.ts / +1 −1，无 diff 行。
+Dialogue: 0,0:00:46.63,0:00:50.29,Caption,,0,0,0,,C06/I02 点击 diff card 展开：显示绿/红 diff 行，chevron 旋转；再次点击收起。
+Dialogue: 0,0:00:50.29,0:00:52.53,Caption,,0,0,0,,C03/C12 收起 diff 后等待 Turn 完成：完成后活动状态行移除，Session pill 回到 Idle。
+Dialogue: 0,0:00:52.53,0:00:53.43,Caption,,0,0,0,,C03/C12 Turn 完成：Session pill 回到 Idle，活动状态行移除。
+Dialogue: 0,0:00:53.43,0:00:56.21,Caption,,0,0,0,,C03/I13 空闲发送长任务：composer 创建新 Turn，进入 Working。
+Dialogue: 0,0:00:56.21,0:00:57.01,Caption,,0,0,0,,C03/C12/I13 长任务进入 Working：Turn 状态行 Working + elapsed + Stop，composer 保持纯输入。
+Dialogue: 0,0:00:57.01,0:00:59.87,Caption,,0,0,0,,C10/I13/C17 忙碌时在 composer 输入并发送 Steer follow-up：消息将进入 Queue。
+Dialogue: 0,0:00:59.87,0:01:01.07,Caption,,0,0,0,,C10/I13/C17 Queue 已显示：计数 1、busy 说明、Steer 可用、Send now 禁用。
+Dialogue: 0,0:01:01.07,0:01:02.52,Caption,,0,0,0,,I10 点击 Steer：队列项移除，真实 host 将消息 steer 到当前 Turn。
+Dialogue: 0,0:01:02.52,0:01:04.09,Caption,,0,0,0,,I10 Steer 生效：Queue 清空隐藏，跟随消息进入当前 Turn。
+Dialogue: 0,0:01:04.09,0:01:04.79,Caption,,0,0,0,,C03/C12 Steer 后 Turn 完成：Session pill 回到 Idle，Queue 保持隐藏。
+Dialogue: 0,0:01:04.79,0:01:12.65,Caption,,0,0,0,,C03/I13 发送可停止任务并继续入队：新 Turn 进入 Working，状态行含 elapsed 与 Stop。
+Dialogue: 0,0:01:12.65,0:01:13.75,Caption,,0,0,0,,C10/I12 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete。
+Dialogue: 0,0:01:13.75,0:01:15.33,Caption,,0,0,0,,I12 点击 Delete：移除第一条队列消息，剩余消息保留。
+Dialogue: 0,0:01:15.33,0:01:16.24,Caption,,0,0,0,,I12 Delete 生效：计数 2 → 1，剩余消息保留；点击状态行 Stop 停止当前 Turn。
+Dialogue: 0,0:01:16.24,0:01:17.53,Caption,,0,0,0,,C03 点击状态行 Stop 取消当前 Turn（composer 无 Stop 主按钮）。
+Dialogue: 0,0:01:17.53,0:01:19.03,Caption,,0,0,0,,C10/I11 Stop 生效：Turn 取消，Queue 保留显示 Paused after stop；Session pill 立即回到 Idle，Send now 可用。
+Dialogue: 0,0:01:19.03,0:01:20.98,Caption,,0,0,0,,I11 点击 Send now：暂停队列消息立即发出成为新 Turn，Queue 清空隐藏。
+Dialogue: 0,0:01:20.98,0:01:24.56,Caption,,0,0,0,,I11 Send now 生效：暂停消息立即成为新 Turn 并完成，Queue 保持隐藏。
+Dialogue: 0,0:01:24.56,0:01:25.76,Caption,,0,0,0,,C11/I16 第二个真实权限请求进入 Waiting for approval：header pill 与 request 卡片同步 Waiting。
+Dialogue: 0,0:01:25.76,0:01:27.16,Caption,,0,0,0,,I09 点击 Deny：请求卡消失，dock 出现红色 receipt “Denied — the turn will stop with a receipt”。
+Dialogue: 0,0:01:27.16,0:01:28.68,Caption,,0,0,0,,I09 Deny 生效：request 卡片消失，红色 receipt 保留；真实 Turn 按 host 语义继续结束。
+Dialogue: 0,0:01:28.68,0:01:31.56,Caption,,0,0,0,,C11 发送第三个真实权限请求（Allow for session 场景）。
+Dialogue: 0,0:01:31.56,0:01:32.66,Caption,,0,0,0,,C11/I16 第三个真实权限请求进入 Waiting for approval：header pill Waiting。
+Dialogue: 0,0:01:32.66,0:01:34.05,Caption,,0,0,0,,C11/I08 点击 Allow for session：允许本 Session 内同类请求，随后出现 receipt。
+Dialogue: 0,0:01:34.05,0:01:35.67,Caption,,0,0,0,,I08 Allow for session 生效：receipt 显示 “Allowed for this session — you”。
+Dialogue: 0,0:01:35.67,0:01:38.55,Caption,,0,0,0,,C09 发送后台任务提示：进入真实 background task monitoring 场景。
+Dialogue: 0,0:01:38.55,0:01:39.85,Caption,,0,0,0,,C09/C12 两个真实后台任务运行中：transcript task row 与 dock “2 running” 同步；header Working + monitoring note。
+Dialogue: 0,0:01:39.85,0:01:42.24,Caption,,0,0,0,,C09 点击 Background tasks dock 展开：列出两个运行中任务与 Stop / Stop all。
+Dialogue: 0,0:01:42.24,0:01:43.69,Caption,,0,0,0,,I05 点击单个任务行 Stop：仅停止第一个任务。
+Dialogue: 0,0:01:43.69,0:01:44.89,Caption,,0,0,0,,I05 单任务停止生效：transcript row 与 dock 同步 done/Stopped，单任务 Stop 按钮消失。
+Dialogue: 0,0:01:44.89,0:01:46.20,Caption,,0,0,0,,I06 点击 Stop all：停止其余全部活跃任务。
+Dialogue: 0,0:01:46.20,0:01:48.44,Caption,,0,0,0,,I06 Stop all 生效：全部后台任务停止（2 done），Stop all 隐藏，Session pill 回到 Idle。
+Dialogue: 0,0:01:48.44,0:01:51.19,Caption,,0,0,0,,C13/I18 发送 /compact：进入真实 Claude CLI 上下文压缩流程。
+Dialogue: 0,0:01:51.19,0:01:56.70,Caption,,0,0,0,,C13/I18 发送 /compact：真实 Claude CLI 进入 Compacting… 实时状态（spinner + 状态行）。
+Dialogue: 0,0:01:56.70,0:01:59.73,Caption,,0,0,0,,C13/I18 compact 完成：居中分隔行 “Context compacted · pre → post tokens”（真实 token 统计）。
+Dialogue: 0,0:01:59.73,0:02:01.20,Caption,,0,0,0,,C14 点击 Codex Session Tab：打开真实 Codex 会话。
+Dialogue: 0,0:02:01.20,0:02:04.08,Caption,,0,0,0,,C14 在 Codex Chat 发送提示：等待真实 usage 更新渲染 composer Context ring。
+Dialogue: 0,0:02:04.08,0:02:05.48,Caption,,0,0,0,,C14 真实 Codex usage（last.totalTokens=16k，modelContextWindow=200k）驱动 Context ring：8% / 16k / 200k tokens。
+Dialogue: 0,0:02:05.48,0:02:06.79,Caption,,0,0,0,,C14 点击 Claude Worktree Tab：切换到无 context window 数据的 Claude Chat。
+Dialogue: 0,0:02:06.79,0:02:08.10,Caption,,0,0,0,,C14 Claude Chat 无 context window 数据：composer 不渲染 ring，数字绝不硬编码。
+Dialogue: 0,0:02:08.10,0:02:10.49,Caption,,0,0,0,,C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。
+Dialogue: 0,0:02:10.49,0:02:12.17,Caption,,0,0,0,,C15 点击 Bot 右侧 Activity：打开 side panel 查看 Worker 活动。
+Dialogue: 0,0:02:12.17,0:02:12.97,Caption,,0,0,0,,C15 Activity 已展开：只展示 Worker 活动（当前无 Worker），与 Session header 的 Session 状态分离。
+Dialogue: 0,0:02:12.97,0:02:16.56,Caption,,0,0,0,,C15/I15 在 Bot Chat 发送 Worker 派发请求（真实 icodectl）。
+Dialogue: 0,0:02:16.56,0:02:20.81,Caption,,0,0,0,,C15/I15 Bot 通过真实 icodectl 派发独立 Worker Session：Worker strip 显示 Fix login（Starting → Working），不是 Session background task。
+Dialogue: 0,0:02:20.81,0:02:23.24,Caption,,0,0,0,,I15 点击 Worker strip Open：打开独立 Worker Session（Worktree Tab “Fix login”），不是 Session background task。
+Dialogue: 0,0:02:23.24,0:02:24.54,Caption,,0,0,0,,I15 已打开独立 Worker Session：Worktree Tab “Fix login” + 独立 transcript，不是 Session background task。
+Dialogue: 0,0:02:24.54,0:02:30.07,Caption,,0,0,0,,I15 返回 Bot 并点击 Worker strip Stop：停止独立 Worker Session，不影响 Bot 自身 background task dock。
+Dialogue: 0,0:02:30.07,0:02:31.27,Caption,,0,0,0,,I15 Worker 已停止并移出 strip；Bot Session 自身 background task dock 保留。
+Dialogue: 0,0:02:31.27,0:02:35.29,Caption,,0,0,0,,C18/I17 在真实 Settings 切换 Dark：扁平极简设计基线；2560×1440 明暗截图独立验证。
+Dialogue: 0,0:02:35.29,0:02:36.99,Caption,,0,0,0,,C15/C18/I17 Dark 主题下 Bot 容器与共享 Chat surface 保持同一设计基线，无原型控制项（概念标注/Session 对照/场景 tabs）。
+Dialogue: 0,0:02:36.99,0:02:38.45,Caption,,0,0,0,,真实 Electron + 真实 host/API/Session runtime 演示结束。

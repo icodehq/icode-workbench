@@ -1651,7 +1651,7 @@ const server = createServer(async (request, response) => {
   if (path === '/v1/e2e/state' && method === 'GET') {
     json(response, 200, {
       session: state.session, sessions: state.sessions, turns: state.turns,
-      items: state.items, requests: state.requests, queue: state.queue,
+      items: state.items, requests: state.requests, queue: state.queue, queuePause: state.queuePause,
       attachments: state.attachments, stoppedTaskIds: state.stoppedTaskIds, seq,
       bots: botState.bots, hosts: [botState.host, ...extraHosts()],
       workers: botState.workersByBot,
@@ -2162,7 +2162,7 @@ const server = createServer(async (request, response) => {
       const item = state.queue.find((entry) => entry.queueId === queueId)
       if (queueMatch[2] === '/steer' && method === 'POST') {
         state.queue = state.queue.filter((entry) => entry.queueId !== queueId)
-        if (item !== undefined) emit(sessionId, 'message.delta', { text: `Steered: ${item.text}` }, 'trn_default')
+        if (item !== undefined) emit(sessionId, 'message.delta', { text: `Steered: ${item.text}` }, activeTurn()?.turnId ?? state.turns.at(-1)?.turnId ?? 'trn_default')
         emitQueue(sessionId)
         json(response, 200, { ok: true })
         return

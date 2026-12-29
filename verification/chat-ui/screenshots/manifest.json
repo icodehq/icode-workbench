@@ -1,0 +1,182 @@
+{
+  "generatedAt": "2026-12-29T16:48:08.689Z",
+  "viewport": {
+    "width": 2560,
+    "height": 1440
+  },
+  "mode": "real Electron app; CDP Emulation.setDeviceMetricsOverride 2560x1440",
+  "screenshots": [
+    {
+      "file": "01-worktree-done-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C12",
+        "C16"
+      ],
+      "description": "2560x1440 light Worktree Chat Done: shared header Idle, Worktree tabs, Inspector, transcript."
+    },
+    {
+      "file": "02-worktree-diff-expanded-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C06",
+        "C07",
+        "C08",
+        "I02",
+        "I03",
+        "I04"
+      ],
+      "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+    },
+    {
+      "file": "03-worktree-diff-expanded-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C06",
+        "C07",
+        "C08",
+        "C18",
+        "I17"
+      ],
+      "description": "2560x1440 dark Worktree Chat: same done turn, diff rollup/expanded diff and subagent detail."
+    },
+    {
+      "file": "04-worktree-waiting-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C11",
+        "C12",
+        "I16"
+      ],
+      "description": "2560x1440 light Worktree Chat Waiting for approval: Session header Waiting + request card Allow once/Allow for session/Deny."
+    },
+    {
+      "file": "05-worktree-working-diff-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C03",
+        "C06",
+        "C11",
+        "I02",
+        "I07"
+      ],
+      "description": "2560x1440 light Worktree Chat Working: active turn status row + Stop, receipt in dock, expanded edit diff card."
+    },
+    {
+      "file": "06-worktree-queue-busy-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C10",
+        "I13"
+      ],
+      "description": "2560x1440 light Worktree Chat busy composer: Queue card with Steer enabled, Send now disabled + explanation."
+    },
+    {
+      "file": "07-worktree-queue-paused-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C10",
+        "I11"
+      ],
+      "description": "2560x1440 light Worktree Chat paused queue after Stop: retained queue with Send now enabled and Session pill Idle."
+    },
+    {
+      "file": "08-worktree-background-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C09",
+        "C12"
+      ],
+      "description": "2560x1440 light Worktree Chat monitoring: two running background task rows and expanded dock with Stop/Stop all."
+    },
+    {
+      "file": "09-worktree-compacting-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C13",
+        "I18"
+      ],
+      "description": "2560x1440 light Worktree Chat live Compacting status from real Claude CLI /compact."
+    },
+    {
+      "file": "10-worktree-compacted-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C13",
+        "I18"
+      ],
+      "description": "2560x1440 light Worktree Chat compacted divider row with real pre->post token counts."
+    },
+    {
+      "file": "11-codex-context-ring-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C14"
+      ],
+      "description": "2560x1440 light Codex Session: real usage 16k/200k tokens renders composer Context usage ring 8%."
+    },
+    {
+      "file": "12-bot-container-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C02",
+        "C15",
+        "I14",
+        "I15"
+      ],
+      "description": "2560x1440 light Bot Chat: Bot container header + shared Session header + Worker strip Working + Activity sidebar showing worker 1 active."
+    },
+    {
+      "file": "13-bot-container-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C02",
+        "C15",
+        "C18",
+        "I14",
+        "I15",
+        "I17"
+      ],
+      "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+    },
+    {
+      "file": "14-worktree-waiting-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C11",
+        "C18",
+        "I16",
+        "I17"
+      ],
+      "description": "2560x1440 dark Worktree Chat Waiting for approval with request card and Session Waiting pill."
+    },
+    {
+      "file": "15-codex-context-ring-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C14",
+        "C18",
+        "I17"
+      ],
+      "description": "2560x1440 dark Codex Session: context usage ring 8% with real usage data."
+    }
+  ]
+}

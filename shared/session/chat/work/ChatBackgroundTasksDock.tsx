@@ -116,15 +116,28 @@ export function ChatBackgroundTasksDock({
       .slice()
       .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
   ), [tasks])
+  const done = useMemo(() => (
+    tasks
+      .filter((task) => !isTaskActive(task))
+      .slice()
+      .sort((a, b) => (b.settledAt ?? b.startedAt ?? 0) - (a.settledAt ?? a.startedAt ?? 0))
+  ), [tasks])
   const [open, setOpen] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
-  // Like Orca's background-work strip, expansion belongs to the current run of live
-  // work: once the last task settles the dock disappears and the next run starts folded.
-  useEffect(() => {
-    if (active.length === 0) setOpen(false)
-  }, [active.length])
+  const previousActiveCount = useRef(active.length)
   const now = useNow(open && active.length > 0)
-  if (active.length === 0) return null
+  // A settled run starts folded; the roster stays visible until a new run starts.
+  useEffect(() => {
+    const previous = previousActiveCount.current
+    previousActiveCount.current = active.length
+    if (active.length === 0 || previous === 0) setOpen(false)
+  }, [active.length])
+  if (active.length === 0 && done.length === 0) return null
+  const summaryParts: string[] = []
+  if (active.length > 0) summaryParts.push(translate('{count} running', { count: active.length }))
+  if (done.length > 0) summaryParts.push(translate('{count} done', { count: done.length }))
+  const summary = summaryParts.join(' · ')
+  const rows = [...active, ...done]
   return (
     <div
       className="chat-task-dock"
@@ -147,15 +160,13 @@ export function ChatBackgroundTasksDock({
           onClick={() => setOpen((value) => !value)}
         >
           <span className="chat-task-dock-mark" aria-hidden="true">
-            <BackgroundTaskIcon kind={active[0]?.kind ?? 'unknown'} />
+            <BackgroundTaskIcon kind={active[0]?.kind ?? done[0]?.kind ?? 'unknown'} />
           </span>
           <span className="chat-task-dock-title">{translate('Background tasks')}</span>
-          <span className="chat-task-dock-count">
-            {translate('{count} running', { count: active.length })}
-          </span>
+          <span className="chat-task-dock-count">{summary}</span>
           <span className="chat-task-dock-chevron" aria-hidden="true">▸</span>
         </button>
-        {supportsTaskStop ? (
+        {supportsTaskStop && active.length > 0 ? (
           <Button
             className="chat-task-dock-stop-all"
             size="xs"
@@ -171,7 +182,7 @@ export function ChatBackgroundTasksDock({
       </div>
       {open ? (
         <div className="chat-task-dock-list">
-          {active.map((task) => (
+          {rows.map((task) => (
             <TaskDockRow
               key={task.id}
               task={task}
