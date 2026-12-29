@@ -12,7 +12,15 @@ import type {
   BotGroupPost,
   BotGroupReceipt,
   BotGroupTurn,
+  BotGroupWorker,
 } from '@shared/client/types/group'
+import {
+  ACTIVE_WORKER_STATUSES,
+  formatWorkerDuration,
+  normalizeWorkerStatus,
+  workerStatusLabel,
+  workerStatusTone,
+} from '@shared/bot/worker-status'
 import { ChatMarkdownRowContext, chatMarkdownComponents } from '@shared/session/chat/transcript/actions/ChatCodeBlock'
 import {
   BotChatAnchor,
@@ -21,7 +29,7 @@ import {
 } from '@shared/session/chat/transcript/bot-file-links'
 import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/markdown-plugins'
 import { remarkBotFileLinks } from '@shared/markdown/remark-bot-file-links'
-import { Button, Dialog } from '@shared/ui'
+import { Badge, Button, Dialog } from '@shared/ui'
 import { Copy, ImageOff } from '@shared/ui/icons'
 import { useT } from '../i18n'
 import { groupTurnTimeLabel } from './format'
@@ -42,6 +50,9 @@ export interface BotGroupTranscriptProps {
   onRetryTurn: (turn: BotGroupTurn) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
+  onOpenWorker?: (worker: BotGroupWorker) => void
+  onStopWorker?: (worker: BotGroupWorker) => void
+  stoppingWorkerId?: string | null
 }
 
 function turnAvatarState(turn: BotGroupTurn): 'idle' | 'working' | 'needs' | 'stopped' {
@@ -225,6 +236,85 @@ const GroupReplyMarkdown = memo(function GroupReplyMarkdown({
   )
 })
 
+function GroupTurnWorkers({
+  workers,
+  now,
+  onOpenWorker,
+  onStopWorker,
+  stoppingWorkerId,
+}: {
+  workers: readonly BotGroupWorker[]
+  now: number
+  onOpenWorker?: (worker: BotGroupWorker) => void
+  onStopWorker?: (worker: BotGroupWorker) => void
+  stoppingWorkerId: string | null
+}) {
+  const t = useT()
+  if (workers.length === 0) return null
+  return (
+    <div className="group-turn-workers" data-group-turn-workers={workers.length}>
+      {workers.map((worker) => {
+        const status = normalizeWorkerStatus(worker.status)
+        const active = ACTIVE_WORKER_STATUSES.includes(status)
+        const canOpen = worker.sessionId !== undefined && worker.sessionId !== ''
+          && worker.worktreeId !== undefined && worker.worktreeId !== ''
+          && worker.hostId !== undefined && worker.hostId !== ''
+          && worker.repoId !== undefined && worker.repoId !== ''
+        const started = worker.createdAt !== undefined ? Date.parse(worker.createdAt) : NaN
+        const ended = worker.endedAt !== undefined ? Date.parse(worker.endedAt) : NaN
+        const elapsed = Number.isFinite(started)
+          ? formatWorkerDuration((Number.isFinite(ended) ? ended : now) - started)
+          : ''
+        const statusLabel = t(workerStatusLabel({ status }))
+        const detail = ((worker.error ?? '') !== '' ? worker.error ?? '' : worker.report ?? '').trim()
+        const preview = detail.length > 220 ? `${detail.slice(0, 220)}…` : detail
+        const title = worker.title !== '' ? worker.title : worker.id
+        return (
+          <div
+            key={worker.id}
+            className="group-turn-worker"
+            data-group-worker={worker.id}
+            data-group-worker-status={worker.status}
+          >
+            <Badge status={workerStatusTone(status)} />
+            <button
+              type="button"
+              className="group-turn-worker-main"
+              disabled={!canOpen || onOpenWorker === undefined}
+              aria-label={t('Open worker {title}', { title })}
+              title={canOpen ? t('Open worker {title}', { title }) : title}
+              onClick={() => onOpenWorker?.(worker)}
+            >
+              <span className="group-turn-worker-top">
+                <span className="group-turn-worker-title">{title}</span>
+                <span className="group-turn-worker-meta">
+                  {[statusLabel, worker.branch ?? '', elapsed].filter((part) => part !== '').join(' · ')}
+                </span>
+              </span>
+              {preview !== '' ? (
+                <span className="group-turn-worker-detail" title={detail}>{preview}</span>
+              ) : null}
+            </button>
+            {active && onStopWorker !== undefined ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                tone="danger"
+                loading={stoppingWorkerId === worker.id}
+                disabled={stoppingWorkerId !== null && stoppingWorkerId !== worker.id}
+                aria-label={t('Stop worker {title}', { title })}
+                onClick={() => onStopWorker(worker)}
+              >
+                {stoppingWorkerId === worker.id ? t('Stopping…') : t('Stop')}
+              </Button>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function GroupTurnCard({
   turn,
   now,
@@ -232,6 +322,9 @@ function GroupTurnCard({
   onRetryTurn,
   onOpenFileLink,
   onRefuseFileLink,
+  onOpenWorker,
+  onStopWorker,
+  stoppingWorkerId,
 }: {
   turn: BotGroupTurn
   now: number
@@ -239,6 +332,9 @@ function GroupTurnCard({
   onRetryTurn: (turn: BotGroupTurn) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
+  onOpenWorker?: (worker: BotGroupWorker) => void
+  onStopWorker?: (worker: BotGroupWorker) => void
+  stoppingWorkerId: string | null
 }) {
   const t = useT()
   const links = useMemo<BotFileLinksValue>(() => ({
@@ -270,6 +366,11 @@ function GroupTurnCard({
             ↪ {t('Hand-off from {name}', { name: turn.parentMemberName })}
           </span>
         ) : null}
+        {turn.triggerKind === 'worker_report' ? (
+          <span className="group-reply-handoff" data-group-worker-update="">
+            {t('Worker update')}
+          </span>
+        ) : null}
         {turn.attempt > 1 ? (
           <span className="group-reply-handoff">{t('Attempt {count}', { count: turn.attempt })}</span>
         ) : null}
@@ -285,6 +386,13 @@ function GroupTurnCard({
           ↪ {t('Handed off to {names}', { names: handoffTo.join(', ') })}
         </div>
       ) : null}
+      <GroupTurnWorkers
+        workers={turn.workers ?? []}
+        now={now}
+        onOpenWorker={onOpenWorker}
+        onStopWorker={onStopWorker}
+        stoppingWorkerId={stoppingWorkerId}
+      />
       {turn.status === 'running' || turn.status === 'delivering' ? (
         <>
           {streaming !== '' ? (
@@ -355,6 +463,9 @@ function GroupPostBlock({
   onRetryTurn,
   onOpenFileLink,
   onRefuseFileLink,
+  onOpenWorker,
+  onStopWorker,
+  stoppingWorkerId,
 }: {
   post: BotGroupPost
   groupId: string
@@ -364,6 +475,9 @@ function GroupPostBlock({
   onRetryTurn: (turn: BotGroupTurn) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
+  onOpenWorker?: (worker: BotGroupWorker) => void
+  onStopWorker?: (worker: BotGroupWorker) => void
+  stoppingWorkerId: string | null
 }) {
   const t = useT()
   const unasked = post.unasked ?? post.turns.length === 0
@@ -392,6 +506,9 @@ function GroupPostBlock({
               onRetryTurn={onRetryTurn}
               onOpenFileLink={onOpenFileLink}
               onRefuseFileLink={onRefuseFileLink}
+              onOpenWorker={onOpenWorker}
+              onStopWorker={onStopWorker}
+              stoppingWorkerId={stoppingWorkerId}
             />
           ))}
           {post.receipts.map((receipt) => <GroupReceiptLine key={receipt.id} receipt={receipt} />)}
@@ -415,6 +532,9 @@ export function BotGroupTranscript({
   onRetryTurn,
   onOpenFileLink,
   onRefuseFileLink,
+  onOpenWorker,
+  onStopWorker,
+  stoppingWorkerId = null,
 }: BotGroupTranscriptProps) {
   const t = useT()
   const members = useMemo(() => groupMentionMembers(group), [group])
@@ -439,6 +559,9 @@ export function BotGroupTranscript({
           onRetryTurn={onRetryTurn}
           onOpenFileLink={onOpenFileLink}
           onRefuseFileLink={onRefuseFileLink}
+          onOpenWorker={onOpenWorker}
+          onStopWorker={onStopWorker}
+          stoppingWorkerId={stoppingWorkerId}
         />
       ))}
       {optimisticPosts.map((post) => (

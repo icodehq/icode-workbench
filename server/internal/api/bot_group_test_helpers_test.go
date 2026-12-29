@@ -336,6 +336,31 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		return protocol.BotDeleteResult{Deleted: true}, nil
 	case protocol.MethodBotChats:
 		return protocol.BotChatsResult{Sessions: []protocol.SessionSnapshot{}}, nil
+	case protocol.MethodRepoGet:
+		var req protocol.RepoIDParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid repo")
+		}
+		return protocol.RepoSnapshot{
+			ID: req.RepoID, Name: "iCode", Path: "/work/icode", DefaultBranch: "main", Available: true,
+		}, nil
+	case protocol.MethodWorkerStart:
+		var req protocol.WorkerStartParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid worker start")
+		}
+		return protocol.WorkerStartResult{
+			Worktree: protocol.WorktreeSnapshot{
+				ID: "wt_group_worker", RepoID: req.RepoID, Kind: "managed",
+				Path: "/work/wt_group_worker", Branch: "icode/wt_group_worker", State: "ready",
+			},
+			Session: protocol.SessionSnapshot{
+				ID: "ses_group_worker", WorktreeID: "wt_group_worker", Title: req.Title,
+				Kind: "chat", Harness: req.Harness, State: "live",
+				Activity: protocol.ActivitySummary{State: "working"},
+			},
+			TurnID: "trn_group_worker",
+		}, nil
 	case protocol.MethodGroupWorkspaceCreate:
 		var req protocol.GroupWorkspaceCreateParams
 		if err := protocol.Decode(params, &req); err != nil {

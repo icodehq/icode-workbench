@@ -80,7 +80,7 @@ func (s *Server) handleBotCLIWorkerSend(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	snap, err := s.dispatches.send(r.Context(), auth.HostID, auth.BotID, r.PathValue("workerId"), body.Prompt)
+	snap, err := s.dispatches.send(r.Context(), auth, r.PathValue("workerId"), body.Prompt)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return

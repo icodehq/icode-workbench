@@ -19,7 +19,9 @@ const groupsApi = vi.hoisted(() => ({
   botGroupImagePreviewPath: vi.fn((groupId: string, path: string) =>
     `/v1/groups/${encodeURIComponent(groupId)}/file/preview?path=${encodeURIComponent(path)}`),
 }))
+const workersApi = vi.hoisted(() => ({ stopBotWorker: vi.fn() }))
 vi.mock('@shared/client/api/groups', () => groupsApi)
+vi.mock('@shared/client/api/workers', () => workersApi)
 vi.mock('./use-group-events', () => ({ useGroupEvents: () => false }))
 
 import { BotGroupWorkspace } from './BotGroupWorkspace'
@@ -62,7 +64,10 @@ async function flush(): Promise<void> {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 15)) })
 }
 
-async function renderWorkspace(g: BotGroup) {
+async function renderWorkspace(
+  g: BotGroup,
+  overrides: Partial<Parameters<typeof BotGroupWorkspace>[0]> = {},
+) {
   groupsApi.getBotGroup.mockResolvedValue({ group: g })
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -76,6 +81,7 @@ async function renderWorkspace(g: BotGroup) {
     onRequestRename: vi.fn(),
     onRequestDelete: vi.fn(),
     onBackToWorkbench: vi.fn(),
+    ...overrides,
   }
   await act(async () => { root?.render(createElement(BotGroupWorkspace, props)) })
   await flush()
@@ -91,6 +97,7 @@ function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
 describe('BotGroupWorkspace', () => {
   beforeEach(() => {
     for (const fn of Object.values(groupsApi)) fn.mockReset()
+    workersApi.stopBotWorker.mockReset()
     groupsApi.createGroupFileSource.mockImplementation(() => fakeSource())
     groupsApi.createGroupMemberFileSource.mockImplementation(() => fakeSource())
     groupsApi.botGroupImagePreviewPath.mockImplementation(
@@ -282,5 +289,39 @@ describe('BotGroupWorkspace', () => {
     }))
     expect(host.querySelector('[data-group-unasked]')?.textContent)
       .toBe('No bot was asked. Mention one with @Name or change Replies.')
+  })
+
+  it('opens and stops a linked worker card from the room', async () => {
+    const onOpenWorker = vi.fn()
+    workersApi.stopBotWorker.mockResolvedValue({ worker: {} })
+    const host = await renderWorkspace(group({
+      posts: [{
+        id: 'gpost_worker', groupId: 'grp_1', seq: 1, text: '@Nova start the worker',
+        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00Z',
+        turns: [{
+          id: 'gturn_worker', postId: 'gpost_worker', groupId: 'grp_1', memberId: 'gmem_nova',
+          memberName: 'Nova', memberRole: 'Coordinator', avatarShape: 'orb', avatarColor: 'ink',
+          depth: 0, attempt: 1, status: 'completed', triggerKind: 'mention',
+          replyText: 'Started the worker.', createdAt: '2026-12-01T10:00:00Z',
+          startedAt: '2026-12-01T10:00:01Z', endedAt: '2026-12-01T10:00:02Z',
+          updatedAt: '2026-12-01T10:00:02Z',
+          workers: [{
+            id: 'wrk_1', title: 'IT-003 prototype', status: 'running',
+            branch: 'icode/it-003-composer-prototype', hostId: 'hst_1', repoId: 'repo_1',
+            worktreeId: 'wt_1', sessionId: 'ses_1', botHostId: 'hst_local', botId: 'bot_nova',
+            createdAt: '2026-12-01T10:00:00Z',
+          }],
+        }],
+        receipts: [],
+      }],
+    }), { onOpenWorker })
+    const open = host.querySelector<HTMLButtonElement>('[data-group-worker="wrk_1"] .group-turn-worker-main')
+    await act(async () => { open?.click() })
+    await flush()
+    expect(onOpenWorker).toHaveBeenCalledWith(expect.objectContaining({ id: 'wrk_1' }))
+    const stop = host.querySelector<HTMLButtonElement>('button[aria-label="Stop worker IT-003 prototype"]')
+    await act(async () => { stop?.click() })
+    await flush()
+    expect(workersApi.stopBotWorker).toHaveBeenCalledWith('hst_local', 'bot_nova', 'wrk_1')
   })
 })

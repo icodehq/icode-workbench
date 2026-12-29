@@ -90,7 +90,8 @@ describe('BotGroupMembersPanel', () => {
     expect(host.textContent).toContain('1 worker')
     const row = host.querySelector<HTMLButtonElement>('[data-group-member="Nova"]')
     expect(row?.getAttribute('title')).toContain('IT-002 paste images')
-    expect(row?.textContent).toContain('Coordinator · Ubuntu WSL · 1 worker')
+    expect(row?.getAttribute('aria-label')).toBe('Nova, Coordinator · Ubuntu WSL, 1 worker, Working')
+    expect(row?.querySelector('[data-group-member-workers="1"]')?.textContent).toBe('1 worker')
   })
 
   it('opens the member context menu with open, mention and remove actions', async () => {

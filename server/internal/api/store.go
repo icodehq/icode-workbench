@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 9
+const schemaVersion = 10
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -330,6 +330,27 @@ CREATE TABLE bot_group_attachments (
 CREATE INDEX bot_group_attachments_group_idx ON bot_group_attachments(group_id, state);
 `
 
+// schemaV10 links room turns to the repository workers they start. A worker
+// report wakes the member in its room post instead of disappearing into the
+// member's private seat session, and the turn snapshot carries the worker card.
+const schemaV10 = `
+ALTER TABLE bot_group_turns ADD COLUMN dispatch_id TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE bot_group_worker_links (
+  dispatch_id TEXT PRIMARY KEY NOT NULL REFERENCES bot_dispatches(id) ON DELETE CASCADE,
+  group_id    TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+  post_id     TEXT NOT NULL REFERENCES bot_group_posts(id) ON DELETE CASCADE,
+  turn_id     TEXT NOT NULL REFERENCES bot_group_turns(id) ON DELETE CASCADE,
+  member_id   TEXT NOT NULL REFERENCES bot_group_members(id) ON DELETE CASCADE,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX bot_group_worker_links_group_idx
+  ON bot_group_worker_links(group_id, post_id, created_at, dispatch_id);
+CREATE INDEX bot_group_worker_links_turn_idx ON bot_group_worker_links(turn_id);
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -507,6 +528,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 9"); err != nil {
+			return err
+		}
+	}
+	if version < 10 {
+		if _, err := tx.Exec(schemaV10); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 10"); err != nil {
 			return err
 		}
 	}

@@ -378,6 +378,16 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 	if err := d.s.store.insertBotDispatch(ctx, rec); err != nil {
 		return WorkerSnapshot{}, err
 	}
+	if link, ok, linkErr := d.s.store.findActiveGroupTurnForSession(ctx, auth.ChatID); linkErr != nil {
+		d.s.logger.Warn("worker group link lookup failed", "worker", rec.ID, "error", linkErr)
+	} else if ok {
+		link.DispatchID = rec.ID
+		link.CreatedAt = now
+		link.UpdatedAt = now
+		if err := d.s.store.upsertBotGroupWorkerLink(ctx, link); err != nil {
+			d.s.logger.Warn("worker group link could not be stored", "worker", rec.ID, "error", err)
+		}
+	}
 	started := protocol.WorkerStartParams{
 		RepoID: repo.ID, Branch: strings.TrimSpace(input.Branch), BaseRef: strings.TrimSpace(input.BaseRef),
 		Title: title, Prompt: prompt, Harness: bot.Harness, ProviderID: bot.ProviderID,
@@ -415,14 +425,14 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 	return d.snapshot(rec, d.hostMap(opCtx)), nil
 }
 
-func (d *botDispatchService) send(ctx context.Context, botHostID, botID, workerID, prompt string) (WorkerSnapshot, error) {
+func (d *botDispatchService) send(ctx context.Context, auth botCLIAuth, workerID, prompt string) (WorkerSnapshot, error) {
 	prompt, err := validateWorkerPrompt(prompt)
 	if err != nil {
 		return WorkerSnapshot{}, err
 	}
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
-	rec, _, err := d.getScoped(ctx, botHostID, botID, workerID)
+	rec, _, err := d.getScoped(ctx, auth.HostID, auth.BotID, workerID)
 	if err != nil {
 		return WorkerSnapshot{}, err
 	}
@@ -459,6 +469,16 @@ func (d *botDispatchService) send(ctx context.Context, botHostID, botID, workerI
 		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worker changed state while sending")
 	}
 	_ = d.s.store.dropPendingBotMailForDispatch(opCtx, rec.ID, "worker continued", now)
+	if link, ok, linkErr := d.s.store.findActiveGroupTurnForSession(opCtx, auth.ChatID); linkErr != nil {
+		d.s.logger.Warn("worker group link lookup failed", "worker", rec.ID, "error", linkErr)
+	} else if ok {
+		link.DispatchID = rec.ID
+		link.CreatedAt = now
+		link.UpdatedAt = now
+		if err := d.s.store.upsertBotGroupWorkerLink(opCtx, link); err != nil {
+			d.s.logger.Warn("worker group link could not be stored", "worker", rec.ID, "error", err)
+		}
+	}
 	rec, err = d.s.store.getBotDispatch(opCtx, rec.ID)
 	if err != nil {
 		return WorkerSnapshot{}, err
@@ -686,6 +706,10 @@ func (d *botDispatchService) pollWorker(ctx context.Context, rec BotDispatch) {
 		switch turn.State {
 		case "completed":
 			report := d.workerReport(ctx, rec, &history)
+			if message, providerFailed := providerErrorReply(report); providerFailed {
+				d.failWorker(context.Background(), rec, message, "", true)
+				return
+			}
 			d.completeWorker(context.Background(), rec, report)
 			return
 		case "failed":
@@ -848,6 +872,9 @@ func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch
 }
 
 func (d *botDispatchService) failWorker(ctx context.Context, rec BotDispatch, message, report string, notify bool) {
+	if friendly, ok := providerErrorReply(message); ok {
+		message = friendly
+	}
 	now := d.now().UTC()
 	ok, err := d.s.store.finishBotDispatch(ctx, rec.ID, botDispatchFailed, report, message, now)
 	if err != nil || !ok {
@@ -981,6 +1008,28 @@ func (d *botDispatchService) deliverPendingMail(ctx context.Context) {
 			continue
 		}
 		if _, ok := d.s.hosts.Connection(mail.BotHostID); !ok {
+			blockedChats[chatKey] = true
+			continue
+		}
+		if link, linked, linkErr := d.s.store.getBotGroupWorkerLink(ctx, mail.DispatchID); linkErr == nil && linked {
+			if mail.Kind == "worker_waiting" {
+				if rec, recErr := d.s.store.getBotDispatch(ctx, mail.DispatchID); recErr == nil && rec.Status != botDispatchWaiting {
+					_ = d.s.store.markBotMailDropped(context.Background(), mail.ID, "worker is no longer waiting", d.now().UTC())
+					blockedChats[chatKey] = true
+					continue
+				}
+			}
+			turnID, err := d.s.groups.enqueueWorkerReportTurn(ctx, link)
+			if err != nil {
+				if errors.Is(err, errGroupWorkerGone) {
+					_ = d.s.store.markBotMailDropped(context.Background(), mail.ID, err.Error(), d.now().UTC())
+				} else {
+					d.s.logger.Debug("worker group report could not be queued", "mail", mail.ID, "error", err.Error())
+				}
+				blockedChats[chatKey] = true
+				continue
+			}
+			_ = d.s.store.markBotMailDelivered(context.Background(), mail.ID, turnID, d.now().UTC())
 			blockedChats[chatKey] = true
 			continue
 		}

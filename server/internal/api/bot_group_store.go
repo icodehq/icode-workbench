@@ -76,6 +76,7 @@ type BotGroupTurn struct {
 	QueueSeq          int64
 	Status            string
 	TriggerKind       string
+	DispatchID        string
 	HostTurnID        string
 	ReplyText         string
 	Error             string
@@ -569,7 +570,7 @@ func (s *store) setBotGroupPostHandoffLimit(ctx context.Context, id string) erro
 }
 
 const botGroupTurnColumns = `id, post_id, group_id, member_id, parent_turn_id, depth, attempt,
- queue_seq, status, trigger_kind, host_turn_id, reply_text, error, pending_request_json,
+ queue_seq, status, trigger_kind, dispatch_id, host_turn_id, reply_text, error, pending_request_json,
  resolved_request_id, recreate_attempts, created_at, started_at, ended_at, updated_at`
 
 func scanBotGroupTurn(row interface{ Scan(...any) error }) (BotGroupTurn, error) {
@@ -579,7 +580,7 @@ func scanBotGroupTurn(row interface{ Scan(...any) error }) (BotGroupTurn, error)
 		startedAt, endedAt   sql.NullInt64
 	)
 	if err := row.Scan(&rec.ID, &rec.PostID, &rec.GroupID, &rec.MemberID, &rec.ParentTurnID,
-		&rec.Depth, &rec.Attempt, &rec.QueueSeq, &rec.Status, &rec.TriggerKind,
+		&rec.Depth, &rec.Attempt, &rec.QueueSeq, &rec.Status, &rec.TriggerKind, &rec.DispatchID,
 		&rec.HostTurnID, &rec.ReplyText, &rec.Error, &rec.PendingRequest,
 		&rec.ResolvedRequestID, &rec.RecreateAttempts, &createdAt, &startedAt, &endedAt, &updatedAt); err != nil {
 		return BotGroupTurn{}, err
@@ -593,9 +594,9 @@ func scanBotGroupTurn(row interface{ Scan(...any) error }) (BotGroupTurn, error)
 
 func (s *store) insertBotGroupTurn(ctx context.Context, rec BotGroupTurn) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_turns (`+botGroupTurnColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.PostID, rec.GroupID, rec.MemberID, rec.ParentTurnID, rec.Depth, rec.Attempt,
-		rec.QueueSeq, rec.Status, rec.TriggerKind, rec.HostTurnID, rec.ReplyText, rec.Error,
+		rec.QueueSeq, rec.Status, rec.TriggerKind, rec.DispatchID, rec.HostTurnID, rec.ReplyText, rec.Error,
 		rec.PendingRequest, rec.ResolvedRequestID, rec.RecreateAttempts,
 		ms(rec.CreatedAt), msTimePtr(rec.StartedAt), msTimePtr(rec.EndedAt), ms(rec.UpdatedAt))
 	return err
@@ -666,7 +667,7 @@ FROM bot_group_turns WHERE status IN ('running','waiting') ORDER BY updated_at, 
 
 func (s *store) listDeliverableGroupTurns(ctx context.Context) ([]BotGroupTurn, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.post_id, t.group_id, t.member_id,
- t.parent_turn_id, t.depth, t.attempt, t.queue_seq, t.status, t.trigger_kind, t.host_turn_id,
+ t.parent_turn_id, t.depth, t.attempt, t.queue_seq, t.status, t.trigger_kind, t.dispatch_id, t.host_turn_id,
  t.reply_text, t.error, t.pending_request_json, t.resolved_request_id, t.recreate_attempts,
  t.created_at, t.started_at, t.ended_at, t.updated_at
 FROM bot_group_turns t JOIN bot_group_posts p ON p.id = t.post_id
