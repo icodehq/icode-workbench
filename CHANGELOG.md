@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Group room worker cards and follow-up reports.** A repository worker started
+  from a group room now shows as a card under the turn that dispatched it — with
+  status, branch, elapsed time, error/report preview, Open and Stop — and its
+  completion, failure, or input request wakes the member in the same room post
+  instead of disappearing into its private seat session. Member rows also show
+  a `worker` badge beside the name so it is no longer truncated behind host
+  labels.
+
+### Fixed
+
+- **Provider errors in group rooms.** A turn whose only reply is a provider API
+  error (for example `API Error: 402 Insufficient Balance`) now ends as a
+  failed turn with a concise, actionable message and the room's Retry action
+  instead of posting the raw error as a completed reply. Worker harness provider
+  errors are treated the same way.
+- **Group reply discipline.** Room prompts tell members to dispatch a worker in
+  one short line, keep owner-facing updates concise, and keep worker briefs,
+  worktree paths, CLI/relay details, and implementation checklists out of the
+  room; the worker card carries the structured status. Members woken by a
+  hand-off or worker update now hand a finished result or owner confirmation
+  back to the room's Coordinator (via a real `@Name` mention) so the chain
+  does not strand on a non-coordinator's message.
+
 ## [0.96.0] - 2026-12-29
 
 ### Added

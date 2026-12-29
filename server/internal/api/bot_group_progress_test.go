@@ -75,6 +75,8 @@ func TestGroupPromptKeepsRoomDiscipline(t *testing.T) {
 	wake := roomHost.lastWake()
 	for _, want := range []string{
 		"keep it concise",
+		"one short line saying what you started or sent",
+		"not paste internal working logs",
 		"Hand-offs exist only when you mention @Name",
 		"Never claim you handed work",
 		"never mention someone merely to acknowledge",
@@ -82,6 +84,31 @@ func TestGroupPromptKeepsRoomDiscipline(t *testing.T) {
 		if !strings.Contains(wake.Text, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, wake.Text)
 		}
+	}
+}
+
+func TestGroupHandoffPromptReturnsToCoordinator(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host",
+		testGroupBot("bot_nova", "Nova", "Coordinator"),
+		testGroupBot("bot_patch", "Patch", "Maintainer"),
+	)
+	snap := env.createRoomWithReplyMode(t, roomHost.hostID, "Coordinator room",
+		map[string]string{"kind": "bot", "botId": "bot_nova"},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_patch"},
+	)
+	env.post(t, snap.ID, "@Nova ask Patch to check the draft")
+	env.tick(t)
+	novaSeat := roomHost.seatSession(snap.ID, "bot_nova")
+	if novaSeat == nil {
+		t.Fatal("nova seat missing")
+	}
+	roomHost.completeSeat(novaSeat.ID, "@Patch check the draft")
+	env.tick(t)
+	wake := roomHost.lastWake()
+	if !strings.Contains(wake.Text, "mention @Nova so the coordinator can close the loop with the owner") {
+		t.Fatalf("member handoff prompt missing coordinator close-out:\n%s", wake.Text)
 	}
 }
 

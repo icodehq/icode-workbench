@@ -122,13 +122,12 @@ export function BotGroupMembersPanel({
         ) : group.members.map((member) => {
           const presence = memberPresenceLabelKey(member.presence)
           const workers = member.activeWorkers ?? []
-          const workerLine = workers.length === 0
+          const workerLabel = workers.length === 0
             ? null
             : t(workers.length === 1 ? '{count} worker' : '{count} workers', { count: workers.length })
           const roleLine = [
             member.role !== '' ? member.role : null,
             memberHostLabel(member, localHostId, t),
-            workerLine,
           ].filter((value): value is string => value !== null && value !== '').join(' · ')
           const workerTitle = workers.length === 0
             ? undefined
@@ -143,7 +142,11 @@ export function BotGroupMembersPanel({
               data-group-host={member.botHostId === localHostId ? 'local' : 'remote'}
               data-group-coordinator={isCoordinator ? '' : undefined}
               aria-haspopup="menu"
-              aria-label={t('{name}, {role}, {status}', { name: member.name, role: roleLine, status: t(presence) })}
+              aria-label={t('{name}, {role}, {status}', {
+                name: member.name,
+                role: workerLabel === null ? roleLine : `${roleLine}, ${workerLabel}`,
+                status: t(presence),
+              })}
               title={workerTitle === undefined ? roleLine : `${roleLine}\n${workerTitle}`}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
@@ -171,6 +174,15 @@ export function BotGroupMembersPanel({
                   <span className="group-member-name">{member.name}</span>
                   {isCoordinator ? (
                     <span className="group-member-tag">{t('Coordinator')}</span>
+                  ) : null}
+                  {workerLabel !== null ? (
+                    <span
+                      className="group-member-tag group-member-worker-tag"
+                      data-group-member-workers={workers.length}
+                      title={workerTitle}
+                    >
+                      {workerLabel}
+                    </span>
                   ) : null}
                 </span>
                 <span className="group-member-role">{roleLine}</span>

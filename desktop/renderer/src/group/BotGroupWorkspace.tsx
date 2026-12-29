@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { createGroupFileSource, createGroupMemberFileSource, getBotGroup, removeBotGroupMember, respondBotGroupRequest, retryBotGroupTurn, stopBotGroup, createBotGroupPost, updateBotGroup } from '@shared/client/api/groups'
+import { stopBotWorker } from '@shared/client/api/workers'
 import { ApiError } from '@shared/client/api/client'
 import { normalizeBotWorkspacePath } from '@shared/bot/bot-files'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
@@ -9,7 +10,7 @@ import {
   groupRoomStatusLabel,
   groupSnapshotRoomStatus,
 } from '@shared/bot/group-status'
-import type { BotGroup, BotGroupMember, BotGroupReplyMode, BotGroupRespondInput, BotGroupTurn } from '@shared/client/types/group'
+import type { BotGroup, BotGroupMember, BotGroupReplyMode, BotGroupRespondInput, BotGroupTurn, BotGroupWorker } from '@shared/client/types/group'
 import type { Host } from '@shared/client/types/host'
 import type { WorkspaceFileSource } from '@shared/client/types/files'
 import { useNow } from '@shared/session/chat/use-now'
@@ -50,6 +51,7 @@ export interface BotGroupWorkspaceProps {
   entries: BotEntry[]
   hosts: Host[]
   onOpenBotChat: (member: BotGroupMember) => boolean
+  onOpenWorker?: (worker: BotGroupWorker) => Promise<void> | void
   onGroupUpdated?: (group: BotGroup) => void
   onGroupsChanged?: () => void
   onRequestRename: (group: BotGroup) => void
@@ -70,6 +72,7 @@ export function BotGroupWorkspace({
   entries,
   hosts,
   onOpenBotChat,
+  onOpenWorker,
   onGroupUpdated,
   onGroupsChanged,
   onRequestRename,
@@ -94,6 +97,7 @@ export function BotGroupWorkspace({
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
   const [optimisticPosts, setOptimisticPosts] = useState<BotGroupOptimisticPost[]>([])
   const [retryingTurnId, setRetryingTurnId] = useState<string | null>(null)
+  const [stoppingWorkerId, setStoppingWorkerId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<BotGroupMember | null>(null)
@@ -158,6 +162,7 @@ export function BotGroupWorkspace({
     setFeedback(null)
     setOptimisticPosts([])
     setRetryingTurnId(null)
+    setStoppingWorkerId(null)
     setToast(null)
     setMembersOpen(false)
     setRemoveTarget(null)
@@ -408,6 +413,41 @@ export function BotGroupWorkspace({
     }
   }
 
+  async function openWorker(worker: BotGroupWorker): Promise<void> {
+    if (onOpenWorker === undefined) return
+    setFeedback(null)
+    try {
+      await onOpenWorker(worker)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: cause instanceof Error && cause.message !== ''
+          ? cause.message
+          : t('Could not open the worker session.'),
+      })
+    }
+  }
+
+  async function stopWorker(worker: BotGroupWorker): Promise<void> {
+    if (stoppingWorkerId !== null) return
+    const hostId = worker.botHostId ?? ''
+    const botId = worker.botId ?? ''
+    if (hostId === '' || botId === '') return
+    setStoppingWorkerId(worker.id)
+    setFeedback(null)
+    try {
+      await stopBotWorker(hostId, botId, worker.id)
+      setSnapshotNonce((value) => value + 1)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The worker could not be stopped.'), t),
+      })
+    } finally {
+      setStoppingWorkerId(null)
+    }
+  }
+
   async function respondRequest(requestId: string, input: BotGroupRespondInput): Promise<void> {
     try {
       const result = await respondBotGroupRequest(groupId, requestId, input)
@@ -522,7 +562,10 @@ export function BotGroupWorkspace({
 
   const hasActiveTurns = group !== null && group.posts.some((post) =>
     post.turns.some((turn) => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'cancelled'))
-  const now = useNow(hasActiveTurns)
+  const hasActiveWorkers = group !== null && group.posts.some((post) =>
+    post.turns.some((turn) => (turn.workers ?? []).some((worker) =>
+      worker.status === 'starting' || worker.status === 'running' || worker.status === 'waiting')))
+  const now = useNow(hasActiveTurns || hasActiveWorkers)
 
   const postSignature = group === null
     ? ''
@@ -754,6 +797,9 @@ export function BotGroupWorkspace({
                     onRetryTurn={(turn) => { void retryTurn(turn) }}
                     onOpenFileLink={openFileLink}
                     onRefuseFileLink={refuseFileLink}
+                    onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
+                    onStopWorker={(worker) => { void stopWorker(worker) }}
+                    stoppingWorkerId={stoppingWorkerId}
                   />
                 </div>
               </div>

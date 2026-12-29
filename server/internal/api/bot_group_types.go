@@ -15,6 +15,7 @@ const (
 	groupTriggerEveryone       = "everyone"
 	groupTriggerDefaultReplier = "default_replier"
 	groupTriggerAll            = "all"
+	groupTriggerWorkerReport   = "worker_report"
 )
 
 // BotGroupReplyMode says who answers an owner post that mentions nobody.
@@ -70,13 +71,25 @@ func decodeGroupReplyMode(raw string) BotGroupReplyMode {
 	}
 }
 
-// BotGroupWorkerSnapshot is one active background repository worker owned by
-// a room member. The room shows it so "member idle" never hides running work.
+// BotGroupWorkerSnapshot is one background repository worker owned by a room
+// member. Member rows use activeWorkers; turn cards use the linked worker set.
 type BotGroupWorkerSnapshot struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
-	Branch string `json:"branch,omitempty"`
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	Status       string     `json:"status"`
+	Branch       string     `json:"branch,omitempty"`
+	WorktreeID   string     `json:"worktreeId,omitempty"`
+	WorktreePath string     `json:"worktreePath,omitempty"`
+	SessionID    string     `json:"sessionId,omitempty"`
+	HostID       string     `json:"hostId,omitempty"`
+	RepoID       string     `json:"repoId,omitempty"`
+	BotHostID    string     `json:"botHostId,omitempty"`
+	BotID        string     `json:"botId,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	Report       string     `json:"report,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt,omitempty"`
+	UpdatedAt    time.Time  `json:"updatedAt,omitempty"`
+	EndedAt      *time.Time `json:"endedAt,omitempty"`
 }
 
 // BotGroupMemberSnapshot is one active room member plus live presence.
@@ -113,31 +126,33 @@ type BotGroupReceiptSnapshot struct {
 
 // BotGroupTurnSnapshot is one member turn under a post.
 type BotGroupTurnSnapshot struct {
-	ID               string                `json:"id"`
-	PostID           string                `json:"postId"`
-	GroupID          string                `json:"groupId"`
-	MemberID         string                `json:"memberId"`
-	MemberName       string                `json:"memberName"`
-	MemberRole       string                `json:"memberRole"`
-	AvatarShape      string                `json:"avatarShape"`
-	AvatarColor      string                `json:"avatarColor"`
-	ParentTurnID     string                `json:"parentTurnId,omitempty"`
-	ParentMemberName string                `json:"parentMemberName,omitempty"`
-	Handoff          bool                  `json:"handoff,omitempty"`
-	Depth            int                   `json:"depth"`
-	Attempt          int                   `json:"attempt"`
-	Status           string                `json:"status"`
-	TriggerKind      string                `json:"triggerKind"`
-	HostTurnID       string                `json:"hostTurnId,omitempty"`
-	ReplyText        string                `json:"replyText,omitempty"`
-	StreamingText    string                `json:"streamingText,omitempty"`
-	HandoffTo        []string              `json:"handoffTo,omitempty"`
-	Error            string                `json:"error,omitempty"`
-	PendingRequest   *WorkerPendingRequest `json:"pendingRequest,omitempty"`
-	CreatedAt        time.Time             `json:"createdAt"`
-	StartedAt        *time.Time            `json:"startedAt,omitempty"`
-	EndedAt          *time.Time            `json:"endedAt,omitempty"`
-	UpdatedAt        time.Time             `json:"updatedAt"`
+	ID               string                   `json:"id"`
+	PostID           string                   `json:"postId"`
+	GroupID          string                   `json:"groupId"`
+	MemberID         string                   `json:"memberId"`
+	MemberName       string                   `json:"memberName"`
+	MemberRole       string                   `json:"memberRole"`
+	AvatarShape      string                   `json:"avatarShape"`
+	AvatarColor      string                   `json:"avatarColor"`
+	ParentTurnID     string                   `json:"parentTurnId,omitempty"`
+	ParentMemberName string                   `json:"parentMemberName,omitempty"`
+	Handoff          bool                     `json:"handoff,omitempty"`
+	Depth            int                      `json:"depth"`
+	Attempt          int                      `json:"attempt"`
+	Status           string                   `json:"status"`
+	TriggerKind      string                   `json:"triggerKind"`
+	DispatchID       string                   `json:"dispatchId,omitempty"`
+	Workers          []BotGroupWorkerSnapshot `json:"workers,omitempty"`
+	HostTurnID       string                   `json:"hostTurnId,omitempty"`
+	ReplyText        string                   `json:"replyText,omitempty"`
+	StreamingText    string                   `json:"streamingText,omitempty"`
+	HandoffTo        []string                 `json:"handoffTo,omitempty"`
+	Error            string                   `json:"error,omitempty"`
+	PendingRequest   *WorkerPendingRequest    `json:"pendingRequest,omitempty"`
+	CreatedAt        time.Time                `json:"createdAt"`
+	StartedAt        *time.Time               `json:"startedAt,omitempty"`
+	EndedAt          *time.Time               `json:"endedAt,omitempty"`
+	UpdatedAt        time.Time                `json:"updatedAt"`
 }
 
 // BotGroupAttachmentSnapshot is one image attached to an owner post. Path is

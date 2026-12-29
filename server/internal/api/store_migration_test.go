@@ -239,8 +239,8 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 9 {
-		t.Fatalf("schemaVersion = %d, want 9", schemaVersion)
+	if schemaVersion != 10 {
+		t.Fatalf("schemaVersion = %d, want 10", schemaVersion)
 	}
 	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
 	if err != nil {

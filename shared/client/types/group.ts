@@ -27,6 +27,18 @@ export interface BotGroupWorker {
   title: string
   status: string
   branch?: string
+  worktreeId?: string
+  worktreePath?: string
+  sessionId?: string
+  hostId?: string
+  repoId?: string
+  botHostId?: string
+  botId?: string
+  error?: string
+  report?: string
+  createdAt?: string
+  updatedAt?: string
+  endedAt?: string
 }
 
 export interface BotGroupMember {
@@ -75,6 +87,8 @@ export interface BotGroupTurn {
   attempt: number
   status: BotGroupTurnStatus
   triggerKind: string
+  dispatchId?: string
+  workers?: BotGroupWorker[]
   hostTurnId?: string
   replyText?: string
   streamingText?: string

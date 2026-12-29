@@ -143,6 +143,51 @@ describe('BotGroupTranscript', () => {
     expect(handoff?.getAttribute('data-group-handoff-to')).toBe('Patch')
   })
 
+  it('shows linked workers as cards with open and stop actions', async () => {
+    const onOpenWorker = vi.fn()
+    const onStopWorker = vi.fn()
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Forge build the prototype',
+        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [turn({
+          memberName: 'Forge', memberId: 'gmem_forge',
+          workers: [
+            {
+              id: 'wrk_1', title: 'IT-003 prototype', status: 'running',
+              branch: 'icode/it-003-composer-prototype', hostId: 'hst_1', repoId: 'repo_1',
+              worktreeId: 'wt_1', sessionId: 'ses_1', botHostId: 'hst_1', botId: 'bot_forge',
+              createdAt: '2026-12-01T10:00:00.000Z',
+            },
+            {
+              id: 'wrk_2', title: 'IT-003 checks', status: 'failed', error: 'model crashed',
+              createdAt: '2026-12-01T10:00:00.000Z', endedAt: '2026-12-01T10:00:10.000Z',
+            },
+          ],
+        })],
+        receipts: [],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue, onOpenWorker, onStopWorker })
+    const running = host.querySelector('[data-group-worker="wrk_1"]')
+    expect(running?.getAttribute('data-group-worker-status')).toBe('running')
+    expect(running?.textContent).toContain('IT-003 prototype')
+    expect(running?.textContent).toContain('Working')
+    expect(running?.textContent).toContain('icode/it-003-composer-prototype')
+    expect(running?.textContent).toContain('0m 20s')
+    const open = running?.querySelector<HTMLButtonElement>('.group-turn-worker-main')
+    expect(open?.disabled).toBe(false)
+    await act(async () => { open?.click() })
+    expect(onOpenWorker).toHaveBeenCalledWith(expect.objectContaining({ id: 'wrk_1' }))
+    const stop = running?.querySelector<HTMLButtonElement>('button[aria-label="Stop worker IT-003 prototype"]')
+    expect(stop).not.toBeNull()
+    await act(async () => { stop?.click() })
+    expect(onStopWorker).toHaveBeenCalledWith(expect.objectContaining({ id: 'wrk_1' }))
+    const failed = host.querySelector('[data-group-worker="wrk_2"]')
+    expect(failed?.textContent).toContain('model crashed')
+    expect(failed?.querySelector('button[aria-label="Stop worker IT-003 checks"]')).toBeNull()
+  })
+
   it('renders failed, waiting, cancelled and offline turn states with Retry', async () => {
     const onRetryTurn = vi.fn()
     const failed = turn({ id: 'gturn_fail', status: 'failed', error: 'model crashed', replyText: '' })

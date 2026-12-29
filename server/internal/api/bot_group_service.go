@@ -625,6 +625,7 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 	}
 	activeByMember := activeTurnsByMember(turns)
 	workersByMember := g.activeWorkersByMember(ctx)
+	workersByTurn := g.turnWorkersByTurn(ctx, group.ID)
 	hostOnline := hostOnlineOf(hosts, group.HostID)
 	membersOut := make([]BotGroupMemberSnapshot, 0, len(activeMembers))
 	localCount := 0
@@ -745,6 +746,7 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 				ParentTurnID: turn.ParentTurnID, ParentMemberName: parentName,
 				Handoff: turn.ParentTurnID != "", Depth: turn.Depth, Attempt: turn.Attempt,
 				Status: turn.Status, TriggerKind: turn.TriggerKind,
+				DispatchID: turn.DispatchID, Workers: workersByTurn[turn.ID],
 				HostTurnID: turn.HostTurnID, ReplyText: turn.ReplyText,
 				StreamingText: streamingText, HandoffTo: handoffTo[turn.ID],
 				Error: turn.Error, PendingRequest: pendingRequest,
@@ -827,11 +829,36 @@ func (g *botGroupService) activeWorkersByMember(ctx context.Context) map[string]
 	out := make(map[string][]BotGroupWorkerSnapshot)
 	for _, dispatch := range dispatches {
 		key := dispatch.BotHostID + "\x00" + dispatch.BotID
-		out[key] = append(out[key], BotGroupWorkerSnapshot{
-			ID: dispatch.ID, Title: dispatch.Title, Status: dispatch.Status, Branch: dispatch.Branch,
-		})
+		out[key] = append(out[key], groupWorkerSnapshot(dispatch))
 	}
 	return out
+}
+
+func (g *botGroupService) turnWorkersByTurn(ctx context.Context, groupID string) map[string][]BotGroupWorkerSnapshot {
+	links, err := g.s.store.listBotGroupWorkerLinksForGroup(ctx, groupID)
+	if err != nil || len(links) == 0 {
+		return nil
+	}
+	out := make(map[string][]BotGroupWorkerSnapshot)
+	for _, link := range links {
+		dispatch, err := g.s.store.getBotDispatch(ctx, link.DispatchID)
+		if err != nil {
+			continue
+		}
+		out[link.TurnID] = append(out[link.TurnID], groupWorkerSnapshot(dispatch))
+	}
+	return out
+}
+
+func groupWorkerSnapshot(dispatch BotDispatch) BotGroupWorkerSnapshot {
+	return BotGroupWorkerSnapshot{
+		ID: dispatch.ID, Title: dispatch.Title, Status: dispatch.Status, Branch: dispatch.Branch,
+		WorktreeID: dispatch.WorktreeID, WorktreePath: dispatch.WorktreePath,
+		SessionID: dispatch.SessionID, HostID: dispatch.TargetHostID, RepoID: dispatch.RepoID,
+		BotHostID: dispatch.BotHostID, BotID: dispatch.BotID,
+		Error: dispatch.Error, Report: clipText(dispatch.Report, 600),
+		CreatedAt: dispatch.CreatedAt, UpdatedAt: dispatch.UpdatedAt, EndedAt: dispatch.EndedAt,
+	}
 }
 
 func activeWorkersForMember(workers map[string][]BotGroupWorkerSnapshot, member BotGroupMember) []BotGroupWorkerSnapshot {

@@ -182,6 +182,9 @@ func groupErrorText(err error) string {
 }
 
 func (g *botGroupService) failGroupTurnLocked(ctx context.Context, group BotGroup, turn BotGroupTurn, message string) {
+	if friendly, ok := providerErrorReply(message); ok {
+		message = friendly
+	}
 	now := g.now().UTC()
 	g.clearStreamingLocked(turn.ID)
 	_, _ = g.s.store.finishBotGroupTurn(ctx, turn.ID, groupTurnFailed, "", message, now)
@@ -249,6 +252,17 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 	for _, entry := range members {
 		memberByID[entry.ID] = entry
 	}
+	coordinatorName := ""
+	memberIsCoordinator := false
+	if group.ReplyMode.Kind == groupReplyModeBot {
+		memberIsCoordinator = member.BotID == group.ReplyMode.BotID
+		for _, entry := range members {
+			if entry.BotID == group.ReplyMode.BotID && entry.RemovedAt == nil {
+				coordinatorName = entry.Name
+				break
+			}
+		}
+	}
 	turnByID := make(map[string]BotGroupTurn, len(turns))
 	for _, entry := range turns {
 		turnByID[entry.ID] = entry
@@ -271,6 +285,8 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 		fmt.Fprintf(&b, "You were woken by a hand-off from %s (depth %d).\n", parentName, turn.Depth)
 	case turn.TriggerKind == "retry":
 		b.WriteString("You were woken to retry your reply to the owner's post.\n")
+	case turn.TriggerKind == groupTriggerWorkerReport:
+		b.WriteString("You were woken because a repository worker you started from this room reported back.\n")
 	case turn.TriggerKind == groupTriggerDefaultReplier:
 		b.WriteString("You were woken as this room's default replier because the owner's post did not mention any member.\n")
 	case turn.TriggerKind == groupTriggerAll:
@@ -296,6 +312,32 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 				attachment.Path, attachment.Name, attachment.Mime, attachment.Size)
 		}
 		b.WriteString("Open the image file(s) with your file tools to view them.\n")
+	}
+	if strings.TrimSpace(turn.DispatchID) != "" {
+		if dispatch, err := g.s.store.getBotDispatch(ctx, turn.DispatchID); err == nil {
+			b.WriteString("\nWorker update (a repository worker you started in this room):\n")
+			fmt.Fprintf(&b, "- Worker: %s — %s\n", dispatch.ID, dispatch.Title)
+			fmt.Fprintf(&b, "- Status: %s\n", dispatch.Status)
+			if dispatch.Branch != "" {
+				fmt.Fprintf(&b, "- Branch: %s\n", dispatch.Branch)
+			}
+			if dispatch.Status == botDispatchWaiting {
+				fmt.Fprintf(&b, "- Waiting for: %s\n", nonEmpty(dispatch.WaitReason, "input"))
+				if pending := decodeWorkerPendingRequest(dispatch.PendingRequest); pending != nil {
+					if question := pendingQuestion(pending); question != "" {
+						fmt.Fprintf(&b, "- Worker asks: %s\n", question)
+					}
+				}
+			}
+			if dispatch.Error != "" {
+				fmt.Fprintf(&b, "- Error: %s\n", dispatch.Error)
+			}
+			if report := strings.TrimSpace(dispatch.Report); report != "" {
+				b.WriteString("Worker report:\n")
+				b.WriteString(limitUTF8(report, 8000))
+				b.WriteString("\n")
+			}
+		}
 	}
 	completed := make([]BotGroupTurn, 0)
 	for _, entry := range turns {
@@ -327,9 +369,18 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 			}
 		}
 	}
-	b.WriteString("\nWrite your reply as a single Markdown message for the room owner: outcome, evidence links, and decisions needed — keep it concise and put long details in workspace files. ")
+	b.WriteString("\nWrite your reply as a single Markdown message for the room owner: outcome, evidence links, and decisions needed — keep it concise and put long details in workspace files or the worker's report. Do not paste internal working logs, CLI/relay commands, branch or worktree paths, or implementation checklists into the room unless they are a blocker the owner must decide. ")
+	if strings.TrimSpace(turn.DispatchID) != "" {
+		b.WriteString("For this worker update, summarize the outcome and the next decision for the owner; do not repeat the full worker report. ")
+	}
+	b.WriteString("When you start or continue a repository worker, reply with one short line saying what you started or sent and what happens next; the worker card shows its status and you will be woken when it reports. ")
+	b.WriteString("Do not state another member's live activity unless it is visible in this room; if unsure, check or say you will check. ")
 	b.WriteString("Hand-offs exist only when you mention @Name in this reply; writing about a hand-off in prose or files does not wake anyone. Never claim you handed work to a member or started verification with them unless you mention @Name here (or their reply is already shown above). ")
 	b.WriteString("Mention @Name only for a concrete task or question that needs a reply; never mention someone merely to acknowledge, thank, confirm, or restate status — end with no mentions when the chain should stop. Mention @everyone only if you truly need every member. ")
+	if !memberIsCoordinator && coordinatorName != "" &&
+		(turn.TriggerKind == "handoff" || strings.TrimSpace(turn.DispatchID) != "") {
+		fmt.Fprintf(&b, "If your reply finishes the handed-off work or asks the owner to confirm a decision, mention @%s so the coordinator can close the loop with the owner; do not leave an owner-facing confirmation stranded on your turn. ", coordinatorName)
+	}
 	if memberSessionSharedWorkspace(group, member) {
 		b.WriteString("Your working folder is the room's shared workspace; link files with workspace-relative paths.")
 	} else {
@@ -563,6 +614,10 @@ func (g *botGroupService) completeGroupTurnLocked(
 ) {
 	now := g.now().UTC()
 	reply := g.extractGroupReplyForSession(ctx, member.BotHostID, member.SessionID, history, turn.HostTurnID)
+	if message, providerFailed := providerErrorReply(reply); providerFailed {
+		g.failGroupTurnLocked(ctx, group, turn, message)
+		return
+	}
 	var files protocol.GroupMemberTurnFilesResult
 	filesErr := g.callHost(ctx, member.BotHostID, protocol.MethodGroupMemberTurnFiles,
 		protocol.GroupMemberTurnFilesParams{GroupID: group.ID, SessionID: member.SessionID, TurnID: turn.HostTurnID},
@@ -909,7 +964,7 @@ func (g *botGroupService) retryGroupTurn(ctx context.Context, groupID, turnID st
 		ID: "gturn_" + randomHex(12), PostID: turn.PostID, GroupID: group.ID,
 		MemberID: turn.MemberID, ParentTurnID: turn.ParentTurnID, Depth: turn.Depth,
 		Attempt: maxAttempt + 1, QueueSeq: queueSeq + 1, Status: groupTurnQueued,
-		TriggerKind: "retry", CreatedAt: now, UpdatedAt: now,
+		TriggerKind: "retry", DispatchID: turn.DispatchID, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := g.s.store.insertBotGroupTurn(ctx, retry); err != nil {
 		return BotGroupSnapshot{}, err

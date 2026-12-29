@@ -15,7 +15,7 @@ import {
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import type { BotWorker } from '@shared/client/types/worker'
-import type { BotGroup, BotGroupMember, BotGroupSummary } from '@shared/client/types/group'
+import type { BotGroup, BotGroupMember, BotGroupSummary, BotGroupWorker } from '@shared/client/types/group'
 import { workerHasSession } from '@shared/bot/worker-status'
 import type { Repo } from '@shared/client/types/repo'
 import type { Worktree } from '@shared/client/types/worktree'
@@ -875,6 +875,28 @@ export function DesktopWorkbench() {
     setGroupRemoval(null)
   }
 
+  async function openGroupWorker(worker: BotGroupWorker): Promise<void> {
+    if (
+      worker.hostId === undefined || worker.hostId === ''
+      || worker.repoId === undefined || worker.repoId === ''
+      || worker.worktreeId === undefined || worker.worktreeId === ''
+      || worker.sessionId === undefined || worker.sessionId === ''
+    ) {
+      throw new Error(t('Could not open the worker session.'))
+    }
+    const api = hostTreeApiRef.current
+    if (api === null) throw new Error(t('Could not open the worker session.'))
+    setSettingsOpen(false)
+    await api.openSession({
+      hostId: worker.hostId,
+      repoId: worker.repoId,
+      worktreeId: worker.worktreeId,
+      sessionId: worker.sessionId,
+    })
+    setBotView(null)
+    setGroupView(null)
+  }
+
   async function openBotWorker(worker: BotWorker, view: 'session' | 'review' = 'session'): Promise<void> {
     if (!workerHasSession(worker) || worker.worktreeId === undefined || worker.sessionId === undefined) return
     const api = hostTreeApiRef.current
@@ -1397,6 +1419,7 @@ export function DesktopWorkbench() {
               entries={bots.entries}
               hosts={bots.hosts}
               onOpenBotChat={handleOpenBotChatFromGroup}
+              onOpenWorker={openGroupWorker}
               onGroupUpdated={handleGroupUpdated}
               onGroupsChanged={() => { void bots.refreshSilent() }}
               onRequestRename={(group) => requestGroupRename({
