@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -189,5 +190,183 @@ func TestHostWorktreePreviewAndRemoveMissingWithSession(t *testing.T) {
 	}
 	if !foundBranch {
 		t.Fatalf("branch %q was deleted; branches = %+v", wt.Branch, branches)
+	}
+}
+
+func TestHostWorktreeRemoveRequireMergedAndClean(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store, err := hostdata.Open(filepath.Join(dataDir, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	runner, err := execx.NewLocal(execx.Options{BaseEnv: hostRemoveGitEnv(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := gitx.New(runner, gitx.Options{ProbeDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := workspace.New(workspace.Options{
+		DataDir: dataDir, Store: store, Engine: engine, Runner: runner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.Close() })
+	sessionSvc, err := session.New(session.Options{
+		DataDir: dataDir, Store: store, Worktrees: ws,
+		ProviderFiles: nopHostRemoveProviderFiles{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sessionSvc.Close() })
+	if err := sessionSvc.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repoPath := hostRemoveInitRepo(t)
+	repo, err := ws.AddRepository(ctx, workspace.AddRepositoryRequest{Path: repoPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := ws.AddWorktree(ctx, workspace.AddWorktreeRequest{
+		RepoID: repo.ID, SuggestedBranch: "icode/auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := store.Sessions().Insert(ctx, hostdata.Session{
+		ID: "ses_done", WorktreeID: wt.ID, Title: "Worker", Kind: hostdata.SessionKindChat,
+		Harness: "claude", State: hostdata.SessionStateExited, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	agent := &Agent{backend: serviceBackend{service: sessionSvc, workspace: ws}}
+	params := protocol.WorktreeRemoveParams{
+		WorktreeID: wt.ID, DeleteBranch: true, RemoveSessions: true, RequireMergedAndClean: true,
+	}
+
+	// Untracked files block unattended cleanup.
+	if err := os.WriteFile(filepath.Join(wt.Path, "dirty.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodWorktreeRemove, mustJSON(t, params)); err == nil ||
+		rpcErrorCode(t, err) != protocol.ErrWorktreeDirty {
+		t.Fatalf("dirty removal = %v, want %s", err, protocol.ErrWorktreeDirty)
+	}
+	if _, err := store.Worktrees().Get(ctx, wt.ID); err != nil {
+		t.Fatalf("dirty worktree was removed: %v", err)
+	}
+	if _, err := store.Sessions().Get(ctx, "ses_done"); err != nil {
+		t.Fatalf("dirty cleanup removed the session: %v", err)
+	}
+	if err := os.Remove(filepath.Join(wt.Path, "dirty.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unmerged commits block unattended cleanup.
+	hostRemoveGitRun(t, wt.Path, "commit", "--allow-empty", "-m", "worker change")
+	if _, err := agent.handleRequest(ctx, protocol.MethodWorktreeRemove, mustJSON(t, params)); err == nil ||
+		rpcErrorCode(t, err) != protocol.ErrWorktreeNotMerged {
+		t.Fatalf("unmerged removal = %v, want %s", err, protocol.ErrWorktreeNotMerged)
+	}
+	if _, err := store.Worktrees().Get(ctx, wt.ID); err != nil {
+		t.Fatalf("unmerged worktree was removed: %v", err)
+	}
+	if _, err := store.Sessions().Get(ctx, "ses_done"); err != nil {
+		t.Fatalf("unmerged cleanup removed the session: %v", err)
+	}
+
+	// A live session blocks unattended cleanup even after the merge.
+	hostRemoveGitRun(t, repoPath, "merge", "--no-ff", "--no-edit", wt.Branch)
+	if err := store.Sessions().Insert(ctx, hostdata.Session{
+		ID: "ses_live", WorktreeID: wt.ID, Title: "Live", Kind: hostdata.SessionKindChat,
+		Harness: "claude", State: hostdata.SessionStateLive, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodWorktreeRemove, mustJSON(t, params)); err == nil ||
+		rpcErrorCode(t, err) != protocol.ErrWorktreeInUse {
+		t.Fatalf("active-session removal = %v, want %s", err, protocol.ErrWorktreeInUse)
+	}
+	if _, err := store.Sessions().Get(ctx, "ses_live"); err != nil {
+		t.Fatalf("live session was removed: %v", err)
+	}
+	if err := store.Sessions().Delete(ctx, "ses_live"); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := agent.handleRequest(ctx, protocol.MethodWorktreeRemove, mustJSON(t, params))
+	if err != nil {
+		t.Fatalf("merged clean removal: %v", err)
+	}
+	if removed := result.(protocol.RemoveWorktreeResult); removed.WorktreeID != wt.ID || !removed.BranchDeleted {
+		t.Fatalf("remove result = %+v", removed)
+	}
+	if _, err := store.Sessions().Get(ctx, "ses_done"); !errors.Is(err, hostdata.ErrNotFound) {
+		t.Fatalf("exited session after removal = %v, want not found", err)
+	}
+	if _, err := store.Worktrees().Get(ctx, wt.ID); !errors.Is(err, hostdata.ErrNotFound) {
+		t.Fatalf("worktree row after removal = %v, want not found", err)
+	}
+	branches, err := ws.ListBranches(ctx, repo.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range branches {
+		if branch.Name == wt.Branch {
+			t.Fatalf("merged branch %q was not deleted", wt.Branch)
+		}
+	}
+}
+
+func TestHostClosePrunesStaleWorktreeMetadata(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	store, err := hostdata.Open(filepath.Join(dataDir, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	runner, err := execx.NewLocal(execx.Options{BaseEnv: hostRemoveGitEnv(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := gitx.New(runner, gitx.Options{ProbeDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := workspace.New(workspace.Options{
+		DataDir: dataDir, Store: store, Engine: engine, Runner: runner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoPath := hostRemoveInitRepo(t)
+	repo, err := ws.AddRepository(ctx, workspace.AddRepositoryRequest{Path: repoPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := ws.AddWorktree(ctx, workspace.AddWorktreeRequest{RepoID: repo.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(wt.Path); err != nil {
+		t.Fatal(err)
+	}
+	if out := hostRemoveGitRun(t, repoPath, "worktree", "list", "--porcelain"); !strings.Contains(out, "prunable") {
+		t.Fatalf("expected prunable entry:\n%s", out)
+	}
+	agent := &Agent{workspace: ws, ops: newOperationRegistry(), logger: slog.New(slog.DiscardHandler)}
+	if err := agent.Close(); err != nil {
+		t.Fatalf("Agent.Close: %v", err)
+	}
+	out := hostRemoveGitRun(t, repoPath, "worktree", "list", "--porcelain")
+	if strings.Contains(out, "prunable") || strings.Contains(out, wt.Path) {
+		t.Fatalf("host teardown left stale worktree metadata:\n%s", out)
 	}
 }

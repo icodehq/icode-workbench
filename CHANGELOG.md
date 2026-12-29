@@ -12,6 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mobile reasoning time.** Durations of 59.5 and 119.5 seconds now display
   as `1m` and `2m` instead of `60s` and `1m 60s`.
 
+## [0.99.0] - 2026-12-29
+
+### Added
+
+- **Worker worktree reuse, readable branches and automatic cleanup.** Workers
+  can now start in an existing managed worktree (`worker start --worktree
+  <worktreeId>` or `--worktree branch:<name>`) instead of always creating a new
+  worktree and branch — useful for verification and follow-ups on the same
+  code. Cleanup for these shared-worktree workers removes only their session.
+  New workers without `--branch` get a readable `icode/<title-slug>` branch
+  name with `-2`, `-3` collision suffixes instead of `icode/wt_<hash>`. Merged,
+  clean, idle worker-created worktrees are cleaned up automatically after a
+  24-hour grace period (the session, worktree and merged branch), while
+  unmerged, dirty, active, shared and primary checkouts are never touched.
+  Bot and group prompt guidance now prefers reuse (`worker send` and the same
+  worktree for checks) over opening more worktrees.
+
+### Fixed
+
+- **Stale Git worktree metadata from temporary profiles.** Host startup
+  reconcile and teardown now prune prunable Git worktree registrations left in
+  registered repositories when a temporary profile's worktrees disappear.
+
 ## [0.98.0] - 2026-12-29
 
 ### Added

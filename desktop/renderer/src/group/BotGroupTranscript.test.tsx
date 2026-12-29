@@ -155,7 +155,8 @@ describe('BotGroupTranscript', () => {
           workers: [
             {
               id: 'wrk_1', title: 'IT-003 prototype', status: 'running',
-              branch: 'icode/it-003-composer-prototype', hostId: 'hst_1', repoId: 'repo_1',
+              branch: 'icode/it-003-composer-prototype', placement: 'existing',
+              hostId: 'hst_1', repoId: 'repo_1',
               worktreeId: 'wt_1', sessionId: 'ses_1', botHostId: 'hst_1', botId: 'bot_forge',
               createdAt: '2026-12-01T10:00:00.000Z',
             },
@@ -173,7 +174,7 @@ describe('BotGroupTranscript', () => {
     expect(running?.getAttribute('data-group-worker-status')).toBe('running')
     expect(running?.textContent).toContain('IT-003 prototype')
     expect(running?.textContent).toContain('Working')
-    expect(running?.textContent).toContain('icode/it-003-composer-prototype')
+    expect(running?.textContent).toContain('in worktree icode/it-003-composer-prototype')
     expect(running?.textContent).toContain('0m 20s')
     const open = running?.querySelector<HTMLButtonElement>('.group-turn-worker-main')
     expect(open?.disabled).toBe(false)

@@ -217,6 +217,10 @@ type WorktreeRemoveParams struct {
 	WorktreeID     string `json:"worktreeId"`
 	DeleteBranch   bool   `json:"deleteBranch"`
 	RemoveSessions bool   `json:"removeSessions"`
+	// RequireMergedAndClean refuses removal unless the checkout is clean and
+	// its branch is merged into the recorded base ref or the repository
+	// default branch. Used by unattended worker worktree cleanup.
+	RequireMergedAndClean bool `json:"requireMergedAndClean,omitempty"`
 }
 
 // WorktreeRemovalPreview describes what removing a worktree would discard.

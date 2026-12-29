@@ -27,6 +27,7 @@ export interface BotGroupWorker {
   title: string
   status: string
   branch?: string
+  placement?: string
   worktreeId?: string
   worktreePath?: string
   sessionId?: string

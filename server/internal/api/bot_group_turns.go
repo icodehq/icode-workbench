@@ -374,6 +374,7 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 		b.WriteString("For this worker update, summarize the outcome and the next decision for the owner; do not repeat the full worker report. ")
 	}
 	b.WriteString("When you start or continue a repository worker, reply with one short line saying what you started or sent and what happens next; the worker card shows its status and you will be woken when it reports. ")
+	b.WriteString("Prefer reuse over more worktrees: code changes get one worker with a new worktree; verification and checks reuse the same worktree (read-only) or `worker send`, not another worker or worktree; follow-ups use `worker send`; clean up after merge; keep docs, specs, and evidence in the workspace folder. ")
 	b.WriteString("Do not state another member's live activity unless it is visible in this room; if unsure, check or say you will check. ")
 	b.WriteString("Hand-offs exist only when you mention @Name in this reply; writing about a hand-off in prose or files does not wake anyone. Never claim you handed work to a member or started verification with them unless you mention @Name here (or their reply is already shown above). ")
 	b.WriteString("Mention @Name only for a concrete task or question that needs a reply; never mention someone merely to acknowledge, thank, confirm, or restate status — end with no mentions when the chain should stop. Mention @everyone only if you truly need every member. ")

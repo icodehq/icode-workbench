@@ -29,6 +29,10 @@ type AddWorktreeRequest struct {
 	RepoID  string
 	Branch  string
 	BaseRef string
+	// SuggestedBranch is the preferred branch name when Branch is empty (for
+	// example "icode/fix-login"). Branch-name collisions get -2, -3, ... up to
+	// a bounded number of attempts instead of failing.
+	SuggestedBranch string
 }
 
 // AddWorktree creates a managed checkout. V1 always creates a new branch.
@@ -93,11 +97,22 @@ func (s *Service) AddWorktree(ctx context.Context, req AddWorktreeRequest) (Work
 	}
 	worktreeID := newID("wt_")
 	branch := strings.TrimSpace(req.Branch)
-	if branch == "" {
+	switch {
+	case branch != "":
+		if err := branchAvailable(ctx, engineRepo, branch); err != nil {
+			return Worktree{}, err
+		}
+	case strings.TrimSpace(req.SuggestedBranch) != "":
+		chosen, err := pickAvailableBranch(ctx, engineRepo, strings.TrimSpace(req.SuggestedBranch))
+		if err != nil {
+			return Worktree{}, err
+		}
+		branch = chosen
+	default:
 		branch = "icode/wt_" + strings.TrimPrefix(worktreeID, "wt_")
-	}
-	if err := branchAvailable(ctx, engineRepo, branch); err != nil {
-		return Worktree{}, err
+		if err := branchAvailable(ctx, engineRepo, branch); err != nil {
+			return Worktree{}, err
+		}
 	}
 	path := managedWorktreePath(s.opts.WorktreeRoot, repo.ID, worktreeID)
 	if err := managedPath(s.opts.WorktreeRoot, path); err != nil {

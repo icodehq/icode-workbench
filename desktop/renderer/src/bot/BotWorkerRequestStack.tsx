@@ -3,7 +3,7 @@ import type { ChatRequest } from '@shared/client/types/chat'
 import { respondBotWorker } from '@shared/client/api/workers'
 import { ChatRequestCard } from '@shared/session/chat/dock/ChatRequestCard'
 import { requestPayload } from '@shared/session/chat/dock/request-payload'
-import { isWaitingWorker } from '@shared/bot/worker-status'
+import { isWaitingWorker, workerBranchLabel } from '@shared/bot/worker-status'
 import { useT } from '../i18n'
 
 export interface BotWorkerRequestStackProps {
@@ -58,7 +58,7 @@ export function BotWorkerRequestStack({
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-muted">
             <span className="min-w-0 truncate font-medium text-ink">{worker.title}</span>
             <span className="min-w-0 truncate font-mono text-[10px] text-faint">
-              {[worker.repoName, worker.branch].filter((value) => value !== undefined && value !== '').join(' · ')}
+              {[worker.repoName, workerBranchLabel(worker)].filter((value) => value !== undefined && value !== '').join(' · ')}
             </span>
           </div>
         )

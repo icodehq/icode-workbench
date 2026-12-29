@@ -68,6 +68,13 @@ export function workerStatusLabel(worker: Pick<BotWorker, 'status' | 'waitReason
   }
 }
 
+/** Branch label for worker cards; reused worktrees are called out. */
+export function workerBranchLabel(worker: { branch?: string; placement?: string }): string {
+  const branch = (worker.branch ?? '').trim()
+  if (branch === '') return ''
+  return worker.placement === 'existing' ? `in worktree ${branch}` : branch
+}
+
 /** True when a finished worker's session and worktree were cleaned up. */
 export function isCleanedWorker(worker: Pick<BotWorker, 'cleanedAt'>): boolean {
   return worker.cleanedAt !== undefined && worker.cleanedAt !== ''

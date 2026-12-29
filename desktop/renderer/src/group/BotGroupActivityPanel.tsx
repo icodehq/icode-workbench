@@ -8,6 +8,7 @@ import {
   workerElapsedMs,
   workerStatusLabel,
   workerStatusTone,
+  workerBranchLabel,
 } from '@shared/bot/worker-status'
 import type { BotGroup, BotGroupMember, BotGroupWorker } from '@shared/client/types/group'
 import { useNow } from '@shared/session/chat/use-now'
@@ -93,7 +94,7 @@ export function BotGroupActivityPanel({
       endedAt: worker.endedAt,
       status,
     }, now))
-    const detail = [memberName, statusLabel, worker.branch ?? ''].filter((value) => value !== '').join(' · ')
+    const detail = [memberName, statusLabel, workerBranchLabel(worker)].filter((value) => value !== '').join(' · ')
     return (
       <article
         key={worker.id}

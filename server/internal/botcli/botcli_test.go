@@ -43,6 +43,10 @@ func TestCLIMissingTokenAndVersion(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, "worker start") {
 		t.Fatalf("help: code=%d stdout=%q", code, stdout)
 	}
+	if !strings.Contains(stdout, "--worktree") || !strings.Contains(stdout, "icode/<title-slug>") ||
+		strings.Contains(stdout, "default icode/wt_*") {
+		t.Fatalf("help text is stale: %q", stdout)
+	}
 }
 
 func TestCLIWorkerCommands(t *testing.T) {
@@ -141,7 +145,33 @@ func TestCLIWorkerCommands(t *testing.T) {
 		startBody["prompt"] != "Do the thing" || authHeader != "Bearer bcl_test" {
 		t.Fatalf("start body = %+v auth=%q", startBody, authHeader)
 	}
+	if _, present := startBody["worktree"]; present {
+		t.Fatalf("default start body has worktree: %+v", startBody)
+	}
 	mu.Unlock()
+
+	// --worktree selects an existing managed worktree (ID or branch:<name>).
+	code, _, stderr = invoke(t, env, "", "worker", "start",
+		"--repo", "h1/r1", "--title", "Verify login", "--prompt", "Verify it.",
+		"--worktree", "branch:icode/existing")
+	if code != 0 {
+		t.Fatalf("worktree start: %d %s", code, stderr)
+	}
+	mu.Lock()
+	if startBody["worktree"] != "branch:icode/existing" {
+		t.Fatalf("worktree start body = %+v", startBody)
+	}
+	if _, present := startBody["branch"]; present {
+		t.Fatalf("worktree start sent branch: %+v", startBody)
+	}
+	mu.Unlock()
+
+	code, _, stderr = invoke(t, env, "", "worker", "start",
+		"--repo", "h1/r1", "--title", "Verify login", "--prompt", "Verify it.",
+		"--worktree", "wt_existing", "--branch", "icode/other")
+	if code != 2 || !strings.Contains(stderr, "--worktree") {
+		t.Fatalf("worktree+branch: code=%d stderr=%q", code, stderr)
+	}
 
 	// A missing title is derived from the first prompt line; stdin supplies the brief.
 	code, _, stderr = invoke(t, env, "First line\nsecond line", "worker", "start",
