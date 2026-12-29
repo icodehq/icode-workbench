@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-30
+
+### Added
+
+- **Shared session chat surface for Worktree Chat and Bot Chat.** Both
+  containers now render one `ChatSessionPane` backed by a shared Session
+  view-model/controller, with container chrome (Worktree tabs/Inspector, Bot
+  identity/Files/Worker strip/Bot Activity) kept separate from Session state.
+  Worktree and Bot Chat gain the prototype concepts: active-turn status row
+  with elapsed time and Stop, completed-turn work fold, per-file turn diff
+  rollup, inline subagent details with full-history Open, background task rows
+  plus dock roster with Stop/Stop all, queue cards with Steer/Send now/Delete,
+  request cards with Allow once/Allow for session/Deny and dock receipts,
+  compacted-context rows, and a real-usage context ring.
+- **Reproducible chat UI verification evidence.** `verification/chat-ui/`
+  records the implementation contract, real-Electron/Session-runtime harness,
+  a 158s H.264 walkthrough with burned Chinese subtitles, 15 2560x1440
+  light/dark screenshots, machine-readable `coverage.json`, raw test/ffprobe
+  logs, and independent reviewer approval (36/36 concepts/interactions).
+
+### Fixed
+
+- **Session Activity after stopping a turn.** A live session with no active
+  turn, request, or background task now reports Idle immediately instead of
+  keeping a stale host `Working` state; Session snapshots refresh when an
+  active turn settles or background tasks finish.
+- **Queue, request, and task dock consistency.** Queued Send now creates the
+  optimistic turn from the host turn id, resolved permission/question requests
+  resume waiting turns, and the task dock keeps the current task run while
+  retiring older settled runs.
+
 ## [0.99.2] - 2026-12-29
 
 ### Fixed
