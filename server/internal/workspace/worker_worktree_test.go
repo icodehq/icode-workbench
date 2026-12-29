@@ -241,10 +241,10 @@ func TestPruneStaleWorktreesRemovesDeletedProfileCheckout(t *testing.T) {
 	repo, repoPath := addTestRepo(t, service)
 
 	stale := filepath.Join(t.TempDir(), "temp-profile-worktree")
-	// git prints worktree paths with forward slashes on every platform.
-	staleGit := filepath.ToSlash(stale)
+	// Compare the checkout's leaf name: git prints worktree paths in its own
+	// slash and letter-case form on Windows, which need not match filepath.Join.
 	gitRun(t, repoPath, "worktree", "add", "-b", "temp/profile", stale)
-	if out := gitRun(t, repoPath, "worktree", "list", "--porcelain"); !strings.Contains(out, staleGit) {
+	if out := gitRun(t, repoPath, "worktree", "list", "--porcelain"); !strings.Contains(out, "temp-profile-worktree") {
 		t.Fatalf("worktree list missing temp checkout:\n%s", out)
 	}
 	if err := os.RemoveAll(stale); err != nil {
@@ -257,7 +257,7 @@ func TestPruneStaleWorktreesRemovesDeletedProfileCheckout(t *testing.T) {
 		t.Fatalf("prune warnings = %v", warnings)
 	}
 	out := gitRun(t, repoPath, "worktree", "list", "--porcelain")
-	if strings.Contains(out, staleGit) || strings.Contains(out, "prunable") {
+	if strings.Contains(out, "temp-profile-worktree") || strings.Contains(out, "prunable") {
 		t.Fatalf("stale worktree metadata survived prune:\n%s", out)
 	}
 	// The branch is kept so commits are never lost by pruning metadata.
@@ -296,7 +296,7 @@ func TestReconcilePrunesStaleWorktreeMetadata(t *testing.T) {
 		t.Fatalf("Reconcile: %v", err)
 	}
 	out := gitRun(t, repoPath, "worktree", "list", "--porcelain")
-	if strings.Contains(out, filepath.ToSlash(wt.Path)) || strings.Contains(out, "prunable") {
+	if strings.Contains(out, filepath.Base(wt.Path)) || strings.Contains(out, "prunable") {
 		t.Fatalf("reconcile left stale worktree metadata:\n%s", out)
 	}
 	record, err := store.Worktrees().Get(ctx, wt.ID)
