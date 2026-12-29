@@ -838,7 +838,7 @@ Guides and comparisons: [Workbench vs Orca](https://icodehq.vercel.app/compare/o
 
 ## Contributors
 
-[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-workbench)](https://github.com/icodehq/icode-workbench/graphs/contributors)
+[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-workbench&v=2)](https://github.com/icodehq/icode-workbench/graphs/contributors)
 
 Thanks to everyone who contributed code, docs, reviews, and issue reports.
 
