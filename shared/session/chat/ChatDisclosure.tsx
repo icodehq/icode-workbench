@@ -15,6 +15,8 @@ export interface ChatDisclosureProps {
   /** Put the rotating chevron before or after the summary; false for no chevron. */
   chevron?: 'start' | 'end' | false
   summaryTitle?: string
+  /** Override the summary button's accessible name while keeping visible content. */
+  summaryAriaLabel?: string
 }
 
 /**
@@ -32,6 +34,7 @@ export function ChatDisclosure({
   contentClassName,
   chevron = 'start',
   summaryTitle,
+  summaryAriaLabel,
 }: ChatDisclosureProps) {
   const reduced = usePrefersReducedMotion()
   const contentId = useId()
@@ -73,6 +76,7 @@ export function ChatDisclosure({
         className={`chat-disclosure-summary${summaryClassName === undefined ? '' : ' ' + summaryClassName}`}
         aria-expanded={open}
         aria-controls={contentId}
+        aria-label={summaryAriaLabel}
         title={summaryTitle}
         onClick={() => onOpenChange(!open)}
       >

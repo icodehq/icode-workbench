@@ -5,18 +5,30 @@ import {
   isTaskActive,
 } from '@shared/chat/subagents'
 import { useT } from '@shared/i18n'
+import { Button } from '@shared/ui'
 
 import { formatChatDuration } from '../format-duration'
 import { useNow } from '../use-now'
 import { BackgroundTaskIcon } from './ChatWorkIcons'
 
-export function ChatBackgroundTaskRow({ row }: { row: ChatBackgroundTaskRowData }) {
+export function ChatBackgroundTaskRow({
+  row,
+  supportsTaskStop = false,
+  stopping = false,
+  onStopTask,
+}: {
+  row: ChatBackgroundTaskRowData
+  supportsTaskStop?: boolean
+  stopping?: boolean
+  onStopTask?: (taskId: string) => void
+}) {
   const translate = useT()
   const active = isTaskActive(row.task)
   const now = useNow(active)
   const elapsed = backgroundTaskElapsedMs(row.task, now)
   const status = formatBackgroundTaskStatus(row.task, translate)
   const label = row.task.label || row.task.description || translate('Background task')
+  const taskKey = row.task.taskId ?? row.task.id
   return (
     <div
       className={`chat-task-row${active ? ' is-active' : ''}`}
@@ -42,6 +54,19 @@ export function ChatBackgroundTaskRow({ row }: { row: ChatBackgroundTaskRowData 
         ) : null}
       </span>
       {elapsed !== null ? <span className="chat-task-row-elapsed">{formatChatDuration(elapsed)}</span> : null}
+      {active && supportsTaskStop && onStopTask !== undefined ? (
+        <Button
+          className="chat-task-row-stop"
+          size="xs"
+          variant="ghost"
+          tone="danger"
+          loading={stopping}
+          disabled={stopping}
+          onClick={() => onStopTask(taskKey)}
+        >
+          {stopping ? translate('Stopping…') : translate('Stop')}
+        </Button>
+      ) : null}
     </div>
   )
 }

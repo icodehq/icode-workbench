@@ -1,3 +1,5 @@
+import { useId } from 'react'
+
 import type { ChatSubagentGroupRowData } from '@shared/chat/projection'
 import {
   formatCompactTokens,
@@ -33,6 +35,8 @@ export function ChatSubagentEntryRow({
   onOpen: (agentId: string) => void
 }) {
   const translate = useT()
+  const [open, setOpen] = useChatDisclosure(`subagent:${agent.id}`)
+  const detailId = useId()
   const now = useNow(normalizeSubagentState(agent.state) === 'working')
   const elapsed = subagentElapsedMs(agent, now)
   const role = subagentRoleLabel(agent.agentType)
@@ -57,14 +61,53 @@ export function ChatSubagentEntryRow({
       <span className="chat-subagent-row-mark"><StateMark state={agent.state} /></span>
       <span className="chat-subagent-row-body">
         <span className="chat-subagent-row-head">
-          <span className="chat-subagent-row-label">{agent.label}</span>
-          {role !== null ? <span className="chat-subagent-row-role">{role}</span> : null}
-          <span className="chat-subagent-row-state">{stateText}</span>
-          {meta.length > 0 ? <span className="chat-subagent-row-meta">{meta.join(' · ')}</span> : null}
+          <button
+            type="button"
+            className={`chat-subagent-toggle${open ? ' is-open' : ''}`}
+            aria-expanded={open}
+            aria-controls={detailId}
+            onClick={() => setOpen(!open)}
+          >
+            <span className="chat-subagent-row-label">{agent.label}</span>
+            {role !== null ? <span className="chat-subagent-row-role">{role}</span> : null}
+            <span className="chat-subagent-row-state">{stateText}</span>
+            {meta.length > 0 ? <span className="chat-subagent-row-meta">{meta.join(' · ')}</span> : null}
+            <span className="chat-disclosure-chevron" aria-hidden="true">›</span>
+          </button>
         </span>
         {detail !== '' ? (
           <span className="chat-subagent-row-detail" title={detail}>{detail}</span>
         ) : null}
+        <div
+          id={detailId}
+          className="chat-subagent-inline"
+          data-chat-subagent-detail={agent.id}
+          hidden={!open}
+        >
+          {agent.prompt !== undefined && agent.prompt !== '' ? (
+            <div className="chat-subagent-inline-line">
+              <span className="chat-subagent-inline-key">{translate('Prompt:')}</span>{' '}
+              <span>{agent.prompt}</span>
+            </div>
+          ) : null}
+          {operation !== '' ? (
+            <div className="chat-subagent-inline-line">
+              <span className="chat-subagent-inline-key">{translate('Operation:')}</span>{' '}
+              <span>{operation}</span>
+            </div>
+          ) : null}
+          {agent.lastMessage !== undefined && agent.lastMessage !== '' ? (
+            <div className="chat-subagent-inline-line chat-subagent-inline-last">
+              <span className="chat-subagent-inline-key">{translate('Last:')}</span>{' '}
+              <span>{agent.lastMessage}</span>
+            </div>
+          ) : null}
+          {agent.prompt === undefined && operation === '' && agent.lastMessage === undefined ? (
+            <div className="chat-subagent-inline-line chat-subagent-inline-last">
+              {translate('No subagent details reported.')}
+            </div>
+          ) : null}
+        </div>
       </span>
       <Button
         className="chat-subagent-open"

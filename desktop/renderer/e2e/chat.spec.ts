@@ -28,7 +28,7 @@ test('keeps iCode animations when the OS asks for reduced motion', async ({ page
   const box = await composer(page)
   await box.fill('hello motion')
   await box.press('Enter')
-  const ring = page.locator('.chat-spinner-ring')
+  const ring = page.locator('.chat-turn-status .chat-spinner-ring')
   await expect(ring).toBeVisible()
   const first = await ring.evaluate((element) => {
     const style = getComputedStyle(element)
@@ -48,8 +48,8 @@ test('honors the in-app Reduce motion setting', async ({ page, request }) => {
   const box = await composer(page)
   await box.fill('hello reduced')
   await box.press('Enter')
-  await expect(page.locator('.chat-spinner-ring')).toBeHidden()
-  await expect(page.locator('.chat-spinner-still')).toBeVisible()
+  await expect(page.locator('.chat-turn-status .chat-spinner-ring')).toBeHidden()
+  await expect(page.locator('.chat-turn-status .chat-spinner-still')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced')
 })
 
@@ -781,7 +781,8 @@ test('shows background tasks and subagents, stops them, and walks the subagent t
     id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
     state: 'done', startedAt: Date.now() - 5_000, settledAt: Date.now(), summary: 'Ready',
   }, { turnId: 'trn_work', ordinal: true })
-  await expect(dock).toHaveCount(0)
+  await expect(dock).toContainText('1 done')
+  await expect(page.locator('.chat-task-dock-list')).toHaveCount(0)
 
   await page.keyboard.press('Escape')
   await expect(page.locator('.chat-subagent-view')).toHaveCount(0)

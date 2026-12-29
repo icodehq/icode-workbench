@@ -47,6 +47,10 @@ export interface ChatTranscriptProps {
   /** Replace the default new-conversation empty state (used for subagent views). */
   emptyContent?: ReactNode
   onOpenSubagent?: (agentId: string) => void
+  onStopTurn?: () => void
+  supportsTaskStop?: boolean
+  stoppingKeys?: ReadonlySet<string>
+  onStopTask?: (taskId: string) => void
   /** Scroll a row to the top of the transcript viewport. */
   scrollMessageToTop?: (element: HTMLElement | null) => void
   /** Append a selected passage to the composer as a Markdown quote. */
@@ -75,6 +79,10 @@ export function ChatTranscript({
   attachmentPreviewPath,
   emptyContent,
   onOpenSubagent,
+  onStopTurn,
+  supportsTaskStop = false,
+  stoppingKeys,
+  onStopTask,
   scrollMessageToTop,
   onQuote,
   translate,
@@ -131,17 +139,28 @@ export function ChatTranscript({
           {showEmpty
             ? (emptyContent ?? <ChatEmpty session={session} translate={translate} />)
             : null}
-          {rows.map((row) => (
-            <ChatRowView
-              key={row.id}
-              row={row}
-              attachmentPreviewPath={attachmentPreviewPath}
-              onOpenSubagent={onOpenSubagent}
-            />
-          ))}
-          {liveLine !== null ? (
+          {rows.map((row) => {
+            const rowLiveLine = row.kind === 'turn-status' && liveLine?.turnId === row.turnId
+              ? liveLine
+              : null
+            return (
+              <ChatRowView
+                key={row.id}
+                row={row}
+                attachmentPreviewPath={attachmentPreviewPath}
+                translate={translate}
+                onOpenSubagent={onOpenSubagent}
+                liveLine={rowLiveLine}
+                {...(onStopTurn === undefined ? {} : { onStopTurn })}
+                supportsTaskStop={supportsTaskStop}
+                stoppingKeys={stoppingKeys}
+                {...(onStopTask === undefined ? {} : { onStopTask })}
+              />
+            )
+          })}
+          {liveLine !== null && !rows.some((row) => row.kind === 'turn-status' && row.turnId === liveLine.turnId) ? (
             <ChatLiveLineView line={liveLine} translate={translate} />
-          ) : leavingLine !== null ? (
+          ) : liveLine === null && leavingLine !== null && leavingLine.turnId === 'pending' ? (
             <div className="chat-live-leave">
               <ChatLiveLineView line={leavingLine} translate={translate} />
             </div>

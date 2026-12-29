@@ -333,8 +333,15 @@ export class ChatSessionStore {
       case 'question.requested':
         return upsertRequest(state, event, data, turnId)
       case 'permission.resolved':
-      case 'question.resolved':
-        return resolveRequest(state, data)
+      case 'question.resolved': {
+        const requestId = String(data.requestId ?? '')
+        const request = state.requests.find((entry) => entry.requestId === requestId)
+        const resolved = resolveRequest(state, data)
+        return {
+          ...resolved,
+          turns: resumeWaitingTurn(resolved.turns, turnId || request?.turnId || ''),
+        }
+      }
       case 'usage.updated': {
         const usage = data.usage
         return {
@@ -556,7 +563,35 @@ export class ChatSessionStore {
 
   /** Start one waiting prompt now, as its own turn. */
   async sendQueued(queueId: string): Promise<void> {
-    await this.api.sendQueued(this.hostId, this.sessionId, queueId)
+    const queued = this.state.queue.find((entry) => entry.queueId === queueId)
+    const result = await this.api.sendQueued(this.hostId, this.sessionId, queueId)
+    const turnId = result.turnId ?? ''
+    if (turnId !== '') {
+      const prompt = queued?.text ?? ''
+      const attachments = queued?.attachments ?? []
+      const existing = this.state.turns.find((entry) => entry.turnId === turnId)
+      this.state = {
+        ...this.state,
+        turns: existing === undefined
+          ? mergeLocalTurn(this.state.turns, {
+              turnId,
+              state: 'pending',
+              prompt,
+              ...(attachments.length > 0 ? { attachments } : {}),
+              startedAt: now(),
+            })
+          : this.state.turns.map((entry) => entry.turnId === turnId
+            ? {
+                ...entry,
+                ...(entry.prompt === '' && prompt !== '' ? { prompt } : {}),
+                ...(entry.attachments === undefined && attachments.length > 0
+                  ? { attachments }
+                  : {}),
+              }
+            : entry),
+      }
+      this.emit()
+    }
     await this.reloadQueue()
   }
 
@@ -575,32 +610,36 @@ export class ChatSessionStore {
 
   async respondPermission(requestId: string, decision: 'allow' | 'always' | 'deny'): Promise<void> {
     await this.api.respondPermission(this.hostId, this.sessionId, requestId, decision)
+    const request = this.state.requests.find((entry) => entry.requestId === requestId)
     this.state = {
       ...this.state,
-      requests: this.state.requests.map((request) => request.requestId === requestId
+      requests: this.state.requests.map((entry) => entry.requestId === requestId
         ? {
-            ...request,
+            ...entry,
             state: 'answered',
             response: { requestId, decision },
             resolvedAt: now(),
           }
-        : request),
+        : entry),
+      turns: resumeWaitingTurn(this.state.turns, request?.turnId ?? ''),
     }
     this.emit()
   }
 
   async respondQuestion(requestId: string, answers: string[]): Promise<void> {
     await this.api.respondQuestion(this.hostId, this.sessionId, requestId, answers)
+    const request = this.state.requests.find((entry) => entry.requestId === requestId)
     this.state = {
       ...this.state,
-      requests: this.state.requests.map((request) => request.requestId === requestId
+      requests: this.state.requests.map((entry) => entry.requestId === requestId
         ? {
-            ...request,
+            ...entry,
             state: 'answered',
             response: { requestId, answers },
             resolvedAt: now(),
           }
-        : request),
+        : entry),
+      turns: resumeWaitingTurn(this.state.turns, request?.turnId ?? ''),
     }
     this.emit()
   }
@@ -816,6 +855,14 @@ function mergeLocalTurn(turns: ChatTurn[], turn: ChatTurn): ChatTurn[] {
   const existing = turns.find((entry) => entry.turnId === turn.turnId)
   if (existing === undefined) return [...turns, turn]
   return turns.map((entry) => entry.turnId === turn.turnId ? { ...entry, ...turn } : entry)
+}
+
+/** A resolved request lets the host resume the waiting turn as streaming. */
+function resumeWaitingTurn(turns: ChatTurn[], turnId: string): ChatTurn[] {
+  if (turnId === '') return turns
+  return turns.map((entry) => entry.turnId === turnId && entry.state === 'waiting_input'
+    ? { ...entry, state: 'streaming' }
+    : entry)
 }
 
 function finishTurn(

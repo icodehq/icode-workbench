@@ -52,9 +52,9 @@ test('a request answered on one client resolves on every client', async ({ brows
     await expect(first.getByText('Sync this permission?')).toBeVisible()
     await expect(second.getByText('Sync this permission?')).toBeVisible()
 
-    await second.getByRole('button', { name: 'Always allow' }).click()
-    await expect(first.getByRole('button', { name: 'Always allow' })).toHaveCount(0)
-    await expect(second.getByRole('button', { name: 'Always allow' })).toHaveCount(0)
+    await second.getByRole('button', { name: 'Allow for session' }).click()
+    await expect(first.getByRole('button', { name: 'Allow for session' })).toHaveCount(0)
+    await expect(second.getByRole('button', { name: 'Allow for session' })).toHaveCount(0)
     await expect(first.locator('.chat-receipt')).toContainText('Sync this permission?')
     await expect(second.locator('.chat-receipt')).toContainText('Sync this permission?')
   } finally {

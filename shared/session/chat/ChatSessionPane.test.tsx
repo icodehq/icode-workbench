@@ -881,7 +881,7 @@ describe('ChatSessionPane', () => {
     expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Working…')
   })
 
-  it('shows compaction progress and a settled notice after /compact', async () => {
+  it('shows compaction progress and a settled row after /compact', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{
         turnId: 'trn_compact', state: 'streaming', prompt: '/compact',
@@ -901,7 +901,7 @@ describe('ChatSessionPane', () => {
       }])
     })
     await flush()
-    expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Compacting context…')
+    expect(container?.querySelector('.chat-live-line')?.textContent).toContain('Compacting…')
 
     await act(async () => {
       dispatchChatEvents('hst_1', [
@@ -921,9 +921,9 @@ describe('ChatSessionPane', () => {
       ])
     })
     await flush()
-    const notice = container?.querySelector('.chat-notice')
-    expect(notice?.textContent).toContain('Context compacted')
-    expect(notice?.textContent).toContain('180k → 24k tokens')
+    const settled = container?.querySelector('.chat-compaction-row')
+    expect(settled?.textContent).toContain('Context compacted')
+    expect(settled?.textContent).toContain('180k → 24k tokens')
   })
 
   it('sends a new prompt on Enter when idle', async () => {
@@ -998,7 +998,7 @@ describe('ChatSessionPane', () => {
     await flush()
     expect(chatApi.resumeChatQueue).toHaveBeenCalledWith('hst_1', 'ses_chat')
 
-    const send = buttons.find((button) => button.textContent === 'Send')
+    const send = buttons.find((button) => button.textContent === 'Send now')
     expect(send).toBeDefined()
     await act(async () => { click(send) })
     await flush()
@@ -1341,13 +1341,22 @@ describe('ChatSessionPane', () => {
     })
     await flush()
     expect(container?.querySelector('.chat-work .chat-reasoning')?.textContent).toContain('Considered the options.')
-    expect(container?.querySelector('.chat-file')?.textContent).toContain('src/app.ts')
-    expect(container?.querySelector('.chat-file')?.textContent).toContain('+new')
-    expect(container?.querySelector('.chat-file .chat-diff-line.add')?.textContent).toContain('new')
-    expect(container?.querySelector('.chat-file .chat-diff-line.del')?.textContent).toContain('old')
+    const rollup = container?.querySelector('.chat-turn-diff')
+    expect(rollup?.textContent).toContain('src/app.ts')
+    expect(rollup?.textContent).toContain('1 changed file')
+    expect(rollup?.textContent).toContain('+1')
+    expect(rollup?.querySelector('.chat-diff-line.add')).toBeNull()
+    await act(async () => {
+      click(rollup?.querySelector('.chat-turn-diff-row'))
+    })
+    await flush()
+    expect(rollup?.querySelector('.chat-diff-line.add')?.textContent).toContain('new')
+    expect(rollup?.querySelector('.chat-diff-line.del')?.textContent).toContain('old')
     expect(container?.textContent).toContain('Write code')
     expect(container?.textContent).toContain('Sign in required')
-    expect(container?.querySelector('.chat-receipt')?.textContent).toContain('allow')
+    const receipt = container?.querySelector('.chat-receipt')
+    expect(receipt?.textContent).toContain('Run command?')
+    expect(receipt?.textContent).toContain('Allowed once — you')
   })
 
   it('windows very long transcripts and reveals earlier rows at the older-history sentinel', async () => {
@@ -1557,11 +1566,17 @@ describe('ChatSessionPane', () => {
       }])
     })
     await flush()
-    expect(container?.querySelector('.chat-task-dock')).toBeNull()
+    const settledDock = container?.querySelector('.chat-task-dock')
+    expect(settledDock).not.toBeNull()
+    expect(settledDock?.textContent).toContain('Background tasks')
+    expect(settledDock?.textContent).toContain('1 done')
+    expect(settledDock?.getAttribute('data-open')).toBe('false')
     const settledRow = container?.querySelector(
       '.chat-task-row[data-chat-task-id="task_shell"]',
     )
     expect(settledRow?.textContent).toContain('Done')
+    await act(async () => { click(settledDock?.querySelector('.chat-task-dock-toggle')) })
+    expect(settledDock?.textContent).toContain('pnpm dev')
 
     await act(async () => {
       dispatchChatEvents('hst_1', [{
@@ -1575,6 +1590,7 @@ describe('ChatSessionPane', () => {
     await flush()
     const nextDock = container?.querySelector('.chat-task-dock')
     expect(nextDock?.textContent).toContain('1 running')
+    expect(nextDock?.textContent).not.toContain('pnpm dev')
     expect(nextDock?.querySelector('.chat-task-dock-list')).toBeNull()
     expect(nextDock?.textContent).not.toContain('watch files')
     await act(async () => { click(nextDock?.querySelector('.chat-task-dock-toggle')) })
@@ -1587,7 +1603,7 @@ describe('ChatSessionPane', () => {
     expect(chatApi.stopBackgroundTask).toHaveBeenLastCalledWith('hst_1', 'ses_chat', undefined)
   })
 
-  it('keeps a finished background task in the transcript without opening the dock', async () => {
+  it('keeps a finished background task in the dock roster and the transcript', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{
         turnId: 'trn_work', state: 'completed', prompt: 'Run the suite',
@@ -1606,7 +1622,13 @@ describe('ChatSessionPane', () => {
       supportsTaskStop: true,
     })
     await mountPane()
-    expect(container?.querySelector('.chat-task-dock')).toBeNull()
+    const dock = container?.querySelector('.chat-task-dock')
+    expect(dock).not.toBeNull()
+    expect(dock?.getAttribute('data-open')).toBe('false')
+    expect(dock?.querySelector('.chat-task-dock-list')).toBeNull()
+    await act(async () => { click(dock?.querySelector('.chat-task-dock-toggle')) })
+    expect(dock?.querySelector('.chat-task-dock-row[data-chat-task-id="task_done"]')?.textContent)
+      .toContain('pnpm test')
     const row = container?.querySelector('.chat-task-row[data-chat-task-id="task_done"]')
     expect(row?.textContent).toContain('pnpm test')
     expect(row?.textContent).toContain('Done')
@@ -2134,6 +2156,295 @@ describe('ChatSessionPane', () => {
     await flush()
     const textarea = container?.querySelector('textarea') as HTMLTextAreaElement
     expect(textarea.value).toBe('> A quotable paragraph.\n\n')
+  })
+
+  it('shows the Session activity pill and monitoring note without mixing in worker state', async () => {
+    sessionApi.getSession.mockResolvedValue({
+      session: {
+        ...session,
+        activity: {
+          state: 'working',
+          workingMode: 'monitoring',
+          toolName: null,
+          unread: false,
+          outcome: null,
+          since: Date.now() - 2_000,
+          source: 'hook',
+          prompt: null,
+          message: null,
+          attentionKind: null,
+          subagents: [],
+        },
+      },
+    })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_monitor', state: 'streaming', prompt: 'Watch',
+        startedAt: new Date().toISOString(),
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_monitor', kind: 'background_task.updated',
+        payload: {
+          id: 'task_watch', taskId: 'task_watch', kind: 'monitor', label: 'watch files',
+          state: 'monitoring', startedAt: Date.now() - 2_000, backgrounded: true,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const header = container?.querySelector('[data-chat-session-header]')
+    expect(header?.textContent).toContain('Fix the rule')
+    const pill = header?.querySelector('[data-chat-session-activity]')
+    expect(pill?.getAttribute('data-tone')).toBe('working')
+    expect(pill?.textContent).toContain('Working')
+    expect(header?.querySelector('[data-chat-activity-note]')?.textContent)
+      .toContain('1 background task monitoring')
+    expect(header?.textContent).not.toContain('Needs you')
+  })
+
+  it('shows a waiting turn status line and stops the active turn from it', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_wait', state: 'streaming', prompt: 'Run checks',
+        startedAt: new Date().toISOString(),
+      }],
+      items: [],
+      requests: [{
+        requestId: 'req_wait', turnId: 'trn_wait', kind: 'permission', state: 'pending',
+        payload: { title: 'Run integration tests?', command: 'pnpm test' },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
+      hasMore: false,
+    })
+    await mountPane()
+    const status = container?.querySelector('[data-chat-turn-status="trn_wait"]')
+    expect(status?.textContent).toContain('Waiting for approval')
+    expect(container?.querySelectorAll('button[aria-label="Stop"]')).toHaveLength(1)
+    const stop = container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')
+    await act(async () => { click(stop) })
+    await flush()
+    expect(chatApi.cancelChatTurn).toHaveBeenCalledWith('hst_1', 'ses_chat', 'trn_wait')
+    expect(container?.querySelector('.chat-composer-card button[aria-label="Stop"]')).toBeNull()
+  })
+
+  it('renders the context usage ring only from real used and window tokens', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_usage', state: 'completed', prompt: 'Check context',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+        usage: { last: { totalTokens: 16_000 }, modelContextWindow: 200_000 },
+      }],
+      items: [], requests: [], hasMore: false,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const ring = container?.querySelector('.chat-context-usage')
+    expect(ring?.getAttribute('data-chat-context-usage')).toBe('8.0')
+    expect(ring?.getAttribute('aria-label')).toBe('Context 8% used · 16k / 200k tokens')
+    expect(ring?.textContent).toContain('8%')
+  })
+
+  it('omits the context usage ring when no real window data exists', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_usage_none', state: 'completed', prompt: 'No usage',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+        usage: { input_tokens: 10, output_tokens: 2 },
+      }],
+      items: [], requests: [], hasMore: false,
+    })
+    await mountPane()
+    expect(container?.querySelector('.chat-context-usage')).toBeNull()
+  })
+
+  it('keeps Send now disabled while busy and offers Steer when the harness supports it', async () => {
+    harnessCapabilities({ chatSteer: true })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_busy', state: 'streaming', prompt: 'Working',
+        startedAt: new Date().toISOString(),
+      }],
+      items: [], requests: [], hasMore: false,
+    })
+    chatApi.listChatQueue.mockResolvedValue({
+      queue: [{ queueId: 'que_busy', position: 1, text: 'queued next', createdAt: '2026-01-01T00:00:00.000Z' }],
+    })
+    await mountPane()
+    const buttons = [...(container?.querySelectorAll<HTMLButtonElement>('.chat-queue button') ?? [])]
+    const steer = buttons.find((button) => button.textContent === 'Steer')
+    const sendNow = buttons.find((button) => button.textContent === 'Send now')
+    expect(steer?.disabled).toBe(false)
+    expect(sendNow?.disabled).toBe(true)
+    expect(sendNow?.getAttribute('title')).toContain('Stop or wait for the current turn')
+    expect(container?.querySelector('.chat-queue-count')?.textContent).toBe('1')
+    expect(container?.querySelector('.chat-queue-meta')?.textContent)
+      .toContain('Session is busy')
+  })
+
+  it('expands a subagent card inline while keeping the full transcript action', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_sub', state: 'completed', prompt: 'Delegate',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_sub', kind: 'subagent.updated',
+        payload: {
+          id: 'agent_sub', groupId: 'trn_sub', label: 'Explore', state: 'working',
+          prompt: 'Find the dock order', lastMessage: 'Dock order found',
+          startedAt: Date.now() - 2_000, totalTokens: 18_000, taskId: 'task_sub',
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [], hasMore: false,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const row = container?.querySelector('.chat-subagent-row[data-chat-subagent-id="agent_sub"]')
+    const toggle = row?.querySelector<HTMLButtonElement>('.chat-subagent-toggle')
+    const inline = row?.querySelector<HTMLElement>('[data-chat-subagent-detail="agent_sub"]')
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(inline?.hidden).toBe(true)
+    expect(row?.textContent).toContain('18k tokens')
+    expect(row?.querySelector('.chat-subagent-open')).not.toBeNull()
+    await act(async () => { click(toggle) })
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle?.classList.contains('is-open')).toBe(true)
+    expect(inline?.hidden).toBe(false)
+    expect(inline?.textContent).toContain('Find the dock order')
+    expect(inline?.textContent).toContain('Dock order found')
+  })
+
+  it('stops a background task from its transcript row and syncs the dock', async () => {
+    const startedAt = Date.now() - 5_000
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_task_stop', state: 'completed', prompt: 'Watch',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_task_stop', kind: 'background_task.updated',
+        payload: {
+          id: 'task_row', taskId: 'task_row', kind: 'monitor', label: 'watch release',
+          state: 'monitoring', startedAt, backgrounded: true,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [], hasMore: false, supportsTaskStop: true,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const row = container?.querySelector('.chat-task-row[data-chat-task-id="task_row"]')
+    const stop = row?.querySelector<HTMLButtonElement>('.chat-task-row-stop')
+    expect(stop).not.toBeNull()
+    await act(async () => { click(stop) })
+    await flush()
+    expect(chatApi.stopBackgroundTask).toHaveBeenCalledWith('hst_1', 'ses_chat', 'task_row')
+    await act(async () => {
+      dispatchChatEvents('hst_1', [{
+        sessionId: 'ses_chat', turnId: 'trn_task_stop', ordinal: 1, type: 'background_task.updated',
+        data: {
+          id: 'task_row', taskId: 'task_row', kind: 'monitor', label: 'watch release',
+          state: 'done', startedAt, settledAt: startedAt + 2_000,
+        },
+      }])
+    })
+    await flush()
+    const settledRow = container?.querySelector('.chat-task-row[data-chat-task-id="task_row"]')
+    expect(settledRow?.getAttribute('data-chat-task-state')).toBe('done')
+    expect(settledRow?.querySelector('.chat-task-row-stop')).toBeNull()
+    expect(container?.querySelector('.chat-task-dock')?.textContent).toContain('1 done')
+  })
+
+  it('expands one file at a time in the turn diff rollup and shows overflow files', async () => {
+    const items = Array.from({ length: 6 }, (_, index) => ({
+      ordinal: index + 1,
+      turnId: 'trn_files',
+      kind: 'file.changed',
+      payload: {
+        toolCallId: `file_${String(index)}`,
+        path: `src/file-${String(index)}.ts`,
+        diff: `-old${String(index)}\n+new${String(index)}`,
+        additions: 1,
+        deletions: 1,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }))
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_files', state: 'completed', prompt: 'Edit files',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items, requests: [], hasMore: false,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const rollup = container?.querySelector('.chat-turn-diff')
+    expect(rollup?.textContent).toContain('6 changed files')
+    expect(rollup?.querySelectorAll('.chat-turn-diff-file')).toHaveLength(5)
+    const first = rollup?.querySelector<HTMLElement>('.chat-turn-diff-file')
+    const firstToggle = first?.querySelector<HTMLButtonElement>('.chat-turn-diff-row')
+    expect(first?.querySelector('.chat-diff-line')).toBeNull()
+    expect(firstToggle?.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => { click(firstToggle) })
+    expect(firstToggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(first?.querySelector('.chat-diff-line.add')?.textContent).toContain('new0')
+    const files = rollup?.querySelectorAll<HTMLElement>('.chat-turn-diff-file')
+    expect(files?.[1]?.querySelector('.chat-diff-line')).toBeNull()
+    const more = [...(rollup?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent?.includes('Show 1 more'))
+    await act(async () => { click(more) })
+    expect(rollup?.querySelectorAll('.chat-turn-diff-file')).toHaveLength(6)
+  })
+
+  it('collapses an active edit diff card by default and toggles its chevron', async () => {
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_live_edit', state: 'streaming', prompt: 'Edit',
+        startedAt: new Date().toISOString(),
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_live_edit', kind: 'file.changed',
+        payload: {
+          toolCallId: 'file_live', path: 'src/a.ts',
+          diff: '-old\n+new', additions: 1, deletions: 1,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [], hasMore: false,
+    })
+    await mountPane({
+      translate: (key: string, vars?: Record<string, string | number>) =>
+        key.replace(/\{(\w+)\}/g, (match, name: string) =>
+          vars?.[name] === undefined ? match : String(vars[name])),
+    })
+    const card = container?.querySelector('.chat-file')
+    const toggle = card?.querySelector<HTMLButtonElement>('.chat-file-head')
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(card?.querySelector('.chat-diff-line')).toBeNull()
+    await act(async () => { click(toggle) })
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(card?.querySelector('.chat-diff-line.add')?.textContent).toContain('new')
+    expect(card?.querySelector('.chat-diff-line.del')?.textContent).toContain('old')
   })
 
 })

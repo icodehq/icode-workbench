@@ -1,28 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
-import { listHarnesses } from '@shared/client/api/harnesses'
-import type { ChatSubagent } from '@shared/client/types/chat'
 import type { Session } from '@shared/client/types/session'
-import type { Harness } from '@shared/client/types/harness'
+import { useChatController } from '@shared/chat/use-chat-controller'
 import {
   type SessionStatusAction,
   type SessionStatusLabels,
 } from '@shared/session/SessionStatusView'
 import type { SessionActionKind, SessionTranslate } from '@shared/session/session-status'
-import { useSessionSnapshot } from '@shared/session/use-session-snapshot'
 import { Button } from '@shared/ui'
-import { useChatSession } from '@shared/chat/use-chat-session'
-import { projectChat } from '@shared/chat/projection'
-import { collectChatWork, normalizeSubagentState, stopTaskKey } from '@shared/chat/subagents'
+
 import { ChatComposer, type ChatComposerHandle } from './composer/ChatComposer'
 import { ChatQueueCards } from './queue/ChatQueueCards'
 import { ChatRequestDock } from './dock/ChatRequestDock'
+import { ChatSessionHeader } from './ChatSessionHeader'
 import { ChatTerminalBanner } from './ChatTerminalBanner'
 import { ChatTranscript } from './transcript/ChatTranscript'
 import { useChatTranscriptScroll } from './transcript/useChatTranscriptScroll'
-import { useChatSessionReconcile } from './use-chat-session-reconcile'
-import { useChatTaskStop } from './use-chat-task-stop'
 import { ChatBackgroundTasksDock } from './work/ChatBackgroundTasksDock'
 import { ChatSubagentStatusBar } from './work/ChatSubagentStatusBar'
 import { ChatSubagentView } from './work/ChatSubagentView'
@@ -44,8 +38,8 @@ export interface ChatSessionPaneProps {
   terminalPlaceholder?: string
   /** Override the new-conversation empty state (Bot workspaces). */
   emptyContent?: ReactNode
-  /** Extra dock content rendered directly above the composer (Bot worker strip/requests). */
-  preComposer?: ReactNode
+  /** Container-owned content above the Session dock (Bot worker strip/requests). */
+  containerDock?: ReactNode
   labels: SessionStatusLabels
   translate: SessionTranslate
   onSessionSnapshot?: (session: Session) => void
@@ -64,179 +58,61 @@ export function ChatSessionPane({
   allowRemove = true,
   terminalPlaceholder,
   emptyContent,
-  preComposer,
+  containerDock,
   labels,
   translate,
   onSessionSnapshot,
   onAction,
 }: ChatSessionPaneProps) {
-  const { store, state } = useChatSession(hostId, sessionId)
-  const [snapshotNonce, setSnapshotNonce] = useState(0)
-  const snapshot = useSessionSnapshot(hostId, sessionId, {
-    enabled: true,
-    refreshKey: snapshotNonce,
+  const controller = useChatController({
+    hostId,
+    sessionId,
+    visible,
+    ...(sessionState === undefined ? {} : { sessionState }),
+    ...(onSessionSnapshot === undefined ? {} : { onSessionSnapshot }),
   })
-  const snapshotSession = snapshot.session
-  const reloadSnapshot = snapshot.reload
-  const snapshotStateRef = useRef(snapshotSession?.state)
-  snapshotStateRef.current = snapshotSession?.state
-  const previousTabState = useRef(sessionState)
-  useEffect(() => {
-    const previous = previousTabState.current
-    previousTabState.current = sessionState
-    if (sessionState === undefined || previous === sessionState) return
-    if (snapshotStateRef.current === sessionState) return
-    // A sidebar/tab lifecycle action updated the workspace tab before this
-    // pane's snapshot poll noticed; fetch the new session snapshot at once.
-    reloadSnapshot()
-  }, [reloadSnapshot, sessionState])
-
-  const session = useMemo(() => (
-    snapshotSession !== null
-    && sessionState !== undefined
-    && (sessionState === 'live' || sessionState === 'starting')
-    && (snapshotSession.state === 'failed'
-      || snapshotSession.state === 'unavailable'
-      || snapshotSession.state === 'exited')
-      ? { ...snapshotSession, state: sessionState }
-      : snapshotSession
-  ), [sessionState, snapshotSession])
-  const onSessionSnapshotRef = useRef(onSessionSnapshot)
-  onSessionSnapshotRef.current = onSessionSnapshot
-  const [harness, setHarness] = useState<Harness | null>(null)
-
-  const reloadTranscript = useCallback(() => { void store.reload() }, [store])
-  useChatSessionReconcile(session?.state, visible, reloadTranscript)
-
-  const projection = useMemo(() => projectChat(state), [state])
-  const activeTurn = store.activeTurn()
-  const needsYou = projection.pendingRequests.length > 0
-  const busy = activeTurn !== null
-  const terminal = session !== null && (session.state === 'failed' || session.state === 'unavailable' || session.state === 'exited')
-
-  const work = useMemo(() => collectChatWork(state.items), [state.items])
-  const stopRequest = useCallback((taskId?: string) => store.stopBackgroundTask(taskId), [store])
-  const taskStop = useChatTaskStop(work.tasks, state.supportsTaskStop, stopRequest)
+  const {
+    store,
+    state,
+    session,
+    harness,
+    viewModel,
+    busy,
+    needsYou,
+    terminal,
+    refreshSnapshot,
+    taskStop,
+    stopTask,
+    stopAllTasks,
+    stopActive,
+    openAgentId,
+    openAgentRecord,
+    openAgentChain,
+    openAgentCanStop,
+    openAgentStopping,
+    openSubagent,
+    closeSubagent,
+    goBackFromSubagent,
+    loadSubagentHistory,
+    retryOpenSubagent,
+    stopOpenSubagent,
+    respondPermission,
+    respondQuestion,
+    updateQueued,
+    deleteQueued,
+    steerQueued,
+    sendQueued,
+    resumeQueue,
+  } = controller
+  const projection = viewModel.transcript
+  const work = viewModel.work
   const sessionKey = `${hostId}:${sessionId}`
-  const [openAgent, setOpenAgent] = useState<{ sessionKey: string; agentId: string } | null>(null)
-  const openAgentId = openAgent !== null && openAgent.sessionKey === sessionKey ? openAgent.agentId : null
-  const openSubagent = useCallback((agentId: string) => {
-    if (agentId === '') return
-    setOpenAgent({ sessionKey, agentId })
-  }, [sessionKey])
-  const closeSubagent = useCallback(() => setOpenAgent(null), [])
-  const agentById = useMemo(
-    () => new Map(work.subagents.map((agent) => [agent.id, agent] as const)),
-    [work.subagents],
-  )
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const quoteToComposer = useCallback((text: string) => {
     composerRef.current?.appendQuote(text)
   }, [])
   const canQuote = openAgentId === null && session !== null && !terminal && !needsYou
     && session.state !== 'starting'
-  const openAgentRecord = openAgentId === null ? undefined : agentById.get(openAgentId)
-  const dockTasks = useMemo(
-    () => work.tasks.filter((task) => (
-      task.kind !== 'agent' || task.agentId === undefined || !agentById.has(task.agentId)
-    )),
-    [agentById, work.tasks],
-  )
-  const openAgentChain = useMemo<ChatSubagent[]>(() => {
-    if (openAgentRecord === undefined) return []
-    const chain: ChatSubagent[] = []
-    const seen = new Set<string>()
-    let cursor: ChatSubagent | undefined = openAgentRecord
-    while (cursor !== undefined && !seen.has(cursor.id)) {
-      seen.add(cursor.id)
-      chain.unshift(cursor)
-      const parentId: string | undefined = cursor.parentId
-      cursor = parentId !== undefined && parentId !== '' ? agentById.get(parentId) : undefined
-    }
-    return chain
-  }, [agentById, openAgentRecord])
-  const openAgentTask = useMemo(() => {
-    if (openAgentRecord === undefined) return undefined
-    if (openAgentRecord.taskId !== undefined) {
-      const match = work.tasks.find(
-        (task) => task.taskId === openAgentRecord.taskId || task.id === openAgentRecord.taskId,
-      )
-      if (match !== undefined) return match
-    }
-    return work.tasks.find((task) => task.agentId === openAgentRecord.id)
-  }, [openAgentRecord, work.tasks])
-  const openAgentStopId = openAgentTask !== undefined
-    ? stopTaskKey(openAgentTask)
-    : openAgentRecord?.taskId
-  const openAgentCanStop = state.supportsTaskStop
-    && openAgentRecord !== undefined
-    && normalizeSubagentState(openAgentRecord.state) === 'working'
-    && openAgentStopId !== undefined
-    && openAgentStopId !== ''
-  const openAgentStopping = openAgentStopId !== undefined && taskStop.stoppingKeys.has(openAgentStopId)
-  const goBackFromSubagent = useCallback(() => {
-    if (openAgentId === null) return
-    const parentId = openAgentRecord?.parentId
-    if (parentId !== undefined && parentId !== '' && agentById.has(parentId)) {
-      openSubagent(parentId)
-    } else {
-      closeSubagent()
-    }
-  }, [agentById, closeSubagent, openAgentId, openAgentRecord, openSubagent])
-  const loadSubagentHistory = useCallback(
-    (agentId: string, before?: number) => store.loadSubagentHistory(
-      agentId,
-      before === undefined ? {} : { before },
-    ),
-    [store],
-  )
-  const retryOpenSubagent = useCallback(() => {
-    if (openAgentId !== null) void store.loadSubagentHistory(openAgentId)
-  }, [openAgentId, store])
-  const stopOpenSubagent = useCallback(() => {
-    if (openAgentStopId !== undefined && openAgentStopId !== '') {
-      void taskStop.stopTask(openAgentStopId)
-    }
-  }, [openAgentStopId, taskStop.stopTask])
-  const stopTaskFromDock = useCallback((taskId: string) => {
-    void taskStop.stopTask(taskId)
-  }, [taskStop.stopTask])
-  const stopAllFromDock = useCallback(() => {
-    void taskStop.stopAll()
-  }, [taskStop.stopAll])
-
-  useEffect(() => {
-    if (snapshotSession === null) return
-    onSessionSnapshotRef.current?.(snapshotSession)
-  }, [snapshotSession])
-
-  useEffect(() => {
-    let cancelled = false
-    listHarnesses(hostId)
-      .then((result) => {
-        if (cancelled) return
-        setHarness(result.harnesses.find((entry) => entry.id === session?.harness) ?? null)
-      })
-      .catch(() => undefined)
-    return () => { cancelled = true }
-  }, [hostId, session?.harness])
-
-  useEffect(() => {
-    if (!visible) return
-    const timer = window.setInterval(() => setSnapshotNonce((value) => value + 1), 5000)
-    return () => window.clearInterval(timer)
-  }, [visible])
-
-  useEffect(() => {
-    if (openAgentId === null) return
-    const transcript = state.subagentTranscripts[openAgentId]
-    if (
-      transcript === undefined
-      || (!transcript.loaded && !transcript.loading && transcript.error === null)
-    ) {
-      void store.loadSubagentHistory(openAgentId)
-    }
-  }, [openAgentId, state.subagentTranscripts, store])
 
   useEffect(() => {
     if (!visible || openAgentId === null) return
@@ -282,7 +158,9 @@ export function ChatSessionPane({
     loadOlder,
   })
 
-  const showEmpty = state.phase !== 'loading' && projection.rows.length === 0 && projection.pendingRequests.length === 0
+  const showEmpty = state.phase !== 'loading'
+    && projection.rows.length === 0
+    && projection.pendingRequests.length === 0
 
   if (state.phase === 'loading' && projection.rows.length === 0) {
     return <div className="chat-state">{translate('Loading chat…')}</div>
@@ -299,6 +177,11 @@ export function ChatSessionPane({
 
   return (
     <section className="chat-pane" aria-label={title}>
+      <ChatSessionHeader
+        title={title}
+        activity={viewModel.session.activity}
+        translate={translate}
+      />
       <ChatTerminalBanner
         session={session}
         terminal={terminal}
@@ -337,6 +220,10 @@ export function ChatSessionPane({
           onJumpToLatest={scroll.jumpToLatest}
           attachmentPreviewPath={attachmentPreviewPath}
           onOpenSubagent={openSubagent}
+          onStopTurn={stopActive}
+          supportsTaskStop={state.supportsTaskStop}
+          stoppingKeys={taskStop.stoppingKeys}
+          onStopTask={stopTask}
           scrollMessageToTop={scroll.scrollRowToTop}
           onQuote={canQuote ? quoteToComposer : undefined}
           emptyContent={emptyContent}
@@ -362,25 +249,26 @@ export function ChatSessionPane({
         />
       ) : null}
 
-      <ChatRequestDock
-        requests={projection.pendingRequests}
-        translate={translate}
-        onPermission={(requestId, decision) => store.respondPermission(requestId, decision)}
-        onQuestion={(requestId, answers) => store.respondQuestion(requestId, answers)}
-      />
-
       <ChatBackgroundTasksDock
         key={sessionKey}
-        tasks={dockTasks}
+        tasks={viewModel.work.dockTasks}
         supportsTaskStop={state.supportsTaskStop}
         stoppingKeys={taskStop.stoppingKeys}
         stoppingAll={taskStop.stoppingAll}
         stopError={taskStop.error}
         translate={translate}
         onDismissError={taskStop.dismissError}
-        onStopTask={stopTaskFromDock}
-        onStopAll={stopAllFromDock}
+        onStopTask={stopTask}
+        onStopAll={stopAllTasks}
         onOpenSubagent={openSubagent}
+      />
+
+      <ChatRequestDock
+        requests={viewModel.requests.pending}
+        resolved={viewModel.requests.latestResolved}
+        translate={translate}
+        onPermission={respondPermission}
+        onQuestion={respondQuestion}
       />
 
       {openAgentId !== null ? (
@@ -399,26 +287,26 @@ export function ChatSessionPane({
         />
       ) : (
         <>
+          {containerDock}
+
           <ChatQueueCards
-            items={state.queue}
-            pause={state.queuePause}
-            busy={busy}
-            canSteer={busy && harness?.capabilities.chatSteer === true}
+            items={viewModel.queue.items}
+            pause={viewModel.queue.pause}
+            busy={viewModel.queue.busy}
+            canSteer={viewModel.queue.canSteer}
             translate={translate}
-            onEdit={(queueId, text) => store.updateQueued(queueId, text)}
-            onDelete={(queueId) => store.deleteQueued(queueId)}
+            onEdit={updateQueued}
+            onDelete={deleteQueued}
             onSteer={(queueId) => {
               scroll.jumpToLatest()
-              return store.steerQueued(queueId)
+              return steerQueued(queueId)
             }}
             onSend={(queueId) => {
               scroll.jumpToLatest()
-              return store.sendQueued(queueId)
+              return sendQueued(queueId)
             }}
-            onResume={() => { void store.resumeQueue() }}
+            onResume={resumeQueue}
           />
-
-          {preComposer}
 
           <ChatComposer
             ref={composerRef}
@@ -433,8 +321,9 @@ export function ChatSessionPane({
             visible={visible}
             attachments={state.attachments}
             store={store}
+            contextUsage={viewModel.context.usage}
             translate={translate}
-            onSnapshotRefresh={() => setSnapshotNonce((value) => value + 1)}
+            onSnapshotRefresh={refreshSnapshot}
             onRevealLatest={scroll.jumpToLatest}
           />
         </>

@@ -134,6 +134,34 @@ describe('ChatSessionStore', () => {
     expect(store.getSnapshot().requests[0]).toMatchObject({ requestId: 'req_p', state: 'answered' })
   })
 
+  it('resumes a waiting turn when its permission request resolves', async () => {
+    api.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_wait', state: 'waiting_input', prompt: 'Run checks',
+        startedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      items: [],
+      requests: [{
+        requestId: 'req_wait', turnId: 'trn_wait', kind: 'permission', state: 'pending',
+        payload: { title: 'Allow?' }, createdAt: '2026-01-01T00:00:01.000Z',
+      }],
+      hasMore: false,
+    })
+    const store = new ChatSessionStore('hst_1', 'ses_1')
+    await store.reload()
+    store.applyEvents([{
+      sessionId: 'ses_1', turnId: 'trn_wait', ordinal: 0, type: 'permission.resolved',
+      data: { requestId: 'req_wait', decision: 'allow' },
+    }])
+    const state = store.getSnapshot()
+    expect(state.turns[0]).toMatchObject({ turnId: 'trn_wait', state: 'streaming' })
+    expect(state.requests[0]).toMatchObject({ requestId: 'req_wait', state: 'answered' })
+
+    await store.reload()
+    await store.respondPermission('req_wait', 'allow')
+    expect(store.getSnapshot().turns[0]).toMatchObject({ turnId: 'trn_wait', state: 'streaming' })
+  })
+
   it('applies queue events and host queue mutations', async () => {
     const store = new ChatSessionStore('hst_1', 'ses_1')
     await store.reload()
@@ -161,6 +189,10 @@ describe('ChatSessionStore', () => {
     expect(api.steerQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_1', 'que_1')
     await store.sendQueued('que_1')
     expect(api.sendQueuedChatPrompt).toHaveBeenCalledWith('hst_1', 'ses_1', 'que_1')
+    expect(store.getSnapshot().turns.find((turn) => turn.turnId === 'trn_queued')).toMatchObject({
+      prompt: 'next',
+      state: 'pending',
+    })
     await store.resumeQueue()
     expect(api.resumeChatQueue).toHaveBeenCalledWith('hst_1', 'ses_1')
     await store.steerActive('more')
