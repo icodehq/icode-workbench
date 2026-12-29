@@ -2,8 +2,8 @@ export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return ''
   const seconds = ms / 1000
   if (seconds < 10) return `${seconds.toFixed(1)}s`
-  if (seconds < 60) return `${Math.round(seconds)}s`
   const roundedSeconds = Math.round(seconds)
+  if (roundedSeconds < 60) return `${roundedSeconds}s`
   const minutes = Math.floor(roundedSeconds / 60)
   const rest = roundedSeconds % 60
   return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
