@@ -1,0 +1,4 @@
+ok  	github.com/icodehq/icode-workbench/server/internal/session	1.350s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostdata	0.339s
+ok  	github.com/icodehq/icode-workbench/server/internal/activity	0.575s
+GO_EXIT=0

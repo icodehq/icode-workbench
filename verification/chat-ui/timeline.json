@@ -1,0 +1,853 @@
+{
+  "startedAt": 1798562544671,
+  "videoEpochWall": 1798562544701,
+  "videoEpochSource": "harness.launchStartWall",
+  "rawDurationSeconds": 175.4,
+  "trimStartSeconds": 16.953,
+  "outputDurationSeconds": 158.44,
+  "video": "chat-ui.mp4",
+  "entries": [
+    {
+      "index": 0,
+      "wall": 1798562562654,
+      "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+      "ids": [
+        "C02",
+        "C16",
+        "C01"
+      ],
+      "rawSeconds": 17.953,
+      "videoSeconds": 1,
+      "endVideoSeconds": 2.501
+    },
+    {
+      "index": 1,
+      "wall": 1798562564155,
+      "caption": "C12/C03 已完成 Turn：Session pill 为 Idle + last turn completed；Done 由 fold + Idle 表达，无底部重复 spinner。",
+      "ids": [
+        "C12",
+        "C03"
+      ],
+      "rawSeconds": 19.454,
+      "videoSeconds": 2.501,
+      "endVideoSeconds": 5.333
+    },
+    {
+      "index": 2,
+      "wall": 1798562566987,
+      "caption": "C17 composer 纯输入（无 Stop 主按钮）：输入 @ 打开真实 @ 提及选择器并选择 README.md。",
+      "ids": [
+        "C17"
+      ],
+      "rawSeconds": 22.286,
+      "videoSeconds": 5.333,
+      "endVideoSeconds": 8.133
+    },
+    {
+      "index": 3,
+      "wall": 1798562569787,
+      "caption": "C17 输入 / 打开斜杠命令选择器（保留 /review 等命令），随后清空输入。",
+      "ids": [
+        "C17"
+      ],
+      "rawSeconds": 25.086,
+      "videoSeconds": 8.133,
+      "endVideoSeconds": 10.077
+    },
+    {
+      "index": 4,
+      "wall": 1798562571731,
+      "caption": "C17 点击附件按钮打开真实文件选择器：添加图片附件 chip 后移除（附件能力保留）。",
+      "ids": [
+        "C17"
+      ],
+      "rawSeconds": 27.03,
+      "videoSeconds": 10.077,
+      "endVideoSeconds": 14.507
+    },
+    {
+      "index": 5,
+      "wall": 1798562576161,
+      "caption": "C04/I01 点击已完成 Turn 的 Worked for 折叠条，展开 work fold。",
+      "ids": [
+        "C04",
+        "I01"
+      ],
+      "rawSeconds": 31.46,
+      "videoSeconds": 14.507,
+      "endVideoSeconds": 16.139
+    },
+    {
+      "index": 6,
+      "wall": 1798562577793,
+      "caption": "C04/I01 work fold 已展开：显示 work 汇总（Read/Edited 与 thought 数量），aria/chevron 同步。",
+      "ids": [
+        "C04",
+        "I01"
+      ],
+      "rawSeconds": 33.092,
+      "videoSeconds": 16.139,
+      "endVideoSeconds": 17.343
+    },
+    {
+      "index": 7,
+      "wall": 1798562578997,
+      "caption": "C05 展开 work 内 reasoning 与 tool call：按序显示推理、工具结果/完成状态与最终 assistant 消息。",
+      "ids": [
+        "C05"
+      ],
+      "rawSeconds": 34.296,
+      "videoSeconds": 17.343,
+      "endVideoSeconds": 21.968
+    },
+    {
+      "index": 8,
+      "wall": 1798562583622,
+      "caption": "C07 收起 work fold 与 work 详情，查看已完成 Turn 的文件改动汇总。",
+      "ids": [
+        "C07"
+      ],
+      "rawSeconds": 38.921,
+      "videoSeconds": 21.968,
+      "endVideoSeconds": 24.972
+    },
+    {
+      "index": 9,
+      "wall": 1798562586626,
+      "caption": "C07 已完成 Turn 的 6 个真实文件改动聚合为 Turn diff rollup：6 changed files +7 −1。",
+      "ids": [
+        "C07"
+      ],
+      "rawSeconds": 41.925,
+      "videoSeconds": 24.972,
+      "endVideoSeconds": 26.373
+    },
+    {
+      "index": 10,
+      "wall": 1798562588027,
+      "caption": "C07/I03 点击首个文件行：只展开该文件的内联绿/红 diff，其他文件保持折叠。",
+      "ids": [
+        "C07",
+        "I03"
+      ],
+      "rawSeconds": 43.326,
+      "videoSeconds": 26.373,
+      "endVideoSeconds": 28.658
+    },
+    {
+      "index": 11,
+      "wall": 1798562590312,
+      "caption": "C07 点击 Show 1 more：补齐第 6 个文件，按钮变为 Show less。",
+      "ids": [
+        "C07"
+      ],
+      "rawSeconds": 45.611,
+      "videoSeconds": 28.658,
+      "endVideoSeconds": 31.151
+    },
+    {
+      "index": 12,
+      "wall": 1798562592805,
+      "caption": "C08/I04 点击 subagent 卡片展开：显示 Prompt / Last / Operation、状态、耗时与 tokens。",
+      "ids": [
+        "C08",
+        "I04"
+      ],
+      "rawSeconds": 48.104,
+      "videoSeconds": 31.151,
+      "endVideoSeconds": 33.396
+    },
+    {
+      "index": 13,
+      "wall": 1798562595050,
+      "caption": "C08/I04 inline 展开完成（chevron/aria 同步）；点击 Open 进入完整子历史。",
+      "ids": [
+        "C08",
+        "I04"
+      ],
+      "rawSeconds": 50.349,
+      "videoSeconds": 33.396,
+      "endVideoSeconds": 34.805
+    },
+    {
+      "index": 14,
+      "wall": 1798562596459,
+      "caption": "C08 Open 进入完整子历史视图：独立子会话 transcript + Main agent 返回状态条。",
+      "ids": [
+        "C08"
+      ],
+      "rawSeconds": 51.758,
+      "videoSeconds": 34.805,
+      "endVideoSeconds": 36.205
+    },
+    {
+      "index": 15,
+      "wall": 1798562597859,
+      "caption": "C08 点击 Main agent 返回主会话，并收起 inline 详情。",
+      "ids": [
+        "C08"
+      ],
+      "rawSeconds": 53.158,
+      "videoSeconds": 36.205,
+      "endVideoSeconds": 38.608
+    },
+    {
+      "index": 16,
+      "wall": 1798562600262,
+      "caption": "C11 发送 Edit 提示：真实会话即将请求 Allow Edit 权限。",
+      "ids": [
+        "C11"
+      ],
+      "rawSeconds": 55.561,
+      "videoSeconds": 38.608,
+      "endVideoSeconds": 41.532
+    },
+    {
+      "index": 17,
+      "wall": 1798562603186,
+      "caption": "C11/I16 Session 进入 Waiting for approval：Session pill + Turn 状态行 Waiting，request 卡片含 Allow once / Allow for session / Deny。",
+      "ids": [
+        "C11",
+        "I16"
+      ],
+      "rawSeconds": 58.485,
+      "videoSeconds": 41.532,
+      "endVideoSeconds": 42.833
+    },
+    {
+      "index": 18,
+      "wall": 1798562604487,
+      "caption": "C11/I07 点击 Allow once：请求卡消失，dock 出现 “Allowed once — you” receipt，真实 Turn 恢复 Working。",
+      "ids": [
+        "C11",
+        "I07"
+      ],
+      "rawSeconds": 59.786,
+      "videoSeconds": 42.833,
+      "endVideoSeconds": 44.327
+    },
+    {
+      "index": 19,
+      "wall": 1798562605981,
+      "caption": "C03/C12/I16/I07 Working：活动 Turn 状态行显示 Working + elapsed + 单个 Stop；header pill Working，dock receipt 保留。",
+      "ids": [
+        "C03",
+        "C12",
+        "I16",
+        "I07"
+      ],
+      "rawSeconds": 61.28,
+      "videoSeconds": 44.327,
+      "endVideoSeconds": 45.526
+    },
+    {
+      "index": 20,
+      "wall": 1798562607180,
+      "caption": "C06 活动 Turn 的 Edit diff card 默认折叠：Edited / src/active.ts / +1 −1，无 diff 行。",
+      "ids": [
+        "C06"
+      ],
+      "rawSeconds": 62.479,
+      "videoSeconds": 45.526,
+      "endVideoSeconds": 46.627
+    },
+    {
+      "index": 21,
+      "wall": 1798562608281,
+      "caption": "C06/I02 点击 diff card 展开：显示绿/红 diff 行，chevron 旋转；再次点击收起。",
+      "ids": [
+        "C06",
+        "I02"
+      ],
+      "rawSeconds": 63.58,
+      "videoSeconds": 46.627,
+      "endVideoSeconds": 50.288
+    },
+    {
+      "index": 22,
+      "wall": 1798562611942,
+      "caption": "C03/C12 收起 diff 后等待 Turn 完成：完成后活动状态行移除，Session pill 回到 Idle。",
+      "ids": [
+        "C03",
+        "C12"
+      ],
+      "rawSeconds": 67.241,
+      "videoSeconds": 50.288,
+      "endVideoSeconds": 52.527
+    },
+    {
+      "index": 23,
+      "wall": 1798562614181,
+      "caption": "C03/C12 Turn 完成：Session pill 回到 Idle，活动状态行移除。",
+      "ids": [
+        "C03",
+        "C12"
+      ],
+      "rawSeconds": 69.48,
+      "videoSeconds": 52.527,
+      "endVideoSeconds": 53.427
+    },
+    {
+      "index": 24,
+      "wall": 1798562615081,
+      "caption": "C03/I13 空闲发送长任务：composer 创建新 Turn，进入 Working。",
+      "ids": [
+        "C03",
+        "I13"
+      ],
+      "rawSeconds": 70.38,
+      "videoSeconds": 53.427,
+      "endVideoSeconds": 56.214
+    },
+    {
+      "index": 25,
+      "wall": 1798562617868,
+      "caption": "C03/C12/I13 长任务进入 Working：Turn 状态行 Working + elapsed + Stop，composer 保持纯输入。",
+      "ids": [
+        "C03",
+        "C12",
+        "I13"
+      ],
+      "rawSeconds": 73.167,
+      "videoSeconds": 56.214,
+      "endVideoSeconds": 57.014
+    },
+    {
+      "index": 26,
+      "wall": 1798562618668,
+      "caption": "C10/I13/C17 忙碌时在 composer 输入并发送 Steer follow-up：消息将进入 Queue。",
+      "ids": [
+        "C10",
+        "I13",
+        "C17"
+      ],
+      "rawSeconds": 73.967,
+      "videoSeconds": 57.014,
+      "endVideoSeconds": 59.867
+    },
+    {
+      "index": 27,
+      "wall": 1798562621521,
+      "caption": "C10/I13/C17 Queue 已显示：计数 1、busy 说明、Steer 可用、Send now 禁用。",
+      "ids": [
+        "C10",
+        "I13",
+        "C17"
+      ],
+      "rawSeconds": 76.82,
+      "videoSeconds": 59.867,
+      "endVideoSeconds": 61.067
+    },
+    {
+      "index": 28,
+      "wall": 1798562622721,
+      "caption": "I10 点击 Steer：队列项移除，真实 host 将消息 steer 到当前 Turn。",
+      "ids": [
+        "I10"
+      ],
+      "rawSeconds": 78.02,
+      "videoSeconds": 61.067,
+      "endVideoSeconds": 62.523
+    },
+    {
+      "index": 29,
+      "wall": 1798562624177,
+      "caption": "I10 Steer 生效：Queue 清空隐藏，跟随消息进入当前 Turn。",
+      "ids": [
+        "I10"
+      ],
+      "rawSeconds": 79.476,
+      "videoSeconds": 62.523,
+      "endVideoSeconds": 64.091
+    },
+    {
+      "index": 30,
+      "wall": 1798562625745,
+      "caption": "C03/C12 Steer 后 Turn 完成：Session pill 回到 Idle，Queue 保持隐藏。",
+      "ids": [
+        "C03",
+        "C12"
+      ],
+      "rawSeconds": 81.044,
+      "videoSeconds": 64.091,
+      "endVideoSeconds": 64.792
+    },
+    {
+      "index": 31,
+      "wall": 1798562626446,
+      "caption": "C03/I13 发送可停止任务并继续入队：新 Turn 进入 Working，状态行含 elapsed 与 Stop。",
+      "ids": [
+        "C03",
+        "I13"
+      ],
+      "rawSeconds": 81.745,
+      "videoSeconds": 64.792,
+      "endVideoSeconds": 72.651
+    },
+    {
+      "index": 32,
+      "wall": 1798562634305,
+      "caption": "C10/I12 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete。",
+      "ids": [
+        "C10",
+        "I12"
+      ],
+      "rawSeconds": 89.604,
+      "videoSeconds": 72.651,
+      "endVideoSeconds": 73.751
+    },
+    {
+      "index": 33,
+      "wall": 1798562635405,
+      "caption": "I12 点击 Delete：移除第一条队列消息，剩余消息保留。",
+      "ids": [
+        "I12"
+      ],
+      "rawSeconds": 90.704,
+      "videoSeconds": 73.751,
+      "endVideoSeconds": 75.334
+    },
+    {
+      "index": 34,
+      "wall": 1798562636988,
+      "caption": "I12 Delete 生效：计数 2 → 1，剩余消息保留；点击状态行 Stop 停止当前 Turn。",
+      "ids": [
+        "I12"
+      ],
+      "rawSeconds": 92.287,
+      "videoSeconds": 75.334,
+      "endVideoSeconds": 76.242
+    },
+    {
+      "index": 35,
+      "wall": 1798562637896,
+      "caption": "C03 点击状态行 Stop 取消当前 Turn（composer 无 Stop 主按钮）。",
+      "ids": [
+        "C03"
+      ],
+      "rawSeconds": 93.195,
+      "videoSeconds": 76.242,
+      "endVideoSeconds": 77.529
+    },
+    {
+      "index": 36,
+      "wall": 1798562639183,
+      "caption": "C10/I11 Stop 生效：Turn 取消，Queue 保留显示 Paused after stop；Session pill 立即回到 Idle，Send now 可用。",
+      "ids": [
+        "C10",
+        "I11"
+      ],
+      "rawSeconds": 94.482,
+      "videoSeconds": 77.529,
+      "endVideoSeconds": 79.029
+    },
+    {
+      "index": 37,
+      "wall": 1798562640683,
+      "caption": "I11 点击 Send now：暂停队列消息立即发出成为新 Turn，Queue 清空隐藏。",
+      "ids": [
+        "I11"
+      ],
+      "rawSeconds": 95.982,
+      "videoSeconds": 79.029,
+      "endVideoSeconds": 80.982
+    },
+    {
+      "index": 38,
+      "wall": 1798562642636,
+      "caption": "I11 Send now 生效：暂停消息立即成为新 Turn 并完成，Queue 保持隐藏。",
+      "ids": [
+        "I11"
+      ],
+      "rawSeconds": 97.935,
+      "videoSeconds": 80.982,
+      "endVideoSeconds": 84.558
+    },
+    {
+      "index": 39,
+      "wall": 1798562646212,
+      "caption": "C11/I16 第二个真实权限请求进入 Waiting for approval：header pill 与 request 卡片同步 Waiting。",
+      "ids": [
+        "C11",
+        "I16"
+      ],
+      "rawSeconds": 101.511,
+      "videoSeconds": 84.558,
+      "endVideoSeconds": 85.759
+    },
+    {
+      "index": 40,
+      "wall": 1798562647413,
+      "caption": "I09 点击 Deny：请求卡消失，dock 出现红色 receipt “Denied — the turn will stop with a receipt”。",
+      "ids": [
+        "I09"
+      ],
+      "rawSeconds": 102.712,
+      "videoSeconds": 85.759,
+      "endVideoSeconds": 87.16
+    },
+    {
+      "index": 41,
+      "wall": 1798562648814,
+      "caption": "I09 Deny 生效：request 卡片消失，红色 receipt 保留；真实 Turn 按 host 语义继续结束。",
+      "ids": [
+        "I09"
+      ],
+      "rawSeconds": 104.113,
+      "videoSeconds": 87.16,
+      "endVideoSeconds": 88.677
+    },
+    {
+      "index": 42,
+      "wall": 1798562650331,
+      "caption": "C11 发送第三个真实权限请求（Allow for session 场景）。",
+      "ids": [
+        "C11"
+      ],
+      "rawSeconds": 105.63,
+      "videoSeconds": 88.677,
+      "endVideoSeconds": 91.561
+    },
+    {
+      "index": 43,
+      "wall": 1798562653215,
+      "caption": "C11/I16 第三个真实权限请求进入 Waiting for approval：header pill Waiting。",
+      "ids": [
+        "C11",
+        "I16"
+      ],
+      "rawSeconds": 108.514,
+      "videoSeconds": 91.561,
+      "endVideoSeconds": 92.661
+    },
+    {
+      "index": 44,
+      "wall": 1798562654315,
+      "caption": "C11/I08 点击 Allow for session：允许本 Session 内同类请求，随后出现 receipt。",
+      "ids": [
+        "C11",
+        "I08"
+      ],
+      "rawSeconds": 109.614,
+      "videoSeconds": 92.661,
+      "endVideoSeconds": 94.052
+    },
+    {
+      "index": 45,
+      "wall": 1798562655706,
+      "caption": "I08 Allow for session 生效：receipt 显示 “Allowed for this session — you”。",
+      "ids": [
+        "I08"
+      ],
+      "rawSeconds": 111.005,
+      "videoSeconds": 94.052,
+      "endVideoSeconds": 95.666
+    },
+    {
+      "index": 46,
+      "wall": 1798562657320,
+      "caption": "C09 发送后台任务提示：进入真实 background task monitoring 场景。",
+      "ids": [
+        "C09"
+      ],
+      "rawSeconds": 112.619,
+      "videoSeconds": 95.666,
+      "endVideoSeconds": 98.554
+    },
+    {
+      "index": 47,
+      "wall": 1798562660208,
+      "caption": "C09/C12 两个真实后台任务运行中：transcript task row 与 dock “2 running” 同步；header Working + monitoring note。",
+      "ids": [
+        "C09",
+        "C12"
+      ],
+      "rawSeconds": 115.507,
+      "videoSeconds": 98.554,
+      "endVideoSeconds": 99.854
+    },
+    {
+      "index": 48,
+      "wall": 1798562661508,
+      "caption": "C09 点击 Background tasks dock 展开：列出两个运行中任务与 Stop / Stop all。",
+      "ids": [
+        "C09"
+      ],
+      "rawSeconds": 116.807,
+      "videoSeconds": 99.854,
+      "endVideoSeconds": 102.236
+    },
+    {
+      "index": 49,
+      "wall": 1798562663890,
+      "caption": "I05 点击单个任务行 Stop：仅停止第一个任务。",
+      "ids": [
+        "I05"
+      ],
+      "rawSeconds": 119.189,
+      "videoSeconds": 102.236,
+      "endVideoSeconds": 103.687
+    },
+    {
+      "index": 50,
+      "wall": 1798562665341,
+      "caption": "I05 单任务停止生效：transcript row 与 dock 同步 done/Stopped，单任务 Stop 按钮消失。",
+      "ids": [
+        "I05"
+      ],
+      "rawSeconds": 120.64,
+      "videoSeconds": 103.687,
+      "endVideoSeconds": 104.888
+    },
+    {
+      "index": 51,
+      "wall": 1798562666542,
+      "caption": "I06 点击 Stop all：停止其余全部活跃任务。",
+      "ids": [
+        "I06"
+      ],
+      "rawSeconds": 121.841,
+      "videoSeconds": 104.888,
+      "endVideoSeconds": 106.204
+    },
+    {
+      "index": 52,
+      "wall": 1798562667858,
+      "caption": "I06 Stop all 生效：全部后台任务停止（2 done），Stop all 隐藏，Session pill 回到 Idle。",
+      "ids": [
+        "I06"
+      ],
+      "rawSeconds": 123.157,
+      "videoSeconds": 106.204,
+      "endVideoSeconds": 108.438
+    },
+    {
+      "index": 53,
+      "wall": 1798562670092,
+      "caption": "C13/I18 发送 /compact：进入真实 Claude CLI 上下文压缩流程。",
+      "ids": [
+        "C13",
+        "I18"
+      ],
+      "rawSeconds": 125.391,
+      "videoSeconds": 108.438,
+      "endVideoSeconds": 111.19
+    },
+    {
+      "index": 54,
+      "wall": 1798562672844,
+      "caption": "C13/I18 发送 /compact：真实 Claude CLI 进入 Compacting… 实时状态（spinner + 状态行）。",
+      "ids": [
+        "C13",
+        "I18"
+      ],
+      "rawSeconds": 128.143,
+      "videoSeconds": 111.19,
+      "endVideoSeconds": 116.701
+    },
+    {
+      "index": 55,
+      "wall": 1798562678355,
+      "caption": "C13/I18 compact 完成：居中分隔行 “Context compacted · pre → post tokens”（真实 token 统计）。",
+      "ids": [
+        "C13",
+        "I18"
+      ],
+      "rawSeconds": 133.654,
+      "videoSeconds": 116.701,
+      "endVideoSeconds": 119.728
+    },
+    {
+      "index": 56,
+      "wall": 1798562681382,
+      "caption": "C14 点击 Codex Session Tab：打开真实 Codex 会话。",
+      "ids": [
+        "C14"
+      ],
+      "rawSeconds": 136.681,
+      "videoSeconds": 119.728,
+      "endVideoSeconds": 121.2
+    },
+    {
+      "index": 57,
+      "wall": 1798562682854,
+      "caption": "C14 在 Codex Chat 发送提示：等待真实 usage 更新渲染 composer Context ring。",
+      "ids": [
+        "C14"
+      ],
+      "rawSeconds": 138.153,
+      "videoSeconds": 121.2,
+      "endVideoSeconds": 124.084
+    },
+    {
+      "index": 58,
+      "wall": 1798562685738,
+      "caption": "C14 真实 Codex usage（last.totalTokens=16k，modelContextWindow=200k）驱动 Context ring：8% / 16k / 200k tokens。",
+      "ids": [
+        "C14"
+      ],
+      "rawSeconds": 141.037,
+      "videoSeconds": 124.084,
+      "endVideoSeconds": 125.484
+    },
+    {
+      "index": 59,
+      "wall": 1798562687138,
+      "caption": "C14 点击 Claude Worktree Tab：切换到无 context window 数据的 Claude Chat。",
+      "ids": [
+        "C14"
+      ],
+      "rawSeconds": 142.437,
+      "videoSeconds": 125.484,
+      "endVideoSeconds": 126.794
+    },
+    {
+      "index": 60,
+      "wall": 1798562688448,
+      "caption": "C14 Claude Chat 无 context window 数据：composer 不渲染 ring，数字绝不硬编码。",
+      "ids": [
+        "C14"
+      ],
+      "rawSeconds": 143.747,
+      "videoSeconds": 126.794,
+      "endVideoSeconds": 128.105
+    },
+    {
+      "index": 61,
+      "wall": 1798562689759,
+      "caption": "C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。",
+      "ids": [
+        "C15",
+        "C02",
+        "I14"
+      ],
+      "rawSeconds": 145.058,
+      "videoSeconds": 128.105,
+      "endVideoSeconds": 130.485
+    },
+    {
+      "index": 62,
+      "wall": 1798562692139,
+      "caption": "C15 点击 Bot 右侧 Activity：打开 side panel 查看 Worker 活动。",
+      "ids": [
+        "C15"
+      ],
+      "rawSeconds": 147.438,
+      "videoSeconds": 130.485,
+      "endVideoSeconds": 132.169
+    },
+    {
+      "index": 63,
+      "wall": 1798562693823,
+      "caption": "C15 Activity 已展开：只展示 Worker 活动（当前无 Worker），与 Session header 的 Session 状态分离。",
+      "ids": [
+        "C15"
+      ],
+      "rawSeconds": 149.122,
+      "videoSeconds": 132.169,
+      "endVideoSeconds": 132.97
+    },
+    {
+      "index": 64,
+      "wall": 1798562694624,
+      "caption": "C15/I15 在 Bot Chat 发送 Worker 派发请求（真实 icodectl）。",
+      "ids": [
+        "C15",
+        "I15"
+      ],
+      "rawSeconds": 149.923,
+      "videoSeconds": 132.97,
+      "endVideoSeconds": 136.562
+    },
+    {
+      "index": 65,
+      "wall": 1798562698216,
+      "caption": "C15/I15 Bot 通过真实 icodectl 派发独立 Worker Session：Worker strip 显示 Fix login（Starting → Working），不是 Session background task。",
+      "ids": [
+        "C15",
+        "I15"
+      ],
+      "rawSeconds": 153.515,
+      "videoSeconds": 136.562,
+      "endVideoSeconds": 140.805
+    },
+    {
+      "index": 66,
+      "wall": 1798562702459,
+      "caption": "I15 点击 Worker strip Open：打开独立 Worker Session（Worktree Tab “Fix login”），不是 Session background task。",
+      "ids": [
+        "I15"
+      ],
+      "rawSeconds": 157.758,
+      "videoSeconds": 140.805,
+      "endVideoSeconds": 143.244
+    },
+    {
+      "index": 67,
+      "wall": 1798562704898,
+      "caption": "I15 已打开独立 Worker Session：Worktree Tab “Fix login” + 独立 transcript，不是 Session background task。",
+      "ids": [
+        "I15"
+      ],
+      "rawSeconds": 160.197,
+      "videoSeconds": 143.244,
+      "endVideoSeconds": 144.545
+    },
+    {
+      "index": 68,
+      "wall": 1798562706199,
+      "caption": "I15 返回 Bot 并点击 Worker strip Stop：停止独立 Worker Session，不影响 Bot 自身 background task dock。",
+      "ids": [
+        "I15"
+      ],
+      "rawSeconds": 161.498,
+      "videoSeconds": 144.545,
+      "endVideoSeconds": 150.069
+    },
+    {
+      "index": 69,
+      "wall": 1798562711723,
+      "caption": "I15 Worker 已停止并移出 strip；Bot Session 自身 background task dock 保留。",
+      "ids": [
+        "I15"
+      ],
+      "rawSeconds": 167.022,
+      "videoSeconds": 150.069,
+      "endVideoSeconds": 151.268
+    },
+    {
+      "index": 70,
+      "wall": 1798562712922,
+      "caption": "C18/I17 在真实 Settings 切换 Dark：扁平极简设计基线；2560×1440 明暗截图独立验证。",
+      "ids": [
+        "C18",
+        "I17"
+      ],
+      "rawSeconds": 168.221,
+      "videoSeconds": 151.268,
+      "endVideoSeconds": 155.286
+    },
+    {
+      "index": 71,
+      "wall": 1798562716940,
+      "caption": "C15/C18/I17 Dark 主题下 Bot 容器与共享 Chat surface 保持同一设计基线，无原型控制项（概念标注/Session 对照/场景 tabs）。",
+      "ids": [
+        "C15",
+        "C18",
+        "I17"
+      ],
+      "rawSeconds": 172.239,
+      "videoSeconds": 155.286,
+      "endVideoSeconds": 156.989
+    },
+    {
+      "index": 72,
+      "wall": 1798562718643,
+      "caption": "真实 Electron + 真实 host/API/Session runtime 演示结束。",
+      "ids": [],
+      "rawSeconds": 173.942,
+      "videoSeconds": 156.989,
+      "endVideoSeconds": 158.447
+    }
+  ]
+}

@@ -1,0 +1,2756 @@
+{
+  "generatedAt": "2026-12-29T16:51:02.387Z",
+  "branch": "feature/refactor-chat-ui",
+  "baseCommit": "8d7d2add415dbfeadcf3ab4ef17afce68c210751",
+  "baseCommitSubject": "chore(release): v0.99.2",
+  "workingTreeDirty": true,
+  "scope": {
+    "worktreeChat": true,
+    "botChat": true,
+    "groupChat": false,
+    "backendChanges": false
+  },
+  "summary": {
+    "total": 36,
+    "pass": 36,
+    "fail": 0,
+    "missing": 0
+  },
+  "sources": {
+    "prototype": "prototypes/session-chat.html",
+    "contract": "verification/chat-ui/contract.md",
+    "acceptanceMatrix": "verification/chat-ui/contract.md#6-验收矩阵实现与测试计划c01c18--i01i18",
+    "recordingScript": "verification/chat-ui/record.mjs",
+    "fakeProvider": "verification/chat-ui/fake-provider.mjs",
+    "fakeCodex": "verification/chat-ui/fake-codex.mjs",
+    "harness": "verification/chat-ui/harness.mjs",
+    "encodeScript": "verification/chat-ui/encode.mjs",
+    "screenshotsScript": "verification/chat-ui/screenshots.mjs",
+    "coverageScript": "verification/chat-ui/coverage.mjs"
+  },
+  "reproducibleCommands": [
+    "node verification/chat-ui/record.mjs",
+    "node verification/chat-ui/encode.mjs",
+    "node verification/chat-ui/screenshots.mjs",
+    "cd desktop/renderer && npx playwright test --reporter=list,json",
+    "node verification/chat-ui/coverage.mjs"
+  ],
+  "video": {
+    "file": "chat-ui.mp4",
+    "rawFile": "raw/chat-ui.webm",
+    "rawDurationSeconds": 175.4,
+    "trimStartSeconds": 16.953,
+    "durationSeconds": 158.44,
+    "subtitles": "raw/chat-ui.ass",
+    "ffprobe": "raw/ffprobe.json",
+    "codec": "h264",
+    "width": 1920,
+    "height": 1080,
+    "pixelFormat": "yuv420p",
+    "frameRate": "25/1",
+    "sizeBytes": 7301908
+  },
+  "screenshots": {
+    "manifest": "screenshots/manifest.json",
+    "count": 15,
+    "viewport": {
+      "width": 2560,
+      "height": 1440
+    },
+    "mode": "real Electron app; CDP Emulation.setDeviceMetricsOverride 2560x1440"
+  },
+  "validations": {
+    "captionIdMismatches": [],
+    "everyIdHasCaptionMark": true,
+    "summaryMarkIgnored": true
+  },
+  "testSuites": {
+    "unit": {
+      "log": "raw/test-unit.txt",
+      "typecheckExit": 0,
+      "vitestExit": 0,
+      "testFilesPassed": 191,
+      "testFilesTotal": 191,
+      "testsPassed": 1101,
+      "testsTotal": 1101
+    },
+    "boundaries": {
+      "log": "raw/test-boundaries.txt",
+      "output": "UI boundaries OK",
+      "exit": 0
+    },
+    "go": {
+      "log": "raw/test-go.txt",
+      "output": "ok  \tgithub.com/icodehq/icode-workbench/server/internal/session\t1.350s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/hostdata\t0.339s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/activity\t0.575s\nGO_EXIT=0",
+      "exit": 0
+    },
+    "e2e": {
+      "log": "raw/e2e.txt",
+      "results": "raw/e2e-results.json",
+      "stats": {
+        "startTime": "2026-12-29T16:48:46.243Z",
+        "duration": 130450.916,
+        "expected": 99,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "listTail": "  ✓  99 [wide] › e2e/wide.spec.ts:49:1 › keeps background tasks and subagent rows inside the 2K column (738ms)\n\n  99 passed (2.2m)",
+      "conceptTests": 33
+    }
+  },
+  "entries": [
+    {
+      "id": "C01",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/chat/view-model.ts",
+        "shared/chat/use-chat-controller.ts",
+        "shared/session/chat/ChatSessionPane.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C01] Worktree Chat and Bot Chat share one Session chat surface",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 164,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1418
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/01-worktree-done-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Done: shared header Idle, Worktree tabs, Inspector, transcript."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 1,
+        "timestamp": "0:01",
+        "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+        "marks": [
+          {
+            "videoSeconds": 1,
+            "endVideoSeconds": 2.501,
+            "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+            "captionIds": [
+              "C01",
+              "C02",
+              "C16"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C02",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/ChatSessionHeader.tsx",
+        "shared/chat/view-model.ts",
+        "desktop/renderer/src/BotWorkspace.tsx",
+        "shared/workbench/WorkspaceSurface.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02] Session header stays inside Chat while Bot container identity stays outside",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 201,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1094
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/01-worktree-done-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Done: shared header Idle, Worktree tabs, Inspector, transcript."
+        },
+        {
+          "file": "screenshots/12-bot-container-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Bot Chat: Bot container header + shared Session header + Worker strip Working + Activity sidebar showing worker 1 active."
+        },
+        {
+          "file": "screenshots/13-bot-container-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 1,
+        "timestamp": "0:01",
+        "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+        "marks": [
+          {
+            "videoSeconds": 1,
+            "endVideoSeconds": 2.501,
+            "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+            "captionIds": [
+              "C01",
+              "C02",
+              "C16"
+            ]
+          },
+          {
+            "videoSeconds": 128.105,
+            "endVideoSeconds": 130.485,
+            "caption": "C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。",
+            "captionIds": [
+              "C02",
+              "C15",
+              "I14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C03",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/chat/view-model.ts",
+        "shared/session/chat/transcript/rows/ChatTurnStatusRow.tsx",
+        "shared/session/chat/ChatSessionPane.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C03] Turn shows prompt, Working status, elapsed time and a single Stop control",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 217,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 715
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 9,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/01-worktree-done-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Done: shared header Idle, Worktree tabs, Inspector, transcript."
+        },
+        {
+          "file": "screenshots/05-worktree-working-diff-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Working: active turn status row + Stop, receipt in dock, expanded edit diff card."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 2.501,
+        "timestamp": "0:02",
+        "caption": "C12/C03 已完成 Turn：Session pill 为 Idle + last turn completed；Done 由 fold + Idle 表达，无底部重复 spinner。",
+        "marks": [
+          {
+            "videoSeconds": 2.501,
+            "endVideoSeconds": 5.333,
+            "caption": "C12/C03 已完成 Turn：Session pill 为 Idle + last turn completed；Done 由 fold + Idle 表达，无底部重复 spinner。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 44.327,
+            "endVideoSeconds": 45.526,
+            "caption": "C03/C12/I16/I07 Working：活动 Turn 状态行显示 Working + elapsed + 单个 Stop；header pill Working，dock receipt 保留。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I07",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 50.288,
+            "endVideoSeconds": 52.527,
+            "caption": "C03/C12 收起 diff 后等待 Turn 完成：完成后活动状态行移除，Session pill 回到 Idle。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 52.527,
+            "endVideoSeconds": 53.427,
+            "caption": "C03/C12 Turn 完成：Session pill 回到 Idle，活动状态行移除。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 53.427,
+            "endVideoSeconds": 56.214,
+            "caption": "C03/I13 空闲发送长任务：composer 创建新 Turn，进入 Working。",
+            "captionIds": [
+              "C03",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 56.214,
+            "endVideoSeconds": 57.014,
+            "caption": "C03/C12/I13 长任务进入 Working：Turn 状态行 Working + elapsed + Stop，composer 保持纯输入。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 64.091,
+            "endVideoSeconds": 64.792,
+            "caption": "C03/C12 Steer 后 Turn 完成：Session pill 回到 Idle，Queue 保持隐藏。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 64.792,
+            "endVideoSeconds": 72.651,
+            "caption": "C03/I13 发送可停止任务并继续入队：新 Turn 进入 Working，状态行含 elapsed 与 Stop。",
+            "captionIds": [
+              "C03",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 76.242,
+            "endVideoSeconds": 77.529,
+            "caption": "C03 点击状态行 Stop 取消当前 Turn（composer 无 Stop 主按钮）。",
+            "captionIds": [
+              "C03"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C04",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/ChatTranscript.tsx",
+        "shared/session/chat/ChatDisclosure.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C04] [I01] Completed turn folds work behind Worked for and toggles open",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 241,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 862
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 14.507,
+        "timestamp": "0:14",
+        "caption": "C04/I01 点击已完成 Turn 的 Worked for 折叠条，展开 work fold。",
+        "marks": [
+          {
+            "videoSeconds": 14.507,
+            "endVideoSeconds": 16.139,
+            "caption": "C04/I01 点击已完成 Turn 的 Worked for 折叠条，展开 work fold。",
+            "captionIds": [
+              "C04",
+              "I01"
+            ]
+          },
+          {
+            "videoSeconds": 16.139,
+            "endVideoSeconds": 17.343,
+            "caption": "C04/I01 work fold 已展开：显示 work 汇总（Read/Edited 与 thought 数量），aria/chevron 同步。",
+            "captionIds": [
+              "C04",
+              "I01"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C05",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/chat/projection.ts",
+        "shared/session/chat/transcript/ChatRowView.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C05] Items render assistant, reasoning, tool call and result in order with states",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 282,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1117
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 17.343,
+        "timestamp": "0:17",
+        "caption": "C05 展开 work 内 reasoning 与 tool call：按序显示推理、工具结果/完成状态与最终 assistant 消息。",
+        "marks": [
+          {
+            "videoSeconds": 17.343,
+            "endVideoSeconds": 21.968,
+            "caption": "C05 展开 work 内 reasoning 与 tool call：按序显示推理、工具结果/完成状态与最终 assistant 消息。",
+            "captionIds": [
+              "C05"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C06",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatFileRow.tsx",
+        "shared/chat/edit-diff.ts",
+        "shared/session/chat/transcript/tools/DiffBlock.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C06] [I02] Active edit diff card is collapsed by default and toggles diff lines",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 346,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 811
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/02-worktree-diff-expanded-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+        },
+        {
+          "file": "screenshots/03-worktree-diff-expanded-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat: same done turn, diff rollup/expanded diff and subagent detail."
+        },
+        {
+          "file": "screenshots/05-worktree-working-diff-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Working: active turn status row + Stop, receipt in dock, expanded edit diff card."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 45.526,
+        "timestamp": "0:45",
+        "caption": "C06 活动 Turn 的 Edit diff card 默认折叠：Edited / src/active.ts / +1 −1，无 diff 行。",
+        "marks": [
+          {
+            "videoSeconds": 45.526,
+            "endVideoSeconds": 46.627,
+            "caption": "C06 活动 Turn 的 Edit diff card 默认折叠：Edited / src/active.ts / +1 −1，无 diff 行。",
+            "captionIds": [
+              "C06"
+            ]
+          },
+          {
+            "videoSeconds": 46.627,
+            "endVideoSeconds": 50.288,
+            "caption": "C06/I02 点击 diff card 展开：显示绿/红 diff 行，chevron 旋转；再次点击收起。",
+            "captionIds": [
+              "C06",
+              "I02"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C07",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatTurnDiffRow.tsx",
+        "shared/chat/view-model.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C07] [I03] Completed turns roll up file diffs with per-file expand and Show more",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 381,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 955
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/02-worktree-diff-expanded-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+        },
+        {
+          "file": "screenshots/03-worktree-diff-expanded-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat: same done turn, diff rollup/expanded diff and subagent detail."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 21.968,
+        "timestamp": "0:21",
+        "caption": "C07 收起 work fold 与 work 详情，查看已完成 Turn 的文件改动汇总。",
+        "marks": [
+          {
+            "videoSeconds": 21.968,
+            "endVideoSeconds": 24.972,
+            "caption": "C07 收起 work fold 与 work 详情，查看已完成 Turn 的文件改动汇总。",
+            "captionIds": [
+              "C07"
+            ]
+          },
+          {
+            "videoSeconds": 24.972,
+            "endVideoSeconds": 26.373,
+            "caption": "C07 已完成 Turn 的 6 个真实文件改动聚合为 Turn diff rollup：6 changed files +7 −1。",
+            "captionIds": [
+              "C07"
+            ]
+          },
+          {
+            "videoSeconds": 26.373,
+            "endVideoSeconds": 28.658,
+            "caption": "C07/I03 点击首个文件行：只展开该文件的内联绿/红 diff，其他文件保持折叠。",
+            "captionIds": [
+              "C07",
+              "I03"
+            ]
+          },
+          {
+            "videoSeconds": 28.658,
+            "endVideoSeconds": 31.151,
+            "caption": "C07 点击 Show 1 more：补齐第 6 个文件，按钮变为 Show less。",
+            "captionIds": [
+              "C07"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C08",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/work/ChatSubagentGroupRow.tsx",
+        "shared/chat/projection.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C08] [I04] Subagent card expands inline details and keeps Open full history",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 416,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 743
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/02-worktree-diff-expanded-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+        },
+        {
+          "file": "screenshots/03-worktree-diff-expanded-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat: same done turn, diff rollup/expanded diff and subagent detail."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 31.151,
+        "timestamp": "0:31",
+        "caption": "C08/I04 点击 subagent 卡片展开：显示 Prompt / Last / Operation、状态、耗时与 tokens。",
+        "marks": [
+          {
+            "videoSeconds": 31.151,
+            "endVideoSeconds": 33.396,
+            "caption": "C08/I04 点击 subagent 卡片展开：显示 Prompt / Last / Operation、状态、耗时与 tokens。",
+            "captionIds": [
+              "C08",
+              "I04"
+            ]
+          },
+          {
+            "videoSeconds": 33.396,
+            "endVideoSeconds": 34.805,
+            "caption": "C08/I04 inline 展开完成（chevron/aria 同步）；点击 Open 进入完整子历史。",
+            "captionIds": [
+              "C08",
+              "I04"
+            ]
+          },
+          {
+            "videoSeconds": 34.805,
+            "endVideoSeconds": 36.205,
+            "caption": "C08 Open 进入完整子历史视图：独立子会话 transcript + Main agent 返回状态条。",
+            "captionIds": [
+              "C08"
+            ]
+          },
+          {
+            "videoSeconds": 36.205,
+            "endVideoSeconds": 38.608,
+            "caption": "C08 点击 Main agent 返回主会话，并收起 inline 详情。",
+            "captionIds": [
+              "C08"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C09",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/work/ChatBackgroundTaskRow.tsx",
+        "shared/session/chat/work/ChatBackgroundTasksDock.tsx",
+        "shared/chat/view-model.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C09] Background tasks render in transcript and dock with active/done counts",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 463,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 661
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/08-worktree-background-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat monitoring: two running background task rows and expanded dock with Stop/Stop all."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 95.666,
+        "timestamp": "1:35",
+        "caption": "C09 发送后台任务提示：进入真实 background task monitoring 场景。",
+        "marks": [
+          {
+            "videoSeconds": 95.666,
+            "endVideoSeconds": 98.554,
+            "caption": "C09 发送后台任务提示：进入真实 background task monitoring 场景。",
+            "captionIds": [
+              "C09"
+            ]
+          },
+          {
+            "videoSeconds": 98.554,
+            "endVideoSeconds": 99.854,
+            "caption": "C09/C12 两个真实后台任务运行中：transcript task row 与 dock “2 running” 同步；header Working + monitoring note。",
+            "captionIds": [
+              "C09",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 99.854,
+            "endVideoSeconds": 102.236,
+            "caption": "C09 点击 Background tasks dock 展开：列出两个运行中任务与 Stop / Stop all。",
+            "captionIds": [
+              "C09"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C10",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "shared/chat/view-model.ts",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C10] Queue cards show count, busy Steer, disabled Send now and hide when empty",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 604,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 717
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/06-worktree-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat busy composer: Queue card with Steer enabled, Send now disabled + explanation."
+        },
+        {
+          "file": "screenshots/07-worktree-queue-paused-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat paused queue after Stop: retained queue with Send now enabled and Session pill Idle."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 57.014,
+        "timestamp": "0:57",
+        "caption": "C10/I13/C17 忙碌时在 composer 输入并发送 Steer follow-up：消息将进入 Queue。",
+        "marks": [
+          {
+            "videoSeconds": 57.014,
+            "endVideoSeconds": 59.867,
+            "caption": "C10/I13/C17 忙碌时在 composer 输入并发送 Steer follow-up：消息将进入 Queue。",
+            "captionIds": [
+              "C10",
+              "C17",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 59.867,
+            "endVideoSeconds": 61.067,
+            "caption": "C10/I13/C17 Queue 已显示：计数 1、busy 说明、Steer 可用、Send now 禁用。",
+            "captionIds": [
+              "C10",
+              "C17",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 72.651,
+            "endVideoSeconds": 73.751,
+            "caption": "C10/I12 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete。",
+            "captionIds": [
+              "C10",
+              "I12"
+            ]
+          },
+          {
+            "videoSeconds": 77.529,
+            "endVideoSeconds": 79.029,
+            "caption": "C10/I11 Stop 生效：Turn 取消，Queue 保留显示 Paused after stop；Session pill 立即回到 Idle，Send now 可用。",
+            "captionIds": [
+              "C10",
+              "I11"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C11",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/dock/ChatRequestDock.tsx",
+        "shared/session/chat/dock/ChatRequestReceipt.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C11] Requests put Session in Waiting and move a receipt to the dock after decision",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 629,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 644
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 7,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/04-worktree-waiting-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Waiting for approval: Session header Waiting + request card Allow once/Allow for session/Deny."
+        },
+        {
+          "file": "screenshots/05-worktree-working-diff-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Working: active turn status row + Stop, receipt in dock, expanded edit diff card."
+        },
+        {
+          "file": "screenshots/14-worktree-waiting-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat Waiting for approval with request card and Session Waiting pill."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 38.608,
+        "timestamp": "0:38",
+        "caption": "C11 发送 Edit 提示：真实会话即将请求 Allow Edit 权限。",
+        "marks": [
+          {
+            "videoSeconds": 38.608,
+            "endVideoSeconds": 41.532,
+            "caption": "C11 发送 Edit 提示：真实会话即将请求 Allow Edit 权限。",
+            "captionIds": [
+              "C11"
+            ]
+          },
+          {
+            "videoSeconds": 41.532,
+            "endVideoSeconds": 42.833,
+            "caption": "C11/I16 Session 进入 Waiting for approval：Session pill + Turn 状态行 Waiting，request 卡片含 Allow once / Allow for session / Deny。",
+            "captionIds": [
+              "C11",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 42.833,
+            "endVideoSeconds": 44.327,
+            "caption": "C11/I07 点击 Allow once：请求卡消失，dock 出现 “Allowed once — you” receipt，真实 Turn 恢复 Working。",
+            "captionIds": [
+              "C11",
+              "I07"
+            ]
+          },
+          {
+            "videoSeconds": 84.558,
+            "endVideoSeconds": 85.759,
+            "caption": "C11/I16 第二个真实权限请求进入 Waiting for approval：header pill 与 request 卡片同步 Waiting。",
+            "captionIds": [
+              "C11",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 88.677,
+            "endVideoSeconds": 91.561,
+            "caption": "C11 发送第三个真实权限请求（Allow for session 场景）。",
+            "captionIds": [
+              "C11"
+            ]
+          },
+          {
+            "videoSeconds": 91.561,
+            "endVideoSeconds": 92.661,
+            "caption": "C11/I16 第三个真实权限请求进入 Waiting for approval：header pill Waiting。",
+            "captionIds": [
+              "C11",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 92.661,
+            "endVideoSeconds": 94.052,
+            "caption": "C11/I08 点击 Allow for session：允许本 Session 内同类请求，随后出现 receipt。",
+            "captionIds": [
+              "C11",
+              "I08"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C12",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/chat/view-model.ts",
+        "shared/session/chat/ChatSessionHeader.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C12] Session activity pill shows Working/Waiting/Idle and monitoring note",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 814,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 847
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 7,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/01-worktree-done-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Done: shared header Idle, Worktree tabs, Inspector, transcript."
+        },
+        {
+          "file": "screenshots/04-worktree-waiting-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Waiting for approval: Session header Waiting + request card Allow once/Allow for session/Deny."
+        },
+        {
+          "file": "screenshots/08-worktree-background-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat monitoring: two running background task rows and expanded dock with Stop/Stop all."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 2.501,
+        "timestamp": "0:02",
+        "caption": "C12/C03 已完成 Turn：Session pill 为 Idle + last turn completed；Done 由 fold + Idle 表达，无底部重复 spinner。",
+        "marks": [
+          {
+            "videoSeconds": 2.501,
+            "endVideoSeconds": 5.333,
+            "caption": "C12/C03 已完成 Turn：Session pill 为 Idle + last turn completed；Done 由 fold + Idle 表达，无底部重复 spinner。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 44.327,
+            "endVideoSeconds": 45.526,
+            "caption": "C03/C12/I16/I07 Working：活动 Turn 状态行显示 Working + elapsed + 单个 Stop；header pill Working，dock receipt 保留。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I07",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 50.288,
+            "endVideoSeconds": 52.527,
+            "caption": "C03/C12 收起 diff 后等待 Turn 完成：完成后活动状态行移除，Session pill 回到 Idle。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 52.527,
+            "endVideoSeconds": 53.427,
+            "caption": "C03/C12 Turn 完成：Session pill 回到 Idle，活动状态行移除。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 56.214,
+            "endVideoSeconds": 57.014,
+            "caption": "C03/C12/I13 长任务进入 Working：Turn 状态行 Working + elapsed + Stop，composer 保持纯输入。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 64.091,
+            "endVideoSeconds": 64.792,
+            "caption": "C03/C12 Steer 后 Turn 完成：Session pill 回到 Idle，Queue 保持隐藏。",
+            "captionIds": [
+              "C03",
+              "C12"
+            ]
+          },
+          {
+            "videoSeconds": 98.554,
+            "endVideoSeconds": 99.854,
+            "caption": "C09/C12 两个真实后台任务运行中：transcript task row 与 dock “2 running” 同步；header Working + monitoring note。",
+            "captionIds": [
+              "C09",
+              "C12"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C13",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatCompactionRow.tsx",
+        "shared/chat/projection.ts",
+        "shared/chat/view-model.ts",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C13] Context compaction renders separator rows and failure notice",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 849,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 719
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/09-worktree-compacting-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat live Compacting status from real Claude CLI /compact."
+        },
+        {
+          "file": "screenshots/10-worktree-compacted-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat compacted divider row with real pre->post token counts."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 108.438,
+        "timestamp": "1:48",
+        "caption": "C13/I18 发送 /compact：进入真实 Claude CLI 上下文压缩流程。",
+        "marks": [
+          {
+            "videoSeconds": 108.438,
+            "endVideoSeconds": 111.19,
+            "caption": "C13/I18 发送 /compact：进入真实 Claude CLI 上下文压缩流程。",
+            "captionIds": [
+              "C13",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 111.19,
+            "endVideoSeconds": 116.701,
+            "caption": "C13/I18 发送 /compact：真实 Claude CLI 进入 Compacting… 实时状态（spinner + 状态行）。",
+            "captionIds": [
+              "C13",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 116.701,
+            "endVideoSeconds": 119.728,
+            "caption": "C13/I18 compact 完成：居中分隔行 “Context compacted · pre → post tokens”（真实 token 统计）。",
+            "captionIds": [
+              "C13",
+              "I18"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C14",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/composer/ChatContextUsageRing.tsx",
+        "shared/session/chat/composer/ChatComposer.tsx",
+        "shared/chat/view-model.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C14] Context usage ring renders only from real used and window tokens",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 877,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 844
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 5,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/11-codex-context-ring-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Codex Session: real usage 16k/200k tokens renders composer Context usage ring 8%."
+        },
+        {
+          "file": "screenshots/15-codex-context-ring-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Codex Session: context usage ring 8% with real usage data."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 119.728,
+        "timestamp": "1:59",
+        "caption": "C14 点击 Codex Session Tab：打开真实 Codex 会话。",
+        "marks": [
+          {
+            "videoSeconds": 119.728,
+            "endVideoSeconds": 121.2,
+            "caption": "C14 点击 Codex Session Tab：打开真实 Codex 会话。",
+            "captionIds": [
+              "C14"
+            ]
+          },
+          {
+            "videoSeconds": 121.2,
+            "endVideoSeconds": 124.084,
+            "caption": "C14 在 Codex Chat 发送提示：等待真实 usage 更新渲染 composer Context ring。",
+            "captionIds": [
+              "C14"
+            ]
+          },
+          {
+            "videoSeconds": 124.084,
+            "endVideoSeconds": 125.484,
+            "caption": "C14 真实 Codex usage（last.totalTokens=16k，modelContextWindow=200k）驱动 Context ring：8% / 16k / 200k tokens。",
+            "captionIds": [
+              "C14"
+            ]
+          },
+          {
+            "videoSeconds": 125.484,
+            "endVideoSeconds": 126.794,
+            "caption": "C14 点击 Claude Worktree Tab：切换到无 context window 数据的 Claude Chat。",
+            "captionIds": [
+              "C14"
+            ]
+          },
+          {
+            "videoSeconds": 126.794,
+            "endVideoSeconds": 128.105,
+            "caption": "C14 Claude Chat 无 context window 数据：composer 不渲染 ring，数字绝不硬编码。",
+            "captionIds": [
+              "C14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C15",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/BotWorkspace.tsx",
+        "desktop/renderer/src/bot/BotWorkerStrip.tsx",
+        "shared/session/chat/ChatSessionPane.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C15] Bot container keeps identity, Files and workers in the container layer",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 915,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1232
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 6,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/12-bot-container-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Bot Chat: Bot container header + shared Session header + Worker strip Working + Activity sidebar showing worker 1 active."
+        },
+        {
+          "file": "screenshots/13-bot-container-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 128.105,
+        "timestamp": "2:08",
+        "caption": "C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。",
+        "marks": [
+          {
+            "videoSeconds": 128.105,
+            "endVideoSeconds": 130.485,
+            "caption": "C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。",
+            "captionIds": [
+              "C02",
+              "C15",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 130.485,
+            "endVideoSeconds": 132.169,
+            "caption": "C15 点击 Bot 右侧 Activity：打开 side panel 查看 Worker 活动。",
+            "captionIds": [
+              "C15"
+            ]
+          },
+          {
+            "videoSeconds": 132.169,
+            "endVideoSeconds": 132.97,
+            "caption": "C15 Activity 已展开：只展示 Worker 活动（当前无 Worker），与 Session header 的 Session 状态分离。",
+            "captionIds": [
+              "C15"
+            ]
+          },
+          {
+            "videoSeconds": 132.97,
+            "endVideoSeconds": 136.562,
+            "caption": "C15/I15 在 Bot Chat 发送 Worker 派发请求（真实 icodectl）。",
+            "captionIds": [
+              "C15",
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 136.562,
+            "endVideoSeconds": 140.805,
+            "caption": "C15/I15 Bot 通过真实 icodectl 派发独立 Worker Session：Worker strip 显示 Fix login（Starting → Working），不是 Session background task。",
+            "captionIds": [
+              "C15",
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 155.286,
+            "endVideoSeconds": 156.989,
+            "caption": "C15/C18/I17 Dark 主题下 Bot 容器与共享 Chat surface 保持同一设计基线，无原型控制项（概念标注/Session 对照/场景 tabs）。",
+            "captionIds": [
+              "C15",
+              "C18",
+              "I17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C16",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/workbench/WorkspaceSurface.tsx",
+        "shared/session/chat/ChatSessionPane.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C16] Worktree container keeps sidebar, tabs and Inspector separate from turn diff",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 958,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1384
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/01-worktree-done-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Done: shared header Idle, Worktree tabs, Inspector, transcript."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 1,
+        "timestamp": "0:01",
+        "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+        "marks": [
+          {
+            "videoSeconds": 1,
+            "endVideoSeconds": 2.501,
+            "caption": "C02/C16/C01 进入 Worktree Chat：项目树/Worktree Tab/Inspector 留在容器层；共享 ChatSessionPane 渲染 header/transcript/composer。",
+            "captionIds": [
+              "C01",
+              "C02",
+              "C16"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C17",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/composer/ChatComposer.tsx",
+        "shared/chat/store.ts",
+        "shared/session/chat/chat.css"
+      ],
+      "tests": [
+        {
+          "title": "[C17] Composer is pure input and preserves mentions, commands and attachments",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 987,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 876
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 5,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 5.333,
+        "timestamp": "0:05",
+        "caption": "C17 composer 纯输入（无 Stop 主按钮）：输入 @ 打开真实 @ 提及选择器并选择 README.md。",
+        "marks": [
+          {
+            "videoSeconds": 5.333,
+            "endVideoSeconds": 8.133,
+            "caption": "C17 composer 纯输入（无 Stop 主按钮）：输入 @ 打开真实 @ 提及选择器并选择 README.md。",
+            "captionIds": [
+              "C17"
+            ]
+          },
+          {
+            "videoSeconds": 8.133,
+            "endVideoSeconds": 10.077,
+            "caption": "C17 输入 / 打开斜杠命令选择器（保留 /review 等命令），随后清空输入。",
+            "captionIds": [
+              "C17"
+            ]
+          },
+          {
+            "videoSeconds": 10.077,
+            "endVideoSeconds": 14.507,
+            "caption": "C17 点击附件按钮打开真实文件选择器：添加图片附件 chip 后移除（附件能力保留）。",
+            "captionIds": [
+              "C17"
+            ]
+          },
+          {
+            "videoSeconds": 57.014,
+            "endVideoSeconds": 59.867,
+            "caption": "C10/I13/C17 忙碌时在 composer 输入并发送 Steer follow-up：消息将进入 Queue。",
+            "captionIds": [
+              "C10",
+              "C17",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 59.867,
+            "endVideoSeconds": 61.067,
+            "caption": "C10/I13/C17 Queue 已显示：计数 1、busy 说明、Steer 可用、Send now 禁用。",
+            "captionIds": [
+              "C10",
+              "C17",
+              "I13"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C18",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/chat.css",
+        "desktop/renderer/e2e/visual.spec.ts-snapshots",
+        "desktop/renderer/e2e/wide.spec.ts-snapshots"
+      ],
+      "tests": [
+        {
+          "title": "[C18] Prototype review controls stay out of product and motion/theme baseline holds",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1010,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 651
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/03-worktree-diff-expanded-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat: same done turn, diff rollup/expanded diff and subagent detail."
+        },
+        {
+          "file": "screenshots/13-bot-container-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+        },
+        {
+          "file": "screenshots/14-worktree-waiting-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat Waiting for approval with request card and Session Waiting pill."
+        },
+        {
+          "file": "screenshots/15-codex-context-ring-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Codex Session: context usage ring 8% with real usage data."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 151.268,
+        "timestamp": "2:31",
+        "caption": "C18/I17 在真实 Settings 切换 Dark：扁平极简设计基线；2560×1440 明暗截图独立验证。",
+        "marks": [
+          {
+            "videoSeconds": 151.268,
+            "endVideoSeconds": 155.286,
+            "caption": "C18/I17 在真实 Settings 切换 Dark：扁平极简设计基线；2560×1440 明暗截图独立验证。",
+            "captionIds": [
+              "C18",
+              "I17"
+            ]
+          },
+          {
+            "videoSeconds": 155.286,
+            "endVideoSeconds": 156.989,
+            "caption": "C15/C18/I17 Dark 主题下 Bot 容器与共享 Chat surface 保持同一设计基线，无原型控制项（概念标注/Session 对照/场景 tabs）。",
+            "captionIds": [
+              "C15",
+              "C18",
+              "I17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I01",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/ChatDisclosure.tsx",
+        "shared/chat/projection.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C04] [I01] Completed turn folds work behind Worked for and toggles open",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 241,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 862
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 14.507,
+        "timestamp": "0:14",
+        "caption": "C04/I01 点击已完成 Turn 的 Worked for 折叠条，展开 work fold。",
+        "marks": [
+          {
+            "videoSeconds": 14.507,
+            "endVideoSeconds": 16.139,
+            "caption": "C04/I01 点击已完成 Turn 的 Worked for 折叠条，展开 work fold。",
+            "captionIds": [
+              "C04",
+              "I01"
+            ]
+          },
+          {
+            "videoSeconds": 16.139,
+            "endVideoSeconds": 17.343,
+            "caption": "C04/I01 work fold 已展开：显示 work 汇总（Read/Edited 与 thought 数量），aria/chevron 同步。",
+            "captionIds": [
+              "C04",
+              "I01"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I02",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatFileRow.tsx",
+        "shared/chat/edit-diff.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C06] [I02] Active edit diff card is collapsed by default and toggles diff lines",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 346,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 811
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/02-worktree-diff-expanded-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+        },
+        {
+          "file": "screenshots/05-worktree-working-diff-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Working: active turn status row + Stop, receipt in dock, expanded edit diff card."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 46.627,
+        "timestamp": "0:46",
+        "caption": "C06/I02 点击 diff card 展开：显示绿/红 diff 行，chevron 旋转；再次点击收起。",
+        "marks": [
+          {
+            "videoSeconds": 46.627,
+            "endVideoSeconds": 50.288,
+            "caption": "C06/I02 点击 diff card 展开：显示绿/红 diff 行，chevron 旋转；再次点击收起。",
+            "captionIds": [
+              "C06",
+              "I02"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I03",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatTurnDiffRow.tsx",
+        "shared/chat/view-model.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C07] [I03] Completed turns roll up file diffs with per-file expand and Show more",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 381,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 955
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/02-worktree-diff-expanded-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 26.373,
+        "timestamp": "0:26",
+        "caption": "C07/I03 点击首个文件行：只展开该文件的内联绿/红 diff，其他文件保持折叠。",
+        "marks": [
+          {
+            "videoSeconds": 26.373,
+            "endVideoSeconds": 28.658,
+            "caption": "C07/I03 点击首个文件行：只展开该文件的内联绿/红 diff，其他文件保持折叠。",
+            "captionIds": [
+              "C07",
+              "I03"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I04",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/work/ChatSubagentGroupRow.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C08] [I04] Subagent card expands inline details and keeps Open full history",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 416,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 743
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/02-worktree-diff-expanded-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat: 6-file turn diff rollup with expanded diff and inline subagent detail."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 31.151,
+        "timestamp": "0:31",
+        "caption": "C08/I04 点击 subagent 卡片展开：显示 Prompt / Last / Operation、状态、耗时与 tokens。",
+        "marks": [
+          {
+            "videoSeconds": 31.151,
+            "endVideoSeconds": 33.396,
+            "caption": "C08/I04 点击 subagent 卡片展开：显示 Prompt / Last / Operation、状态、耗时与 tokens。",
+            "captionIds": [
+              "C08",
+              "I04"
+            ]
+          },
+          {
+            "videoSeconds": 33.396,
+            "endVideoSeconds": 34.805,
+            "caption": "C08/I04 inline 展开完成（chevron/aria 同步）；点击 Open 进入完整子历史。",
+            "captionIds": [
+              "C08",
+              "I04"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I05",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/work/ChatBackgroundTaskRow.tsx",
+        "shared/session/chat/work/ChatBackgroundTasksDock.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[I05] Stop single background task syncs transcript row and dock",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 513,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 735
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 102.236,
+        "timestamp": "1:42",
+        "caption": "I05 点击单个任务行 Stop：仅停止第一个任务。",
+        "marks": [
+          {
+            "videoSeconds": 102.236,
+            "endVideoSeconds": 103.687,
+            "caption": "I05 点击单个任务行 Stop：仅停止第一个任务。",
+            "captionIds": [
+              "I05"
+            ]
+          },
+          {
+            "videoSeconds": 103.687,
+            "endVideoSeconds": 104.888,
+            "caption": "I05 单任务停止生效：transcript row 与 dock 同步 done/Stopped，单任务 Stop 按钮消失。",
+            "captionIds": [
+              "I05"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I06",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/work/ChatBackgroundTasksDock.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[I06] Stop all background tasks clears active controls and updates summary",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 558,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 682
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 104.888,
+        "timestamp": "1:44",
+        "caption": "I06 点击 Stop all：停止其余全部活跃任务。",
+        "marks": [
+          {
+            "videoSeconds": 104.888,
+            "endVideoSeconds": 106.204,
+            "caption": "I06 点击 Stop all：停止其余全部活跃任务。",
+            "captionIds": [
+              "I06"
+            ]
+          },
+          {
+            "videoSeconds": 106.204,
+            "endVideoSeconds": 108.438,
+            "caption": "I06 Stop all 生效：全部后台任务停止（2 done），Stop all 隐藏，Session pill 回到 Idle。",
+            "captionIds": [
+              "I06"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I07",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/dock/ChatRequestDock.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I07] Request Allow once resumes the turn and shows the receipt",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 658,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 602
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/05-worktree-working-diff-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Working: active turn status row + Stop, receipt in dock, expanded edit diff card."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 42.833,
+        "timestamp": "0:42",
+        "caption": "C11/I07 点击 Allow once：请求卡消失，dock 出现 “Allowed once — you” receipt，真实 Turn 恢复 Working。",
+        "marks": [
+          {
+            "videoSeconds": 42.833,
+            "endVideoSeconds": 44.327,
+            "caption": "C11/I07 点击 Allow once：请求卡消失，dock 出现 “Allowed once — you” receipt，真实 Turn 恢复 Working。",
+            "captionIds": [
+              "C11",
+              "I07"
+            ]
+          },
+          {
+            "videoSeconds": 44.327,
+            "endVideoSeconds": 45.526,
+            "caption": "C03/C12/I16/I07 Working：活动 Turn 状态行显示 Working + elapsed + 单个 Stop；header pill Working，dock receipt 保留。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I07",
+              "I16"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I08",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/dock/ChatRequestDock.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I08] Request Allow for session records the session decision and receipt",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 678,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 611
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 92.661,
+        "timestamp": "1:32",
+        "caption": "C11/I08 点击 Allow for session：允许本 Session 内同类请求，随后出现 receipt。",
+        "marks": [
+          {
+            "videoSeconds": 92.661,
+            "endVideoSeconds": 94.052,
+            "caption": "C11/I08 点击 Allow for session：允许本 Session 内同类请求，随后出现 receipt。",
+            "captionIds": [
+              "C11",
+              "I08"
+            ]
+          },
+          {
+            "videoSeconds": 94.052,
+            "endVideoSeconds": 95.666,
+            "caption": "I08 Allow for session 生效：receipt 显示 “Allowed for this session — you”。",
+            "captionIds": [
+              "I08"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I09",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/dock/ChatRequestDock.tsx",
+        "shared/session/chat/dock/ChatRequestReceipt.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I09] Request Deny fails the turn and shows the denied receipt",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 697,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 715
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 85.759,
+        "timestamp": "1:25",
+        "caption": "I09 点击 Deny：请求卡消失，dock 出现红色 receipt “Denied — the turn will stop with a receipt”。",
+        "marks": [
+          {
+            "videoSeconds": 85.759,
+            "endVideoSeconds": 87.16,
+            "caption": "I09 点击 Deny：请求卡消失，dock 出现红色 receipt “Denied — the turn will stop with a receipt”。",
+            "captionIds": [
+              "I09"
+            ]
+          },
+          {
+            "videoSeconds": 87.16,
+            "endVideoSeconds": 88.677,
+            "caption": "I09 Deny 生效：request 卡片消失，红色 receipt 保留；真实 Turn 按 host 语义继续结束。",
+            "captionIds": [
+              "I09"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I10",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I10] Queue Steer removes the item and steers the active turn",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 720,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1465
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 61.067,
+        "timestamp": "1:01",
+        "caption": "I10 点击 Steer：队列项移除，真实 host 将消息 steer 到当前 Turn。",
+        "marks": [
+          {
+            "videoSeconds": 61.067,
+            "endVideoSeconds": 62.523,
+            "caption": "I10 点击 Steer：队列项移除，真实 host 将消息 steer 到当前 Turn。",
+            "captionIds": [
+              "I10"
+            ]
+          },
+          {
+            "videoSeconds": 62.523,
+            "endVideoSeconds": 64.091,
+            "caption": "I10 Steer 生效：Queue 清空隐藏，跟随消息进入当前 Turn。",
+            "captionIds": [
+              "I10"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I11",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I11] Queue Send now dispatches immediately at idle or paused state",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 737,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 733
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/07-worktree-queue-paused-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat paused queue after Stop: retained queue with Send now enabled and Session pill Idle."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 77.529,
+        "timestamp": "1:17",
+        "caption": "C10/I11 Stop 生效：Turn 取消，Queue 保留显示 Paused after stop；Session pill 立即回到 Idle，Send now 可用。",
+        "marks": [
+          {
+            "videoSeconds": 77.529,
+            "endVideoSeconds": 79.029,
+            "caption": "C10/I11 Stop 生效：Turn 取消，Queue 保留显示 Paused after stop；Session pill 立即回到 Idle，Send now 可用。",
+            "captionIds": [
+              "C10",
+              "I11"
+            ]
+          },
+          {
+            "videoSeconds": 79.029,
+            "endVideoSeconds": 80.982,
+            "caption": "I11 点击 Send now：暂停队列消息立即发出成为新 Turn，Queue 清空隐藏。",
+            "captionIds": [
+              "I11"
+            ]
+          },
+          {
+            "videoSeconds": 80.982,
+            "endVideoSeconds": 84.558,
+            "caption": "I11 Send now 生效：暂停消息立即成为新 Turn 并完成，Queue 保持隐藏。",
+            "captionIds": [
+              "I11"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I12",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I12] Queue Delete removes the item, updates count and hides empty queue",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 771,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 731
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 72.651,
+        "timestamp": "1:12",
+        "caption": "C10/I12 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete。",
+        "marks": [
+          {
+            "videoSeconds": 72.651,
+            "endVideoSeconds": 73.751,
+            "caption": "C10/I12 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete。",
+            "captionIds": [
+              "C10",
+              "I12"
+            ]
+          },
+          {
+            "videoSeconds": 73.751,
+            "endVideoSeconds": 75.334,
+            "caption": "I12 点击 Delete：移除第一条队列消息，剩余消息保留。",
+            "captionIds": [
+              "I12"
+            ]
+          },
+          {
+            "videoSeconds": 75.334,
+            "endVideoSeconds": 76.242,
+            "caption": "I12 Delete 生效：计数 2 → 1，剩余消息保留；点击状态行 Stop 停止当前 Turn。",
+            "captionIds": [
+              "I12"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I13",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/composer/ChatComposer.tsx",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I13] Composer enqueues while busy and starts a new turn while idle",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 795,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 717
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 5,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/06-worktree-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat busy composer: Queue card with Steer enabled, Send now disabled + explanation."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 53.427,
+        "timestamp": "0:53",
+        "caption": "C03/I13 空闲发送长任务：composer 创建新 Turn，进入 Working。",
+        "marks": [
+          {
+            "videoSeconds": 53.427,
+            "endVideoSeconds": 56.214,
+            "caption": "C03/I13 空闲发送长任务：composer 创建新 Turn，进入 Working。",
+            "captionIds": [
+              "C03",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 56.214,
+            "endVideoSeconds": 57.014,
+            "caption": "C03/C12/I13 长任务进入 Working：Turn 状态行 Working + elapsed + Stop，composer 保持纯输入。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 57.014,
+            "endVideoSeconds": 59.867,
+            "caption": "C10/I13/C17 忙碌时在 composer 输入并发送 Steer follow-up：消息将进入 Queue。",
+            "captionIds": [
+              "C10",
+              "C17",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 59.867,
+            "endVideoSeconds": 61.067,
+            "caption": "C10/I13/C17 Queue 已显示：计数 1、busy 说明、Steer 可用、Send now 禁用。",
+            "captionIds": [
+              "C10",
+              "C17",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 64.792,
+            "endVideoSeconds": 72.651,
+            "caption": "C03/I13 发送可停止任务并继续入队：新 Turn 进入 Working，状态行含 elapsed 与 Stop。",
+            "captionIds": [
+              "C03",
+              "I13"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I14",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/BotWorkspace.tsx",
+        "shared/session/chat/ChatSessionPane.tsx",
+        "shared/workbench/WorkspaceSurface.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[I14] Same Session concepts render in Worktree and Bot containers",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1032,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1931
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/12-bot-container-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Bot Chat: Bot container header + shared Session header + Worker strip Working + Activity sidebar showing worker 1 active."
+        },
+        {
+          "file": "screenshots/13-bot-container-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 128.105,
+        "timestamp": "2:08",
+        "caption": "C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。",
+        "marks": [
+          {
+            "videoSeconds": 128.105,
+            "endVideoSeconds": 130.485,
+            "caption": "C15/C02/I14 进入 Bot Chat：Bot 容器 header 仅 Bot 身份/Actions/Files/Worker 计数；共享 ChatSessionPane 渲染 Home Chat + Idle。",
+            "captionIds": [
+              "C02",
+              "C15",
+              "I14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I15",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/BotWorkspace.tsx",
+        "desktop/renderer/src/bot/BotWorkerStrip.tsx",
+        "shared/bot/worker-status.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I15] Bot Worker strip opens and stops independent Worker sessions",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1056,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1717
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 6,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/12-bot-container-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Bot Chat: Bot container header + shared Session header + Worker strip Working + Activity sidebar showing worker 1 active."
+        },
+        {
+          "file": "screenshots/13-bot-container-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 132.97,
+        "timestamp": "2:12",
+        "caption": "C15/I15 在 Bot Chat 发送 Worker 派发请求（真实 icodectl）。",
+        "marks": [
+          {
+            "videoSeconds": 132.97,
+            "endVideoSeconds": 136.562,
+            "caption": "C15/I15 在 Bot Chat 发送 Worker 派发请求（真实 icodectl）。",
+            "captionIds": [
+              "C15",
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 136.562,
+            "endVideoSeconds": 140.805,
+            "caption": "C15/I15 Bot 通过真实 icodectl 派发独立 Worker Session：Worker strip 显示 Fix login（Starting → Working），不是 Session background task。",
+            "captionIds": [
+              "C15",
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 140.805,
+            "endVideoSeconds": 143.244,
+            "caption": "I15 点击 Worker strip Open：打开独立 Worker Session（Worktree Tab “Fix login”），不是 Session background task。",
+            "captionIds": [
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 143.244,
+            "endVideoSeconds": 144.545,
+            "caption": "I15 已打开独立 Worker Session：Worktree Tab “Fix login” + 独立 transcript，不是 Session background task。",
+            "captionIds": [
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 144.545,
+            "endVideoSeconds": 150.069,
+            "caption": "I15 返回 Bot 并点击 Worker strip Stop：停止独立 Worker Session，不影响 Bot 自身 background task dock。",
+            "captionIds": [
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 150.069,
+            "endVideoSeconds": 151.268,
+            "caption": "I15 Worker 已停止并移出 strip；Bot Session 自身 background task dock 保留。",
+            "captionIds": [
+              "I15"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I16",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/chat/view-model.ts",
+        "shared/session/chat/ChatSessionHeader.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[I16] Activity transitions Working, Waiting, Working and Idle",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1103,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 796
+        },
+        {
+          "title": "[I16] Stop makes the Activity pill Idle immediately even when the host snapshot is stale working",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1131,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 728
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/04-worktree-waiting-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat Waiting for approval: Session header Waiting + request card Allow once/Allow for session/Deny."
+        },
+        {
+          "file": "screenshots/14-worktree-waiting-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat Waiting for approval with request card and Session Waiting pill."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 41.532,
+        "timestamp": "0:41",
+        "caption": "C11/I16 Session 进入 Waiting for approval：Session pill + Turn 状态行 Waiting，request 卡片含 Allow once / Allow for session / Deny。",
+        "marks": [
+          {
+            "videoSeconds": 41.532,
+            "endVideoSeconds": 42.833,
+            "caption": "C11/I16 Session 进入 Waiting for approval：Session pill + Turn 状态行 Waiting，request 卡片含 Allow once / Allow for session / Deny。",
+            "captionIds": [
+              "C11",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 44.327,
+            "endVideoSeconds": 45.526,
+            "caption": "C03/C12/I16/I07 Working：活动 Turn 状态行显示 Working + elapsed + 单个 Stop；header pill Working，dock receipt 保留。",
+            "captionIds": [
+              "C03",
+              "C12",
+              "I07",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 84.558,
+            "endVideoSeconds": 85.759,
+            "caption": "C11/I16 第二个真实权限请求进入 Waiting for approval：header pill 与 request 卡片同步 Waiting。",
+            "captionIds": [
+              "C11",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 91.561,
+            "endVideoSeconds": 92.661,
+            "caption": "C11/I16 第三个真实权限请求进入 Waiting for approval：header pill Waiting。",
+            "captionIds": [
+              "C11",
+              "I16"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I17",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/chat.css",
+        "desktop/renderer/e2e/wide.spec.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I17] 2560x1440 and narrow layouts stay within bounds in light and dark themes",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1160,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1160
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/03-worktree-diff-expanded-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat: same done turn, diff rollup/expanded diff and subagent detail."
+        },
+        {
+          "file": "screenshots/13-bot-container-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Bot Chat: same Bot container/Worker strip/Activity separation under dark theme."
+        },
+        {
+          "file": "screenshots/14-worktree-waiting-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Worktree Chat Waiting for approval with request card and Session Waiting pill."
+        },
+        {
+          "file": "screenshots/15-codex-context-ring-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Codex Session: context usage ring 8% with real usage data."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 151.268,
+        "timestamp": "2:31",
+        "caption": "C18/I17 在真实 Settings 切换 Dark：扁平极简设计基线；2560×1440 明暗截图独立验证。",
+        "marks": [
+          {
+            "videoSeconds": 151.268,
+            "endVideoSeconds": 155.286,
+            "caption": "C18/I17 在真实 Settings 切换 Dark：扁平极简设计基线；2560×1440 明暗截图独立验证。",
+            "captionIds": [
+              "C18",
+              "I17"
+            ]
+          },
+          {
+            "videoSeconds": 155.286,
+            "endVideoSeconds": 156.989,
+            "caption": "C15/C18/I17 Dark 主题下 Bot 容器与共享 Chat surface 保持同一设计基线，无原型控制项（概念标注/Session 对照/场景 tabs）。",
+            "captionIds": [
+              "C15",
+              "C18",
+              "I17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I18",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatCompactionRow.tsx",
+        "shared/chat/view-model.ts",
+        "shared/chat/store.ts"
+      ],
+      "tests": [
+        {
+          "title": "[I18] /compact enters Compacting state and finishes with a compacted row",
+          "file": "desktop/renderer/e2e/chat-ui-concepts.spec.ts",
+          "line": 1200,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 718
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/09-worktree-compacting-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat live Compacting status from real Claude CLI /compact."
+        },
+        {
+          "file": "screenshots/10-worktree-compacted-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worktree Chat compacted divider row with real pre->post token counts."
+        }
+      ],
+      "video": {
+        "file": "chat-ui.mp4",
+        "seconds": 108.438,
+        "timestamp": "1:48",
+        "caption": "C13/I18 发送 /compact：进入真实 Claude CLI 上下文压缩流程。",
+        "marks": [
+          {
+            "videoSeconds": 108.438,
+            "endVideoSeconds": 111.19,
+            "caption": "C13/I18 发送 /compact：进入真实 Claude CLI 上下文压缩流程。",
+            "captionIds": [
+              "C13",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 111.19,
+            "endVideoSeconds": 116.701,
+            "caption": "C13/I18 发送 /compact：真实 Claude CLI 进入 Compacting… 实时状态（spinner + 状态行）。",
+            "captionIds": [
+              "C13",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 116.701,
+            "endVideoSeconds": 119.728,
+            "caption": "C13/I18 compact 完成：居中分隔行 “Context compacted · pre → post tokens”（真实 token 统计）。",
+            "captionIds": [
+              "C13",
+              "I18"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "gaps": [
+    {
+      "id": "compact-producer",
+      "title": "Compact events only come from the Claude adapter",
+      "detail": "In the current runtime, context.compacting / context.compacted / context.compact_failed events are emitted only by the Claude adapter. Other harnesses do not emit them, so the live Compacting state and ChatCompactionRow are exercised with the real Claude CLI (/compact -> real summarization request -> real tokens). No backend changes were made (decision K).",
+      "evidence": [
+        "raw/e2e-results.json (C13/I18)",
+        "chat-ui.mp4 (C13/I18)",
+        "screenshots/09-worktree-compacting-light.png",
+        "screenshots/10-worktree-compacted-light.png"
+      ]
+    },
+    {
+      "id": "context-window-producer",
+      "title": "Context window usage is only parseable from the Codex adapter",
+      "detail": "Only the Codex usage event currently provides both used tokens and a model context window (thread/tokenUsage/updated -> usage.updated). Other harnesses (including the Claude adapter) provide no context window data; the composer ring is therefore not rendered for them and no number is hardcoded. C14 is exercised with the real Codex CLI fake app-server emitting last.totalTokens=16000 / modelContextWindow=200000 (8%).",
+      "evidence": [
+        "raw/e2e-results.json (C14)",
+        "chat-ui.mp4 (C14)",
+        "screenshots/11-codex-context-ring-light.png",
+        "screenshots/15-codex-context-ring-dark.png"
+      ]
+    },
+    {
+      "id": "usage-persistence",
+      "title": "Hostdata FinishTurn overwrites usage_json, so Codex usage is live-only",
+      "detail": "Discovered during the real Electron recording: hostdata.FinishTurn writes an empty usage value from finishChatTurn, so usage_json is not retained after the turn completes/reloads. The Context usage ring is verified live from real Codex usage in the same view (video + screenshots), but reload/history persistence of the ring is not verified. Backend was intentionally not modified (decision K).",
+      "evidence": [
+        "chat-ui.mp4 (C14)",
+        "screenshots/11-codex-context-ring-light.png"
+      ]
+    },
+    {
+      "id": "video-resolution",
+      "title": "Recording is 1920x1080; 2560x1440 evidence is screenshot-based",
+      "detail": "The environment display/Electron window is 1920x1080, so the real Electron recording (Playwright recordVideo, real mouse/keyboard) is 1920x1080 MP4 H.264, meeting the >=1920x1080 minimum. The preferred 2560x1440 size is covered by real Electron screenshots captured after CDP Emulation.setDeviceMetricsOverride({width:2560,height:1440}) with real page.screenshot and asserted PNG dimensions (15 files, light+dark).",
+      "evidence": [
+        "raw/ffprobe.json",
+        "screenshots/manifest.json"
+      ]
+    },
+    {
+      "id": "group-chat",
+      "title": "Group Chat is explicitly out of scope",
+      "detail": "Per the task, Group Chat was not changed or included in this Chat UI concept verification.",
+      "evidence": [
+        "verification/chat-ui/contract.md"
+      ]
+    },
+    {
+      "id": "worker-lifecycle-caption",
+      "title": "Worker strip briefly shows Starting before Working",
+      "detail": "A real dispatched worker Session launches asynchronously; the Worker strip shows Fix login (Starting -> Working). The video subtitle for C15/I15 records that transition; C15/I15 screenshots capture the Working state.",
+      "evidence": [
+        "chat-ui.mp4 (C15/I15)",
+        "screenshots/12-bot-container-light.png"
+      ]
+    }
+  ]
+}

@@ -28,7 +28,7 @@ import {
   runSessionLifecycle,
 } from '@shared/session/session-lifecycle'
 import type { SessionStatusAction, SessionStatusLabels } from '@shared/session/SessionStatusView'
-import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
+import { Alert, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
 import { FilesIcon, MoreIcon, PlusIcon } from '@shared/workbench/icons'
 import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { ChatWorkerReportActionsContext } from '@shared/session/chat/transcript/rows/ChatWorkerReportRow'
@@ -483,7 +483,6 @@ export function BotWorkspace({
             <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.005em] text-ink">
               {bot.name}
             </span>
-            <Badge status={statusBadgeTone(status.dotTone)} text={statusLabel} title={statusLabel} />
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <button
                 type="button"
@@ -579,7 +578,7 @@ export function BotWorkspace({
                       key={session.id}
                       hostId={host.id}
                       sessionId={session.id}
-                      title={t('Chat')}
+                      title={t('Home Chat')}
                       visible={fileTabs.active === null}
                       isAdmin={false}
                       sessionState={session.state}
@@ -588,7 +587,7 @@ export function BotWorkspace({
                       allowRemove={false}
                       terminalPlaceholder="Resume chat to continue"
                       emptyContent={emptyContent}
-                      preComposer={(
+                      containerDock={(
                         <>
                           <BotWorkerStrip
                             workers={workers.filter(isActiveWorker)}

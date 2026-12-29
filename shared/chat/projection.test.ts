@@ -80,9 +80,11 @@ describe('projectChat', () => {
         startedAt: '2026-01-01T00:00:00.000Z',
       }],
     })
-    expect(projection.rows).toEqual([
-      expect.objectContaining({ kind: 'user', id: 'user:trn_pending', text: 'first message' }),
-    ])
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'turn-status'])
+    expect(projection.rows[0]).toMatchObject({ kind: 'user', id: 'user:trn_pending', text: 'first message' })
+    expect(projection.rows[1]).toMatchObject({
+      kind: 'turn-status', turnId: 'trn_pending', state: 'working',
+    })
     expect(projection.liveLine).toMatchObject({
       turnId: 'trn_pending', label: 'working', reasoning: null,
     })
@@ -102,7 +104,7 @@ describe('projectChat', () => {
       requests: [permission, pending],
     })
     expect(projection.rows.map((row) => row.kind)).toEqual([
-      'user', 'turn-fold', 'file', 'assistant', 'receipt',
+      'user', 'turn-fold', 'turn-diff', 'assistant',
     ])
     expect(projection.pendingRequests.map((request) => request.requestId)).toEqual(['req_2'])
     expect(projection.rows[1]).toMatchObject({ kind: 'turn-fold', durationMs: 4000 })
@@ -114,8 +116,11 @@ describe('projectChat', () => {
         { kind: 'tool', tool: { name: 'Bash', title: 'pnpm test', status: 'completed' } },
       ],
     }])
-    expect(projection.rows.find((row) => row.kind === 'file')).toMatchObject({ path: 'src/a.ts', additions: 1 })
-    expect(projection.rows[4]).toMatchObject({ kind: 'receipt', title: 'Run command?', answer: 'allow' })
+    expect(projection.rows.find((row) => row.kind === 'turn-diff')).toMatchObject({
+      files: [{ path: 'src/a.ts', additions: 1, deletions: 0 }],
+      additions: 1,
+      deletions: 0,
+    })
   })
 
   it('renders landed edit tool calls as visible diff rows instead of generic tools', () => {
@@ -139,13 +144,17 @@ describe('projectChat', () => {
         },
       ],
     })
-    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'file'])
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'turn-diff'])
     expect(projection.rows[1]).toMatchObject({
-      kind: 'file',
-      id: 'file:edit_1',
-      path: 'src/a.ts',
-      changeKind: 'edited',
-      diff: ' one\n-two\n+TWO',
+      kind: 'turn-diff',
+      files: [{
+        id: 'file:edit_1',
+        path: 'src/a.ts',
+        changeKind: 'edited',
+        diff: ' one\n-two\n+TWO',
+        additions: 1,
+        deletions: 1,
+      }],
       additions: 1,
       deletions: 1,
     })
@@ -209,9 +218,10 @@ describe('projectChat', () => {
         },
       ],
     })
-    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'file'])
-    expect(projection.rows.filter((row) => row.kind === 'file')).toHaveLength(1)
-    expect(projection.rows.find((row) => row.kind === 'file')).toMatchObject({
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'turn-diff'])
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toHaveLength(1)
+    expect(rollup?.kind === 'turn-diff' ? rollup.files[0] : undefined).toMatchObject({
       id: 'file:edit_1',
       diff: '@@ -1 +1 @@\n-one\n+two',
     })
@@ -243,7 +253,8 @@ describe('projectChat', () => {
         },
       ],
     })
-    expect(projection.rows.filter((row) => row.kind === 'file')).toMatchObject([{
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
       id: 'file:edit_oc',
       path: 'src/a.ts',
       additions: 1,
@@ -268,10 +279,12 @@ describe('projectChat', () => {
         updatedAt: 0,
       }],
     })
-    expect(projection.rows.filter((row) => row.kind === 'file')).toMatchObject([
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([
       { id: 'file:fc1:0', path: 'src/a.ts', changeKind: 'edited', additions: 1, deletions: 1 },
       { id: 'file:fc1:1', path: 'src/b.ts', changeKind: 'added', additions: 1, deletions: 0 },
     ])
+    expect(rollup).toMatchObject({ additions: 2, deletions: 1 })
   })
 
   it.each([
@@ -295,7 +308,8 @@ describe('projectChat', () => {
         },
       ],
     })
-    expect(projection.rows.filter((row) => row.kind === 'file')).toMatchObject([{
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
       changeKind: 'edited',
       diff: '-a\n+b',
       additions: 1,
@@ -336,8 +350,8 @@ describe('projectChat', () => {
         { id: 'reasoning:r1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed', payload: { text: 'Only', durationMs: 2500 }, updatedAt: 0 },
       ],
     })
-    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'reasoning'])
-    expect(projection.rows[1]).toMatchObject({ kind: 'reasoning', durationMs: 2500 })
+    expect(projection.rows.map((row) => row.kind)).toEqual(['user', 'turn-status', 'reasoning'])
+    expect(projection.rows[2]).toMatchObject({ kind: 'reasoning', durationMs: 2500 })
   })
 
   it('carries reasoning durations into folded work runs', () => {
@@ -427,7 +441,7 @@ describe('projectChat', () => {
       streaming: { trn_1: 'partial answer' },
       reasoning: { trn_1: 'thinking it through' },
     })
-    expect(projection.liveLine).toEqual({
+    expect(projection.liveLine).toMatchObject({
       turnId: 'trn_1',
       label: 'thinking',
       reasoning: { text: 'thinking it through', key: 'reasoning:trn_1' },
@@ -446,7 +460,7 @@ describe('projectChat', () => {
       phase: 'ready',
       turns: [{ ...turn, state: 'streaming', endedAt: null }],
     })
-    expect(projection.liveLine).toEqual({ turnId: 'trn_1', label: 'working', reasoning: null })
+    expect(projection.liveLine).toMatchObject({ turnId: 'trn_1', label: 'working', reasoning: null })
   })
 })
 
@@ -812,7 +826,7 @@ describe('context compaction rows', () => {
       }],
       compacting: { trn_c: true },
     })
-    expect(projection.liveLine).toEqual({ turnId: 'trn_c', label: 'compacting', reasoning: null })
+    expect(projection.liveLine).toMatchObject({ turnId: 'trn_c', label: 'compacting', reasoning: null })
   })
 
   it('renders a completed compaction notice with token counts', () => {
@@ -826,11 +840,11 @@ describe('context compaction rows', () => {
         createdAt: 2_000, updatedAt: 2_000,
       }],
     })
-    expect(projection.rows.find((row) => row.kind === 'notice')).toMatchObject({
-      kind: 'notice',
-      level: 'info',
+    expect(projection.rows.find((row) => row.kind === 'compaction')).toMatchObject({
+      kind: 'compaction',
+      trigger: 'manual',
       title: 'Context compacted',
-      message: '180k → 24k tokens',
+      sizes: '180k → 24k tokens',
     })
   })
 
@@ -851,10 +865,13 @@ describe('context compaction rows', () => {
         },
       ],
     })
-    expect(projection.rows.filter((row) => row.kind === 'notice')).toEqual([
+    expect(projection.rows.filter((row) => row.kind === 'compaction')).toEqual([
       expect.objectContaining({
-        level: 'info', title: 'Context compacted automatically', message: '120k → 16k tokens',
+        kind: 'compaction', trigger: 'auto',
+        title: 'Context compacted automatically', sizes: '120k → 16k tokens',
       }),
+    ])
+    expect(projection.rows.filter((row) => row.kind === 'notice')).toEqual([
       expect.objectContaining({
         level: 'warning', title: 'Context compaction failed', message: 'boom',
       }),

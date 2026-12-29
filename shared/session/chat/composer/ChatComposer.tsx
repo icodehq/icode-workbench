@@ -5,6 +5,7 @@ import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
 import type { Harness } from '@shared/client/types/harness'
 import type { Session } from '@shared/client/types/session'
 import type { ChatSessionStore } from '@shared/chat/store'
+import type { ChatContextUsageView } from '@shared/chat/view-model'
 import type { SessionTranslate } from '@shared/session/session-status'
 import { Button, IconButton } from '@shared/ui'
 import { Plus } from '@shared/ui/icons'
@@ -12,6 +13,7 @@ import { Plus } from '@shared/ui/icons'
 import { ChatAttachmentStrip } from './ChatAttachmentStrip'
 import { ChatComposerPrimaryButton } from './ChatComposerPrimaryButton'
 import { ChatComposerToolbar } from './ChatComposerToolbar'
+import { ChatContextUsageRing } from './ChatContextUsageRing'
 import { ChatPermissionPicker } from './ChatPermissionPicker'
 import { ComposerFileInput } from './ComposerFileInput'
 import { ComposerPicker } from './ComposerPicker'
@@ -44,6 +46,7 @@ export interface ChatComposerSessionProps {
   visible: boolean
   attachments: ChatAttachment[]
   store: ChatSessionStore
+  contextUsage?: ChatContextUsageView | null
   translate: SessionTranslate
   onSnapshotRefresh: () => void
   onRevealLatest: () => void
@@ -69,6 +72,7 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
     visible,
     attachments,
     store,
+    contextUsage = null,
     translate,
     onSnapshotRefresh,
     onRevealLatest,
@@ -228,13 +232,16 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
                 />
               </>
             )}
+            right={(
+              <ChatContextUsageRing usage={contextUsage} translate={translate} />
+            )}
             primary={(
               <ChatComposerPrimaryButton
-                stops={composer.stops}
+                stops={false}
                 sendDisabled={composer.sendDisabled}
                 disabledReason={disabledReason}
                 onSend={() => void composer.send(composer.draft)}
-                onStop={composer.stop}
+                onStop={() => undefined}
                 translate={translate}
               />
             )}

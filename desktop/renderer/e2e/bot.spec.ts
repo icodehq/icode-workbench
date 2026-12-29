@@ -403,7 +403,8 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   await gotoBotWorkbench(page, 'Needs you')
   await page.getByRole('button', { name: 'Nova, Needs you' }).click()
   const workspace = page.locator('section[aria-label="Bot workspace"]')
-  await expect(workspace.getByText('Needs you', { exact: true })).toBeVisible()
+  await expect(workspace.locator('[data-chat-session-header]')).toBeVisible()
+  await expect(workspace.locator('[data-chat-session-activity]')).toContainText('Idle')
 
   // Completed question receipts render; coordinator request wakes stay private.
   await expect(page.getByText('Worker question · Fix timeout')).toBeVisible()
