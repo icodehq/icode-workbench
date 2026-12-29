@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mobile reasoning time.** Durations of 59.5 and 119.5 seconds now display
+  as `1m` and `2m` instead of `60s` and `1m 60s`.
+
 ## [0.100.0] - 2026-12-30
 
 ### Added
