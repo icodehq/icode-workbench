@@ -46,6 +46,7 @@ type worker struct {
 	WorktreeID     string                `json:"worktreeId,omitempty"`
 	WorktreePath   string                `json:"worktreePath,omitempty"`
 	Branch         string                `json:"branch,omitempty"`
+	Placement      string                `json:"placement,omitempty"`
 	SessionID      string                `json:"sessionId,omitempty"`
 	TurnID         string                `json:"turnId,omitempty"`
 	Title          string                `json:"title"`
@@ -61,6 +62,7 @@ type worker struct {
 	UpdatedAt      time.Time             `json:"updatedAt"`
 	EndedAt        *time.Time            `json:"endedAt,omitempty"`
 	CleanedAt      *time.Time            `json:"cleanedAt,omitempty"`
+	AutoCleaned    bool                  `json:"autoCleaned,omitempty"`
 }
 
 type workerPendingRequest struct {
@@ -280,6 +282,7 @@ commands:
   repo list                         List repositories on connected hosts
   worker start --repo <host>/<repo> --title <title> --prompt <brief>
                                     Start a worker in a new worktree on the repo host
+                                    (add --worktree <id|branch:name> to reuse one)
   worker list                       List this Bot's workers
   worker show <id>                  Show one worker's details
   worker read <id>                  Print a worker's latest report
@@ -303,8 +306,10 @@ worker start options:
   --title <text>             Short title shown in the UI (defaults to the first prompt line)
   --prompt <text>            Complete task brief (use --prompt - to read stdin)
   --prompt-file <path>       Read the task brief from a file (- for stdin)
-  --branch <name>            Optional new branch name (default icode/wt_*)
+  --branch <name>            Optional new branch name (default icode/<title-slug>)
   --base <ref>               Optional base ref (default repository default branch)
+  --worktree <id|branch:name>
+                             Start in an existing managed worktree instead of creating one
   --json                     Print the raw JSON response
 
 Common options:
@@ -534,8 +539,14 @@ func runWorkerStart(cfg config, args []string, stdin io.Reader, stdout, stderr i
 	promptFile := fs.String("prompt-file", "", "read task brief from a file")
 	branch := fs.String("branch", "", "new branch name")
 	base := fs.String("base", "", "base ref")
+	worktree := fs.String("worktree", "", "existing managed worktree ID or branch:<name>")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	worktreeSpec := strings.TrimSpace(*worktree)
+	if worktreeSpec != "" && (strings.TrimSpace(*branch) != "" || strings.TrimSpace(*base) != "") {
+		fmt.Fprintln(stderr, "icodectl: use either --worktree or --branch/--base, not both")
 		return 2
 	}
 	hostID, repoID, err := splitRepoRef(*host, *repoRef)
@@ -569,6 +580,9 @@ func runWorkerStart(cfg config, args []string, stdin io.Reader, stdout, stderr i
 	if strings.TrimSpace(*base) != "" {
 		body["baseRef"] = strings.TrimSpace(*base)
 	}
+	if worktreeSpec != "" {
+		body["worktree"] = worktreeSpec
+	}
 	var response struct {
 		Worker worker `json:"worker"`
 	}
@@ -590,6 +604,9 @@ func runWorkerStart(cfg config, args []string, stdin io.Reader, stdout, stderr i
 	fmt.Fprintln(stdout)
 	if w.Branch != "" {
 		fmt.Fprintf(stdout, "  branch: %s\n", w.Branch)
+	}
+	if w.Placement == "existing" {
+		fmt.Fprintln(stdout, "  placement: existing worktree (shared)")
 	}
 	if w.WorktreePath != "" {
 		fmt.Fprintf(stdout, "  worktree: %s\n", w.WorktreePath)
@@ -724,6 +741,9 @@ func printWorkerDetails(out io.Writer, value worker) {
 	fmt.Fprintln(out)
 	if value.Branch != "" {
 		fmt.Fprintf(out, "Branch: %s\n", value.Branch)
+	}
+	if value.Placement != "" {
+		fmt.Fprintf(out, "Placement: %s\n", value.Placement)
 	}
 	if value.WorktreePath != "" {
 		fmt.Fprintf(out, "Worktree: %s\n", value.WorktreePath)

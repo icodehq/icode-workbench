@@ -92,6 +92,11 @@ type fakeTargetHost struct {
 	stopSessions       []string
 	removeWorktrees    []protocol.WorktreeRemoveParams
 	removeWorktreeErr  error
+	worktreeRemoveErrs map[string]error
+	removeSessions     []string
+	sessionGone        bool
+	worktrees          []protocol.WorktreeSnapshot
+	worktreeID         string
 	branchDeleteError  string
 	turnID             string
 	turnState          string
@@ -110,6 +115,13 @@ func newFakeTargetHost() *fakeTargetHost {
 	return &fakeTargetHost{
 		sessionState: "live", activity: "working",
 		turnID: "trn_work_1", turnState: "streaming",
+		worktreeID: "wt_work",
+		worktrees: []protocol.WorktreeSnapshot{
+			{ID: "wt_primary", RepoID: "repo_1", Kind: "primary", Path: "/work/icode", Branch: "main", State: "ready"},
+			{ID: "wt_work", RepoID: "repo_1", Kind: "managed", Path: "/work/wt_work", Branch: "icode/wt_work", State: "ready"},
+			{ID: "wt_existing", RepoID: "repo_1", Kind: "managed", Path: "/work/wt_existing", Branch: "icode/existing", State: "ready"},
+			{ID: "wt_other", RepoID: "repo_other", Kind: "managed", Path: "/work/wt_other", Branch: "icode/other", State: "ready"},
+		},
 	}
 }
 
@@ -121,7 +133,7 @@ func (f *fakeTargetHost) session() protocol.SessionSnapshot {
 
 func (f *fakeTargetHost) sessionLocked() protocol.SessionSnapshot {
 	return protocol.SessionSnapshot{
-		ID: "ses_work", WorktreeID: "wt_work", Title: "Worker", Kind: "chat",
+		ID: "ses_work", WorktreeID: f.worktreeID, Title: "Worker", Kind: "chat",
 		Harness: "claude", State: f.sessionState,
 		Activity: protocol.ActivitySummary{State: f.activity},
 	}
@@ -146,12 +158,37 @@ func (f *fakeTargetHost) handler(_ context.Context, method string, params json.R
 		return protocol.RepoSnapshot{
 			ID: "repo_1", Name: "iCode", Path: "/work/icode", DefaultBranch: "main", Available: true,
 		}, nil
+	case protocol.MethodWorktreeList:
+		var req protocol.WorktreeListParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, err
+		}
+		out := make([]protocol.WorktreeSnapshot, 0, len(f.worktrees))
+		for _, wt := range f.worktrees {
+			if req.RepoID == "" || wt.RepoID == req.RepoID {
+				out = append(out, wt)
+			}
+		}
+		return protocol.WorktreeListResult{Worktrees: out}, nil
 	case protocol.MethodWorkerStart:
 		var req protocol.WorkerStartParams
 		if err := protocol.Decode(params, &req); err != nil {
 			return nil, err
 		}
 		f.startParams = append(f.startParams, req)
+		wt := protocol.WorktreeSnapshot{
+			ID: "wt_work", RepoID: req.RepoID, Kind: "managed", Path: "/work/wt_work",
+			Branch: "icode/wt_work", State: "ready",
+		}
+		if req.WorktreeID != "" {
+			for _, candidate := range f.worktrees {
+				if candidate.ID == req.WorktreeID {
+					wt = candidate
+					break
+				}
+			}
+		}
+		f.worktreeID = wt.ID
 		f.turnID = "trn_work_1"
 		f.turnState = "streaming"
 		f.turnError = ""
@@ -159,12 +196,9 @@ func (f *fakeTargetHost) handler(_ context.Context, method string, params json.R
 		f.sessionState = "live"
 		f.activity = "working"
 		return protocol.WorkerStartResult{
-			Worktree: protocol.WorktreeSnapshot{
-				ID: "wt_work", RepoID: req.RepoID, Kind: "managed", Path: "/work/wt_work",
-				Branch: "icode/wt_work", State: "ready",
-			},
-			Session: f.sessionLocked(),
-			TurnID:  f.turnID,
+			Worktree: wt,
+			Session:  f.sessionLocked(),
+			TurnID:   f.turnID,
 		}, nil
 	case protocol.MethodWorkerSend:
 		var req protocol.WorkerSendParams
@@ -185,10 +219,26 @@ func (f *fakeTargetHost) handler(_ context.Context, method string, params json.R
 			return nil, err
 		}
 		f.stopSessions = append(f.stopSessions, req.SessionID)
+		if f.sessionGone {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
 		f.sessionState = "exited"
 		f.activity = "idle"
 		return f.sessionLocked(), nil
+	case protocol.MethodSessionRemove:
+		var req protocol.SessionIDParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, err
+		}
+		f.removeSessions = append(f.removeSessions, req.SessionID)
+		if f.sessionGone {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		return protocol.RemoveSessionResult{SessionID: req.SessionID}, nil
 	case protocol.MethodSessionGet:
+		if f.sessionGone {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
 		return f.sessionLocked(), nil
 	case protocol.MethodWorktreeRemove:
 		var req protocol.WorktreeRemoveParams
@@ -196,6 +246,11 @@ func (f *fakeTargetHost) handler(_ context.Context, method string, params json.R
 			return nil, err
 		}
 		f.removeWorktrees = append(f.removeWorktrees, req)
+		if f.worktreeRemoveErrs != nil {
+			if err, ok := f.worktreeRemoveErrs[req.WorktreeID]; ok {
+				return nil, err
+			}
+		}
 		if f.removeWorktreeErr != nil {
 			return nil, f.removeWorktreeErr
 		}

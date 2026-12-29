@@ -54,6 +54,12 @@ func (s *Service) Reconcile(ctx context.Context) ([]string, error) {
 			}
 			continue
 		}
+		// Drop Git worktree registrations whose checkouts are gone (for
+		// example worktrees created under a deleted temporary profile) so they
+		// do not linger as prunable entries in the repository.
+		if pruneErr := engineRepo.PruneWorktrees(ctx); pruneErr != nil {
+			warnings = append(warnings, fmt.Sprintf("repository %s: prune git worktrees: %v", repo.ID, pruneErr))
+		}
 		infos, err := engineRepo.Worktrees(ctx)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("repository %s: list git worktrees: %v", repo.ID, err))
@@ -96,6 +102,36 @@ func (s *Service) Reconcile(ctx context.Context) ([]string, error) {
 		}
 	}
 	return warnings, nil
+}
+
+// PruneStaleWorktrees removes Git worktree registrations whose checkout
+// directories no longer exist. Live checkouts, branches, and worktree rows are
+// left untouched; host teardown calls it so deleted profile data does not
+// linger as prunable metadata in registered repositories.
+func (s *Service) PruneStaleWorktrees(ctx context.Context) []string {
+	repos, err := s.store.Repositories().List(ctx)
+	if err != nil {
+		return []string{fmt.Sprintf("list repositories: %v", err)}
+	}
+	var warnings []string
+	for _, repo := range repos {
+		if ctx.Err() != nil {
+			warnings = append(warnings, ctx.Err().Error())
+			break
+		}
+		if _, statErr := os.Stat(repo.Path); statErr != nil {
+			continue
+		}
+		engineRepo, err := s.git.OpenRepository(ctx, repo.Path)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("repository %s: open for prune: %v", repo.ID, err))
+			continue
+		}
+		if err := engineRepo.PruneWorktrees(ctx); err != nil {
+			warnings = append(warnings, fmt.Sprintf("repository %s: prune worktrees: %v", repo.ID, err))
+		}
+	}
+	return warnings
 }
 
 func primaryRecord(records []hostdata.Worktree) *hostdata.Worktree {

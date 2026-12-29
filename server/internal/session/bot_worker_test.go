@@ -20,6 +20,13 @@ func TestBotWorkGuideTeachesWorkerCleanup(t *testing.T) {
 		"finished workers",
 		"stop a running worker first",
 		"keep the worktree for review",
+		"--worktree <worktreeId>",
+		"--worktree branch:<name>",
+		"icode/<title-slug>",
+		"Prefer reuse over opening more worktrees",
+		"do not start another worker or worktree just to run checks",
+		"Keep docs, specs, and evidence in the workspace folder",
+		"cleaned up automatically after 24 hours",
 	} {
 		if !strings.Contains(BotWorkGuide, want) {
 			t.Fatalf("BotWorkGuide does not mention %q", want)

@@ -853,6 +853,7 @@ func (g *botGroupService) turnWorkersByTurn(ctx context.Context, groupID string)
 func groupWorkerSnapshot(dispatch BotDispatch) BotGroupWorkerSnapshot {
 	return BotGroupWorkerSnapshot{
 		ID: dispatch.ID, Title: dispatch.Title, Status: dispatch.Status, Branch: dispatch.Branch,
+		Placement:  normalizeWorkerPlacement(dispatch.Placement),
 		WorktreeID: dispatch.WorktreeID, WorktreePath: dispatch.WorktreePath,
 		SessionID: dispatch.SessionID, HostID: dispatch.TargetHostID, RepoID: dispatch.RepoID,
 		BotHostID: dispatch.BotHostID, BotID: dispatch.BotID,

@@ -23,6 +23,7 @@ export interface BotWorker {
   worktreeId?: string
   worktreePath?: string
   branch?: string
+  placement?: string
   sessionId?: string
   turnId?: string
   title: string
@@ -41,4 +42,5 @@ export interface BotWorker {
   updatedAt: string
   endedAt?: string
   cleanedAt?: string
+  autoCleaned?: boolean
 }

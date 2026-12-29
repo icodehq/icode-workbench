@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 10
+const schemaVersion = 11
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -351,6 +351,14 @@ CREATE INDEX bot_group_worker_links_group_idx
 CREATE INDEX bot_group_worker_links_turn_idx ON bot_group_worker_links(turn_id);
 `
 
+// schemaV11 records how a worker was placed (a new worktree or an existing
+// managed worktree) and whether cleanup was automatic. Existing rows were all
+// created in new worktrees, so the default is accurate for them.
+const schemaV11 = `
+ALTER TABLE bot_dispatches ADD COLUMN placement TEXT NOT NULL DEFAULT 'new';
+ALTER TABLE bot_dispatches ADD COLUMN auto_cleaned INTEGER NOT NULL DEFAULT 0 CHECK (auto_cleaned IN (0,1));
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -536,6 +544,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 10"); err != nil {
+			return err
+		}
+	}
+	if version < 11 {
+		if _, err := tx.Exec(schemaV11); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 11"); err != nil {
 			return err
 		}
 	}

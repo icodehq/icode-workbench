@@ -5,6 +5,7 @@ import {
   formatWorkerDuration,
   groupBotWorkers,
   isCleanedWorker,
+  workerBranchLabel,
   workerElapsedMs,
   workerHasSession,
 } from './worker-status'
@@ -39,6 +40,13 @@ describe('worker-status helpers', () => {
     expect(workerElapsedMs(running, Date.parse('2026-01-01T00:02:14.000Z'))).toBe(134_000)
     expect(formatWorkerDuration(134_000)).toBe('2m 14s')
     expect(formatWorkerDuration(512_000)).toBe('8m 32s')
+  })
+
+  it('labels new branches and reused worktrees', () => {
+    expect(workerBranchLabel(worker({ id: 'new', branch: 'icode/fix-login', placement: 'new' }))).toBe('icode/fix-login')
+    expect(workerBranchLabel(worker({ id: 'reused', branch: 'icode/fix-login', placement: 'existing' })))
+      .toBe('in worktree icode/fix-login')
+    expect(workerBranchLabel(worker({ id: 'none' }))).toBe('')
   })
 
   it('opens and cleans up settled workers, but not cleaned or active ones', () => {

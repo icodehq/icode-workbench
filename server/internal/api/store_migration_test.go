@@ -239,8 +239,8 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 10 {
-		t.Fatalf("schemaVersion = %d, want 10", schemaVersion)
+	if schemaVersion != 11 {
+		t.Fatalf("schemaVersion = %d, want 11", schemaVersion)
 	}
 	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
 	if err != nil {
@@ -300,6 +300,95 @@ WHERE name = 'bot_group_attachments_group_idx'`).Scan(&indexRows); err != nil {
 	}
 	if remaining != 0 {
 		t.Fatalf("attachments after group delete = %d", remaining)
+	}
+}
+
+func TestSchemaV11AddsWorkerPlacementAndAutoCleaned(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 10"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO hosts
+(id, name, token_hash, token_prefix, created_at)
+VALUES ('hst_old', 'old host', ?, 'hstt_old', 1)`, []byte("old-hash")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO bot_dispatches
+(id, bot_host_id, bot_id, bot_chat_id, target_host_id, repo_id, worktree_id, title, prompt,
+ status, created_at, updated_at, ended_at)
+VALUES ('wrk_old', 'hst_old', 'bot_1', 'ses_home', 'hst_old', 'repo_1', 'wt_1', 'Old', 'Work.',
+ 'completed', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rows, err := st.db.Query(`PRAGMA table_info(bot_dispatches)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns := make(map[string]struct {
+		notNull      int
+		defaultValue sql.NullString
+	})
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, kind       string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			t.Fatal(err)
+		}
+		columns[name] = struct {
+			notNull      int
+			defaultValue sql.NullString
+		}{notNull, defaultValue}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	placement, ok := columns["placement"]
+	if !ok || placement.notNull != 1 || !placement.defaultValue.Valid ||
+		placement.defaultValue.String != "'new'" && placement.defaultValue.String != "new" {
+		t.Fatalf("placement column = %+v, ok=%v", placement, ok)
+	}
+	autoCleaned, ok := columns["auto_cleaned"]
+	if !ok || autoCleaned.notNull != 1 || !autoCleaned.defaultValue.Valid || autoCleaned.defaultValue.String != "0" {
+		t.Fatalf("auto_cleaned column = %+v, ok=%v", autoCleaned, ok)
+	}
+	rec, err := st.getBotDispatch(context.Background(), "wrk_old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Placement != workerPlacementNew || rec.AutoCleaned {
+		t.Fatalf("migrated dispatch = %+v", rec)
+	}
+	cleaned, err := st.markBotDispatchAutoCleaned(context.Background(), "wrk_old", time.Now().UTC())
+	if err != nil || !cleaned {
+		t.Fatalf("mark auto cleaned = %v, %v", cleaned, err)
+	}
+	rec, err = st.getBotDispatch(context.Background(), "wrk_old")
+	if err != nil || rec.CleanedAt == nil || !rec.AutoCleaned {
+		t.Fatalf("auto-cleaned dispatch = %+v, %v", rec, err)
 	}
 }
 

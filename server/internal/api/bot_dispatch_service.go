@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +20,11 @@ const (
 	maxWorkerPrompt     = 1 << 20
 	maxWorkerReport     = 128 << 10
 	maxWorkerTitleRunes = 200
+	// workerAutoCleanGrace is how long a settled worker-created worktree must
+	// stay untouched before automatic cleanup may consider it.
+	workerAutoCleanGrace = 24 * time.Hour
+	// defaultAutoCleanInterval is the low-frequency sweep cadence.
+	defaultAutoCleanInterval = 30 * time.Minute
 )
 
 // WorkerSnapshot is the API/UI/CLI view of one Bot-dispatched repository worker.
@@ -35,6 +41,7 @@ type WorkerSnapshot struct {
 	WorktreeID     string                `json:"worktreeId,omitempty"`
 	WorktreePath   string                `json:"worktreePath,omitempty"`
 	Branch         string                `json:"branch,omitempty"`
+	Placement      string                `json:"placement,omitempty"`
 	SessionID      string                `json:"sessionId,omitempty"`
 	TurnID         string                `json:"turnId,omitempty"`
 	Title          string                `json:"title"`
@@ -53,6 +60,7 @@ type WorkerSnapshot struct {
 	UpdatedAt      time.Time             `json:"updatedAt"`
 	EndedAt        *time.Time            `json:"endedAt,omitempty"`
 	CleanedAt      *time.Time            `json:"cleanedAt,omitempty"`
+	AutoCleaned    bool                  `json:"autoCleaned,omitempty"`
 }
 
 // BotRepoHost is one host's repositories in the Bot CLI repo list.
@@ -71,25 +79,39 @@ type workerStartInput struct {
 	Prompt  string `json:"prompt"`
 	Branch  string `json:"branch,omitempty"`
 	BaseRef string `json:"baseRef,omitempty"`
+	// Worktree selects an existing managed worktree by ID or "branch:<name>".
+	// WorktreeID is accepted as an alias for the ID form.
+	Worktree   string `json:"worktree,omitempty"`
+	WorktreeID string `json:"worktreeId,omitempty"`
 }
 
 type botDispatchService struct {
-	s        *Server
-	interval time.Duration
-	now      func() time.Time
+	s                 *Server
+	interval          time.Duration
+	autoCleanInterval time.Duration
+	now               func() time.Time
 
-	opMu   sync.Mutex
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	autoCleanRunning atomic.Bool
+	autoCleanWG      sync.WaitGroup
+	opMu             sync.Mutex
+	ctx              context.Context
+	cancel           context.CancelFunc
+	done             chan struct{}
+	once             sync.Once
 }
 
 func newBotDispatchService(s *Server, interval time.Duration) *botDispatchService {
 	if interval <= 0 {
 		interval = time.Second
 	}
-	return &botDispatchService{s: s, interval: interval, now: s.opts.Now, done: make(chan struct{})}
+	autoCleanInterval := s.opts.DispatchAutoCleanInterval
+	if autoCleanInterval <= 0 {
+		autoCleanInterval = defaultAutoCleanInterval
+	}
+	return &botDispatchService{
+		s: s, interval: interval, autoCleanInterval: autoCleanInterval,
+		now: s.opts.Now, done: make(chan struct{}),
+	}
 }
 
 func (d *botDispatchService) Start() {
@@ -114,7 +136,10 @@ func (d *botDispatchService) Stop() {
 }
 
 func (d *botDispatchService) run() {
-	defer close(d.done)
+	defer func() {
+		d.autoCleanWG.Wait()
+		close(d.done)
+	}()
 	cutoff := d.now().Add(-10 * time.Minute)
 	_ = d.s.store.failStaleStartingBotDispatches(d.ctx, cutoff, d.now())
 	d.pollActiveWorkers(d.ctx)
@@ -122,6 +147,8 @@ func (d *botDispatchService) run() {
 	d.deliverPendingReceipts(d.ctx)
 	ticker := time.NewTicker(d.interval)
 	defer ticker.Stop()
+	autoTicker := time.NewTicker(d.autoCleanInterval)
+	defer autoTicker.Stop()
 	for {
 		select {
 		case <-d.ctx.Done():
@@ -130,8 +157,22 @@ func (d *botDispatchService) run() {
 			d.pollActiveWorkers(d.ctx)
 			d.deliverPendingMail(d.ctx)
 			d.deliverPendingReceipts(d.ctx)
+		case <-autoTicker.C:
+			d.triggerAutoClean()
 		}
 	}
+}
+
+func (d *botDispatchService) triggerAutoClean() {
+	if !d.autoCleanRunning.CompareAndSwap(false, true) {
+		return
+	}
+	d.autoCleanWG.Add(1)
+	go func() {
+		defer d.autoCleanWG.Done()
+		defer d.autoCleanRunning.Store(false)
+		d.autoCleanWorkers(d.ctx)
+	}()
 }
 
 func (d *botDispatchService) callHost(ctx context.Context, hostID, method string, params, result any, timeout time.Duration) error {
@@ -181,13 +222,14 @@ func (d *botDispatchService) snapshot(rec BotDispatch, hosts map[string]HostInfo
 		HostID: rec.TargetHostID, HostName: name, HostOnline: host.Online,
 		RepoID: rec.RepoID, RepoName: rec.RepoName,
 		WorktreeID: rec.WorktreeID, WorktreePath: rec.WorktreePath, Branch: rec.Branch,
+		Placement: normalizeWorkerPlacement(rec.Placement),
 		SessionID: rec.SessionID, TurnID: rec.TurnID, Title: rec.Title, Prompt: rec.Prompt,
 		Harness: rec.Harness, Model: rec.Model, Status: rec.Status,
 		Report: rec.Report, Error: rec.Error, WaitReason: rec.WaitReason,
 		PendingRequest: decodeWorkerPendingRequest(rec.PendingRequest),
 		FilesChanged:   rec.FilesChanged, Additions: rec.Additions, Deletions: rec.Deletions,
 		CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, EndedAt: rec.EndedAt,
-		CleanedAt: rec.CleanedAt,
+		CleanedAt: rec.CleanedAt, AutoCleaned: rec.AutoCleaned,
 	}
 }
 
@@ -302,6 +344,13 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 	if err != nil {
 		return WorkerSnapshot{}, err
 	}
+	worktreeSpec, err := workerStartWorktreeSpec(input)
+	if err != nil {
+		return WorkerSnapshot{}, err
+	}
+	if worktreeSpec != "" && (strings.TrimSpace(input.Branch) != "" || strings.TrimSpace(input.BaseRef) != "") {
+		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worktree cannot be combined with branch or baseRef")
+	}
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
 
@@ -357,6 +406,16 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		}
 		return WorkerSnapshot{}, protocol.Errorf(protocol.ErrRepoUnavailable, message)
 	}
+	placement := workerPlacementNew
+	existingWorktreeID := ""
+	if worktreeSpec != "" {
+		worktree, err := d.resolveExistingWorktree(ctx, hostID, repo.ID, worktreeSpec)
+		if err != nil {
+			return WorkerSnapshot{}, err
+		}
+		placement = workerPlacementExisting
+		existingWorktreeID = worktree.ID
+	}
 	if err := d.grantProvider(ctx, targetConn, bot.ProviderID); err != nil {
 		return WorkerSnapshot{}, err
 	}
@@ -371,7 +430,9 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 	now := d.now().UTC()
 	rec := BotDispatch{
 		ID: "wrk_" + randomHex(16), BotHostID: auth.HostID, BotID: auth.BotID, BotChatID: auth.ChatID,
-		TargetHostID: hostID, RepoID: repo.ID, RepoName: repo.Name, Title: title, Prompt: prompt,
+		TargetHostID: hostID, RepoID: repo.ID, RepoName: repo.Name,
+		WorktreeID: existingWorktreeID, Placement: placement,
+		Title: title, Prompt: prompt,
 		Harness: bot.Harness, ProviderID: bot.ProviderID, PermissionMode: bot.PermissionMode, Model: bot.Model,
 		Status: botDispatchStarting, CreatedAt: now, UpdatedAt: now,
 	}
@@ -389,7 +450,8 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		}
 	}
 	started := protocol.WorkerStartParams{
-		RepoID: repo.ID, Branch: strings.TrimSpace(input.Branch), BaseRef: strings.TrimSpace(input.BaseRef),
+		RepoID: repo.ID, WorktreeID: existingWorktreeID,
+		Branch: strings.TrimSpace(input.Branch), BaseRef: strings.TrimSpace(input.BaseRef),
 		Title: title, Prompt: prompt, Harness: bot.Harness, ProviderID: bot.ProviderID,
 		PermissionMode: bot.PermissionMode, Model: bot.Model,
 	}
@@ -423,6 +485,69 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		return WorkerSnapshot{}, err
 	}
 	return d.snapshot(rec, d.hostMap(opCtx)), nil
+}
+
+func workerStartWorktreeSpec(input workerStartInput) (string, error) {
+	worktree := strings.TrimSpace(input.Worktree)
+	byID := strings.TrimSpace(input.WorktreeID)
+	if worktree != "" && byID != "" && worktree != byID {
+		return "", protocol.Errorf(protocol.ErrInvalidRequest, "worktree and worktreeId disagree")
+	}
+	if worktree == "" {
+		worktree = byID
+	}
+	return worktree, nil
+}
+
+// resolveExistingWorktree resolves a worktree ID or "branch:<name>" against
+// the target repository's managed worktrees.
+func (d *botDispatchService) resolveExistingWorktree(ctx context.Context, hostID, repoID, spec string) (protocol.WorktreeSnapshot, error) {
+	var result protocol.WorktreeListResult
+	if err := d.callHost(ctx, hostID, protocol.MethodWorktreeList,
+		protocol.WorktreeListParams{RepoID: repoID}, &result, 15*time.Second); err != nil {
+		return protocol.WorktreeSnapshot{}, err
+	}
+	branch := ""
+	if strings.HasPrefix(spec, "branch:") {
+		branch = strings.TrimSpace(strings.TrimPrefix(spec, "branch:"))
+		if branch == "" {
+			return protocol.WorktreeSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "worktree branch name is required after branch:")
+		}
+	}
+	var match *protocol.WorktreeSnapshot
+	for i := range result.Worktrees {
+		worktree := &result.Worktrees[i]
+		if branch != "" {
+			if worktree.Branch == branch {
+				match = worktree
+				break
+			}
+		} else if worktree.ID == spec {
+			match = worktree
+			break
+		}
+	}
+	if match == nil {
+		if branch != "" {
+			return protocol.WorktreeSnapshot{}, protocol.Errorf(protocol.ErrWorktreeNotFound,
+				fmt.Sprintf("no worktree uses branch %q in this repository", branch))
+		}
+		return protocol.WorktreeSnapshot{}, protocol.Errorf(protocol.ErrWorktreeNotFound,
+			fmt.Sprintf("worktree %q was not found in this repository", spec))
+	}
+	if match.RepoID != "" && match.RepoID != repoID {
+		return protocol.WorktreeSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest,
+			fmt.Sprintf("worktree %q does not belong to this repository", match.ID))
+	}
+	if match.Kind != "managed" {
+		return protocol.WorktreeSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest,
+			fmt.Sprintf("worktree %q is the primary checkout; choose a managed worktree", match.ID))
+	}
+	if match.State != "ready" {
+		return protocol.WorktreeSnapshot{}, protocol.Errorf(protocol.ErrWorktreeNotReady,
+			fmt.Sprintf("worktree %q is not ready", match.ID))
+	}
+	return *match, nil
 }
 
 func (d *botDispatchService) send(ctx context.Context, auth botCLIAuth, workerID, prompt string) (WorkerSnapshot, error) {
@@ -553,19 +678,31 @@ func (d *botDispatchService) cleanupWithWarnings(ctx context.Context, botHostID,
 	default:
 		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrInvalidRequest, "worker is still active")
 	}
-	if rec.WorktreeID == "" {
-		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no worktree to clean up")
-	}
 	if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
 		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrHostOffline, "target host is offline")
+	}
+	var warnings []string
+	if normalizeWorkerPlacement(rec.Placement) == workerPlacementExisting {
+		// Existing-placement workers share their worktree and branch with other
+		// sessions, so cleanup removes only the worker's own session.
+		if rec.SessionID != "" {
+			if err := d.removeWorkerSession(rec); err != nil {
+				return WorkerSnapshot{}, nil, err
+			}
+		}
+		return d.markWorkerCleaned(botHostID, botID, workerID, rec.ID, warnings)
+	}
+	if rec.WorktreeID == "" {
+		return WorkerSnapshot{}, nil, protocol.Errorf(protocol.ErrInvalidRequest, "worker has no worktree to clean up")
 	}
 	opCtx, opCancel := context.WithTimeout(context.Background(), 190*time.Second)
 	defer opCancel()
 	var result protocol.RemoveWorktreeResult
-	if err := d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorktreeRemove,
+	err = d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorktreeRemove,
 		protocol.WorktreeRemoveParams{
 			WorktreeID: rec.WorktreeID, DeleteBranch: deleteBranch, RemoveSessions: true,
-		}, &result, 180*time.Second); err != nil {
+		}, &result, 180*time.Second)
+	if err != nil {
 		// The worktree record may already be gone (for example after a manual
 		// cleanup); that still satisfies cleanup, so marking cleaned is safe.
 		if rpcErrorCode(err) != protocol.ErrWorktreeNotFound {
@@ -574,7 +711,6 @@ func (d *botDispatchService) cleanupWithWarnings(ctx context.Context, botHostID,
 		d.s.logger.Debug("worker cleanup: worktree was already removed",
 			"worker", rec.ID, "worktree", rec.WorktreeID)
 	}
-	var warnings []string
 	if result.BranchDeleteError != "" {
 		warning := "branch was not deleted: " + result.BranchDeleteError
 		if strings.TrimSpace(rec.Branch) != "" {
@@ -584,17 +720,147 @@ func (d *botDispatchService) cleanupWithWarnings(ctx context.Context, botHostID,
 		d.s.logger.Warn("worker cleanup: branch was not deleted",
 			"worker", rec.ID, "branch", rec.Branch, "error", result.BranchDeleteError)
 	}
+	return d.markWorkerCleaned(botHostID, botID, workerID, rec.ID, warnings)
+}
+
+func (d *botDispatchService) markWorkerCleaned(botHostID, botID, workerID, dispatchID string, warnings []string) (WorkerSnapshot, []string, error) {
+	markCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
 	now := d.now().UTC()
-	cleaned, err := d.s.store.markBotDispatchCleaned(opCtx, rec.ID, now)
-	if err != nil {
+	if _, err := d.s.store.markBotDispatchCleaned(markCtx, dispatchID, now); err != nil {
 		return WorkerSnapshot{}, nil, err
 	}
-	if !cleaned {
-		rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
-		return snap, warnings, err
-	}
-	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
+	_, snap, err := d.getScoped(markCtx, botHostID, botID, workerID)
 	return snap, warnings, err
+}
+
+// removeWorkerSession stops and removes one worker session without touching
+// its worktree or branch. Missing sessions are treated as already removed.
+func (d *botDispatchService) removeWorkerSession(rec BotDispatch) error {
+	opCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorkerStop,
+		protocol.WorkerStopParams{SessionID: rec.SessionID}, nil, 30*time.Second); err != nil {
+		if rpcErrorCode(err) != protocol.ErrSessionNotFound {
+			return err
+		}
+	}
+	var removed protocol.RemoveSessionResult
+	if err := d.callHost(opCtx, rec.TargetHostID, protocol.MethodSessionRemove,
+		protocol.SessionIDParams{SessionID: rec.SessionID}, &removed, 30*time.Second); err != nil {
+		if rpcErrorCode(err) != protocol.ErrSessionNotFound {
+			return err
+		}
+	}
+	return nil
+}
+
+func workerAutoCleanEligible(rec BotDispatch, now time.Time) bool {
+	if rec.CleanedAt != nil || normalizeWorkerPlacement(rec.Placement) != workerPlacementNew {
+		return false
+	}
+	switch rec.Status {
+	case botDispatchCompleted, botDispatchFailed, botDispatchStopped:
+	default:
+		return false
+	}
+	if rec.WorktreeID == "" {
+		return false
+	}
+	ended := rec.UpdatedAt
+	if rec.EndedAt != nil && !rec.EndedAt.IsZero() && rec.EndedAt.UnixMilli() != 0 {
+		ended = *rec.EndedAt
+	}
+	if ended.IsZero() {
+		ended = rec.CreatedAt
+	}
+	return !ended.After(now.Add(-workerAutoCleanGrace))
+}
+
+// autoCleanWorkers sweeps settled worker-created worktrees whose 24-hour grace
+// period ended. The host verifies the branch is merged, the checkout is clean,
+// and no live session uses it before removing anything.
+func (d *botDispatchService) autoCleanWorkers(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cutoff := d.now().UTC().Add(-workerAutoCleanGrace)
+	records, err := d.s.store.listAutoCleanBotDispatches(ctx, cutoff, 25)
+	if err != nil || len(records) == 0 {
+		return
+	}
+	offline := make(map[string]bool)
+	for _, rec := range records {
+		if ctx.Err() != nil {
+			return
+		}
+		if offline[rec.TargetHostID] {
+			continue
+		}
+		if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
+			offline[rec.TargetHostID] = true
+			continue
+		}
+		d.autoCleanWorker(ctx, rec)
+	}
+}
+
+func (d *botDispatchService) autoCleanWorker(ctx context.Context, candidate BotDispatch) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	rec, err := d.s.store.getBotDispatch(ctx, candidate.ID)
+	if err != nil {
+		return
+	}
+	if !workerAutoCleanEligible(rec, d.now().UTC()) {
+		return
+	}
+	if _, ok := d.s.hosts.Connection(rec.TargetHostID); !ok {
+		return
+	}
+	opCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	var result protocol.RemoveWorktreeResult
+	err = d.callHost(opCtx, rec.TargetHostID, protocol.MethodWorktreeRemove,
+		protocol.WorktreeRemoveParams{
+			WorktreeID: rec.WorktreeID, DeleteBranch: true, RemoveSessions: true,
+			RequireMergedAndClean: true,
+		}, &result, 60*time.Second)
+	if err != nil {
+		switch rpcErrorCode(err) {
+		case protocol.ErrWorktreeNotMerged, protocol.ErrWorktreeDirty, protocol.ErrWorktreeInUse,
+			protocol.ErrWorktreeNotFound, protocol.ErrWorktreeNotReady, protocol.ErrWorktreeLocked,
+			protocol.ErrWorktreeHasSessions, protocol.ErrWorktreePrimary, protocol.ErrInvalidRequest:
+			d.s.logger.Debug("worker auto-clean skipped",
+				"worker", rec.ID, "reason", rpcErrorCode(err))
+		case protocol.ErrHostOffline, protocol.ErrHostTimeout, protocol.ErrAPIOffline:
+			d.s.logger.Debug("worker auto-clean host unavailable",
+				"worker", rec.ID, "reason", rpcErrorCode(err))
+		default:
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				d.s.logger.Debug("worker auto-clean timed out", "worker", rec.ID, "error", err.Error())
+				return
+			}
+			d.s.logger.Warn("worker auto-clean failed", "worker", rec.ID, "error", err.Error())
+		}
+		return
+	}
+	if result.BranchDeleteError != "" {
+		d.s.logger.Warn("worker auto-clean: branch was not deleted",
+			"worker", rec.ID, "branch", rec.Branch, "error", result.BranchDeleteError)
+	}
+	now := d.now().UTC()
+	markCtx, markCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	cleaned, markErr := d.s.store.markBotDispatchAutoCleaned(markCtx, rec.ID, now)
+	markCancel()
+	if markErr != nil {
+		d.s.logger.Warn("worker auto-clean: mark cleaned failed", "worker", rec.ID, "error", markErr)
+		return
+	}
+	if cleaned {
+		d.s.logger.Info("worker auto-cleaned",
+			"worker", rec.ID, "worktree", rec.WorktreeID, "branch", rec.Branch)
+	}
 }
 
 func (d *botDispatchService) cleanupBot(ctx context.Context, botHostID, botID string) {

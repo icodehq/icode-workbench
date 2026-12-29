@@ -78,6 +78,7 @@ type BotGroupWorkerSnapshot struct {
 	Title        string     `json:"title"`
 	Status       string     `json:"status"`
 	Branch       string     `json:"branch,omitempty"`
+	Placement    string     `json:"placement,omitempty"`
 	WorktreeID   string     `json:"worktreeId,omitempty"`
 	WorktreePath string     `json:"worktreePath,omitempty"`
 	SessionID    string     `json:"sessionId,omitempty"`

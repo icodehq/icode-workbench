@@ -3,6 +3,8 @@ package host
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
@@ -15,6 +17,7 @@ import (
 type workerTestBackend struct {
 	*fakeBackend
 	worktree            workspace.Worktree
+	worktrees           map[string]workspace.Worktree
 	addErr              error
 	createErr           error
 	promptErr           error
@@ -32,6 +35,13 @@ type workerTestBackend struct {
 	removedWithSessions []bool
 	snap                session.Snapshot
 	promptTurn          string
+}
+
+func (b *workerTestBackend) Worktree(_ context.Context, id string) (workspace.Worktree, error) {
+	if wt, ok := b.worktrees[id]; ok {
+		return wt, nil
+	}
+	return workspace.Worktree{}, workspace.ErrWorktreeNotFound
 }
 
 func newWorkerTestBackend() *workerTestBackend {
@@ -103,9 +113,9 @@ func (b *workerTestBackend) Remove(_ context.Context, id string) (session.Remove
 	return session.RemoveResult{SessionID: id}, nil
 }
 
-func (b *workerTestBackend) RemoveWorktree(_ context.Context, id string, _ bool, removeSessions bool) (workspace.RemoveWorktreeResult, error) {
+func (b *workerTestBackend) RemoveWorktree(_ context.Context, id string, opts RemoveWorktreeOptions) (workspace.RemoveWorktreeResult, error) {
 	b.removedWorktrees = append(b.removedWorktrees, id)
-	b.removedWithSessions = append(b.removedWithSessions, removeSessions)
+	b.removedWithSessions = append(b.removedWithSessions, opts.RemoveSessions)
 	return workspace.RemoveWorktreeResult{WorktreeID: id}, nil
 }
 
@@ -137,7 +147,8 @@ func TestWorkerHandlersStartRollbackAndPromptFailure(t *testing.T) {
 	if started.Worktree.ID != "wt_new" || started.Session.ID != "ses_worker" || started.TurnID != "trn_start" {
 		t.Fatalf("worker start = %+v", started)
 	}
-	if len(backend.added) != 1 || backend.added[0].RepoID != "repo_1" {
+	if len(backend.added) != 1 || backend.added[0].RepoID != "repo_1" ||
+		backend.added[0].SuggestedBranch != "icode/fix-login" {
 		t.Fatalf("add worktree = %+v", backend.added)
 	}
 	if len(backend.created) != 1 {
@@ -176,6 +187,152 @@ func TestWorkerHandlersStartRollbackAndPromptFailure(t *testing.T) {
 	}
 	if len(backend.stops) != 1 || len(backend.removed) != 1 || len(backend.removedWorktrees) != 1 {
 		t.Fatalf("prompt cleanup stops=%v removed=%v worktrees=%v", backend.stops, backend.removed, backend.removedWorktrees)
+	}
+}
+
+func TestWorkerHandlersStartInExistingWorktree(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	existing := workspace.Worktree{
+		ID: "wt_existing", RepoID: "repo_1", Kind: hostdata.WorktreeKindManaged,
+		Path: dir, Branch: "icode/existing", State: hostdata.WorktreeStateReady,
+	}
+	backend := newWorkerTestBackend()
+	backend.worktrees = map[string]workspace.Worktree{existing.ID: existing}
+	result, err := (&Agent{backend: backend}).handleRequest(ctx, protocol.MethodWorkerStart,
+		mustJSON(t, protocol.WorkerStartParams{
+			RepoID: "repo_1", WorktreeID: "wt_existing", Title: "Verify", Prompt: "Check it.", Harness: "claude",
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := result.(protocol.WorkerStartResult)
+	if started.Worktree.ID != "wt_existing" || started.Worktree.Branch != "icode/existing" ||
+		started.Session.ID != "ses_worker" || started.TurnID != "trn_start" {
+		t.Fatalf("worker start = %+v", started)
+	}
+	if len(backend.added) != 0 {
+		t.Fatalf("existing placement created a worktree: %+v", backend.added)
+	}
+	if len(backend.created) != 1 || backend.created[0].WorktreeID != "wt_existing" {
+		t.Fatalf("create = %+v", backend.created)
+	}
+	if len(backend.prompts) != 1 || backend.prompts[0] != "ses_worker: Check it." {
+		t.Fatalf("prompts = %+v", backend.prompts)
+	}
+	if len(backend.removedWorktrees) != 0 {
+		t.Fatalf("unexpected worktree removal: %+v", backend.removedWorktrees)
+	}
+}
+
+func TestWorkerHandlersStartExistingWorktreeValidation(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	managed := workspace.Worktree{
+		ID: "wt_existing", RepoID: "repo_1", Kind: hostdata.WorktreeKindManaged,
+		Path: dir, Branch: "icode/existing", State: hostdata.WorktreeStateReady,
+	}
+	start := func(mutate func(*workerTestBackend), params protocol.WorkerStartParams) error {
+		t.Helper()
+		backend := newWorkerTestBackend()
+		backend.worktrees = map[string]workspace.Worktree{managed.ID: managed}
+		if mutate != nil {
+			mutate(backend)
+		}
+		_, err := (&Agent{backend: backend}).handleRequest(ctx, protocol.MethodWorkerStart, mustJSON(t, params))
+		if err == nil {
+			return nil
+		}
+		if len(backend.added) != 0 || len(backend.created) != 0 {
+			t.Fatalf("invalid start touched host state: added=%+v created=%+v", backend.added, backend.created)
+		}
+		return err
+	}
+
+	base := protocol.WorkerStartParams{
+		RepoID: "repo_1", WorktreeID: "wt_existing", Title: "T", Prompt: "P", Harness: "claude",
+	}
+
+	combined := base
+	combined.Branch = "icode/other"
+	if err := start(nil, combined); err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+		t.Fatalf("worktree+branch = %v", err)
+	}
+	combined = base
+	combined.BaseRef = "main"
+	if err := start(nil, combined); err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+		t.Fatalf("worktree+base = %v", err)
+	}
+	if err := start(func(b *workerTestBackend) {
+		primary := managed
+		primary.Kind = hostdata.WorktreeKindPrimary
+		b.worktrees[managed.ID] = primary
+	}, base); err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+		t.Fatalf("primary worktree = %v", err)
+	}
+	foreign := base
+	foreign.RepoID = "repo_2"
+	if err := start(nil, foreign); err == nil || rpcErrorCode(t, err) != protocol.ErrInvalidRequest {
+		t.Fatalf("foreign repo = %v", err)
+	}
+	missing := base
+	missing.WorktreeID = "wt_missing"
+	if err := start(nil, missing); err == nil || rpcErrorCode(t, err) != protocol.ErrWorktreeNotFound {
+		t.Fatalf("missing worktree = %v", err)
+	}
+	if err := start(func(b *workerTestBackend) {
+		removed := managed
+		removed.State = hostdata.WorktreeStateMissing
+		b.worktrees[managed.ID] = removed
+	}, base); err == nil || rpcErrorCode(t, err) != protocol.ErrWorktreeNotReady {
+		t.Fatalf("removed worktree = %v", err)
+	}
+	if err := start(func(b *workerTestBackend) {
+		absent := managed
+		absent.Path = filepath.Join(dir, "missing-dir")
+		b.worktrees[managed.ID] = absent
+	}, base); err == nil || rpcErrorCode(t, err) != protocol.ErrWorktreeNotReady {
+		t.Fatalf("missing directory = %v", err)
+	}
+}
+
+func TestWorkerHandlersStartExistingWorktreeFailureKeepsWorktree(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	existing := workspace.Worktree{
+		ID: "wt_existing", RepoID: "repo_1", Kind: hostdata.WorktreeKindManaged,
+		Path: dir, Branch: "icode/existing", State: hostdata.WorktreeStateReady,
+	}
+	params := protocol.WorkerStartParams{
+		RepoID: "repo_1", WorktreeID: "wt_existing", Title: "T", Prompt: "P", Harness: "claude",
+	}
+
+	backend := newWorkerTestBackend()
+	backend.worktrees = map[string]workspace.Worktree{existing.ID: existing}
+	backend.createErr = errors.New("harness unavailable")
+	if _, err := (&Agent{backend: backend}).handleRequest(ctx, protocol.MethodWorkerStart, mustJSON(t, params)); err == nil {
+		t.Fatal("expected create failure")
+	}
+	if len(backend.removedWorktrees) != 0 || len(backend.removed) != 0 {
+		t.Fatalf("create failure touched shared worktree: removed=%v worktrees=%v",
+			backend.removed, backend.removedWorktrees)
+	}
+
+	backend = newWorkerTestBackend()
+	backend.worktrees = map[string]workspace.Worktree{existing.ID: existing}
+	backend.promptErr = errors.New("bridge unavailable")
+	if _, err := (&Agent{backend: backend}).handleRequest(ctx, protocol.MethodWorkerStart, mustJSON(t, params)); err == nil {
+		t.Fatal("expected prompt failure")
+	}
+	if len(backend.stops) != 1 || len(backend.removed) != 1 {
+		t.Fatalf("prompt failure did not remove only its session: stops=%v removed=%v",
+			backend.stops, backend.removed)
+	}
+	if len(backend.removedWorktrees) != 0 {
+		t.Fatalf("prompt failure removed shared worktree: %+v", backend.removedWorktrees)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("shared worktree directory was touched: %v", err)
 	}
 }
 

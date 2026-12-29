@@ -38,6 +38,9 @@ type BotDispatch struct {
 	ProviderID     string
 	PermissionMode string
 	Model          string
+	// Placement is "new" when the worker created its worktree or "existing"
+	// when it started in a shared managed worktree.
+	Placement      string
 	Status         string
 	Report         string
 	Error          string
@@ -51,6 +54,7 @@ type BotDispatch struct {
 	UpdatedAt      time.Time
 	EndedAt        *time.Time
 	CleanedAt      *time.Time
+	AutoCleaned    bool
 }
 
 // BotMail is one pending report notification for a Bot chat.
@@ -94,7 +98,17 @@ const (
 	botMailPending   = "pending"
 	botMailDelivered = "delivered"
 	botMailDropped   = "dropped"
+
+	workerPlacementNew      = "new"
+	workerPlacementExisting = "existing"
 )
+
+func normalizeWorkerPlacement(value string) string {
+	if value == workerPlacementExisting {
+		return workerPlacementExisting
+	}
+	return workerPlacementNew
+}
 
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
@@ -164,27 +178,30 @@ WHERE t.id = ? AND h.revoked_at IS NULL`, id)
 }
 
 func (s *store) insertBotDispatch(ctx context.Context, rec BotDispatch) error {
+	if rec.Placement == "" {
+		rec.Placement = workerPlacementNew
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_dispatches
 (id, bot_host_id, bot_id, bot_chat_id, target_host_id, repo_id, repo_name,
  worktree_id, worktree_path, branch, session_id, turn_id, title, prompt,
- harness, provider_id, permission_mode, model, status, report, error,
+ harness, provider_id, permission_mode, model, placement, status, report, error,
  wait_reason, pending_request, wait_notified, files_changed, additions, deletions,
- created_at, updated_at, ended_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+ created_at, updated_at, ended_at, auto_cleaned)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.BotHostID, rec.BotID, rec.BotChatID, rec.TargetHostID, rec.RepoID, rec.RepoName,
 		rec.WorktreeID, rec.WorktreePath, rec.Branch, rec.SessionID, rec.TurnID, rec.Title, rec.Prompt,
-		rec.Harness, rec.ProviderID, rec.PermissionMode, rec.Model, rec.Status, rec.Report, rec.Error,
+		rec.Harness, rec.ProviderID, rec.PermissionMode, rec.Model, rec.Placement, rec.Status, rec.Report, rec.Error,
 		rec.WaitReason, rec.PendingRequest, boolInt(rec.WaitNotified),
 		rec.FilesChanged, rec.Additions, rec.Deletions,
-		ms(rec.CreatedAt), ms(rec.UpdatedAt), msTimePtr(rec.EndedAt))
+		ms(rec.CreatedAt), ms(rec.UpdatedAt), msTimePtr(rec.EndedAt), boolInt(rec.AutoCleaned))
 	return err
 }
 
 const botDispatchColumns = `id, bot_host_id, bot_id, bot_chat_id, target_host_id, repo_id, repo_name,
  worktree_id, worktree_path, branch, session_id, turn_id, title, prompt,
- harness, provider_id, permission_mode, model, status, report, error,
+ harness, provider_id, permission_mode, model, placement, status, report, error,
  wait_reason, pending_request, wait_notified, files_changed, additions, deletions,
- created_at, updated_at, ended_at, cleaned_at`
+ created_at, updated_at, ended_at, cleaned_at, auto_cleaned`
 
 func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 	var (
@@ -193,20 +210,23 @@ func scanBotDispatch(row interface{ Scan(...any) error }) (BotDispatch, error) {
 		createdAt, updatedAt int64
 		endedAt              sql.NullInt64
 		cleanedAt            int64
+		autoCleaned          int
 	)
 	if err := row.Scan(&rec.ID, &rec.BotHostID, &rec.BotID, &rec.BotChatID, &rec.TargetHostID,
 		&rec.RepoID, &rec.RepoName, &rec.WorktreeID, &rec.WorktreePath, &rec.Branch,
 		&rec.SessionID, &rec.TurnID, &rec.Title, &rec.Prompt, &rec.Harness, &rec.ProviderID,
-		&rec.PermissionMode, &rec.Model, &rec.Status, &rec.Report, &rec.Error,
+		&rec.PermissionMode, &rec.Model, &rec.Placement, &rec.Status, &rec.Report, &rec.Error,
 		&rec.WaitReason, &rec.PendingRequest, &waitNotified,
 		&rec.FilesChanged, &rec.Additions, &rec.Deletions,
-		&createdAt, &updatedAt, &endedAt, &cleanedAt); err != nil {
+		&createdAt, &updatedAt, &endedAt, &cleanedAt, &autoCleaned); err != nil {
 		return BotDispatch{}, err
 	}
 	rec.WaitNotified = waitNotified != 0
 	rec.CreatedAt = timeFromMS(createdAt)
 	rec.UpdatedAt = timeFromMS(updatedAt)
 	rec.EndedAt = msTime(endedAt)
+	rec.Placement = normalizeWorkerPlacement(rec.Placement)
+	rec.AutoCleaned = autoCleaned != 0
 	if cleanedAt > 0 {
 		cleaned := timeFromMS(cleanedAt)
 		rec.CleanedAt = &cleaned
@@ -356,6 +376,46 @@ WHERE id = ? AND cleaned_at = 0 AND status IN ('completed','failed','stopped')`,
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// markBotDispatchAutoCleaned records an unattended cleanup of a worker-created
+// worktree. Only settled, uncleaned, new-placement workers are eligible.
+func (s *store) markBotDispatchAutoCleaned(ctx context.Context, id string, now time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE bot_dispatches
+SET cleaned_at = ?, auto_cleaned = 1, updated_at = ?
+WHERE id = ? AND cleaned_at = 0 AND placement = 'new' AND status IN ('completed','failed','stopped')`,
+		ms(now), ms(now), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// listAutoCleanBotDispatches returns settled worker-created dispatches whose
+// grace period has elapsed and that have not been cleaned yet.
+func (s *store) listAutoCleanBotDispatches(ctx context.Context, cutoff time.Time, limit int) ([]BotDispatch, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botDispatchColumns+` FROM bot_dispatches
+WHERE cleaned_at = 0 AND placement = 'new' AND worktree_id != ''
+  AND status IN ('completed','failed','stopped')
+  AND COALESCE(NULLIF(ended_at, 0), NULLIF(updated_at, 0), created_at) <= ?
+ORDER BY created_at, id LIMIT ?`, ms(cutoff), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotDispatch
+	for rows.Next() {
+		rec, err := scanBotDispatch(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
 }
 
 func (s *store) deleteBotDispatchData(ctx context.Context, hostID, botID string, now time.Time) error {

@@ -264,7 +264,10 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		if err := protocol.Decode(params, &request); err != nil || request.WorktreeID == "" {
 			return nil, protocol.InvalidParamsError("invalid worktree remove request")
 		}
-		result, err := a.backend.RemoveWorktree(ctx, request.WorktreeID, request.DeleteBranch, request.RemoveSessions)
+		result, err := a.backend.RemoveWorktree(ctx, request.WorktreeID, RemoveWorktreeOptions{
+			DeleteBranch: request.DeleteBranch, RemoveSessions: request.RemoveSessions,
+			RequireMergedAndClean: request.RequireMergedAndClean,
+		})
 		if err != nil {
 			return nil, hostRPCError(err)
 		}
@@ -2058,6 +2061,12 @@ func hostRPCError(err error) error {
 		return protocol.Errorf(protocol.ErrWorktreeHasSessions, "worktree still has sessions")
 	case errors.Is(err, workspace.ErrWorktreeRemove):
 		return protocol.Errorf(protocol.ErrWorktreeRemoveFailed, "worktree removal failed")
+	case errors.Is(err, workspace.ErrWorktreeNotMerged):
+		return protocol.Errorf(protocol.ErrWorktreeNotMerged, "worktree branch is not merged")
+	case errors.Is(err, workspace.ErrWorktreeDirty):
+		return protocol.Errorf(protocol.ErrWorktreeDirty, "worktree has uncommitted changes")
+	case errors.Is(err, workspace.ErrWorktreeInUse):
+		return protocol.Errorf(protocol.ErrWorktreeInUse, "worktree has active sessions")
 	case errors.Is(err, workspace.ErrInvalidRequest):
 		return protocol.Errorf(protocol.ErrInvalidRequest, err.Error())
 

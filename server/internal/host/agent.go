@@ -594,6 +594,11 @@ func (a *Agent) Close() error {
 		err = a.service.Close()
 	}
 	if a.workspace != nil {
+		pruneCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		for _, warning := range a.workspace.PruneStaleWorktrees(pruneCtx) {
+			a.logger.Warn("workspace prune", "message", warning)
+		}
+		cancel()
 		if closeErr := a.workspace.Close(); err == nil {
 			err = closeErr
 		}

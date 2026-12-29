@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
+	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 	"github.com/icodehq/icode-workbench/server/internal/workspace"
@@ -29,6 +31,9 @@ func (a *Agent) handleWorkerStart(ctx context.Context, params []byte) (any, erro
 		return nil, protocol.InvalidParamsError("invalid worker start request")
 	}
 	request.RepoID = strings.TrimSpace(request.RepoID)
+	request.WorktreeID = strings.TrimSpace(request.WorktreeID)
+	request.Branch = strings.TrimSpace(request.Branch)
+	request.BaseRef = strings.TrimSpace(request.BaseRef)
 	request.Harness = strings.TrimSpace(request.Harness)
 	request.Title = strings.TrimSpace(request.Title)
 	request.Prompt = strings.TrimSpace(request.Prompt)
@@ -41,21 +46,68 @@ func (a *Agent) handleWorkerStart(ctx context.Context, params []byte) (any, erro
 	if request.Prompt == "" {
 		return nil, protocol.InvalidParamsError("worker prompt is required")
 	}
+	if request.WorktreeID != "" && (request.Branch != "" || request.BaseRef != "") {
+		return nil, protocol.Errorf(protocol.ErrInvalidRequest, "worktree cannot be combined with branch or baseRef")
+	}
 	mode := strings.TrimSpace(request.PermissionMode)
 	if mode == "" {
 		mode = string(session.ChatPermissionAsk)
 	}
-	worktree, err := a.backend.AddWorktree(ctx, workspace.AddWorktreeRequest{
-		RepoID: request.RepoID, Branch: request.Branch, BaseRef: request.BaseRef,
-	})
-	if err != nil {
-		return nil, hostRPCError(err)
+	var (
+		worktree        workspace.Worktree
+		createdWorktree bool
+	)
+	if request.WorktreeID != "" {
+		existing, err := a.backend.Worktree(ctx, request.WorktreeID)
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		if existing.Kind != hostdata.WorktreeKindManaged {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "worktree must be a managed worktree")
+		}
+		if existing.RepoID != request.RepoID {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "worktree does not belong to this repository")
+		}
+		if existing.State != hostdata.WorktreeStateReady {
+			return nil, protocol.Errorf(protocol.ErrWorktreeNotReady, "worktree is not ready")
+		}
+		if _, err := os.Stat(existing.Path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, protocol.Errorf(protocol.ErrWorktreeNotReady, "worktree directory is missing")
+			}
+			return nil, hostRPCError(err)
+		}
+		worktree = existing
+	} else {
+		created, err := a.backend.AddWorktree(ctx, workspace.AddWorktreeRequest{
+			RepoID: request.RepoID, Branch: request.Branch, BaseRef: request.BaseRef,
+			SuggestedBranch: workspace.WorkerBranchBase(request.Title),
+		})
+		if err != nil {
+			return nil, hostRPCError(err)
+		}
+		worktree = created
+		createdWorktree = true
 	}
-	fail := func(cause error) (any, error) {
+	cleanupStarted := func(sessionID string, stopSession bool) {
+		if sessionID != "" {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			if stopSession {
+				_, _ = a.backend.Stop(cleanupCtx, sessionID)
+			}
+			_, _ = a.backend.Remove(cleanupCtx, sessionID)
+			cancel()
+		}
+		if !createdWorktree {
+			// Existing worktrees are shared; a failed start removes only its
+			// own session and never the worktree or branch.
+			return
+		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, _ = a.backend.RemoveWorktree(cleanupCtx, worktree.ID, true, true)
-		return nil, cause
+		_, _ = a.backend.RemoveWorktree(cleanupCtx, worktree.ID, RemoveWorktreeOptions{
+			DeleteBranch: true, RemoveSessions: true,
+		})
 	}
 	launch, err := a.backend.Create(ctx, session.CreateRequest{
 		WorktreeID: worktree.ID, Title: request.Title, Kind: session.KindChat,
@@ -63,19 +115,17 @@ func (a *Agent) handleWorkerStart(ctx context.Context, params []byte) (any, erro
 		PermissionMode: session.ChatPermissionMode(mode), Model: strings.TrimSpace(request.Model),
 	})
 	if err != nil {
-		return fail(hostRPCError(err))
+		cleanupStarted("", false)
+		return nil, hostRPCError(err)
 	}
 	turnID, err := a.backend.PromptChat(ctx, launch.Session.ID, request.Prompt)
 	if err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		_, _ = a.backend.Stop(cleanupCtx, launch.Session.ID)
-		_, _ = a.backend.Remove(cleanupCtx, launch.Session.ID)
-		_, _ = a.backend.RemoveWorktree(cleanupCtx, worktree.ID, true, true)
+		cleanupStarted(launch.Session.ID, true)
 		return nil, hostRPCError(err)
 	}
 	if turnID == "" {
-		return fail(protocol.Errorf(protocol.ErrInternal, "worker prompt did not start a turn"))
+		cleanupStarted(launch.Session.ID, true)
+		return nil, protocol.Errorf(protocol.ErrInternal, "worker prompt did not start a turn")
 	}
 	snapshot, err := a.backend.Get(ctx, launch.Session.ID)
 	if err != nil {
