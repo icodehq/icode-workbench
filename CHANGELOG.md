@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.99.1] - 2026-12-29
+
+### Fixed
+
+- **Windows test suite for worker worktree cleanup.** The worktree prune and
+  reconcile tests now compare `git worktree list` paths with the forward slashes
+  git prints on every platform (fixes the Windows CI failure that blocked the
+  v0.99.0 release build; no app behaviour change).
+
 ## [0.99.0] - 2026-12-29
 
 ### Added
