@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.98.0] - 2026-12-29
+
 ### Added
 
 - **Unified chat composer.** Chat, Bot Chat and Group Chat now share the same
