@@ -1,4 +1,3 @@
-TSC_EXIT=0
 
  RUN  v5.1.2 /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_170d4f95e38aff225e402b7149032e82/desktop/renderer
 
@@ -148,10 +147,10 @@ DOMException [NotSupportedError]: Failed to load iframe page "http://localhost:3
 
  Test Files  194 passed (194)
       Tests  1114 passed (1114)
-   Start at  09:57:32
-   Duration  22.49s (environment 52%, import 21%, tests 18%, transform 4%, worker 2%, setup 2%)
+   Start at  10:20:57
+   Duration  27.17s (environment 49%, import 24%, tests 20%, transform 4%, worker 2%, setup 2%)
 
-Environment  happy-dom was created 194 times · 135.98s total, 52% of tracked time
+Environment  happy-dom was created 194 times · 155.07s total, 49% of tracked time
              create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
              learn more: https://vitest.dev/guide/improving-performance#test-environments
 

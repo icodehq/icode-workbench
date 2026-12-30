@@ -1,17 +1,17 @@
 {
-  "startedAt": "2026-12-30T02:01:25.401Z",
+  "startedAt": "2026-12-30T02:24:47.107Z",
   "scenarios": {
     "settingsSwitch": {
       "botId": "bot_nova",
       "oldSession": {
-        "id": "ses_4246978c349e444e7f4ddb86514cb19e",
+        "id": "ses_c22bdf2148a8363df674cf9f818753fd",
         "harness": "claude",
         "archived": true,
         "state": "exited",
         "turns": 1
       },
       "newSession": {
-        "id": "ses_258a1a6f0d8e8b3a6ee395642f20cc42",
+        "id": "ses_f2cdb0ab0da7c47960744516feaa47c6",
         "harness": "antigravity",
         "state": "live",
         "turns": 1
@@ -25,14 +25,14 @@
     "legacyMismatch": {
       "botId": "bot_nova",
       "oldSession": {
-        "id": "ses_afaebd2811fe2c97f3ef2c909e450e4f",
+        "id": "ses_d99fca4ec613c9fca6e756cd4bdc95b5",
         "harness": "claude",
         "archived": true,
         "state": "unavailable",
         "turns": 1
       },
       "newSession": {
-        "id": "ses_d013e0daf41019b5f50eefdaf8b8917d",
+        "id": "ses_5092e4d74d7bfa1593aaad7c140e9557",
         "harness": "antigravity",
         "state": "live"
       }
@@ -42,13 +42,13 @@
       "errorShown": true,
       "settingsGuidanceShown": true,
       "oldSession": {
-        "id": "ses_68b33408104e46ad1b7715145845a67b",
+        "id": "ses_ac72d1536c1ace1623135b0364efa295",
         "archived": true,
         "state": "unavailable",
         "harness": "claude"
       },
       "newSession": {
-        "id": "ses_b297da267ccac353c119950438a40f56",
+        "id": "ses_f3c5aab5230e606b5645b2cbe0237fc0",
         "harness": "antigravity",
         "state": "live"
       }
@@ -67,6 +67,6 @@
     "10-stale-provider-repaired.png"
   ],
   "video": "bot-harness-switch.webm",
-  "finishedAt": "2026-12-30T02:02:06.302Z",
+  "finishedAt": "2026-12-30T02:25:33.455Z",
   "ok": true
 }

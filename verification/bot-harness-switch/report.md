@@ -1,11 +1,11 @@
 # Bot Harness 切换与旧聊天归档：实现与验证报告
 
-- 生成时间：2026-12-30
+- 生成时间：2026-12-30（合并 origin/master 后最终刷新）
 - 分支：`feature/bot-harness-switch`
-- 基线 commit：`9d2012c`（`docs: refresh contributor image cache`）
-- 工作区：实现与证据均为**未提交**工作树变更（未合并、未发布）
+- 实现基线：来自 `9d2012c`（`docs: refresh contributor image cache`）；checkpoint `ff3db46`；已合并 `origin/master` `c9cec3d`（`chore(release): v0.101.0`，含 `20f5546 feat(workbench): add Antigravity harness mark`）
+- 工作区：最终代码树包含合并结果与刷新后的验证证据（未 push、未合并到 master、未发布）
 - 范围：Bot 设置切换 Harness/Agent 的原子切换、回滚、校验；旧不一致数据的明确提示与自助修复；Group seat 不误伤；host/API 协议向后兼容
-- 独立审查：见 `verification/bot-harness-switch/review.md`（结论 **PASS WITH NITS**；首轮 finding 1 已修复并复核，剩余为非阻塞 nits）
+- 独立审查：见 `verification/bot-harness-switch/review.md`（结论 **PASS WITH NITS**；首轮 finding 1 已修复并复核，剩余为非阻塞 nits）。该审查对应 Bot Harness 实现 diff；合并 origin/master 仅为依赖同步与 `harness-avatar.tsx` 自动合并，无 Bot Harness 行为 delta；合并后 nit 核对见“合并与 review nit 处理”一节
 
 > 说明：所有测试结果与截图来自真实命令输出，原始日志在 `raw/`。没有使用前端注入假状态；真实 Electron 验证的 Antigravity 使用了仓库既有 ACP fixture 作为 `agy` 可执行文件（本机真实 `agy` 未登录，`agy models` 返回 “Please sign in”），见第 5 节。
 
@@ -72,16 +72,18 @@ E2E / 验证：
 
 ## 3. 测试清单与结果
 
-### 3.1 自动化命令（最终工作树，原始日志见 `raw/`）
+### 3.1 自动化命令（合并 origin/master 后最终工作树重跑，原始日志见 `raw/`）
 
 | 命令 | 结果 | 日志 |
 |---|---|---|
 | `cd server && go test -count=1 ./...` | `GO_EXIT=0`（全部包通过） | `raw/test-go.txt` |
-| `cd desktop/renderer && npx tsc --noEmit` | `TSC_EXIT=0` | `raw/test-unit.txt` |
+| `cd desktop/renderer && npx tsc --noEmit` | `TSC_EXIT=0` | `raw/test-tsc.txt` |
 | `cd desktop/renderer && npx vitest run` | `Test Files 194 passed (194)` / `Tests 1114 passed (1114)` / `VITEST_EXIT=0` | `raw/test-unit.txt` |
 | `node scripts/check-ui-boundaries.mjs` | `UI boundaries OK` / `BOUNDARIES_EXIT=0` | `raw/test-boundaries.txt` |
-| `cd desktop/renderer && PLAYWRIGHT_JSON_OUTPUT_NAME=... npx playwright test --reporter=list,json` | **104 passed (3.1m)**；JSON stats `expected=104, unexpected=0, flaky=0, skipped=0` | `raw/e2e.txt`、`raw/e2e-results.json` |
-| `node verification/bot-harness-switch/run.mjs`（真实 Electron） | 3 个场景全部通过，`electron-summary.json` `ok=true` | `raw/electron.txt`、`raw/electron-summary.json` |
+| `cd desktop/renderer && PLAYWRIGHT_JSON_OUTPUT_NAME=... npx playwright test --reporter=list,json` | **104 passed (3.3m)** / `E2E_EXIT=0`；JSON stats `expected=104, unexpected=0, flaky=0, skipped=0` | `raw/e2e.txt`、`raw/e2e-results.json` |
+| `node verification/bot-harness-switch/run.mjs`（真实 Electron，合并后重建 runtime/renderer） | 3 个场景全部通过，`electron-summary.json` `ok=true`，`ELECTRON_EXIT=0` | `raw/electron.txt`、`raw/electron-summary.json` |
+
+> 合并后重建了 `desktop/runtime/bin/{icode-api,icodelet,icodectl,icode-bridge.mjs}` 与 `desktop/renderer/dist/`，因此真实 Electron 截图/录屏来自最终合并代码树。
 
 ### 3.2 需求测试覆盖
 
@@ -127,9 +129,17 @@ E2E / 验证：
   - **场景 B（旧不一致数据）**：关闭应用后对真实 `host.db` 执行 `UPDATE bots SET harness='antigravity', provider_id=NULL`（模拟旧数据），重启后 UI 显示 Banner 与实际 Agent Claude Code；取消不归档；确认修复后旧 Chat 归档（`state=unavailable` 是 host 重启恢复终态）、`harness` 仍为 claude，旧历史保留，新 Chat `harness=antigravity, state=live`。
   - **场景 C（stale provider）**：真实 `host.db` 仅改 `bots.harness='antigravity'`，保留 Claude `provider_id`；修复弹窗显示 `provider "..." does not match agent "antigravity"; choose a matching provider in Bot settings` 与 `Open Bot settings`，旧 Chat 未归档且状态不变；打开 Settings 后 Provider 警告且 Save 禁用，改为 Machine default 保存后再次修复成功（旧 Chat 归档、新 Antigravity Chat live）。
 - **Harness 说明**：本机真实 `claude` 可用，真实 `agy` 已安装但未登录（`agy models` 返回 “Please sign in”），因此 Antigravity 使用仓库既有 `bridge/test/fixtures/antigravity-acp-child.mjs` 作为 `agy` 可执行文件经真实 `icode-bridge` Antigravity adapter 启动；未直接使用真实云端 Antigravity。所有 Session 创建/归档/历史查询均通过真实 host/API/Session store 与真实 `host.db`，没有前端注入假状态。
-- **独立 Reviewer**：`verification/bot-harness-switch/review.md` 结论 **PASS WITH NITS**；首轮审计出的 retained-provider 缺少 `conn.Grant` 已修复并添加测试，独立 reviewer 复核后更新了 addendum 与最终结论；剩余 nit（provider ID 显示、fixture 细节顺序、partial archive 等补充测试已加、ChatHome old-host 预检有意不做）均不阻塞。
+- **独立 Reviewer**：`verification/bot-harness-switch/review.md` 结论 **PASS WITH NITS**；首轮审计出的 retained-provider 缺少 `conn.Grant` 已修复并添加测试，独立 reviewer 复核后更新了 addendum 与最终结论；剩余 nit（provider ID 显示、fixture 细节顺序、partial archive/重建 group seat 测试已补、ChatHome old-host 预检有意不做）均不阻塞。
 
-## 5. 剩余风险与缺口
+## 5. 合并 origin/master 与 review nit 处理
+
+- **合并方式**：`git merge origin/master`（非 rebase），merge commit `64b7ec5`；无冲突文件，无冲突标记残留，`git diff --check` 干净。
+- **自动合并的敏感文件**：`shared/workbench/harness-avatar.tsx` 同时保留 master 的 `AntigravityMark` 与 `harness-avatar.test.ts`，以及本分支的 `export function harnessLabel` / Bot harness 使用；`NOTICE`、`CHANGELOG.md`、`package.json` / `desktop/package.json` 的 `0.101.0` 版本号均来自 origin/master 且未被修改。
+- **review nit「providers 加载前选择 Harness 的瞬间重置竞态」**：核对后判定 UI 路径不可达，保留为 follow-up，不做行为修改。理由：`BotSettingsPage` 在同一 `Promise.all([listHarnesses, listProviders])` 回调中批量 `setHarnesses` / `setProviders` / `setProvidersLoaded`；Harness `<select>` 在 `selectableHarnesses.length === 0` 时 `disabled`，因此用户能在界面选择 Harness 之前 providers 已加载完成。即便未来其他入口提前触发 `chooseHarness`，该函数只重置 provider/model，不会覆盖用户选中的 Harness 状态。
+- **其他 nits**：provider ID 展示文案、fixture 校验顺序细节、staged 切换时 permission hint 文案等均为非阻塞 follow-up，本次不扩大范围。
+- **post-review delta**：合并后未对 Bot Harness 行为代码做超出 reviewer 复核范围的修改；本次重跑验证仅覆盖合并后的最终树（master 同步 + 自动合并 + 既有已复核实现）。
+
+## 6. 剩余风险与缺口
 
 1. **跨表回滚尽力而为**：Bot 表与 Session 表没有跨表事务；切换靠进程内互斥与内存 undo（与既有 `StartFresh` 相同）。预检 `starting` 与归档后恢复覆盖常见失败；若回滚时 `Store.Bots().Update` 或 `Resume` 自身失败只能尽力而为。
 2. **`starting` 阶段归档竞态**：预检与归档之间若聊天进入 starting，`archiveChatsLocked` 会转为 `ErrChatStarting` 并恢复已归档项；不会半改 Bot。
