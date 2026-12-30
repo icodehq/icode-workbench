@@ -273,8 +273,10 @@ function freshGroupState() {
     seq: 1,
     turnSeq: 2,
     requestSeq: 0,
+    receiptSeq: 0,
     wsTickets: new Set(),
     wsClients: new Set(),
+    hostClients: new Set(),
     stagedAttachments: { [groupId]: [] },
     attachmentFiles: { [groupId]: {} },
     attachmentSeq: 0,
@@ -351,11 +353,13 @@ function syncGroup(group) {
   for (const post of group.posts ?? []) {
     for (const turn of post.turns ?? []) {
       if (turn.pendingRequest !== undefined && turn.status === 'waiting') {
+        const member = (group.members ?? []).find((entry) => entry.id === turn.memberId)
         pending.push({
           turnId: turn.id,
           postId: post.id,
           memberId: turn.memberId,
           memberName: turn.memberName,
+          ...(member?.sessionId === undefined ? {} : { sessionId: member.sessionId }),
           request: turn.pendingRequest,
           createdAt: turn.updatedAt ?? turn.createdAt,
         })
@@ -369,7 +373,7 @@ function syncGroup(group) {
     } else if (pending.some((entry) => entry.memberId === member.id)) {
       member.presence = 'needs'
     } else if ((group.posts ?? []).some((post) => post.turns.some((turn) =>
-      turn.memberId === member.id && ['queued', 'waiting_host', 'delivering', 'running'].includes(turn.status)))) {
+      turn.memberId === member.id && ['delivering', 'running'].includes(turn.status)))) {
       member.presence = 'working'
     } else {
       member.presence = 'idle'
@@ -418,6 +422,18 @@ function wsEncodeFrame(text, opcode = 0x1) {
   return Buffer.concat([header, payload])
 }
 
+function broadcastHostEvent(_hostId, event) {
+  if (groupState === null) return
+  const data = JSON.stringify({ type: 'event', event: 'host.event', payload: event })
+  for (const client of [...groupState.hostClients]) {
+    try {
+      client.socket.write(wsEncodeFrame(data))
+    } catch {
+      groupState.hostClients.delete(client)
+    }
+  }
+}
+
 function broadcastGroupEvent(frame) {
   if (groupState === null) return
   const data = JSON.stringify(frame)
@@ -450,6 +466,15 @@ function closeGroupSockets() {
     }
   }
   groupState.wsClients.clear()
+  for (const client of [...groupState.hostClients]) {
+    try {
+      client.socket.write(wsEncodeFrame('', 0x8))
+      client.socket.end()
+    } catch {
+      // The socket is already gone.
+    }
+  }
+  groupState.hostClients.clear()
 }
 
 function replaceGroupState(override = {}) {
@@ -458,6 +483,15 @@ function replaceGroupState(override = {}) {
   if (Array.isArray(override.groups)) {
     groupState.groups = override.groups
     for (const group of groupState.groups) {
+      for (const post of group.posts ?? []) {
+        groupState.seq = Math.max(groupState.seq, post.seq ?? 0)
+        for (const turn of post.turns ?? []) {
+          const match = /^gturn_(\d+)$/.exec(turn.id ?? '')
+          if (match !== null) groupState.turnSeq = Math.max(groupState.turnSeq, Number(match[1]))
+          const reqMatch = /^req_(?:perm|question)_(\d+)$/.exec(turn.pendingRequest?.requestId ?? '')
+          if (reqMatch !== null) groupState.requestSeq = Math.max(groupState.requestSeq, Number(reqMatch[1]))
+        }
+      }
       syncGroup(group)
     }
   }
@@ -537,7 +571,113 @@ function appendGroupTurn(group, post, member, extra = {}) {
   return turn
 }
 
-function createGroupPost(group, rawText, attachments = []) {
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function parseFixtureCompact(group, text, hasAttachments = false) {
+  if (hasAttachments) return null
+  const value = String(text ?? '').trim()
+  const members = [...group.members].sort((left, right) => right.name.length - left.name.length)
+  let index = 0
+  let addressed = false
+  const selected = []
+  let everyone = false
+  const separators = /^[\s,:!?，、：！？]+/u
+  const skip = () => {
+    const match = separators.exec(value.slice(index))
+    if (match !== null) index += match[0].length
+  }
+  skip()
+  while (index < value.length) {
+    const rest = value.slice(index)
+    if (/^\/compact(?:\s|$)/i.test(rest)) break
+    if (rest.startsWith('@everyone') && !/[A-Za-z0-9_]/u.test(rest.charAt(9))) {
+      everyone = true
+      addressed = true
+      index += 9
+      skip()
+      continue
+    }
+    let matched = null
+    for (const member of members) {
+      const token = `@${member.name}`
+      if (rest.toLowerCase().startsWith(token.toLowerCase()) &&
+        !/[A-Za-z0-9_]/u.test(rest.charAt(token.length))) {
+        matched = member
+        break
+      }
+    }
+    if (matched === null) break
+    addressed = true
+    if (!selected.some((entry) => entry.id === matched.id)) selected.push(matched)
+    index += matched.name.length + 1
+    skip()
+  }
+  if (!addressed && value.slice(0, index).trim() !== '') return null
+  const commandRest = value.slice(index).trim()
+  const found = /^\/compact(?:\s+([\s\S]*))?$/i.exec(commandRest)
+  if (found === null) return null
+  const instructions = (found[1] ?? '').trim()
+  let targets = everyone ? [...group.members] : selected
+  if (!everyone && targets.length === 0) {
+    const mode = group.replyMode ?? { kind: 'mentions' }
+    if (mode.kind === 'all') targets = [...group.members]
+    else if (mode.kind === 'bot') {
+      const target = group.members.find((member) => member.botId === mode.botId)
+      if (target !== undefined) targets = [target]
+    }
+  }
+  return {
+    command: { name: 'compact', ...(instructions === '' ? {} : { instructions }) },
+    instructions,
+    targets,
+    everyone,
+  }
+}
+
+function seedGroupSeatTurn(turn, stamp, prompt = '') {
+  if (typeof turn.sessionId !== 'string' || turn.sessionId === '') return
+  const turnId = turn.operationId || turn.hostTurnId || ''
+  if (turnId === '') return
+  const history = botState.histories[turn.sessionId] ??= { turns: [], items: [], requests: [] }
+  history.turns ??= []
+  history.items ??= []
+  history.requests ??= []
+  if (!history.turns.some((entry) => entry.turnId === turnId)) {
+    history.turns.push({
+      turnId, state: 'streaming', prompt, startedAt: turn.startedAt ?? stamp,
+    })
+  }
+}
+
+function startSeatTurnEvent(turn, stamp, prompt = '') {
+  seedGroupSeatTurn(turn, stamp, prompt)
+  const sessionId = turn.sessionId || ''
+  const turnId = turn.operationId || turn.hostTurnId || ''
+  if (sessionId === '' || turnId === '') return
+  emit(sessionId, 'turn.started', {}, turnId, false)
+}
+
+function cancelSeatTurnEvent(turn, member, stamp) {
+  const sessionId = turn.sessionId || member?.sessionId || ''
+  const turnId = turn.operationId || turn.hostTurnId || ''
+  if (sessionId === '' || turnId === '') return
+  const history = botState.histories[sessionId]
+  const seatTurn = history?.turns?.find((entry) => entry.turnId === turnId)
+  if (seatTurn !== undefined) {
+    seatTurn.state = 'cancelled'
+    seatTurn.endedAt = stamp
+  }
+  emit(sessionId, 'turn.cancelled', {}, turnId, false)
+}
+
+function memberHasActiveTurn(group, memberId) {
+  return group.posts.some((post) => post.turns.some((turn) =>
+    turn.memberId === memberId && ['delivering', 'running', 'waiting'].includes(turn.status)))
+}
+
+function createGroupPost(group, rawText, attachments = [], compact = null) {
   const text = String(rawText ?? '').trim()
   groupState.seq += 1
   const stamp = now()
@@ -548,6 +688,7 @@ function createGroupPost(group, rawText, attachments = []) {
     text,
     handoffLimitReached: /handoff[- ]limit/i.test(text),
     unasked: false,
+    ...(compact === null ? {} : { command: compact.command }),
     attachments: attachments.map((attachment) => ({
       id: attachment.id,
       name: attachment.name,
@@ -569,7 +710,13 @@ function createGroupPost(group, rawText, attachments = []) {
     groupState.stagedAttachments[group.id] = (groupState.stagedAttachments[group.id] ?? [])
       .filter((attachment) => !selected.has(attachment.id))
   }
-  const { targets, triggerKind } = groupPostTargets(group, text)
+  const resolved = compact !== null
+    ? {
+        targets: compact.targets,
+        triggerKind: compact.everyone ? 'everyone' : 'mention',
+      }
+    : groupPostTargets(group, text)
+  const { targets, triggerKind } = resolved
   const targetIds = new Set(targets.map((member) => member.id))
   for (const member of targets) {
     if (!member.hostOnline) {
@@ -578,6 +725,36 @@ function createGroupPost(group, rawText, attachments = []) {
         status: 'waiting_host',
         error: undefined,
       })
+      continue
+    }
+    if (memberHasActiveTurn(group, member.id)) {
+      appendGroupTurn(group, post, member, {
+        triggerKind,
+        status: 'queued',
+        paused: false,
+        replyText: undefined,
+        startedAt: undefined,
+        endedAt: undefined,
+        queueText: '',
+      })
+      continue
+    }
+    if (compact !== null) {
+      const operationId = `trn_group_${groupState.turnSeq + 1}`
+      const turn = appendGroupTurn(group, post, member, {
+        triggerKind,
+        status: 'running',
+        replyText: undefined,
+        startedAt: stamp,
+        endedAt: undefined,
+        operationId,
+        hostTurnId: operationId,
+        sessionId: member.sessionId ?? '',
+      })
+      startSeatTurnEvent(turn, stamp, compact.instructions === ''
+        ? '/compact'
+        : `/compact ${compact.instructions}`)
+      groupState.turnSeq += 1
       continue
     }
     if (member.botId === 'bot_forge' && /(build|release)/i.test(text) && !/(don't|do not|no build)/i.test(text)) {
@@ -897,18 +1074,215 @@ async function handleGroupRequest(request, response, url, path, method) {
     return true
   }
   if (tail === '/stop' && method === 'POST') {
+    const body = await readJson()
+    const memberId = typeof body.memberId === 'string' ? body.memberId : ''
     const stamp = now()
+    const maxSeq = group.posts.reduce((max, post) => Math.max(max, post.seq), 0)
+    const targets = memberId === ''
+      ? group.members
+      : group.members.filter((member) => member.id === memberId)
+    if (memberId !== '' && targets.length === 0) {
+      groupError(response, 404, 'not_found', 'member not found')
+      return true
+    }
     for (const post of group.posts) {
       for (const turn of post.turns) {
-        if (['completed', 'failed', 'cancelled'].includes(turn.status)) continue
-        turn.status = 'cancelled'
-        turn.error = 'Stopped'
-        turn.endedAt = stamp
-        turn.updatedAt = stamp
-        delete turn.pendingRequest
+        if (memberId !== '' && turn.memberId !== memberId) continue
+        if (['delivering', 'running', 'waiting'].includes(turn.status)) {
+          const member = group.members.find((entry) => entry.id === turn.memberId)
+          cancelSeatTurnEvent(turn, member, stamp)
+          turn.status = 'cancelled'
+          turn.error = 'Stopped'
+          turn.outcome = 'stopped'
+          turn.endedAt = stamp
+          turn.updatedAt = stamp
+          delete turn.pendingRequest
+        } else if (['queued', 'waiting_host'].includes(turn.status)) {
+          turn.paused = true
+          turn.updatedAt = stamp
+        }
       }
     }
-    group.stopped = true
+    for (const member of targets) member.stoppedThroughSequence = maxSeq
+    if (memberId === '') group.stopped = true
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  if (tail === '/queue/resume' && method === 'POST') {
+    const body = await readJson()
+    const memberId = typeof body.memberId === 'string' ? body.memberId : ''
+    const stamp = now()
+    for (const member of group.members) {
+      if (memberId === '' || member.id === memberId) delete member.stoppedThroughSequence
+    }
+    if (memberId === '') group.stopped = false
+    const activeMembers = new Set()
+    for (const post of group.posts) {
+      for (const turn of post.turns) {
+        if (['delivering', 'running', 'waiting'].includes(turn.status)) activeMembers.add(turn.memberId)
+      }
+    }
+    for (const post of [...group.posts].sort((left, right) => left.seq - right.seq)) {
+      for (const turn of post.turns) {
+        if (turn.status !== 'queued') continue
+        if (memberId !== '' && turn.memberId !== memberId) continue
+        turn.paused = false
+        if (activeMembers.has(turn.memberId)) continue
+        activeMembers.add(turn.memberId)
+        const member = group.members.find((entry) => entry.id === turn.memberId)
+        turn.status = 'running'
+        turn.startedAt = stamp
+        turn.updatedAt = stamp
+        turn.error = undefined
+        turn.operationId ??= `trn_group_${turn.id}`
+        turn.hostTurnId ??= turn.operationId
+        turn.sessionId ??= member?.sessionId ?? ''
+        startSeatTurnEvent(turn, stamp)
+      }
+    }
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  const groupSteerMatch = tail.match(/^\/turns\/([^/]+)\/steer$/)
+  if (groupSteerMatch !== null && method === 'POST') {
+    const turnId = decodeURIComponent(groupSteerMatch[1])
+    let foundPost = null
+    let foundTurn = null
+    for (const post of group.posts) {
+      const turn = post.turns.find((entry) => entry.id === turnId)
+      if (turn !== undefined) {
+        foundPost = post
+        foundTurn = turn
+        break
+      }
+    }
+    if (foundTurn === null || foundPost === null) {
+      groupError(response, 404, 'not_found', 'turn not found')
+      return true
+    }
+    if (foundTurn.status !== 'queued') {
+      groupError(response, 409, 'group_turn_not_queued', 'only a queued message can be steered')
+      return true
+    }
+    let active = null
+    for (const post of group.posts) {
+      for (const turn of post.turns) {
+        if (turn.memberId === foundTurn.memberId && ['delivering', 'running', 'waiting'].includes(turn.status)) {
+          active = turn
+          break
+        }
+      }
+      if (active !== null) break
+    }
+    if (active === null) {
+      groupError(response, 409, 'chat_busy', 'the member is not running a turn')
+      return true
+    }
+    const stamp = now()
+    foundTurn.status = 'completed'
+    foundTurn.outcome = 'steered'
+    foundTurn.steeredInto = active.operationId || active.hostTurnId || ''
+    foundTurn.endedAt = stamp
+    foundTurn.updatedAt = stamp
+    foundTurn.paused = false
+    const member = group.members.find((entry) => entry.id === foundTurn.memberId)
+    const activeSession = active.sessionId || member?.sessionId || ''
+    if (activeSession !== '') {
+      emit(activeSession, 'message.delta', {
+        text: `Steered: ${foundTurn.queueText || foundPost.text}`,
+      }, active.operationId || active.hostTurnId || '', false)
+    }
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  const groupSendNowMatch = tail.match(/^\/turns\/([^/]+)\/send-now$/)
+  if (groupSendNowMatch !== null && method === 'POST') {
+    const turnId = decodeURIComponent(groupSendNowMatch[1])
+    let foundPost = null
+    let foundTurn = null
+    for (const post of group.posts) {
+      const turn = post.turns.find((entry) => entry.id === turnId)
+      if (turn !== undefined) {
+        foundPost = post
+        foundTurn = turn
+        break
+      }
+    }
+    if (foundTurn === null || foundPost === null) {
+      groupError(response, 404, 'not_found', 'turn not found')
+      return true
+    }
+    if (foundTurn.status !== 'queued') {
+      groupError(response, 409, 'group_turn_not_queued', 'only a queued message can be sent now')
+      return true
+    }
+    const busy = group.posts.some((post) => post.turns.some((turn) =>
+      turn.memberId === foundTurn.memberId && ['delivering', 'running', 'waiting'].includes(turn.status)))
+    if (busy) {
+      groupError(response, 409, 'chat_busy', 'The member is busy — stop or wait for the current turn first.')
+      return true
+    }
+    const stamp = now()
+    const member = group.members.find((entry) => entry.id === foundTurn.memberId)
+    if (member !== undefined) delete member.stoppedThroughSequence
+    group.stopped = false
+    foundTurn.status = 'running'
+    foundTurn.paused = false
+    foundTurn.startedAt = stamp
+    foundTurn.updatedAt = stamp
+    foundTurn.error = undefined
+    foundTurn.operationId ??= `trn_group_${foundTurn.id}`
+    foundTurn.hostTurnId ??= foundTurn.operationId
+    foundTurn.sessionId ??= member?.sessionId ?? ''
+    startSeatTurnEvent(foundTurn, stamp)
+    group.updatedAt = stamp
+    syncGroup(group)
+    publishGroupChange(group.id)
+    json(response, 200, { group })
+    return true
+  }
+  const groupQueueMatch = tail.match(/^\/turns\/([^/]+)\/queue$/)
+  if (groupQueueMatch !== null && (method === 'PATCH' || method === 'DELETE')) {
+    const turnId = decodeURIComponent(groupQueueMatch[1])
+    let foundTurn = null
+    for (const post of group.posts) {
+      const turn = post.turns.find((entry) => entry.id === turnId)
+      if (turn !== undefined) { foundTurn = turn; break }
+    }
+    if (foundTurn === null) {
+      groupError(response, 404, 'not_found', 'turn not found')
+      return true
+    }
+    if (foundTurn.status !== 'queued') {
+      groupError(response, 409, 'group_turn_not_queued', 'only a queued message can be edited or removed')
+      return true
+    }
+    const stamp = now()
+    if (method === 'PATCH') {
+      const body = await readJson()
+      const text = String(body.text ?? '').trim()
+      if (text === '') {
+        groupError(response, 400, 'invalid_request', 'queued message text is required')
+        return true
+      }
+      foundTurn.queueText = text.slice(0, 4000)
+    } else {
+      foundTurn.status = 'cancelled'
+      foundTurn.error = 'Removed from queue'
+      foundTurn.outcome = 'removed_queue'
+      foundTurn.queueRemoved = true
+      foundTurn.endedAt = stamp
+    }
+    foundTurn.updatedAt = stamp
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
@@ -945,7 +1319,12 @@ async function handleGroupRequest(request, response, url, path, method) {
       }
       selected.push(attachment)
     }
-    createGroupPost(group, text, selected)
+    const compact = parseFixtureCompact(group, text, rawAttachments.length > 0)
+    if (compact !== null && compact.targets.length === 0) {
+      groupError(response, 400, 'invalid_request', 'Mention a bot to compact, or change Replies.')
+      return true
+    }
+    createGroupPost(group, text, selected, compact)
     publishGroupChange(group.id)
     json(response, 200, { group })
     return true
@@ -1063,7 +1442,10 @@ async function handleGroupRequest(request, response, url, path, method) {
       return true
     }
     groupState.seq += 1
-    group.members.push(groupMember(`gmem_${groupState.seq}`, bot, hostId, targetHost.name))
+    const memberId = `gmem_${groupState.seq}`
+    const sessionId = `ses_group_seat_${groupState.seq}_${botId}`
+    group.members.push(groupMember(memberId, bot, hostId, targetHost.name, { sessionId }))
+    registerGroupSeatSessions()
     group.updatedAt = now()
     syncGroup(group)
     publishGroupChange(group.id)
@@ -1092,6 +1474,7 @@ async function handleGroupRequest(request, response, url, path, method) {
       for (const post of group.posts) {
         for (const turn of post.turns) {
           if (turn.memberId === memberId && !['completed', 'failed', 'cancelled'].includes(turn.status)) {
+            cancelSeatTurnEvent(turn, member, stamp)
             turn.status = 'cancelled'
             turn.error = 'Removed from the room'
             turn.endedAt = stamp
@@ -1176,8 +1559,9 @@ async function handleGroupRequest(request, response, url, path, method) {
           ? 'Allowed for this session — running it now.'
           : 'Approved — running it now.'
     }
+    groupState.receiptSeq += 1
     post.receipts.push({
-      id: `grcpt_${groupState.seq + 1}_${post.receipts.length + 1}`,
+      id: `grcpt_${groupState.receiptSeq}`,
       postId: post.id,
       turnId: turn.id,
       requestId,
@@ -1255,29 +1639,11 @@ async function handleGroupRequest(request, response, url, path, method) {
   return true
 }
 
-function handleGroupUpgrade(request, socket, head) {
-  let url
-  try {
-    url = new URL(request.url ?? '/', `http://${request.headers.host ?? HOST}`)
-  } catch {
-    socket.destroy()
-    return
-  }
-  if (url.pathname !== '/v1/groups/events') {
-    socket.destroy()
-    return
-  }
-  const ticket = url.searchParams.get('ticket') ?? ''
-  if (!groupState.wsTickets.has(ticket)) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
-    socket.destroy()
-    return
-  }
-  groupState.wsTickets.delete(ticket)
+function acceptWebSocket(request, socket) {
   const key = request.headers['sec-websocket-key']
   if (typeof key !== 'string') {
     socket.destroy()
-    return
+    return false
   }
   const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
   socket.write([
@@ -1288,17 +1654,10 @@ function handleGroupUpgrade(request, socket, head) {
     '',
     '',
   ].join('\r\n'))
-  if (head.length > 0) {
-    // The client sent no frame before the handshake; ignore any trailing bytes.
-  }
-  groupState.wsClients.add(socket)
-  socket.on('close', () => {
-    groupState?.wsClients.delete(socket)
-  })
-  socket.on('error', () => {
-    groupState?.wsClients.delete(socket)
-    socket.destroy()
-  })
+  return true
+}
+
+function handleSocketFrames(socket) {
   let buffered = Buffer.alloc(0)
   socket.on('data', (chunk) => {
     buffered = Buffer.concat([buffered, chunk])
@@ -1344,6 +1703,59 @@ function handleGroupUpgrade(request, socket, head) {
       }
     }
   })
+}
+
+function handleGroupUpgrade(request, socket, head) {
+  let url
+  try {
+    url = new URL(request.url ?? '/', `http://${request.headers.host ?? HOST}`)
+  } catch {
+    socket.destroy()
+    return
+  }
+  const hostEventsMatch = url.pathname.match(/^\/v1\/hosts\/([^/]+)\/events$/)
+  if (hostEventsMatch !== null) {
+    const ticket = url.searchParams.get('ticket') ?? ''
+    if (!groupState.wsTickets.has(ticket)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    groupState.wsTickets.delete(ticket)
+    if (!acceptWebSocket(request, socket)) return
+    const client = { socket, hostId: decodeURIComponent(hostEventsMatch[1]) }
+    groupState.hostClients.add(client)
+    socket.on('close', () => { groupState?.hostClients.delete(client) })
+    socket.on('error', () => {
+      groupState?.hostClients.delete(client)
+      socket.destroy()
+    })
+    handleSocketFrames(socket)
+    socket.write(wsEncodeFrame(JSON.stringify({ type: 'ready' })))
+    return
+  }
+  if (url.pathname !== '/v1/groups/events') {
+    socket.destroy()
+    return
+  }
+  const ticket = url.searchParams.get('ticket') ?? ''
+  if (!groupState.wsTickets.has(ticket)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+    socket.destroy()
+    return
+  }
+  groupState.wsTickets.delete(ticket)
+  if (!acceptWebSocket(request, socket)) return
+  if (head.length > 0) {
+    // The client sent no frame before the handshake; ignore any trailing bytes.
+  }
+  groupState.wsClients.add(socket)
+  socket.on('close', () => { groupState?.wsClients.delete(socket) })
+  socket.on('error', () => {
+    groupState?.wsClients.delete(socket)
+    socket.destroy()
+  })
+  handleSocketFrames(socket)
   socket.write(wsEncodeFrame(JSON.stringify({ type: 'ready' })))
 }
 
@@ -1382,6 +1794,41 @@ function botFor(id) {
 
 function botSessionFor(id) {
   return botState.sessions.find((entry) => entry.id === id) ?? null
+}
+
+function registerGroupSeatSessions() {
+  for (const group of groupState?.groups ?? []) {
+    for (const member of group.members ?? []) {
+      if (typeof member.sessionId !== 'string' || member.sessionId === '') continue
+      const bot = botFor(member.botId) ?? botForHost(member.botHostId, member.botId)
+      if (botSessionFor(member.sessionId) === null) {
+        botState.sessions.push({
+          id: member.sessionId,
+          worktreeId: '',
+          botId: member.botId,
+          botHome: false,
+          archived: false,
+          title: `${member.name} seat`,
+          kind: 'chat',
+          harness: bot?.harness ?? 'claude',
+          providerId: '',
+          permissionMode: bot?.permissionMode ?? 'ask',
+          state: 'live',
+          exitCode: null,
+          exitRequested: false,
+          error: null,
+          resumeAvailable: true,
+          createdAt: GROUP_T0,
+          updatedAt: now(),
+          activity: {
+            state: 'idle', toolName: null, unread: false, outcome: null, since: 1767225600000,
+            source: 'hook', prompt: null, message: null, attentionKind: null, subagents: [],
+          },
+        })
+      }
+      botState.histories[member.sessionId] ??= { turns: [], items: [], requests: [] }
+    }
+  }
 }
 
 function botChats(botId) {
@@ -1516,6 +1963,10 @@ function emit(sessionId, type, data = {}, turnId = '', durableOrdinal = false) {
   seq += 1
   const event = { sessionId, turnId, ordinal: durableOrdinal ? ++ordinal : 0, type, data }
   state.events.push({ seq, event })
+  broadcastHostEvent(null, {
+    kind: 'chat.event', chat: [event], repo: null, worktree: null, session: null,
+    removedId: null, dropped: 0,
+  })
   return event
 }
 
@@ -1645,6 +2096,10 @@ const server = createServer(async (request, response) => {
     for (const [key, value] of Object.entries(override)) {
       if (key in state) state[key] = value
     }
+    if (Array.isArray(override.botSessions)) botState.sessions.push(...override.botSessions)
+    if (override.botSubagentHistories !== undefined) botState.subagentHistories = override.botSubagentHistories
+    if (override.botStoppedTasks !== undefined) botState.stoppedTaskIds = override.botStoppedTasks
+    registerGroupSeatSessions()
     if (override.session !== undefined) {
       state.session = { ...baseSession(), ...override.session }
       state.sessions = override.sessions ?? [state.session]
@@ -1658,6 +2113,7 @@ const server = createServer(async (request, response) => {
     if (override.botHistories !== undefined) {
       botState.histories = override.botHistories
     }
+    if (override.botHistories !== undefined) registerGroupSeatSessions()
     if (override.botFiles !== undefined) {
       botState.botFiles = override.botFiles
     }
@@ -1704,6 +2160,7 @@ const server = createServer(async (request, response) => {
       bots: botState.bots, hosts: [botState.host, ...extraHosts()],
       workers: botState.workersByBot,
       botSessions: botState.sessions,
+      botStoppedTaskIds: botState.stoppedTaskIds ?? [],
       botHistories: botState.histories,
       lastWorkerRespond: botState.lastWorkerRespond,
       lastWorkerCleanup: botState.lastWorkerCleanup,
@@ -1997,6 +2454,20 @@ const server = createServer(async (request, response) => {
       worker.status = 'stopped'
       delete worker.pendingRequest
       worker.updatedAt = now()
+      for (const group of groupState?.groups ?? []) {
+        for (const member of group.members ?? []) {
+          for (const active of member.activeWorkers ?? []) {
+            if (active.id === worker.id) active.status = 'stopped'
+          }
+          for (const post of group.posts ?? []) {
+            for (const turn of post.turns ?? []) {
+              for (const linked of turn.workers ?? []) {
+                if (linked.id === worker.id) linked.status = 'stopped'
+              }
+            }
+          }
+        }
+      }
       json(response, 200, { worker })
       return
     }
@@ -2218,15 +2689,34 @@ const server = createServer(async (request, response) => {
     const subagentHistoryMatch = tail.match(/^\/chat\/subagents\/([^/]+)\/history$/)
     if (subagentHistoryMatch !== null && method === 'GET') {
       const agentId = decodeURIComponent(subagentHistoryMatch[1])
-      json(response, 200, {
-        items: state.subagentTranscripts?.[agentId] ?? [],
-        hasMore: false,
-      })
+      const isBotSeat = botSessionFor(sessionId) !== null || botState.histories[sessionId] !== undefined
+      const items = isBotSeat
+        ? (botState.subagentHistories?.[sessionId]?.[agentId] ?? [])
+        : (state.subagentTranscripts?.[agentId] ?? [])
+      json(response, 200, { items, hasMore: false })
       return
     }
     if (tail === '/background-tasks/stop' && method === 'POST') {
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
-      state.stoppedTaskIds.push(typeof body.taskId === 'string' ? body.taskId : '')
+      const taskId = typeof body.taskId === 'string' ? body.taskId : ''
+      const isBotSeat = botSessionFor(sessionId) !== null || botState.histories[sessionId] !== undefined
+      if (isBotSeat) {
+        botState.stoppedTaskIds ??= []
+        botState.stoppedTaskIds.push(taskId)
+        const history = botState.histories[sessionId]
+        for (const item of history?.items ?? []) {
+          if (item.kind !== 'background_task.updated') continue
+          const task = item.payload ?? {}
+          const activeTask = ['working', 'monitoring', 'waiting', 'blocked'].includes(task.state)
+          if (!activeTask) continue
+          if (taskId !== '' && task.id !== taskId && task.taskId !== taskId) continue
+          const stopped = { ...task, state: 'done', stopped: true, settledAt: Date.now() }
+          item.payload = stopped
+          emit(sessionId, 'background_task.updated', stopped, item.turnId ?? '', true)
+        }
+      } else {
+        state.stoppedTaskIds.push(taskId)
+      }
       json(response, 200, { ok: true })
       return
     }

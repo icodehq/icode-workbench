@@ -453,3 +453,60 @@ func TestGroupTurnFilesSnapshotDiffAndBotWake(t *testing.T) {
 		t.Fatalf("missing snapshot files = %+v", missing)
 	}
 }
+
+func TestGroupMemberSeatKeepHistoryAndReAdd(t *testing.T) {
+	agent, _ := groupTestAgent(t)
+	ctx := context.Background()
+	bot := groupTestBot(t, agent)
+	groupTestWorkspace(t, agent, "grp_history", "History room", "group-history-room")
+	first := ensureGroupSeat(t, agent, "grp_history", bot.ID, "History room — Nova", "History room")
+	// Stopping the seat for a removed member keeps it as read-only history.
+	if _, err := agent.handleRequest(ctx, protocol.MethodGroupMemberClose, mustJSON(t, protocol.GroupMemberCloseParams{
+		GroupID: "grp_history", BotID: bot.ID, KeepHistory: true,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	seats, err := agent.store.Sessions().ListAllByBot(ctx, bot.ID)
+	if err != nil || len(seats) != 1 || seats[0].ID != first.ID {
+		t.Fatalf("seats after KeepHistory close = %+v, %v", seats, err)
+	}
+	if seats[0].State == hostdata.SessionStateLive {
+		t.Fatalf("former seat stayed live: %+v", seats[0])
+	}
+	// Re-adding creates a fresh seat and leaves the former one in place.
+	second := ensureGroupSeatResume(t, agent, "grp_history", bot.ID, "History room — Nova", "History room", false)
+	if second.ID == "" || second.ID == first.ID || second.State != "live" {
+		t.Fatalf("re-added seat = %+v (first %s)", second, first.ID)
+	}
+	seats, err = agent.store.Sessions().ListAllByBot(ctx, bot.ID)
+	if err != nil || len(seats) != 2 {
+		t.Fatalf("seats after re-add = %+v, %v", seats, err)
+	}
+	// Ensuring the same live membership is idempotent.
+	again := ensureGroupSeatResume(t, agent, "grp_history", bot.ID, "History room — Nova", "History room", true)
+	if again.ID != second.ID {
+		t.Fatalf("live ensure changed seat: %+v", again)
+	}
+	// Deleting the group (KeepHistory false) removes every seat row.
+	if _, err := agent.handleRequest(ctx, protocol.MethodGroupMemberClose, mustJSON(t, protocol.GroupMemberCloseParams{
+		GroupID: "grp_history", BotID: bot.ID,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	seats, err = agent.store.Sessions().ListAllByBot(ctx, bot.ID)
+	if err != nil || len(seats) != 0 {
+		t.Fatalf("seats after delete close = %+v, %v", seats, err)
+	}
+}
+
+func ensureGroupSeatResume(t *testing.T, agent *Agent, groupID, botID, title, roomName string, resume bool) protocol.SessionSnapshot {
+	t.Helper()
+	got, err := agent.handleRequest(context.Background(), protocol.MethodGroupMemberSession,
+		mustJSON(t, protocol.GroupMemberSessionParams{
+			GroupID: groupID, BotID: botID, Title: title, RoomName: roomName, Resume: &resume,
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.(protocol.SessionSnapshot)
+}

@@ -16,6 +16,7 @@ import {
   type GroupMentionCandidate,
 } from '@shared/bot/group-mention-picker'
 import type { ChatAttachment } from '@shared/client/types/chat'
+import { appendChatQuote, formatChatQuote } from '@shared/chat/quote'
 
 import type { ComposerPicker } from './prompt'
 import {
@@ -26,6 +27,7 @@ import {
 } from './room'
 import { useComposerAttachments } from './useComposerAttachments'
 import { useComposerCore, type ComposerPickerSource } from './useComposerCore'
+import { readDraft, writeDraft } from './prompt'
 
 export interface UseRoomComposerOptions {
   room: ChatComposerRoomConfig
@@ -50,9 +52,11 @@ export function useRoomComposer({ room, transport }: UseRoomComposerOptions) {
   const memberItemsRef = useRef<GroupMentionCandidate<ComposerRoomMember>[]>([])
   const chooseRef = useRef<(picker: ComposerPicker, index: number, source: ComposerPickerSource) => void>(() => {})
   const submitRef = useRef<() => Promise<void>>(async () => {})
+  const draftScopeKey = room.draftScopeKey ?? ''
+  const draftStoreKey = draftScopeKey === '' ? room.groupId : draftScopeKey
 
   const core = useComposerCore({
-    initialDraft: '',
+    initialDraft: () => (draftScopeKey === '' ? '' : readDraft('room', draftStoreKey)),
     picker: {
       derive: (value, caret) => {
         const trigger = deriveGroupMentionTrigger(value, caret, room.members, { everyone: true })
@@ -72,6 +76,7 @@ export function useRoomComposer({ room, transport }: UseRoomComposerOptions) {
       swallowEmptyEnter: true,
     },
     onEnter: () => { void submitRef.current() },
+    ...(room.onEscape === undefined ? {} : { onEscape: () => room.onEscape?.() }),
   })
   const {
     draft,
@@ -84,6 +89,18 @@ export function useRoomComposer({ room, transport }: UseRoomComposerOptions) {
     replaceDraftRange,
     queueSelection,
   } = core
+
+  useEffect(() => {
+    if (draftScopeKey === '') return
+    setDraft(readDraft('room', draftStoreKey))
+    closePicker()
+    clearDismissed()
+  }, [clearDismissed, closePicker, draftScopeKey, draftStoreKey])
+
+  useEffect(() => {
+    if (draftScopeKey === '') return
+    writeDraft('room', draftStoreKey, draft)
+  }, [draft, draftScopeKey, draftStoreKey])
 
   const memberQuery = picker?.kind === 'member' ? picker.query : null
   const memberItems = useMemo(
@@ -183,6 +200,29 @@ export function useRoomComposer({ room, transport }: UseRoomComposerOptions) {
     closePicker()
   }, [closePicker, draft, editorRef, queueSelection, setDraft])
 
+  // Functional updates keep replyTo + appendQuote composable in one tick: the
+  // quote action addresses the quoted member and appends the quote together.
+  const replyTo = useCallback((name: string) => {
+    const editor = editorRef.current
+    const next = setDraft((current) => (
+      `@${name.trim().replace(/^@+/, '')} ${current.replace(/^@[^\s]+(?:\s+|$)/u, '')}`
+    ))
+    queueSelection(next, next.length, next.length)
+    closePicker()
+    editor?.focus()
+  }, [closePicker, editorRef, queueSelection, setDraft])
+
+  const appendQuote = useCallback((text: string): boolean => {
+    if (room.disabled || submittingRef.current || text.trim() === '') return false
+    const editor = editorRef.current
+    const next = setDraft((current) => appendChatQuote(current, formatChatQuote(text)))
+    setSendError(null)
+    closePicker()
+    queueSelection(next, next.length, next.length)
+    editor?.focus()
+    return true
+  }, [closePicker, editorRef, queueSelection, room.disabled, setDraft])
+
   const toggleMemberButtonPicker = useCallback(() => {
     const current = picker
     if (current?.kind === 'member' && current.source === 'button') {
@@ -257,6 +297,8 @@ export function useRoomComposer({ room, transport }: UseRoomComposerOptions) {
     translate,
     submit,
     insertMention,
+    replyTo,
+    appendQuote,
     toggleMemberButtonPicker,
     buttonPickerOpen,
     onPaste,

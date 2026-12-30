@@ -617,6 +617,57 @@ function rollupFileRows(rows: ChatRow[], turnId: string): ChatRow[] {
   return result
 }
 
+/** Slice a transcript state down to one turn's journal, without changing the
+ * row projection rules. Used by surfaces (Group member turns) that show one
+ * seat-session turn at a time through the shared rows. */
+export function scopedChatStateForTurn(
+  state: ChatTranscriptState,
+  turnId: string,
+  options: { omitPrompt?: boolean } = {},
+): ChatTranscriptState | null {
+  const turn = state.turns.find((entry) => entry.turnId === turnId)
+  if (turn === undefined) return null
+  const scopedTurn: ChatTurn = options.omitPrompt === true
+    ? { ...turn, prompt: '', attachments: undefined, attachmentRefs: undefined }
+    : turn
+  const streaming = state.streaming[turnId] === undefined ? {} : { [turnId]: state.streaming[turnId]! }
+  const reasoning = state.reasoning[turnId] === undefined ? {} : { [turnId]: state.reasoning[turnId]! }
+  const compacting = state.compacting[turnId] === true ? { [turnId]: true } : {}
+  return {
+    ...state,
+    turns: [scopedTurn],
+    items: state.items.filter((item) => item.turnId === turnId),
+    requests: state.requests.filter((request) => request.turnId === turnId),
+    streaming,
+    reasoning,
+    compacting,
+    pending: [],
+    queue: [],
+    queuePause: null,
+    attachments: [],
+    hasMore: false,
+  }
+}
+
+export interface ProjectChatTurnOptions extends ProjectChatOptions {
+  omitPrompt?: boolean
+}
+
+/** Project one turn of a transcript with the exact shared row/fold/diff logic. */
+export function projectChatTurn(
+  state: ChatTranscriptState,
+  turnId: string,
+  options: ProjectChatTurnOptions = {},
+): ChatProjection | null {
+  const scoped = scopedChatStateForTurn(
+    state,
+    turnId,
+    options.omitPrompt === undefined ? {} : { omitPrompt: options.omitPrompt },
+  )
+  if (scoped === null) return null
+  return projectChat(scoped, options.workspaceRoot === undefined ? {} : { workspaceRoot: options.workspaceRoot })
+}
+
 export function projectChat(
   state: ChatTranscriptState,
   options: ProjectChatOptions = {},

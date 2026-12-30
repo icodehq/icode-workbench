@@ -2,6 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BotGroup, BotGroupTurn } from '@shared/client/types/group'
+import { EMPTY_CHAT_STATE } from '@shared/chat/types'
 import { BotGroupTranscript } from './BotGroupTranscript'
 
 let root: Root | null = null
@@ -49,7 +50,9 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
   }
 }
 
-async function renderTranscript(props: Partial<Parameters<typeof BotGroupTranscript>[0]> = {}) {
+async function renderTranscript(
+  props: Partial<Parameters<typeof BotGroupTranscript>[0]> = {},
+) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -60,6 +63,8 @@ async function renderTranscript(props: Partial<Parameters<typeof BotGroupTranscr
       optimisticPosts: [],
       retryingTurnId: null,
       onRetryTurn: vi.fn(),
+      onStopTurn: vi.fn(),
+      onReplyToTurn: vi.fn(),
       onOpenFileLink: vi.fn(),
       onRefuseFileLink: vi.fn(),
       ...props,
@@ -115,32 +120,84 @@ describe('BotGroupTranscript', () => {
     })
     const host = await renderTranscript({ group: groupValue })
     expect(host.textContent).toContain('Hand-off from Nova')
-    expect(host.textContent).toContain('Forge approval')
-    expect(host.textContent).toContain('pnpm build:release')
-    expect(host.textContent).toContain('Allow once')
-    expect(host.querySelector('.chat-receipt-by')?.textContent).toBe('You')
+    // Approval receipts live in the approval dock, not the transcript.
+    expect(host.querySelector('.chat-receipt[data-receipt-id]')).toBeNull()
     expect(host.textContent).toContain('Hand-off limit reached')
     expect(host.textContent).toContain('Queued')
   })
 
-  it('streams partial reply text and shows actual hand-off targets', async () => {
+  it('projects live seat rows and shows actual hand-off targets', async () => {
+    const running = turn({
+      id: 'gturn_stream', status: 'running', replyText: '', streamingText: 'Partial plan text',
+      hostTurnId: 'trn_live', operationId: 'trn_live', sessionId: 'ses_nova',
+      startedAt: '2026-12-01T10:00:10.000Z', endedAt: undefined,
+    })
     const groupValue = group({
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova plan',
         handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         turns: [
-          turn({ id: 'gturn_stream', status: 'running', replyText: '', streamingText: 'Partial plan text' }),
+          running,
           turn({ id: 'gturn_done', memberName: 'Nova', replyText: 'Done.', handoffTo: ['Patch'] }),
         ],
         receipts: [],
       }],
     })
-    const host = await renderTranscript({ group: groupValue })
-    expect(host.querySelector('[data-group-streaming]')?.textContent).toContain('Partial plan text')
+    const seatState = {
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready' as const,
+      turns: [{
+        turnId: 'trn_live', state: 'streaming' as const, prompt: '',
+        startedAt: '2026-12-01T10:00:10.000Z', endedAt: null,
+      }],
+      streaming: { trn_live: 'Partial plan text' },
+    }
+    const host = await renderTranscript({
+      group: groupValue,
+      seats: new Map([['gmem_nova', {
+        memberId: 'gmem_nova', state: seatState, viewModel: null, session: null, harness: null,
+      }]]),
+    })
+    expect(host.querySelector('.group-turn-rows .chat-assistant')?.textContent).toContain('Partial')
     expect(host.textContent).toContain('Working…')
     const handoff = host.querySelector('[data-group-handoff-to]')
     expect(handoff?.textContent).toContain('Handed off to Patch')
     expect(handoff?.getAttribute('data-group-handoff-to')).toBe('Patch')
+  })
+
+  it('uses the room workspace root for shared file path rows', async () => {
+    const root = '/home/u/.icode/host/hst_1/bots/group-release-room'
+    const raw = `${root}/notes/plan.md`
+    const seatState = {
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready' as const,
+      turns: [{
+        turnId: 'trn_1', state: 'completed' as const, prompt: '',
+        startedAt: '2026-12-01T10:00:01.000Z', endedAt: '2026-12-01T10:00:13.000Z',
+      }],
+      items: [{
+        id: 'file:f1', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: { toolCallId: 'f1', path: raw, diff: '-a\n+b', additions: 1, deletions: 0 },
+        createdAt: 1, updatedAt: 1,
+      }],
+    }
+    const host = await renderTranscript({
+      group: group({
+        posts: [{
+          id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova prepare the notes',
+          handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+          turns: [turn({ operationId: 'trn_1', hostTurnId: 'trn_1' })], receipts: [],
+        }],
+      }),
+      seats: new Map([['gmem_nova', {
+        memberId: 'gmem_nova', state: seatState, viewModel: null, session: null, harness: null,
+      }]]),
+    })
+    const row = host.querySelector<HTMLElement>('.chat-turn-diff-file')
+    expect(row?.getAttribute('data-turn-diff-path')).toBe(raw)
+    expect(row?.querySelector('.chat-path-dir')?.textContent).toBe('notes/')
+    expect(row?.querySelector('.chat-path-name')?.textContent).toBe('plan.md')
+    expect(row?.querySelector('.file-path')?.getAttribute('title')).toBe(`notes/plan.md\n${raw}`)
   })
 
   it('shows linked workers as cards with open and stop actions', async () => {

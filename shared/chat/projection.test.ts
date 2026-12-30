@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { projectChat, projectSubagentChat } from './projection'
+import { projectChat, projectChatTurn, projectSubagentChat, scopedChatStateForTurn } from './projection'
 import { EMPTY_CHAT_STATE } from './types'
 import type { ChatRequest, ChatTurn } from '@shared/client/types/chat'
 
@@ -1138,6 +1138,58 @@ describe('worker report turns', () => {
       turns: [turn],
     })
     expect(projection.rows[0]).toMatchObject({ kind: 'user', text: 'Fix the shipping rule' })
+  })
+  it('projects one turn through the same shared row rules without its wake prompt', () => {
+    const second: ChatTurn = {
+      turnId: 'trn_2', state: 'completed', prompt: 'Second prompt',
+      startedAt: '2026-01-01T00:01:00.000Z', endedAt: '2026-01-01T00:01:03.000Z',
+    }
+    const state = {
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready' as const,
+      turns: [turn, second],
+      items: [
+        {
+          id: 'reasoning:trn_1:1', ordinal: 1, turnId: 'trn_1', kind: 'reasoning.completed',
+          payload: { text: 'thinking about it', durationMs: 900 },
+          createdAt: 1, updatedAt: 1,
+        },
+        {
+          id: 'message:m_1', ordinal: 2, turnId: 'trn_1', kind: 'message.completed',
+          payload: { messageId: 'm_1', text: 'First answer' },
+          createdAt: 2, updatedAt: 2,
+        },
+        {
+          id: 'message:m_2', ordinal: 3, turnId: 'trn_2', kind: 'message.completed',
+          payload: { messageId: 'm_2', text: 'Second answer' },
+          createdAt: 3, updatedAt: 3,
+        },
+      ],
+    }
+    const full = projectChat(state)
+    const secondStart = full.rows.findIndex((row) => row.id === 'user:trn_2')
+    expect(secondStart).toBeGreaterThan(0)
+    const firstTurnRows = full.rows.slice(0, secondStart)
+    // Same rows in the same order with the prompt kept. Only the "latest
+    // response" action flag differs after scoping (the turn is the only one).
+    const normalizeActions = (rows: typeof firstTurnRows) => rows.map((row) => (
+      row.kind === 'assistant' && row.actions !== undefined
+        ? { ...row, actions: { latest: false } }
+        : row
+    ))
+    expect(normalizeActions(projectChatTurn(state, 'trn_1')?.rows ?? [])).toEqual(normalizeActions(firstTurnRows))
+    const scoped = projectChatTurn(state, 'trn_1', { omitPrompt: true })
+    expect(scoped).not.toBeNull()
+    expect(scoped!.rows.map((row) => row.id)).toEqual(firstTurnRows.slice(1).map((row) => row.id))
+    expect(scoped!.rows.some((row) => row.kind === 'user')).toBe(false)
+    expect(scoped!.rows.find((row) => row.kind === 'turn-fold')).toMatchObject({
+      rows: expect.arrayContaining([
+        expect.objectContaining({ kind: 'reasoning', text: 'thinking about it' }),
+      ]),
+    })
+    expect(scoped!.rows.some((row) => row.kind === 'assistant' && row.text === 'Second answer')).toBe(false)
+    expect(scopedChatStateForTurn(state, 'missing')).toBeNull()
+    expect(projectChatTurn(state, 'missing')).toBeNull()
   })
   it('renders worker request wakes privately and shows worker event receipts', () => {
     const requestWake = {

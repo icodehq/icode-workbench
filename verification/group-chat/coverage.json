@@ -1,0 +1,3098 @@
+{
+  "generatedAt": "2026-12-30T04:00:31.743Z",
+  "branch": "feature/refactor-group-chat",
+  "baseCommit": "9d2012caba5f5daeb614d518ab1f5876b250aeba",
+  "baseCommitSubject": "docs: refresh contributor image cache",
+  "merge": {
+    "branch": "feature/refactor-group-chat",
+    "baseCommit": "9d2012caba5f5daeb614d518ab1f5876b250aeba",
+    "baseCommitSubject": "docs: refresh contributor image cache",
+    "checkpointCommit": "fe3dba3290f324554d179f1009bd392fc32112cf",
+    "checkpointSubject": "feat(group): unify group chat implementation",
+    "masterCommit": "484aa55c83bdfe65bf60a2dc5c6c6fc232230463",
+    "masterSubject": "chore(release): v0.102.0",
+    "masterVersion": "0.102.0",
+    "mergeCommit": "09faf9e4582f76366f8fe22b3af0ccc39dbb2f04",
+    "mergeCommitSubject": "merge: sync origin/master into feature/refactor-group-chat",
+    "finalCommit": "recorded in delivery summary / `git log -1` (commit containing this refreshed report; self-referential)",
+    "conflictsResolved": [
+      "desktop/renderer/e2e/fixture-server.mjs — kept both fields in `/v1/e2e/state` (HEAD `botStoppedTaskIds`, master `botHistories`)",
+      "desktop/renderer/playwright.config.ts — union testMatch: master bot(?:-[a-z]+)? plus HEAD group-chat-concepts",
+      "desktop/renderer/src/i18n/catalog.ts — kept both zh-CN key blocks (Group Chat strings + Bot Harness Switch strings; 276 keys, 0 duplicates)"
+    ],
+    "autoMergedOverlap": [
+      "server/internal/api/httpapi.go — master Bot Harness Switch routes and HEAD Group queue/steer/send-now routes both present"
+    ],
+    "postReviewBehaviorDelta": false,
+    "postReviewNote": "merge 后无 post-review 行为改动：冲突仅为测试 fixture / Playwright testMatch / i18n 文案合并，产品代码与已验收 checkpoint fe3dba3 相同（除机械合入的 master v0.102.0）；review.md 的核准结论继续覆盖合并后代码树。",
+    "conflictPolicy": "未遇到需要产品决策的冲突；未改动已验收的 Group Chat 行为、版本号或 CHANGELOG。"
+  },
+  "workingTreeDirty": true,
+  "scope": {
+    "worktreeChat": true,
+    "botChat": true,
+    "groupChat": true,
+    "backendChanges": true
+  },
+  "summary": {
+    "total": 44,
+    "pass": 44,
+    "fail": 0,
+    "missing": 0
+  },
+  "sources": {
+    "prototype": "prototypes/group-chat.html (主工作区只读)",
+    "contract": "verification/group-chat/contract.md",
+    "recordingScript": "verification/group-chat/record.mjs",
+    "fakeProvider": "verification/group-chat/fake-provider.mjs",
+    "fakeCodex": "verification/group-chat/fake-codex.mjs",
+    "harness": "verification/group-chat/harness.mjs",
+    "encodeScript": "verification/group-chat/encode.mjs",
+    "screenshotsScript": "verification/group-chat/screenshots.mjs",
+    "coverageScript": "verification/group-chat/coverage.mjs"
+  },
+  "refreshedEvidence": {
+    "refreshedAt": "2026-12-30T04:00:31.862Z",
+    "afterMergeCommit": "09faf9e4582f76366f8fe22b3af0ccc39dbb2f04",
+    "rawLogs": [
+      "raw/test-go.txt",
+      "raw/test-unit.txt",
+      "raw/test-boundaries.txt",
+      "raw/e2e.txt",
+      "raw/e2e-results.json",
+      "raw/electron-record.txt",
+      "raw/electron-screenshots.txt",
+      "raw/encode.txt",
+      "raw/ffprobe.json",
+      "raw/group-chat.webm",
+      "raw/group-chat.ass",
+      "raw/timeline.json",
+      "group-chat.mp4",
+      "screenshots/*.png"
+    ],
+    "note": "所有测试日志、录屏、截图、coverage.json 与 report.md 均在合并后的最终代码树（merge commit 09faf9e4 + 重建 renderer dist / Go runtime 二进制）重新运行生成；未沿用合并前日志。"
+  },
+  "reproducibleCommands": [
+    "node verification/group-chat/record.mjs",
+    "node verification/group-chat/encode.mjs",
+    "node verification/group-chat/screenshots.mjs",
+    "cd desktop/renderer && PLAYWRIGHT_JSON_OUTPUT_NAME=../../verification/group-chat/raw/e2e-results.json npx playwright test --reporter=list,json",
+    "node verification/group-chat/coverage.mjs",
+    "node verification/group-chat/report.mjs"
+  ],
+  "video": {
+    "file": "group-chat.mp4",
+    "rawFile": "raw/group-chat.webm",
+    "rawDurationSeconds": 200.32,
+    "trimStartSeconds": 21.864,
+    "durationSeconds": 178.44,
+    "subtitles": "raw/group-chat.ass",
+    "ffprobe": "raw/ffprobe.json",
+    "codec": "h264",
+    "width": 1920,
+    "height": 1140,
+    "pixelFormat": "yuv420p",
+    "frameRate": "25/1",
+    "sizeBytes": 9279867
+  },
+  "screenshots": {
+    "manifest": "screenshots/manifest.json",
+    "count": 19,
+    "viewport": {
+      "width": 2560,
+      "height": 1440
+    }
+  },
+  "validations": {
+    "captionIdMismatches": [],
+    "everyIdHasCaptionMark": true,
+    "summaryMarkIgnored": true,
+    "everyIdHasTest": true,
+    "everyIdHasScreenshotOrVideo": true
+  },
+  "testSuites": {
+    "unit": {
+      "log": "raw/test-unit.txt",
+      "typecheckExit": 0,
+      "vitestExit": 0,
+      "testFilesPassed": 199,
+      "testFilesTotal": 199,
+      "testsPassed": 1196,
+      "testsTotal": 1196
+    },
+    "boundaries": {
+      "log": "raw/test-boundaries.txt",
+      "output": "UI boundaries OK",
+      "exit": 0
+    },
+    "go": {
+      "log": "raw/test-go.txt",
+      "output": "?   \tgithub.com/icodehq/icode-workbench/server/cmd/icode-api\t[no test files]\n?   \tgithub.com/icodehq/icode-workbench/server/cmd/icodectl\t[no test files]\nok  \tgithub.com/icodehq/icode-workbench/server/cmd/icodelet\t0.028s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/activity\t0.621s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/agentbridge\t0.053s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/api\t6.980s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/approval\t0.040s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/bot\t0.596s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/botcli\t0.045s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/bridgewire\t0.135s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/cloneauth\t0.251s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/execx\t3.592s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/fsx\t3.201s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/gitx\t3.096s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/globx\t0.052s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/harness\t0.397s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/harness/trust\t0.049s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/host\t1.714s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/hostdata\t0.828s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/hostfs\t0.052s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/imagex\t0.050s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/legacy\t0.117s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/localcert\t0.014s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/lockfile\t0.023s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/mediax\t0.007s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/netproxy\t0.029s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/protocol\t0.404s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/provider\t0.174s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/ptyx\t1.741s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/session\t2.847s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/storage\t0.399s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/trashx\t0.008s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/workspace\t7.500s\nok  \tgithub.com/icodehq/icode-workbench/server/internal/wslbridge\t0.030s\nGO_EXIT=0",
+      "exit": 0
+    },
+    "e2e": {
+      "log": "raw/e2e.txt",
+      "results": "raw/e2e-results.json",
+      "stats": {
+        "startTime": "2026-12-30T03:50:46.383Z",
+        "duration": 192713.585,
+        "expected": 112,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "listTail": "  ✓  112 [wide] › e2e/wide.spec.ts:49:1 › keeps background tasks and subagent rows inside the 2K column (793ms)\n\n  112 passed (3.2m)",
+      "conceptTests": 8
+    }
+  },
+  "entries": [
+    {
+      "id": "C01",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupSeatRegistry.tsx",
+        "shared/chat/projection.ts",
+        "shared/session/chat/transcript/ChatRowView.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 149,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3764
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/01-group-overview-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+        },
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 7.471,
+        "timestamp": "0:07",
+        "caption": "C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。",
+        "marks": [
+          {
+            "videoSeconds": 7.471,
+            "endVideoSeconds": 8.173,
+            "caption": "C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。",
+            "captionIds": [
+              "C01",
+              "C06",
+              "C08"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C02",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/01-group-overview-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 1,
+        "timestamp": "0:01",
+        "caption": "C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。",
+        "marks": [
+          {
+            "videoSeconds": 1,
+            "endVideoSeconds": 2.103,
+            "caption": "C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。",
+            "captionIds": [
+              "C02",
+              "C03",
+              "C22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C03",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "shared/group/group-view-model.ts",
+        "shared/session/chat/composer/ChatComposer.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/01-group-overview-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 1,
+        "timestamp": "0:01",
+        "caption": "C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。",
+        "marks": [
+          {
+            "videoSeconds": 1,
+            "endVideoSeconds": 2.103,
+            "caption": "C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。",
+            "captionIds": [
+              "C02",
+              "C03",
+              "C22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C04",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupMembersPanel.tsx",
+        "server/internal/api/bot_group_service.go",
+        "server/internal/host/group_handlers.go",
+        "server/internal/bot/group.go"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/04-group-members-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Members panel: unique seat ids, roles, presence and default reply coordinator."
+        },
+        {
+          "file": "screenshots/14-group-frozen-members-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light member removal: former seat keeps old turns as a visibly marked Frozen snapshot; new seat on re-add."
+        },
+        {
+          "file": "screenshots/15-group-frozen-members-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark frozen history: former seat turns stay readable as partial/frozen content, never faked as live."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 3.727,
+        "timestamp": "0:03",
+        "caption": "C04/I18 Members 面板显示每个活跃成员唯一 Seat（seat · ses_…）、角色与 presence；移除保留历史、重进换新 seat。",
+        "marks": [
+          {
+            "videoSeconds": 3.727,
+            "endVideoSeconds": 4.586,
+            "caption": "C04/I18 Members 面板显示每个活跃成员唯一 Seat（seat · ses_…）、角色与 presence；移除保留历史、重进换新 seat。",
+            "captionIds": [
+              "C04",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 159.662,
+            "endVideoSeconds": 163.857,
+            "caption": "C04/C06 移除 Forge：旧 seat 保留历史不再 active，历史 Turn 回退到冻结 journal 快照。",
+            "captionIds": [
+              "C04",
+              "C06"
+            ]
+          },
+          {
+            "videoSeconds": 163.857,
+            "endVideoSeconds": 164.871,
+            "caption": "C04/C06 Forge 已移除：旧 seat 的历史 Turn 明确标记 Frozen snapshot / Member removed，旧历史仍可读。",
+            "captionIds": [
+              "C04",
+              "C06"
+            ]
+          },
+          {
+            "videoSeconds": 173.808,
+            "endVideoSeconds": 174.745,
+            "caption": "C04 重新加入 Forge 创建全新 seat（与旧 seat 不同），旧历史仍可读；删除 Group 才真正移除全部 seats。",
+            "captionIds": [
+              "C04"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C05",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupTranscript.tsx",
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "shared/bot/group-mentions.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        },
+        {
+          "title": "[C05][I20] optimistic post failure retry/discard and 2560 wide layout",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 883,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2115
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 17.125,
+        "timestamp": "0:17",
+        "caption": "C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。",
+        "marks": [
+          {
+            "videoSeconds": 17.125,
+            "endVideoSeconds": 20.249,
+            "caption": "C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。",
+            "captionIds": [
+              "C05",
+              "C16",
+              "I04"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C06",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/group/group-view-model.ts",
+        "server/internal/api/bot_group_frozen.go",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 149,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3764
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 5,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        },
+        {
+          "file": "screenshots/03-group-turn-details-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Group turn details: shared rows and diff rollup on the flat design baseline."
+        },
+        {
+          "file": "screenshots/14-group-frozen-members-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light member removal: former seat keeps old turns as a visibly marked Frozen snapshot; new seat on re-add."
+        },
+        {
+          "file": "screenshots/15-group-frozen-members-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark frozen history: former seat turns stay readable as partial/frozen content, never faked as live."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 7.471,
+        "timestamp": "0:07",
+        "caption": "C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。",
+        "marks": [
+          {
+            "videoSeconds": 7.471,
+            "endVideoSeconds": 8.173,
+            "caption": "C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。",
+            "captionIds": [
+              "C01",
+              "C06",
+              "C08"
+            ]
+          },
+          {
+            "videoSeconds": 26.618,
+            "endVideoSeconds": 31.792,
+            "caption": "C06/I02 发送真实 Edit 任务：活动 Turn 的 Edit diff 卡片默认折叠。",
+            "captionIds": [
+              "C06",
+              "I02"
+            ]
+          },
+          {
+            "videoSeconds": 104.472,
+            "endVideoSeconds": 105.958,
+            "caption": "C06/C13/I16 点击 Nova 状态行 Stop：真实取消 active Turn；其余 queued Turn 保留 paused，不删除历史。",
+            "captionIds": [
+              "C06",
+              "C13",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 159.662,
+            "endVideoSeconds": 163.857,
+            "caption": "C04/C06 移除 Forge：旧 seat 保留历史不再 active，历史 Turn 回退到冻结 journal 快照。",
+            "captionIds": [
+              "C04",
+              "C06"
+            ]
+          },
+          {
+            "videoSeconds": 163.857,
+            "endVideoSeconds": 164.871,
+            "caption": "C04/C06 Forge 已移除：旧 seat 的历史 Turn 明确标记 Frozen snapshot / Member removed，旧历史仍可读。",
+            "captionIds": [
+              "C04",
+              "C06"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C07",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/group/group-view-model.ts",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx",
+        "shared/session/chat/transcript/rows/ChatTurnStatusRow.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/06-group-approvals-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Waiting: header Waiting + note, multi-member Approval switcher with shared request cards."
+        },
+        {
+          "file": "screenshots/09-group-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 84.228,
+        "timestamp": "1:24",
+        "caption": "C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。",
+        "marks": [
+          {
+            "videoSeconds": 84.228,
+            "endVideoSeconds": 90.331,
+            "caption": "C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。",
+            "captionIds": [
+              "C07",
+              "C11",
+              "I13"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C08",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/group/group-view-model.ts",
+        "shared/session/chat/transcript/ChatRowView.tsx",
+        "shared/chat/projection.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 149,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3764
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        },
+        {
+          "file": "screenshots/03-group-turn-details-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Group turn details: shared rows and diff rollup on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 7.471,
+        "timestamp": "0:07",
+        "caption": "C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。",
+        "marks": [
+          {
+            "videoSeconds": 7.471,
+            "endVideoSeconds": 8.173,
+            "caption": "C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。",
+            "captionIds": [
+              "C01",
+              "C06",
+              "C08"
+            ]
+          },
+          {
+            "videoSeconds": 13.15,
+            "endVideoSeconds": 14.015,
+            "caption": "I03/C08 diff rollup 已展开：单文件 diff 行显示绿/红行，Show more 展开 6 个改动文件。",
+            "captionIds": [
+              "C08",
+              "I03"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C09",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "server/internal/api/bot_group_turns.go",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx",
+        "shared/group/group-view-model.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 57.88,
+        "timestamp": "0:57",
+        "caption": "C09/I15 发送 @Nova handoff 任务：Nova 回复 @Patch，服务端 durable reserve 后在同 post 下生成 handoff Turn。",
+        "marks": [
+          {
+            "videoSeconds": 57.88,
+            "endVideoSeconds": 62.652,
+            "caption": "C09/I15 发送 @Nova handoff 任务：Nova 回复 @Patch，服务端 durable reserve 后在同 post 下生成 handoff Turn。",
+            "captionIds": [
+              "C09",
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 62.652,
+            "endVideoSeconds": 70.531,
+            "caption": "C09/I15 Hand-off 分隔行显示“Nova asked Patch via @Patch”，目标 Patch Turn 展示 Hand-off from Nova 且带房间上下文。",
+            "captionIds": [
+              "C09",
+              "I15"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C10",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "shared/group/audience.ts",
+        "desktop/renderer/src/group/group-composer-room.tsx",
+        "desktop/renderer/src/group/BotGroupReplyPicker.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/16-group-composer-context-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light composer: @Scout mention shows Sends to Scout audience, Codex recipient meta and real 8% context usage ring."
+        },
+        {
+          "file": "screenshots/17-group-composer-context-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark composer: audience preview, Codex recipient meta and real context usage ring on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 121.111,
+        "timestamp": "2:01",
+        "caption": "C10/C14/C21/I14 输入 @Scout：受众实时变为 Sends to Scout；单 recipient seat 真实 Codex context usage 显示 8% ring 与 recipient 元数据。",
+        "marks": [
+          {
+            "videoSeconds": 121.111,
+            "endVideoSeconds": 122.36,
+            "caption": "C10/C14/C21/I14 输入 @Scout：受众实时变为 Sends to Scout；单 recipient seat 真实 Codex context usage 显示 8% ring 与 recipient 元数据。",
+            "captionIds": [
+              "C10",
+              "C14",
+              "C21",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 131.356,
+            "endVideoSeconds": 134.849,
+            "caption": "C10/I14 切换 All bots：默认回复者与 audience 预览随 ReplyMode 实时更新。",
+            "captionIds": [
+              "C10",
+              "I14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C11",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupQueueDock.tsx",
+        "shared/group/group-view-model.ts",
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "server/internal/api/bot_group_turns.go"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/09-group-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+        },
+        {
+          "file": "screenshots/10-group-queue-paused-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light stopped turn: active turn cancelled, queued turn retained paused with Resume and enabled Send now."
+        },
+        {
+          "file": "screenshots/11-group-queue-paused-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark paused Queue: Paused after stop retained on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 84.228,
+        "timestamp": "1:24",
+        "caption": "C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。",
+        "marks": [
+          {
+            "videoSeconds": 84.228,
+            "endVideoSeconds": 90.331,
+            "caption": "C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。",
+            "captionIds": [
+              "C07",
+              "C11",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 90.331,
+            "endVideoSeconds": 91.268,
+            "caption": "C11/I11/I12 Queue 显示 → Nova 目标与 busy 说明：Steer 可用，Send now 禁用并带原因。",
+            "captionIds": [
+              "C11",
+              "I11",
+              "I12"
+            ]
+          },
+          {
+            "videoSeconds": 103.024,
+            "endVideoSeconds": 104.472,
+            "caption": "C11/I13 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete 仅移出队列、owner post 保留。",
+            "captionIds": [
+              "C11",
+              "I13"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C12",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupApprovalDock.tsx",
+        "server/internal/api/bot_group_service.go",
+        "shared/session/chat/dock/ChatRequestCard.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 418,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3263
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/06-group-approvals-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Waiting: header Waiting + note, multi-member Approval switcher with shared request cards."
+        },
+        {
+          "file": "screenshots/07-group-approval-receipt-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Approval receipt: Allow once writes a durable dock receipt; remaining member card stays mounted."
+        },
+        {
+          "file": "screenshots/18-group-approval-deny-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Deny receipt: Patch approval Deny is kept in the dock beside Forge Allow once; Patch turn replies without running the denied command."
+        },
+        {
+          "file": "screenshots/19-group-approval-session-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Allow for session receipt: three durable dock receipts (Allow once, Deny, Allow for session) with Forge turn continuing after the host allow-for-session decision."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 70.531,
+        "timestamp": "1:10",
+        "caption": "C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。",
+        "marks": [
+          {
+            "videoSeconds": 70.531,
+            "endVideoSeconds": 74.092,
+            "caption": "C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。",
+            "captionIds": [
+              "C12",
+              "I07",
+              "I17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C13",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "server/internal/api/bot_group_service.go",
+        "server/internal/api/bot_group_turns.go",
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/09-group-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+        },
+        {
+          "file": "screenshots/10-group-queue-paused-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light stopped turn: active turn cancelled, queued turn retained paused with Resume and enabled Send now."
+        },
+        {
+          "file": "screenshots/11-group-queue-paused-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark paused Queue: Paused after stop retained on the flat design baseline."
+        },
+        {
+          "file": "screenshots/15-group-frozen-members-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark frozen history: former seat turns stay readable as partial/frozen content, never faked as live."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 104.472,
+        "timestamp": "1:44",
+        "caption": "C06/C13/I16 点击 Nova 状态行 Stop：真实取消 active Turn；其余 queued Turn 保留 paused，不删除历史。",
+        "marks": [
+          {
+            "videoSeconds": 104.472,
+            "endVideoSeconds": 105.958,
+            "caption": "C06/C13/I16 点击 Nova 状态行 Stop：真实取消 active Turn；其余 queued Turn 保留 paused，不删除历史。",
+            "captionIds": [
+              "C06",
+              "C13",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 108.609,
+            "endVideoSeconds": 113.786,
+            "caption": "C13/I16 再发送可停止任务，composer 内按 Escape 触发 Stop all：取消全部活动 Turn 并回到 Stopped/Idle。",
+            "captionIds": [
+              "C13",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 113.786,
+            "endVideoSeconds": 118.517,
+            "caption": "C13 新 post 在 Stop 后继续：发送 @Nova after stop，group.stopped 被新 post 清除并正常完成回复。",
+            "captionIds": [
+              "C13"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C14",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupBackgroundDock.tsx",
+        "shared/session/chat/work/ChatBackgroundTasksDock.tsx",
+        "shared/session/chat/work/ChatBackgroundTaskRow.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 291,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2724
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/16-group-composer-context-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light composer: @Scout mention shows Sends to Scout audience, Codex recipient meta and real 8% context usage ring."
+        },
+        {
+          "file": "screenshots/17-group-composer-context-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark composer: audience preview, Codex recipient meta and real context usage ring on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 37.457,
+        "timestamp": "0:37",
+        "caption": "C14 发送真实 background watcher 任务：进入真实 background task monitoring 场景。",
+        "marks": [
+          {
+            "videoSeconds": 37.457,
+            "endVideoSeconds": 41.74,
+            "caption": "C14 发送真实 background watcher 任务：进入真实 background task monitoring 场景。",
+            "captionIds": [
+              "C14"
+            ]
+          },
+          {
+            "videoSeconds": 41.74,
+            "endVideoSeconds": 43.603,
+            "caption": "C14/I05 两个真实后台任务在 Turn rows 与共享 Background dock 同步显示（owner: Nova）；展开 dock。",
+            "captionIds": [
+              "C14",
+              "I05"
+            ]
+          },
+          {
+            "videoSeconds": 121.111,
+            "endVideoSeconds": 122.36,
+            "caption": "C10/C14/C21/I14 输入 @Scout：受众实时变为 Sends to Scout；单 recipient seat 真实 Codex context usage 显示 8% ring 与 recipient 元数据。",
+            "captionIds": [
+              "C10",
+              "C14",
+              "C21",
+              "I14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C15",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "server/internal/api/bot_group_commands.go",
+        "server/internal/api/bot_group_turns.go",
+        "shared/session/chat/transcript/rows/ChatCompactionRow.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 819,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2032
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/12-group-compact-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Compact: real Claude CLI compaction row inside the group turn; command audience /compact → Nova."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 47.568,
+        "timestamp": "0:47",
+        "caption": "C15/I21 在 room composer 输入 @Nova /compact：受众预览识别命令受众，发送真实 compact command post。",
+        "marks": [
+          {
+            "videoSeconds": 47.568,
+            "endVideoSeconds": 56.788,
+            "caption": "C15/I21 在 room composer 输入 @Nova /compact：受众预览识别命令受众，发送真实 compact command post。",
+            "captionIds": [
+              "C15",
+              "I21"
+            ]
+          },
+          {
+            "videoSeconds": 56.788,
+            "endVideoSeconds": 57.88,
+            "caption": "C15/I21 真实 Claude CLI 完成上下文压缩：Turn 内出现共享 Context compacted 分隔行（真实 token 统计），无伪造 compact 事件。",
+            "captionIds": [
+              "C15",
+              "I21"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C16",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "shared/session/chat/work/ChatSubagentView.tsx",
+        "shared/session/chat/work/ChatSubagentGroupRow.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 291,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2724
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 17.125,
+        "timestamp": "0:17",
+        "caption": "C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。",
+        "marks": [
+          {
+            "videoSeconds": 17.125,
+            "endVideoSeconds": 20.249,
+            "caption": "C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。",
+            "captionIds": [
+              "C05",
+              "C16",
+              "I04"
+            ]
+          },
+          {
+            "videoSeconds": 20.249,
+            "endVideoSeconds": 24.593,
+            "caption": "C16/I04 Subagent 行 inline 展示 label/prompt/last/operation/状态；点击展开 inline 详情。",
+            "captionIds": [
+              "C16",
+              "I04"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C17",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "shared/session/chat/transcript/bot-file-links.tsx",
+        "desktop/renderer/src/group/BotGroupFilesPanel.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 149,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3764
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        },
+        {
+          "file": "screenshots/05-group-files-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Files panel: shared group workspace tree with member writer hints."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 5.541,
+        "timestamp": "0:05",
+        "caption": "C17/I18 Files 面板展示共享工作区树；成员 Turn 中的文件链接按 writer/group workspace 解析。",
+        "marks": [
+          {
+            "videoSeconds": 5.541,
+            "endVideoSeconds": 7.471,
+            "caption": "C17/I18 Files 面板展示共享工作区树；成员 Turn 中的文件链接按 writer/group workspace 解析。",
+            "captionIds": [
+              "C17",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 14.015,
+            "endVideoSeconds": 17.125,
+            "caption": "C17 点击 Turn 中的 src/change-0.ts 文件链接，打开共享工作区文件 tab。",
+            "captionIds": [
+              "C17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C18",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupActivityPanel.tsx",
+        "desktop/renderer/src/group/BotGroupMembersPanel.tsx",
+        "desktop/renderer/src/group/BotGroupFilesPanel.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 9,
+      "screenshots": [
+        {
+          "file": "screenshots/01-group-overview-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+        },
+        {
+          "file": "screenshots/03-group-turn-details-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Group turn details: shared rows and diff rollup on the flat design baseline."
+        },
+        {
+          "file": "screenshots/04-group-members-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Members panel: unique seat ids, roles, presence and default reply coordinator."
+        },
+        {
+          "file": "screenshots/05-group-files-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Files panel: shared group workspace tree with member writer hints."
+        },
+        {
+          "file": "screenshots/08-group-items-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Items panel: Needs you / Workers / Background / Recent aggregation; no prototype tools or threads."
+        },
+        {
+          "file": "screenshots/11-group-queue-paused-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark paused Queue: Paused after stop retained on the flat design baseline."
+        },
+        {
+          "file": "screenshots/14-group-frozen-members-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light member removal: former seat keeps old turns as a visibly marked Frozen snapshot; new seat on re-add."
+        },
+        {
+          "file": "screenshots/15-group-frozen-members-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark frozen history: former seat turns stay readable as partial/frozen content, never faked as live."
+        },
+        {
+          "file": "screenshots/17-group-composer-context-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark composer: audience preview, Codex recipient meta and real context usage ring on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 2.103,
+        "timestamp": "0:02",
+        "caption": "C18/I18 右侧可见标签为 Items / Members / Files；Items 默认展示 Needs you / Workers / Background / Recent 聚合区。",
+        "marks": [
+          {
+            "videoSeconds": 2.103,
+            "endVideoSeconds": 3.727,
+            "caption": "C18/I18 右侧可见标签为 Items / Members / Files；Items 默认展示 Needs you / Workers / Background / Recent 聚合区。",
+            "captionIds": [
+              "C18",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 176.047,
+            "endVideoSeconds": 177.373,
+            "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+            "captionIds": [
+              "C18",
+              "C20",
+              "C22",
+              "I18",
+              "I20",
+              "I22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C19",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupWorkerStrip.tsx",
+        "desktop/renderer/src/group/BotGroupActivityPanel.tsx",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 932,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1673
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/13-group-worker-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worker strip: independent Worker Session dispatch above shared background dock."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 134.849,
+        "timestamp": "2:14",
+        "caption": "C19 发送 worker 任务：真实 icodectl 派发独立 Worker Session，Group Worker strip 显示（非 seat background task）。",
+        "marks": [
+          {
+            "videoSeconds": 134.849,
+            "endVideoSeconds": 142.324,
+            "caption": "C19 发送 worker 任务：真实 icodectl 派发独立 Worker Session，Group Worker strip 显示（非 seat background task）。",
+            "captionIds": [
+              "C19"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C20",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "verification/group-chat/contract.md",
+        "verification/group-chat/report.md"
+      ],
+      "tests": [
+        {
+          "title": "[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 932,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1673
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/08-group-items-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Items panel: Needs you / Workers / Background / Recent aggregation; no prototype tools or threads."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 176.047,
+        "timestamp": "2:56",
+        "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+        "marks": [
+          {
+            "videoSeconds": 176.047,
+            "endVideoSeconds": 177.373,
+            "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+            "captionIds": [
+              "C18",
+              "C20",
+              "C22",
+              "I18",
+              "I20",
+              "I22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C21",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/group-composer-room.tsx",
+        "shared/session/chat/composer/ChatComposer.tsx",
+        "shared/session/chat/composer/useRoomComposer.ts",
+        "shared/session/chat/composer/room.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        },
+        {
+          "title": "[C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 819,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2032
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/16-group-composer-context-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light composer: @Scout mention shows Sends to Scout audience, Codex recipient meta and real 8% context usage ring."
+        },
+        {
+          "file": "screenshots/17-group-composer-context-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark composer: audience preview, Codex recipient meta and real context usage ring on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 118.517,
+        "timestamp": "1:58",
+        "caption": "C21/I14 点击 Turn Reply：composer 预填 @Nova，实时 audience 预览显示 Sends to Nova。",
+        "marks": [
+          {
+            "videoSeconds": 118.517,
+            "endVideoSeconds": 121.111,
+            "caption": "C21/I14 点击 Turn Reply：composer 预填 @Nova，实时 audience 预览显示 Sends to Nova。",
+            "captionIds": [
+              "C21",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 121.111,
+            "endVideoSeconds": 122.36,
+            "caption": "C10/C14/C21/I14 输入 @Scout：受众实时变为 Sends to Scout；单 recipient seat 真实 Codex context usage 显示 8% ring 与 recipient 元数据。",
+            "captionIds": [
+              "C10",
+              "C14",
+              "C21",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 127.104,
+            "endVideoSeconds": 128.93,
+            "caption": "C21/I14 quote 已追加：composer 自动补 @Nova 提及并显示 Sends to Nova 受众预览。",
+            "captionIds": [
+              "C21",
+              "I14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "C22",
+      "kind": "concept",
+      "status": "PASS",
+      "implementation": [
+        "scripts/check-ui-boundaries.mjs",
+        "shared/group/group-view-model.ts",
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 932,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1673
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 1,
+        "timestamp": "0:01",
+        "caption": "C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。",
+        "marks": [
+          {
+            "videoSeconds": 1,
+            "endVideoSeconds": 2.103,
+            "caption": "C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。",
+            "captionIds": [
+              "C02",
+              "C03",
+              "C22"
+            ]
+          },
+          {
+            "videoSeconds": 176.047,
+            "endVideoSeconds": 177.373,
+            "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+            "captionIds": [
+              "C18",
+              "C20",
+              "C22",
+              "I18",
+              "I20",
+              "I22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I01",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatTurnFoldRow.tsx",
+        "shared/chat/projection.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 149,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3764
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 8.173,
+        "timestamp": "0:08",
+        "caption": "I01 点击 Worked for 折叠条展开 Turn work fold，显示真实 reasoning/tool 行。",
+        "marks": [
+          {
+            "videoSeconds": 8.173,
+            "endVideoSeconds": 9.946,
+            "caption": "I01 点击 Worked for 折叠条展开 Turn work fold，显示真实 reasoning/tool 行。",
+            "captionIds": [
+              "I01"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I02",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatFileRow.tsx",
+        "shared/chat/edit-diff.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 291,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2724
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 26.618,
+        "timestamp": "0:26",
+        "caption": "C06/I02 发送真实 Edit 任务：活动 Turn 的 Edit diff 卡片默认折叠。",
+        "marks": [
+          {
+            "videoSeconds": 26.618,
+            "endVideoSeconds": 31.792,
+            "caption": "C06/I02 发送真实 Edit 任务：活动 Turn 的 Edit diff 卡片默认折叠。",
+            "captionIds": [
+              "C06",
+              "I02"
+            ]
+          },
+          {
+            "videoSeconds": 31.792,
+            "endVideoSeconds": 37.457,
+            "caption": "I02 点击活动 diff 卡片展开：显示真实绿/红 diff 行，chevron 与 aria-expanded 同步。",
+            "captionIds": [
+              "I02"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I03",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/transcript/rows/ChatTurnDiffRow.tsx",
+        "shared/chat/projection.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 149,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3764
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/02-group-turn-details-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 13.15,
+        "timestamp": "0:13",
+        "caption": "I03/C08 diff rollup 已展开：单文件 diff 行显示绿/红行，Show more 展开 6 个改动文件。",
+        "marks": [
+          {
+            "videoSeconds": 13.15,
+            "endVideoSeconds": 14.015,
+            "caption": "I03/C08 diff rollup 已展开：单文件 diff 行显示绿/红行，Show more 展开 6 个改动文件。",
+            "captionIds": [
+              "C08",
+              "I03"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I04",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/work/ChatSubagentGroupRow.tsx",
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "shared/session/chat/work/ChatSubagentView.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 291,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2724
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 3,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 17.125,
+        "timestamp": "0:17",
+        "caption": "C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。",
+        "marks": [
+          {
+            "videoSeconds": 17.125,
+            "endVideoSeconds": 20.249,
+            "caption": "C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。",
+            "captionIds": [
+              "C05",
+              "C16",
+              "I04"
+            ]
+          },
+          {
+            "videoSeconds": 20.249,
+            "endVideoSeconds": 24.593,
+            "caption": "C16/I04 Subagent 行 inline 展示 label/prompt/last/operation/状态；点击展开 inline 详情。",
+            "captionIds": [
+              "C16",
+              "I04"
+            ]
+          },
+          {
+            "videoSeconds": 24.593,
+            "endVideoSeconds": 26.618,
+            "caption": "I04 Open 打开独立子历史视图（共享 ChatSubagentView + Main agent 状态条），显示真实子代理消息。",
+            "captionIds": [
+              "I04"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I05",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupBackgroundDock.tsx",
+        "shared/session/chat/work/ChatBackgroundTasksDock.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 291,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2724
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 41.74,
+        "timestamp": "0:41",
+        "caption": "C14/I05 两个真实后台任务在 Turn rows 与共享 Background dock 同步显示（owner: Nova）；展开 dock。",
+        "marks": [
+          {
+            "videoSeconds": 41.74,
+            "endVideoSeconds": 43.603,
+            "caption": "C14/I05 两个真实后台任务在 Turn rows 与共享 Background dock 同步显示（owner: Nova）；展开 dock。",
+            "captionIds": [
+              "C14",
+              "I05"
+            ]
+          },
+          {
+            "videoSeconds": 43.603,
+            "endVideoSeconds": 45.525,
+            "caption": "I05 点击单个任务 Stop：仅停止第一个后台任务，Turn row 与 dock 同步 done。",
+            "captionIds": [
+              "I05"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I06",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupBackgroundDock.tsx",
+        "shared/session/chat/work/ChatBackgroundTasksDock.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 291,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2724
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 45.525,
+        "timestamp": "0:45",
+        "caption": "I06 点击 Stop all：停止其余全部活跃后台任务，Stop all 按钮移除。",
+        "marks": [
+          {
+            "videoSeconds": 45.525,
+            "endVideoSeconds": 47.568,
+            "caption": "I06 点击 Stop all：停止其余全部活跃后台任务，Stop all 按钮移除。",
+            "captionIds": [
+              "I06"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I07",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupApprovalDock.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 418,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3263
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/06-group-approvals-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Waiting: header Waiting + note, multi-member Approval switcher with shared request cards."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 70.531,
+        "timestamp": "1:10",
+        "caption": "C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。",
+        "marks": [
+          {
+            "videoSeconds": 70.531,
+            "endVideoSeconds": 74.092,
+            "caption": "C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。",
+            "captionIds": [
+              "C12",
+              "I07",
+              "I17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I08",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupApprovalDock.tsx",
+        "server/internal/api/bot_group_service.go"
+      ],
+      "tests": [
+        {
+          "title": "[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 418,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3263
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/07-group-approval-receipt-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Approval receipt: Allow once writes a durable dock receipt; remaining member card stays mounted."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 74.092,
+        "timestamp": "1:14",
+        "caption": "I08 点击 Forge Allow once：直接调用真实 host respondPermission，卡片消失、dock 出现 durable receipt。",
+        "marks": [
+          {
+            "videoSeconds": 74.092,
+            "endVideoSeconds": 76.022,
+            "caption": "I08 点击 Forge Allow once：直接调用真实 host respondPermission，卡片消失、dock 出现 durable receipt。",
+            "captionIds": [
+              "I08"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I09",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupApprovalDock.tsx",
+        "server/internal/api/bot_group_service.go"
+      ],
+      "tests": [
+        {
+          "title": "[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 418,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3263
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/19-group-approval-session-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Allow for session receipt: three durable dock receipts (Allow once, Deny, Allow for session) with Forge turn continuing after the host allow-for-session decision."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 81.55,
+        "timestamp": "1:21",
+        "caption": "I09 第三次真实请求：点击 Allow for session，host 允许同类请求，dock 新增 Allow for session receipt。",
+        "marks": [
+          {
+            "videoSeconds": 81.55,
+            "endVideoSeconds": 84.228,
+            "caption": "I09 第三次真实请求：点击 Allow for session，host 允许同类请求，dock 新增 Allow for session receipt。",
+            "captionIds": [
+              "I09"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I10",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupApprovalDock.tsx",
+        "server/internal/api/bot_group_service.go"
+      ],
+      "tests": [
+        {
+          "title": "[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 418,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3263
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/18-group-approval-deny-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Deny receipt: Patch approval Deny is kept in the dock beside Forge Allow once; Patch turn replies without running the denied command."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 76.022,
+        "timestamp": "1:16",
+        "caption": "I10 切回 Patch 点击 Deny：请求卡消失、dock 留下 Deny receipt；Forge Turn 按真实 host 语义继续回复。",
+        "marks": [
+          {
+            "videoSeconds": 76.022,
+            "endVideoSeconds": 81.55,
+            "caption": "I10 切回 Patch 点击 Deny：请求卡消失、dock 留下 Deny receipt；Forge Turn 按真实 host 语义继续回复。",
+            "captionIds": [
+              "I10"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I11",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupQueueDock.tsx",
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "server/internal/api/bot_group_turns.go"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/09-group-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 90.331,
+        "timestamp": "1:30",
+        "caption": "C11/I11/I12 Queue 显示 → Nova 目标与 busy 说明：Steer 可用，Send now 禁用并带原因。",
+        "marks": [
+          {
+            "videoSeconds": 90.331,
+            "endVideoSeconds": 91.268,
+            "caption": "C11/I11/I12 Queue 显示 → Nova 目标与 busy 说明：Steer 可用，Send now 禁用并带原因。",
+            "captionIds": [
+              "C11",
+              "I11",
+              "I12"
+            ]
+          },
+          {
+            "videoSeconds": 91.268,
+            "endVideoSeconds": 103.024,
+            "caption": "I11 点击 Steer：调用真实 host session.steer 注入运行中的 Nova Turn，队列项移除并显示 steered 记录。",
+            "captionIds": [
+              "I11"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I12",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupQueueDock.tsx",
+        "shared/group/group-view-model.ts",
+        "server/internal/api/bot_group_turns.go"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 3,
+      "screenshots": [
+        {
+          "file": "screenshots/09-group-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+        },
+        {
+          "file": "screenshots/10-group-queue-paused-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light stopped turn: active turn cancelled, queued turn retained paused with Resume and enabled Send now."
+        },
+        {
+          "file": "screenshots/11-group-queue-paused-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark paused Queue: Paused after stop retained on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 90.331,
+        "timestamp": "1:30",
+        "caption": "C11/I11/I12 Queue 显示 → Nova 目标与 busy 说明：Steer 可用，Send now 禁用并带原因。",
+        "marks": [
+          {
+            "videoSeconds": 90.331,
+            "endVideoSeconds": 91.268,
+            "caption": "C11/I11/I12 Queue 显示 → Nova 目标与 busy 说明：Steer 可用，Send now 禁用并带原因。",
+            "captionIds": [
+              "C11",
+              "I11",
+              "I12"
+            ]
+          },
+          {
+            "videoSeconds": 105.958,
+            "endVideoSeconds": 108.609,
+            "caption": "I12 Stop 后 Queue 显示 Paused after stop + Resume，Send now 恢复可用；点击 Send now 立即派发 queued Turn。",
+            "captionIds": [
+              "I12"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I13",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupQueueDock.tsx",
+        "shared/session/chat/queue/ChatQueueCards.tsx",
+        "server/internal/api/bot_group_turns.go"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/09-group-queue-busy-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 84.228,
+        "timestamp": "1:24",
+        "caption": "C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。",
+        "marks": [
+          {
+            "videoSeconds": 84.228,
+            "endVideoSeconds": 90.331,
+            "caption": "C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。",
+            "captionIds": [
+              "C07",
+              "C11",
+              "I13"
+            ]
+          },
+          {
+            "videoSeconds": 103.024,
+            "endVideoSeconds": 104.472,
+            "caption": "C11/I13 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete 仅移出队列、owner post 保留。",
+            "captionIds": [
+              "C11",
+              "I13"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I14",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/group-composer-room.tsx",
+        "shared/session/chat/composer/useRoomComposer.ts",
+        "shared/group/audience.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 2,
+      "screenshots": [
+        {
+          "file": "screenshots/16-group-composer-context-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light composer: @Scout mention shows Sends to Scout audience, Codex recipient meta and real 8% context usage ring."
+        },
+        {
+          "file": "screenshots/17-group-composer-context-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark composer: audience preview, Codex recipient meta and real context usage ring on the flat design baseline."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 118.517,
+        "timestamp": "1:58",
+        "caption": "C21/I14 点击 Turn Reply：composer 预填 @Nova，实时 audience 预览显示 Sends to Nova。",
+        "marks": [
+          {
+            "videoSeconds": 118.517,
+            "endVideoSeconds": 121.111,
+            "caption": "C21/I14 点击 Turn Reply：composer 预填 @Nova，实时 audience 预览显示 Sends to Nova。",
+            "captionIds": [
+              "C21",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 121.111,
+            "endVideoSeconds": 122.36,
+            "caption": "C10/C14/C21/I14 输入 @Scout：受众实时变为 Sends to Scout；单 recipient seat 真实 Codex context usage 显示 8% ring 与 recipient 元数据。",
+            "captionIds": [
+              "C10",
+              "C14",
+              "C21",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 127.104,
+            "endVideoSeconds": 128.93,
+            "caption": "C21/I14 quote 已追加：composer 自动补 @Nova 提及并显示 Sends to Nova 受众预览。",
+            "captionIds": [
+              "C21",
+              "I14"
+            ]
+          },
+          {
+            "videoSeconds": 131.356,
+            "endVideoSeconds": 134.849,
+            "caption": "C10/I14 切换 All bots：默认回复者与 audience 预览随 ReplyMode 实时更新。",
+            "captionIds": [
+              "C10",
+              "I14"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I15",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "server/internal/api/bot_group_turns.go",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 57.88,
+        "timestamp": "0:57",
+        "caption": "C09/I15 发送 @Nova handoff 任务：Nova 回复 @Patch，服务端 durable reserve 后在同 post 下生成 handoff Turn。",
+        "marks": [
+          {
+            "videoSeconds": 57.88,
+            "endVideoSeconds": 62.652,
+            "caption": "C09/I15 发送 @Nova handoff 任务：Nova 回复 @Patch，服务端 durable reserve 后在同 post 下生成 handoff Turn。",
+            "captionIds": [
+              "C09",
+              "I15"
+            ]
+          },
+          {
+            "videoSeconds": 62.652,
+            "endVideoSeconds": 70.531,
+            "caption": "C09/I15 Hand-off 分隔行显示“Nova asked Patch via @Patch”，目标 Patch Turn 展示 Hand-off from Nova 且带房间上下文。",
+            "captionIds": [
+              "C09",
+              "I15"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I16",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx",
+        "desktop/renderer/src/group/BotGroupTranscript.tsx",
+        "server/internal/api/bot_group_service.go"
+      ],
+      "tests": [
+        {
+          "title": "[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 516,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 3925
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/10-group-queue-paused-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light stopped turn: active turn cancelled, queued turn retained paused with Resume and enabled Send now."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 104.472,
+        "timestamp": "1:44",
+        "caption": "C06/C13/I16 点击 Nova 状态行 Stop：真实取消 active Turn；其余 queued Turn 保留 paused，不删除历史。",
+        "marks": [
+          {
+            "videoSeconds": 104.472,
+            "endVideoSeconds": 105.958,
+            "caption": "C06/C13/I16 点击 Nova 状态行 Stop：真实取消 active Turn；其余 queued Turn 保留 paused，不删除历史。",
+            "captionIds": [
+              "C06",
+              "C13",
+              "I16"
+            ]
+          },
+          {
+            "videoSeconds": 108.609,
+            "endVideoSeconds": 113.786,
+            "caption": "C13/I16 再发送可停止任务，composer 内按 Escape 触发 Stop all：取消全部活动 Turn 并回到 Stopped/Idle。",
+            "captionIds": [
+              "C13",
+              "I16"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I17",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/group/group-view-model.ts",
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/01-group-overview-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+        },
+        {
+          "file": "screenshots/03-group-turn-details-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Group turn details: shared rows and diff rollup on the flat design baseline."
+        },
+        {
+          "file": "screenshots/06-group-approvals-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Waiting: header Waiting + note, multi-member Approval switcher with shared request cards."
+        },
+        {
+          "file": "screenshots/15-group-frozen-members-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark frozen history: former seat turns stay readable as partial/frozen content, never faked as live."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 70.531,
+        "timestamp": "1:10",
+        "caption": "C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。",
+        "marks": [
+          {
+            "videoSeconds": 70.531,
+            "endVideoSeconds": 74.092,
+            "caption": "C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。",
+            "captionIds": [
+              "C12",
+              "I07",
+              "I17"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I18",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/BotGroupActivityPanel.tsx",
+        "desktop/renderer/src/group/BotGroupMembersPanel.tsx",
+        "desktop/renderer/src/group/BotGroupFilesPanel.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 638,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 5314
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 4,
+      "screenshotCount": 4,
+      "screenshots": [
+        {
+          "file": "screenshots/01-group-overview-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+        },
+        {
+          "file": "screenshots/04-group-members-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Members panel: unique seat ids, roles, presence and default reply coordinator."
+        },
+        {
+          "file": "screenshots/05-group-files-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Files panel: shared group workspace tree with member writer hints."
+        },
+        {
+          "file": "screenshots/08-group-items-dark.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 dark Items panel: Needs you / Workers / Background / Recent aggregation; no prototype tools or threads."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 2.103,
+        "timestamp": "0:02",
+        "caption": "C18/I18 右侧可见标签为 Items / Members / Files；Items 默认展示 Needs you / Workers / Background / Recent 聚合区。",
+        "marks": [
+          {
+            "videoSeconds": 2.103,
+            "endVideoSeconds": 3.727,
+            "caption": "C18/I18 右侧可见标签为 Items / Members / Files；Items 默认展示 Needs you / Workers / Background / Recent 聚合区。",
+            "captionIds": [
+              "C18",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 3.727,
+            "endVideoSeconds": 4.586,
+            "caption": "C04/I18 Members 面板显示每个活跃成员唯一 Seat（seat · ses_…）、角色与 presence；移除保留历史、重进换新 seat。",
+            "captionIds": [
+              "C04",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 5.541,
+            "endVideoSeconds": 7.471,
+            "caption": "C17/I18 Files 面板展示共享工作区树；成员 Turn 中的文件链接按 writer/group workspace 解析。",
+            "captionIds": [
+              "C17",
+              "I18"
+            ]
+          },
+          {
+            "videoSeconds": 176.047,
+            "endVideoSeconds": 177.373,
+            "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+            "captionIds": [
+              "C18",
+              "C20",
+              "C22",
+              "I18",
+              "I20",
+              "I22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I19",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/src/group/GroupWorkerStrip.tsx",
+        "desktop/renderer/src/group/BotGroupWorkspace.tsx"
+      ],
+      "tests": [
+        {
+          "title": "[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 932,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1673
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/13-group-worker-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Worker strip: independent Worker Session dispatch above shared background dock."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 142.324,
+        "timestamp": "2:22",
+        "caption": "I19 点击 Worker strip Open：离开 Group 打开独立 Worker Worktree Session（与 seat background task 分离）。",
+        "marks": [
+          {
+            "videoSeconds": 142.324,
+            "endVideoSeconds": 156.713,
+            "caption": "I19 点击 Worker strip Open：离开 Group 打开独立 Worker Worktree Session（与 seat background task 分离）。",
+            "captionIds": [
+              "I19"
+            ]
+          },
+          {
+            "videoSeconds": 156.713,
+            "endVideoSeconds": 159.662,
+            "caption": "I19 返回 Group 并点击 Worker strip Stop：停止独立 Worker，不影响 seat background task 历史。",
+            "captionIds": [
+              "I19"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I20",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "shared/session/chat/chat.css",
+        "shared/bot/group.css",
+        "verification/group-chat/screenshots.mjs"
+      ],
+      "tests": [
+        {
+          "title": "[C05][I20] optimistic post failure retry/discard and 2560 wide layout",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 883,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2115
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 176.047,
+        "timestamp": "2:56",
+        "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+        "marks": [
+          {
+            "videoSeconds": 176.047,
+            "endVideoSeconds": 177.373,
+            "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+            "captionIds": [
+              "C18",
+              "C20",
+              "C22",
+              "I18",
+              "I20",
+              "I22"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I21",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "server/internal/api/bot_group_commands.go",
+        "shared/session/chat/transcript/rows/ChatCompactionRow.tsx",
+        "shared/chat/projection.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 819,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 2032
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 2,
+      "screenshotCount": 1,
+      "screenshots": [
+        {
+          "file": "screenshots/12-group-compact-light.png",
+          "width": 2560,
+          "height": 1440,
+          "description": "2560x1440 light Compact: real Claude CLI compaction row inside the group turn; command audience /compact → Nova."
+        }
+      ],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 47.568,
+        "timestamp": "0:47",
+        "caption": "C15/I21 在 room composer 输入 @Nova /compact：受众预览识别命令受众，发送真实 compact command post。",
+        "marks": [
+          {
+            "videoSeconds": 47.568,
+            "endVideoSeconds": 56.788,
+            "caption": "C15/I21 在 room composer 输入 @Nova /compact：受众预览识别命令受众，发送真实 compact command post。",
+            "captionIds": [
+              "C15",
+              "I21"
+            ]
+          },
+          {
+            "videoSeconds": 56.788,
+            "endVideoSeconds": 57.88,
+            "caption": "C15/I21 真实 Claude CLI 完成上下文压缩：Turn 内出现共享 Context compacted 分隔行（真实 token 统计），无伪造 compact 事件。",
+            "captionIds": [
+              "C15",
+              "I21"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "I22",
+      "kind": "interaction",
+      "status": "PASS",
+      "implementation": [
+        "desktop/renderer/e2e/chat.spec.ts",
+        "desktop/renderer/e2e/bot.spec.ts",
+        "desktop/renderer/e2e/visual.spec.ts",
+        "desktop/renderer/e2e/wide.spec.ts"
+      ],
+      "tests": [
+        {
+          "title": "[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks",
+          "file": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "line": 932,
+          "column": 1,
+          "project": "desktop",
+          "expectedStatus": "passed",
+          "status": "PASS",
+          "resultStatus": "passed",
+          "durationMs": 1673
+        }
+      ],
+      "captionVerified": true,
+      "videoMarkCount": 1,
+      "screenshotCount": 0,
+      "screenshots": [],
+      "video": {
+        "file": "group-chat.mp4",
+        "seconds": 176.047,
+        "timestamp": "2:56",
+        "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+        "marks": [
+          {
+            "videoSeconds": 176.047,
+            "endVideoSeconds": 177.373,
+            "caption": "C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。",
+            "captionIds": [
+              "C18",
+              "C20",
+              "C22",
+              "I18",
+              "I20",
+              "I22"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "id": "group-queue",
+      "confirmedBy": "user C2",
+      "title": "Group 队列采用方案 A：Group 级 per-seat 队列 + 真实 seat steer/BotWake，不是 host seat chat_queue",
+      "detail": "队列以 BotGroupTurn(status=queued) 存储；Steer 调真实 host session.steer 注入 seat 活动 turn；Send now 调真实 BotWake；不写入 hostdata chat_queue 表。与 Orca 的 seat-session 队列模型不同，是用户确认的实现方案。"
+    },
+    {
+      "id": "approval-room-post",
+      "confirmedBy": "user C4",
+      "title": "Approval 回答直接 host respondPermission/Question + durable receipt，不生成房间 owner post",
+      "detail": "respond 直接调用真实 host SessionRespondPermission/Question 并写 durable receipt；receipt 在 dock（.chat-receipt）而非 transcript 重复。与 Orca 的 room-post 模型不同，是用户明确确认的决策（contract.md §11 C4），不是缺口，也不按原型通用描述判 FAIL。"
+    },
+    {
+      "id": "stop-queued-paused",
+      "confirmedBy": "user C1",
+      "title": "Stop 只取消 active/delivering/waiting；queued 保留 paused，新增 Resume",
+      "detail": "Stop 写成员 cutoff 并取消活动 turn；queued turn 保留在队列并派生 paused；Resume 清 cutoff 后派发；新 post 可继续。TestGroupOfflineDeliveryStopAndRetry 已按新语义更新并补测。"
+    },
+    {
+      "id": "keep-history-seats",
+      "confirmedBy": "user C6",
+      "title": "成员移除 KeepHistory 保留旧 seat（只读历史），重进新建 seat，删除 Group 才移除全部 seats",
+      "detail": "移除成员 host GroupMemberClose{KeepHistory:true}；重进 resume=false 新建 seat；旧 Turn 冻结快照仍可读；删除 Group 才 Remove 所有 seats。"
+    },
+    {
+      "id": "items-tabs",
+      "confirmedBy": "user C3",
+      "title": "右侧可见标签 Items / Members / Files（四区聚合），不保留误导性 Activity 产品标签",
+      "detail": "Items 聚合 Needs you / Workers / Background / Recent + 成员过滤；内部组件/导出名保留兼容；group.spec.ts 与 header 按钮 aria 仅最小更新。"
+    },
+    {
+      "id": "compact-context-real-only",
+      "confirmedBy": "user C9",
+      "title": "只消费真实 Claude compact 事件与真实 Codex context usage，不伪造其他 harness",
+      "detail": "非 Claude compact 事件与非 Codex context window 明确列为缺口；UI 不硬编码、不伪造并列事件。"
+    },
+    {
+      "id": "shared-contract-additive",
+      "confirmedBy": "user C13",
+      "title": "仅对共享 Chat 契约做 additive 扩展，Worktree/Bot Chat 行为不变",
+      "detail": "projectChatTurn/scopedChatStateForTurn、room composer 扩展、ChatQueueCards.targetLabel、ChatBackgroundTasksDock.taskOwner；补 projectChatTurn parity 单测与 chat/bot/wide/visual/mobile 全量回归。"
+    },
+    {
+      "id": "quote-auto-mention",
+      "confirmedBy": "review fix (within C13/C21)",
+      "title": "引用成员回复时自动补 @Member（quote + replyTo 同一 tick 合成）",
+      "detail": "quoteToComposer 根据选中文本所属 Turn 自动 replyTo(memberName) 再 appendQuote；useRoomComposer 用函数式 draft 更新避免同 tick 覆盖；E2E 断言 @Nova + Markdown quote + Sends to Nova，录屏/截图抽检。"
+    }
+  ],
+  "retainedMappings": [
+    {
+      "concept": "Orca continue / carry on",
+      "mapping": "permission/question 回答后继续/停止同一 Seat Turn（I08–I10，真实 host resume）；usage limit/restart/后台任务结束后的自动续写依赖 usage limit line，随用户 C11 后置，不伪造续写。"
+    },
+    {
+      "concept": "Operation dedup",
+      "mapping": "composer submit 单飞（submittingRef 阻止重复投递）且 failed post 仅显式 Retry/Discard；handoff 以 durable handed_off_json 同一父/目标只 reserve 一次；目标同 post 已 active 不重复唤醒；Stop cutoff 阻止旧 root 重放。"
+    },
+    {
+      "concept": "File link existence recheck",
+      "mapping": "openFileLink 每次从当前 group snapshot 的 files 索引重新解析 writer/group workspace；文件 tab 由共享 workspace 预览读取真实内容，缺失/读取失败显示错误而不伪造内容。"
+    },
+    {
+      "concept": "Item detail / owner check",
+      "mapping": "Items 行携带 memberId/memberName；Open request 切到该成员 Approval 卡片；Worker Open 要求完整 worktree/session/host/repo 绑定才可用，成员不可用/离线时不提供虚假打开。"
+    },
+    {
+      "concept": "Quoted reply auto @Name",
+      "mapping": "已实现：quoteToComposer 从选中文本所属 Turn 解析成员并 replyTo + appendQuote（同一 tick 函数式 draft）；E2E 断言 @Nova + Markdown quote + Sends to Nova，录屏/截图抽检（见 decisions#quote-auto-mention）。"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "room-thread",
+      "title": "Room / Thread / 侧聊 / per-thread seat / Chats 菜单 / thread title / per-thread Items / Stop / reply audience",
+      "detail": "单 Group = 单 Chat；不引入 Room/Thread/侧聊/per-thread seat，不新增 Chats 菜单；所有 Turn 挂在 BotGroupPost root 下。"
+    },
+    {
+      "id": "remote-member",
+      "title": "Remote member、remote ask 状态机、remote stop asks",
+      "detail": "现有 BotGroupMember 支持 hostId/hostOnline，但没有 remote member 的 joinedAfter/computer 身份、remote ask 状态机或 remote stop asks；本轮不伪造。"
+    },
+    {
+      "id": "peer-mail",
+      "title": "Peer request / peer mail（question/handoff mail、answer 回写、held/retired mail、mailed 去重）",
+      "detail": "本轮 Handoff 通过同一 post 下的 BotGroupTurn 表示；peer mail 不实现，mailed 去重留待后续。"
+    },
+    {
+      "id": "automation-post",
+      "title": "Automation run post、Item update 生成 Post（fromItems）、Stop 后 Worker report 生成新请求（fromReports）、memorySource/triggeredBy",
+      "detail": "用户 C11 明确确认本轮不做、不伪造：模型不写这些 line kinds / source metadata。",
+      "confirmedBy": "user C11"
+    },
+    {
+      "id": "cross-thread-items",
+      "title": "跨 Thread Items 聚合",
+      "detail": "单 Group 单 Chat，Items 聚合本群成员 seat 的 Needs you / Workers / Background / Recent，无跨 Thread 维度。"
+    },
+    {
+      "id": "non-claude-compact",
+      "title": "非 Claude harness 的 compact 事件",
+      "detail": "context.compacting / context.compacted / context.compact_failed 只来自真实 Claude adapter；Codex/OpenCode/Pi/Antigravity 不产生 compact 事件，不伪造。",
+      "confirmedBy": "user C9"
+    },
+    {
+      "id": "non-codex-context-window",
+      "title": "非 Codex 的 context window usage",
+      "detail": "只有 Codex adapter 的真实 usage 同时提供 used tokens 与 modelContextWindow；其他 harness 的 context ring 不渲染，不硬编码。",
+      "confirmedBy": "user C9"
+    },
+    {
+      "id": "frozen-subagent-history",
+      "title": "Frozen items 的完整 subagent 子历史离线回放",
+      "detail": "frozen_json 仅冻结 turn + items（含 subagent inline 元数据）；成员移除/seat 不可读后，子代理完整子历史不可回放；在线 seat 可读时 Open 完整历史正常。"
+    },
+    {
+      "id": "quiet-wake",
+      "title": "Quiet wake",
+      "detail": "用户 C11 明确确认本轮不做、不伪造：无可见回复的完成 turn 仍按真实 seat 结果投影，不伪造 quiet-wake 抑制事件。",
+      "confirmedBy": "user C11"
+    },
+    {
+      "id": "usage-limit-line",
+      "title": "Usage limit line",
+      "detail": "用户 C11 明确确认本轮不做：不实现 usage limit 提示行，不硬编码用量/限额。",
+      "confirmedBy": "user C11"
+    },
+    {
+      "id": "latest-preview",
+      "title": "Group 侧栏 latest preview / unread 计数",
+      "detail": "用户 C11 明确确认本轮不做：不实现 sidebar latest preview/unread；group summary/sidebar 保持现有状态标签。",
+      "confirmedBy": "user C11"
+    },
+    {
+      "id": "compact-failure-recording",
+      "title": "真实录屏展示 compact 成功；compact_failed warning 由 e2e 覆盖",
+      "detail": "真实 Claude CLI compact 失败场景未在 Electron 录屏中触发；compact_failed 行由 group-chat-concepts.spec.ts（真实事件形状 fixture）和共享组件测试验证。"
+    },
+    {
+      "id": "video-resolution",
+      "title": "Video is 1920x1140 (1920x1080 app frame + 60px subtitle bar); 2560x1440 evidence is screenshot-based",
+      "detail": "Real Electron recording is H.264 yuv420p 1920x1140 (1920x1080 app content + dedicated 60px subtitle bar so captions never cover composer/receipts/queue; >=1080p minimum); preferred 2560x1440 is covered by real Electron CDP 2560x1440 light/dark screenshots with asserted PNG dimensions."
+    }
+  ]
+}

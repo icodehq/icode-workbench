@@ -1,0 +1,102 @@
+ffmpeg version 7.0.2-static https://johnvansickle.com/ffmpeg/  Copyright (c) 2000-2024 the FFmpeg developers
+  built with gcc 8 (Debian 8.3.0-6)
+  configuration: --enable-gpl --enable-version3 --enable-static --disable-debug --disable-ffplay --disable-indev=sndio --disable-outdev=sndio --cc=gcc --enable-fontconfig --enable-frei0r --enable-gnutls --enable-gmp --enable-libgme --enable-gray --enable-libaom --enable-libfribidi --enable-libass --enable-libvmaf --enable-libfreetype --enable-libmp3lame --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-librubberband --enable-libsoxr --enable-libspeex --enable-libsrt --enable-libvorbis --enable-libopus --enable-libtheora --enable-libvidstab --enable-libvo-amrwbenc --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libdav1d --enable-libxvid --enable-libzvbi --enable-libzimg
+  libavutil      59.  8.100 / 59.  8.100
+  libavcodec     61.  3.100 / 61.  3.100
+  libavformat    61.  1.100 / 61.  1.100
+  libavdevice    61.  1.100 / 61.  1.100
+  libavfilter    10.  1.100 / 10.  1.100
+  libswscale      8.  1.100 /  8.  1.100
+  libswresample   5.  1.100 /  5.  1.100
+  libpostproc    58.  1.100 / 58.  1.100
+Input #0, matroska,webm, from '/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/verification/group-chat/raw/group-chat.webm':
+  Metadata:
+    creation_time   : 2026-12-30T03:54:27.490000Z
+    ENCODER         : Lavf61.1.100
+  Duration: 00:03:20.32, start: 0.000000, bitrate: 1124 kb/s
+  Stream #0:0(eng): Video: vp9 (Profile 0), yuv420p(tv, progressive), 1920x1080, SAR 1:1 DAR 16:9, 25 fps, 25 tbr, 1k tbn (default)
+      Metadata:
+        ENCODER         : Lavc61.3.100 libvpx-vp9
+        DURATION        : 00:03:20.320000000
+[Parsed_subtitles_1 @ 0x200a0480] libass API version: 0x1703000
+[Parsed_subtitles_1 @ 0x200a0480] libass source: commit: 0.17.3-12-g5c00ca266dd49dd7cf93a79f09a661ab1ff66439
+[Parsed_subtitles_1 @ 0x200a0480] Shaper: FriBidi 1.0.11 (SIMPLE) HarfBuzz-ng 3.1.1 (COMPLEX)
+[Parsed_subtitles_1 @ 0x200a0480] Loading font file '/home/olive/.local/share/fonts/simhei.ttf'
+[Parsed_subtitles_1 @ 0x200a0480] Loading font file '/home/olive/.local/share/fonts/msyh.ttc'
+[Parsed_subtitles_1 @ 0x200a0480] Loading font file '/home/olive/.local/share/fonts/simsun.ttc'
+[Parsed_subtitles_1 @ 0x200a0480] Using font provider fontconfig
+Stream mapping:
+  Stream #0:0 -> #0:0 (vp9 (native) -> h264 (libx264))
+Press [q] to stop, [?] for help
+[Parsed_subtitles_1 @ 0x74f154004140] libass API version: 0x1703000
+[Parsed_subtitles_1 @ 0x74f154004140] libass source: commit: 0.17.3-12-g5c00ca266dd49dd7cf93a79f09a661ab1ff66439
+[Parsed_subtitles_1 @ 0x74f154004140] Shaper: FriBidi 1.0.11 (SIMPLE) HarfBuzz-ng 3.1.1 (COMPLEX)
+[Parsed_subtitles_1 @ 0x74f154004140] Loading font file '/home/olive/.local/share/fonts/simhei.ttf'
+[Parsed_subtitles_1 @ 0x74f154004140] Loading font file '/home/olive/.local/share/fonts/msyh.ttc'
+[Parsed_subtitles_1 @ 0x74f154004140] Loading font file '/home/olive/.local/share/fonts/simsun.ttc'
+[Parsed_subtitles_1 @ 0x74f154004140] Using font provider fontconfig
+[libx264 @ 0x20075a40] using SAR=1/1
+[libx264 @ 0x20075a40] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2
+[libx264 @ 0x20075a40] profile High, level 4.2, 4:2:0, 8-bit
+[libx264 @ 0x20075a40] 264 - core 164 r3191 4613ac3 - H.264/MPEG-4 AVC codec - Copyleft 2003-2024 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=24 lookahead_threads=4 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=25 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=18.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to '/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/verification/group-chat/group-chat.mp4':
+  Metadata:
+    encoder         : Lavf61.1.100
+  Stream #0:0(eng): Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 1920x1140 [SAR 1:1 DAR 32:19], q=2-31, 25 fps, 12800 tbn (default)
+      Metadata:
+        DURATION        : 00:03:20.320000000
+        encoder         : Lavc61.3.100 libx264
+      Side data:
+        cpb: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[Parsed_subtitles_1 @ 0x74f154004140] fontselect: (Microsoft YaHei, 700, 0) -> MicrosoftYaHei, 0, MicrosoftYaHei
+frame=    0 fps=0.0 q=0.0 size=       0KiB time=N/A bitrate=N/A speed=N/A    frame=   88 fps= 88 q=23.0 size=       0KiB time=00:00:03.44 bitrate=   0.1kbits/s speed=3.44x    frame=  201 fps=134 q=23.0 size=     256KiB time=00:00:07.96 bitrate= 263.5kbits/s speed= 5.3x    frame=  317 fps=158 q=23.0 size=     512KiB time=00:00:12.60 bitrate= 332.9kbits/s speed= 6.3x    frame=  434 fps=174 q=23.0 size=     512KiB time=00:00:17.28 bitrate= 242.7kbits/s speed=6.91x    frame=  544 fps=181 q=23.0 size=     768KiB time=00:00:21.68 bitrate= 290.2kbits/s speed=7.22x    frame=  667 fps=190 q=23.0 size=    1024KiB time=00:00:26.60 bitrate= 315.4kbits/s speed= 7.6x    frame=  782 fps=195 q=23.0 size=    1280KiB time=00:00:31.20 bitrate= 336.1kbits/s speed=7.79x    frame=  898 fps=199 q=23.0 size=    1536KiB time=00:00:35.84 bitrate= 351.1kbits/s speed=7.96x    frame= 1003 fps=200 q=23.0 size=    1792KiB time=00:00:40.04 bitrate= 366.6kbits/s speed=   8x    frame= 1116 fps=203 q=23.0 size=    2048KiB time=00:00:44.56 bitrate= 376.5kbits/s speed=8.09x    frame= 1235 fps=206 q=23.0 size=    2304KiB time=00:00:49.32 bitrate= 382.7kbits/s speed=8.21x    frame= 1351 fps=208 q=23.0 size=    2560KiB time=00:00:53.96 bitrate= 388.7kbits/s speed=8.29x    frame= 1468 fps=210 q=23.0 size=    2560KiB time=00:00:58.64 bitrate= 357.6kbits/s speed=8.37x    frame= 1579 fps=210 q=23.0 size=    3072KiB time=00:01:03.08 bitrate= 399.0kbits/s speed= 8.4x    frame= 1688 fps=211 q=23.0 size=    3328KiB time=00:01:07.44 bitrate= 404.3kbits/s speed=8.42x    frame= 1792 fps=211 q=23.0 size=    3584KiB time=00:01:11.60 bitrate= 410.1kbits/s speed=8.42x    frame= 1901 fps=211 q=23.0 size=    3840KiB time=00:01:15.96 bitrate= 414.1kbits/s speed=8.43x    frame= 1998 fps=210 q=23.0 size=    4096KiB time=00:01:19.84 bitrate= 420.3kbits/s speed= 8.4x    frame= 2103 fps=210 q=23.0 size=    4608KiB time=00:01:24.04 bitrate= 449.2kbits/s speed= 8.4x    frame= 2214 fps=211 q=23.0 size=    4608KiB time=00:01:28.48 bitrate= 426.6kbits/s speed=8.42x    frame= 2315 fps=210 q=23.0 size=    4864KiB time=00:01:32.52 bitrate= 430.7kbits/s speed= 8.4x    frame= 2428 fps=211 q=23.0 size=    5120KiB time=00:01:37.04 bitrate= 432.2kbits/s speed=8.43x    frame= 2536 fps=211 q=23.0 size=    5376KiB time=00:01:41.36 bitrate= 434.5kbits/s speed=8.44x    frame= 2638 fps=211 q=23.0 size=    5632KiB time=00:01:45.44 bitrate= 437.6kbits/s speed=8.43x    frame= 2737 fps=210 q=23.0 size=    5888KiB time=00:01:49.40 bitrate= 440.9kbits/s speed=8.41x    frame= 2826 fps=209 q=23.0 size=    6144KiB time=00:01:52.96 bitrate= 445.6kbits/s speed=8.36x    frame= 2920 fps=208 q=23.0 size=    6144KiB time=00:01:56.72 bitrate= 431.2kbits/s speed=8.33x    frame= 3013 fps=208 q=23.0 size=    6400KiB time=00:02:00.44 bitrate= 435.3kbits/s speed= 8.3x    frame= 3112 fps=207 q=23.0 size=    6656KiB time=00:02:04.40 bitrate= 438.3kbits/s speed=8.29x    frame= 3207 fps=207 q=23.0 size=    6656KiB time=00:02:08.20 bitrate= 425.3kbits/s speed=8.26x    frame= 3307 fps=207 q=23.0 size=    6656KiB time=00:02:12.20 bitrate= 412.5kbits/s speed=8.26x    frame= 3407 fps=206 q=23.0 size=    6912KiB time=00:02:16.20 bitrate= 415.7kbits/s speed=8.25x    frame= 3510 fps=206 q=23.0 size=    7168KiB time=00:02:20.32 bitrate= 418.5kbits/s speed=8.25x    frame= 3617 fps=207 q=23.0 size=    7168KiB time=00:02:24.60 bitrate= 406.1kbits/s speed=8.26x    frame= 3720 fps=206 q=23.0 size=    7168KiB time=00:02:28.72 bitrate= 394.8kbits/s speed=8.26x    frame= 3797 fps=205 q=23.0 size=    7424KiB time=00:02:31.80 bitrate= 400.6kbits/s speed= 8.2x    frame= 3896 fps=205 q=23.0 size=    7680KiB time=00:02:35.76 bitrate= 403.9kbits/s speed=8.19x    frame= 4001 fps=205 q=23.0 size=    7936KiB time=00:02:39.96 bitrate= 406.4kbits/s speed= 8.2x    frame= 4102 fps=205 q=23.0 size=    8448KiB time=00:02:44.00 bitrate= 422.0kbits/s speed=8.19x    frame= 4209 fps=205 q=23.0 size=    8448KiB time=00:02:48.28 bitrate= 411.3kbits/s speed= 8.2x    frame= 4296 fps=204 q=23.0 size=    8448KiB time=00:02:51.76 bitrate= 402.9kbits/s speed=8.17x    frame= 4422 fps=205 q=23.0 size=    8960KiB time=00:02:56.80 bitrate= 415.2kbits/s speed=8.22x    [mp4 @ 0x200749c0] Starting second pass: moving the moov atom to the beginning of the file
+[out#0/mp4 @ 0x20074880] video:9010KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.586728%
+frame= 4461 fps=207 q=-1.0 Lsize=    9062KiB time=00:02:58.36 bitrate= 416.2kbits/s speed=8.26x    
+[libx264 @ 0x20075a40] frame I:19    Avg QP: 6.29  size:108821
+[libx264 @ 0x20075a40] frame P:1192  Avg QP:13.71  size:  5272
+[libx264 @ 0x20075a40] frame B:3250  Avg QP:25.10  size:   269
+[libx264 @ 0x20075a40] consecutive B-frames:  1.3%  3.7%  3.3% 91.7%
+[libx264 @ 0x20075a40] mb I  I16..4: 70.7% 15.6% 13.7%
+[libx264 @ 0x20075a40] mb P  I16..4:  1.5%  0.9%  0.5%  P16..4:  1.6%  0.2%  0.2%  0.0%  0.0%    skip:95.2%
+[libx264 @ 0x20075a40] mb B  I16..4:  0.1%  0.1%  0.0%  B16..8:  1.5%  0.0%  0.0%  direct: 0.0%  skip:98.3%  L0:38.3% L1:61.2% BI: 0.5%
+[libx264 @ 0x20075a40] 8x8 transform intra:26.4% inter:60.3%
+[libx264 @ 0x20075a40] coded y,uvDC,uvAC intra: 14.4% 7.6% 7.1% inter: 0.2% 0.2% 0.1%
+[libx264 @ 0x20075a40] i16 v,h,dc,p: 51% 48%  1%  0%
+[libx264 @ 0x20075a40] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 36% 18% 43%  0%  0%  0%  0%  0%  1%
+[libx264 @ 0x20075a40] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 24% 36% 18%  3%  4%  3%  5%  2%  6%
+[libx264 @ 0x20075a40] i8c dc,h,v,p: 93%  5%  3%  0%
+[libx264 @ 0x20075a40] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x20075a40] ref P L0: 79.3%  1.7% 14.9%  4.1%
+[libx264 @ 0x20075a40] ref B L0: 74.5% 24.1%  1.4%
+[libx264 @ 0x20075a40] ref B L1: 93.4%  6.6%
+[libx264 @ 0x20075a40] kb/s:413.59
+Trimmed 21.86s of setup; output 178.440000s
+Wrote /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/verification/group-chat/group-chat.mp4
+Wrote /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/verification/group-chat/timeline.json
+Wrote /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/verification/group-chat/raw/group-chat.ass
+{
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1920,
+            "height": 1140,
+            "pix_fmt": "yuv420p",
+            "r_frame_rate": "25/1",
+            "avg_frame_rate": "25/1"
+        }
+    ],
+    "format": {
+        "duration": "178.440000",
+        "size": "9279867",
+        "bit_rate": "416044"
+    }
+}
+

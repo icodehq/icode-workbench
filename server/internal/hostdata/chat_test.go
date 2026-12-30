@@ -170,6 +170,29 @@ func TestChatTurnsAndRequests(t *testing.T) {
 	if len(turns) != 1 || turns[0].State != "completed" || turns[0].UsageJSON != `{"input":1}` {
 		t.Fatalf("turns = %+v", turns)
 	}
+	// A provider usage update written while the turn runs survives settlement
+	// even when FinishTurn itself does not carry usage.
+	if err := store.Chat().CreateTurn(ctx, ChatTurn{
+		TurnID: "turn_2", SessionID: "ses_turns", IncarnationID: "inc_turns",
+		State: "streaming", Prompt: "usage", StartedAt: testClock,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Chat().SetTurnUsage(ctx, "ses_turns", "inc_turns", "turn_2",
+		`{"last":{"totalTokens":16000},"modelContextWindow":200000}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Chat().FinishTurn(ctx, "ses_turns", "inc_turns", "turn_2",
+		"completed", "end_turn", "", "", "", testClock.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	turns, err = store.Chat().Turns(ctx, "ses_turns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(turns) != 2 || turns[1].UsageJSON != `{"last":{"totalTokens":16000},"modelContextWindow":200000}` {
+		t.Fatalf("usage was not preserved: %+v", turns)
+	}
 }
 
 func TestChatRecoveryAndCascade(t *testing.T) {

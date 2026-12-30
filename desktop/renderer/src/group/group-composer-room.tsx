@@ -2,9 +2,17 @@ import { forwardRef, useEffect, useMemo, useRef, type ReactNode } from 'react'
 
 import { botGroupImagePreviewPath, deleteGroupAttachment, uploadGroupAttachment } from '@shared/client/api/groups'
 import type { ChatAttachment } from '@shared/client/types/chat'
-import type { BotGroupMember } from '@shared/client/types/group'
+import type { BotGroupMember, BotGroupReplyMode } from '@shared/client/types/group'
+import {
+  groupAudienceLabel,
+  resolveGroupAudiencePreview,
+  type GroupAudienceMember,
+} from '@shared/group/audience'
+import { seatViewFor, type GroupSeatCollection } from '@shared/group/group-view-model'
 import { ChatComposer, type ChatComposerHandle } from '@shared/session/chat/composer/ChatComposer'
+import { permissionModeLabel } from '@shared/session/chat/composer/permission-modes'
 import type {
+  ChatComposerRoomAudience,
   ChatComposerRoomConfig,
   ChatComposerRoomTransport,
   ComposerRoomMember,
@@ -16,6 +24,14 @@ export interface RoomChatComposerOptions {
   groupId: string
   roomName: string
   members: readonly BotGroupMember[]
+  /** Default responder for drafts without mentions; enables live audience preview. */
+  replyMode?: BotGroupReplyMode
+  /** Seat views power single-recipient context usage and model/permission meta. */
+  seats?: GroupSeatCollection
+  /** Persists the draft per room in localStorage. */
+  draftScopeKey?: string
+  /** Escape while the member picker is closed. */
+  onEscape?: () => void
   /** True while the room host is offline or the room has no local member. */
   disabled: boolean
   disabledReason: string | null
@@ -39,6 +55,10 @@ export function useRoomChatComposer({
   groupId,
   roomName,
   members,
+  replyMode,
+  seats,
+  draftScopeKey,
+  onEscape,
   disabled,
   disabledReason,
   replies,
@@ -120,6 +140,56 @@ export function useRoomChatComposer({
     },
   }), [groupId])
 
+  const audienceMembers = useMemo<GroupAudienceMember[]>(() => members.map((member) => ({
+    id: member.id,
+    name: member.name,
+    botId: member.botId,
+  })), [members])
+
+  const audienceFor = useMemo<ChatComposerRoomConfig['audienceFor']>(() => {
+    if (replyMode === undefined) return undefined
+    return (draft: string, hasAttachments: boolean): ChatComposerRoomAudience => {
+      const preview = resolveGroupAudiencePreview(draft, audienceMembers, replyMode, hasAttachments)
+      const single = preview.recipients.length === 1 ? preview.recipients[0] : undefined
+      const seat = single === undefined ? undefined : seatViewFor(seats, single.id)
+      let text: string
+      if (preview.command !== null) {
+        text = preview.kind === 'mentions-only' || preview.recipients.length === 0
+          ? `${t('No bot asked')} · /${preview.command.name}`
+          : `/${preview.command.name} → ${groupAudienceLabel(preview, t)}`
+      } else if (preview.kind === 'mentions-only') {
+        text = t('Only when mentioned')
+      } else if (preview.recipients.length === 0) {
+        text = t('No bot asked')
+      } else {
+        text = t('Sends to {audience}', { audience: groupAudienceLabel(preview, t) })
+      }
+      const bare = preview.kind === 'mentions-only' || preview.recipients.length === 0
+      const permissionMode = seat?.session?.effectivePermissionMode ?? seat?.session?.permissionMode
+      const metaParts = [
+        seat?.harness?.label ?? '',
+        permissionMode === undefined ? '' : permissionModeLabel(permissionMode, t),
+      ].filter((part) => part !== '')
+      return {
+        label: (
+          <span
+            className={`group-audience${bare ? ' is-bare' : ''}`}
+            data-group-audience={preview.kind}
+            data-group-audience-command={preview.command?.name}
+          >
+            {text}
+          </span>
+        ),
+        contextUsage: single === undefined ? null : seat?.viewModel?.context.usage ?? null,
+        recipientMeta: single === undefined ? null : (
+          <span className="group-recipient-meta" data-group-recipient={single.id} title={metaParts.join(' · ')}>
+            {metaParts.join(' · ')}
+          </span>
+        ),
+      }
+    }
+  }, [audienceMembers, replyMode, seats, t])
+
   const room = useMemo<ChatComposerRoomConfig>(() => ({
     groupId,
     roomName,
@@ -127,10 +197,13 @@ export function useRoomChatComposer({
     disabled,
     disabledReason,
     replies,
+    ...(audienceFor === undefined ? {} : { audienceFor }),
+    ...(draftScopeKey === undefined || draftScopeKey === '' ? {} : { draftScopeKey }),
+    ...(onEscape === undefined ? {} : { onEscape }),
     placeholder: t('Message {name} — @ to mention a bot, @everyone for all', { name: roomName }),
     ariaLabel: t('Message {name}', { name: roomName }),
     translate: t,
-  }), [disabled, disabledReason, groupId, replies, roomName, roomMembers, t])
+  }), [audienceFor, disabled, disabledReason, draftScopeKey, groupId, onEscape, replies, roomName, roomMembers, t])
 
   return { room, transport }
 }

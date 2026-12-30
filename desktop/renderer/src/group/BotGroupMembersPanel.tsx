@@ -19,6 +19,7 @@ export interface BotGroupMembersPanelProps {
   onMentionMember: (member: BotGroupMember) => void
   onMakeCoordinator: (member: BotGroupMember) => void
   onRequestRemove: (member: BotGroupMember) => void
+  onStopMember?: (member: BotGroupMember) => void
   onManageMembers: () => void
 }
 
@@ -40,6 +41,7 @@ export function BotGroupMembersPanel({
   onMentionMember,
   onMakeCoordinator,
   onRequestRemove,
+  onStopMember,
   onManageMembers,
 }: BotGroupMembersPanelProps) {
   const t = useT()
@@ -59,8 +61,15 @@ export function BotGroupMembersPanel({
       if (target instanceof Element && target.closest('[role="menu"]') !== null) return
       setMenu(null)
     }
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setMenu(null)
+    }
     window.addEventListener('contextmenu', closeOnOutsideContext, true)
-    return () => window.removeEventListener('contextmenu', closeOnOutsideContext, true)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.removeEventListener('contextmenu', closeOnOutsideContext, true)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
   }, [menu])
 
   function openMenu(member: BotGroupMember, anchor: MenuAnchor): void {
@@ -90,6 +99,13 @@ export function BotGroupMembersPanel({
         disabled: isCoordinator,
         title: isCoordinator ? t('Already coordinator') : undefined,
         onSelect: () => onMakeCoordinator(member),
+      },
+      {
+        key: 'stop',
+        label: t('Stop member'),
+        disabled: onStopMember === undefined || member.presence === 'idle',
+        title: member.presence === 'idle' ? t('This member is not running a turn') : undefined,
+        onSelect: () => onStopMember?.(member),
       },
       {
         key: 'remove',
@@ -186,6 +202,15 @@ export function BotGroupMembersPanel({
                   ) : null}
                 </span>
                 <span className="group-member-role">{roleLine}</span>
+                {member.sessionId !== undefined && member.sessionId !== '' ? (
+                  <span
+                    className="group-member-seat"
+                    data-group-seat={member.sessionId}
+                    title={member.sessionId}
+                  >
+                    seat · {member.sessionId}
+                  </span>
+                ) : null}
               </span>
               <span
                 className="group-presence-dot"

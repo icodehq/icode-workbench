@@ -36,6 +36,9 @@ type GroupMemberSessionParams struct {
 type GroupMemberCloseParams struct {
 	GroupID string `json:"groupId"`
 	BotID   string `json:"botId"`
+	// KeepHistory stops the seat but keeps its session row so old turns stay
+	// readable as history. Deleting a room closes seats without it.
+	KeepHistory bool `json:"keepHistory,omitempty"`
 }
 
 type GroupMemberCloseResult struct {

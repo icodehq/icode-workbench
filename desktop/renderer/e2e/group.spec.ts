@@ -39,7 +39,7 @@ test('opens a room, groups replies under mentions, and browses shared and member
 
   // Members dock: count, rows, host labels, and the management affordance.
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
-  await expect(sidebar.getByRole('tab', { name: /Activity/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidebar.getByRole('tab', { name: /Items/ })).toHaveAttribute('aria-selected', 'true')
   await workspace.getByRole('button', { name: 'Members panel' }).click()
   await expect(sidebar.getByText('4 bots · mention with @Name')).toBeVisible()
   await expect(sidebar.locator('[data-group-member="Nova"]')).toContainText('Chief of Staff · E2E Desktop')
