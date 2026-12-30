@@ -1800,6 +1800,8 @@ export const zhCN: Record<string, string> = {
   "Session status": "会话状态",
   "Compacting…": "正在压缩…",
   "Show diff: {path}": "查看差异：{path}",
+  "Outside workspace": "工作区外",
+  "outside": "工作区外",
   "{count} changed file": "{count} 个改动文件",
   "{count} changed files": "{count} 个改动文件",
   "{count} done": "{count} 个已完成",

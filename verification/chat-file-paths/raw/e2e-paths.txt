@@ -1,0 +1,9 @@
+## command: node node_modules/@playwright/test/cli.js test e2e/chat-file-paths.spec.ts --reporter=list
+
+Running 2 tests using 1 worker
+
+  ✓  1 [desktop] › e2e/chat-file-paths.spec.ts:72:1 › shows readable relative paths, directory/file hierarchy, and full-path tooltips (2.0s)
+  ✓  2 [desktop] › e2e/chat-file-paths.spec.ts:167:1 › keeps the file name visible at a narrow width and without a workspace root (944ms)
+
+  2 passed (3.9s)
+PATHS_E2E_EXIT=0

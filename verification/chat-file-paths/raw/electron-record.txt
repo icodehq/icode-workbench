@@ -1,0 +1,22 @@
+[harness] fake provider listening {"port":41805}
+[electron] [2026-12-30T04:06:50.143Z] [runtime:host:err] time=2026-12-30T12:06:50.143+08:00 level=INFO msg="host connected" hostId=hst_19ae97b7cbe19c2ae9c0021a1c372044 connectionId=d724dada2e5bc6c7
+[electron] [2026-12-30T04:06:50.267Z] [runtime:host:err] time=2026-12-30T12:06:50.266+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:06:50.266Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[electron] [2026-12-30T04:06:50.267Z] [runtime:host:err] time=2026-12-30T12:06:50.267+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:06:50.267Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[electron] [2026-12-30T04:06:50.268Z] [runtime:host:err] time=2026-12-30T12:06:50.268+08:00 level=INFO msg="bridge initialized" adapters=5
+[electron] [2026-12-30T04:06:50.339Z] embedded runtime ready {"api":"https://127.0.0.1:40023","host":"DESKTOP-B6B61NN","dataRoot":"/home/olive/.cache/icode-chat-file-paths-XLGfWJ/profile","hostData":"/home/olive/.cache/icode-chat-file-paths-XLGfWJ/profile"}
+[electron] [2026-12-30T04:06:50.364Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[electron] [2026-12-30T04:06:51.017Z] [runtime:host:err] time=2026-12-30T12:06:51.016+08:00 level=WARN msg="icode-bridge stderr" line="(node:1166746) [CLAUDE_SDK_CAN_USE_TOOL_SHADOWED] Warning: canUseTool will not be invoked: permissionMode 'bypassPermissions' auto-approves every tool call (except explicit deny rules) before the callback is consulted. To gate every tool call, use a PreToolUse hook instead."
+time=2026-12-30T12:06:51.016+08:00 level=WARN msg="icode-bridge stderr" line="(Use `electron --trace-warnings ...` to show where the warning was created)"
+[electron] [2026-12-30T04:06:56.026Z] [runtime:host:err] time=2026-12-30T12:06:56.026+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:06:56.025Z info session created ses_e68ab1a93d8c6495f9ab99ec9d1dd5fa (claude)"
+[harness] provider.request {"marker":"file-paths","results":[],"lastUser":"<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution","lastRole":"user"}
+[harness] provider.request {"marker":"","results":["toolu_paths_read"],"lastUser":"","lastRole":"user"}
+[harness] provider.request {"marker":"","results":["toolu_paths_write"],"lastUser":"","lastRole":"user"}
+[harness] provider.request {"marker":"","results":["toolu_paths_edit"],"lastUser":"","lastRole":"user"}
+[record +11.9s] 长 worktree 绝对路径编辑记录显示为工作区相对路径：目录 muted、文件名 primary；长目录中间省略，文件名始终完整可见。
+[record +15.3s] 重命名 old-name.ts → new-name.ts 两边按同一规则显示；工作区外路径显示 ~/ 并带 outside 标记，完整绝对路径保留在 tooltip 与 aria-label。
+[record +19.7s] 点击行展开 / 收起 diff 保持正常；+N −N 统计与展开 chevron 固定在右侧，不被长路径挤走。
+[harness] provider.request {"marker":"file-paths-tool","results":[],"lastUser":"Read the active source file [[scenario:file-paths-tool]]","lastRole":"user"}
+[harness] provider.request {"marker":"","results":["toolu_paths_live_read"],"lastUser":"","lastRole":"user"}
+[record +30.4s] ChatToolRow 的 path-like target（Read）同样格式化为相对路径；command / URL / pattern 等非路径目标保持原样。
+[record +34.0s] 真实 Electron + 内嵌 API/host/bridge + 真实 Claude Code CLI：Chat 文件路径显示修复验证结束。
+Recording saved: /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d2024620ab1812765ae428f92b2e5c87/verification/chat-file-paths/raw/recording.webm (5 marks)

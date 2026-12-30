@@ -1,0 +1,32 @@
+[
+  {
+    "file": "01-paths-expanded-light-2560x1440.png",
+    "width": 2560,
+    "height": 1440,
+    "description": "2560x1440 light Worktree Chat: long absolute worktree edit shortened to relative path with middle-shortened muted directory; rename old→new; outside ~/ path badge; expanded diff."
+  },
+  {
+    "file": "02-paths-dark-2560x1440.png",
+    "width": 2560,
+    "height": 1440,
+    "description": "2560x1440 dark Worktree Chat: same path rows with muted directory / primary file name and outside badge."
+  },
+  {
+    "file": "03-tool-path-light-2560x1440.png",
+    "width": 2560,
+    "height": 1440,
+    "description": "2560x1440 light Worktree Chat: live Read tool row shows path-like target as workspace-relative path (src/active.ts)."
+  },
+  {
+    "file": "04-paths-narrow-light-960x900.png",
+    "width": 960,
+    "height": 900,
+    "description": "960x900 light Worktree Chat (minimum supported width): narrow width compresses only the directory (middle ellipsis); file name, stats, and chevron remain visible."
+  },
+  {
+    "file": "05-paths-narrow-dark-960x900.png",
+    "width": 960,
+    "height": 900,
+    "description": "960x900 dark Worktree Chat (minimum supported width): same narrow-width path compression and filename visibility in dark theme."
+  }
+]

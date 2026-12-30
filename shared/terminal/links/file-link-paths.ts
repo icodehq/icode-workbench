@@ -92,7 +92,8 @@ export function joinAbsolutePath(basePath: string, relativePath: string): string
   return normalizeAbsolutePath(`${base.normalized.replace(/\/$/u, '')}/${suffix}`)?.normalized ?? null
 }
 
-function inferHomePathFromCwd(cwd: string): string | null {
+/** Best-effort home directory (`/home/<user>` or `C:/Users/<user>`) from an absolute path. */
+export function inferHomePath(cwd: string): string | null {
   const normalized = normalizeAbsolutePath(cwd)
   if (normalized === null) return null
   const segments = normalizeSegments(normalized.normalized)
@@ -111,7 +112,7 @@ function inferHomePathFromCwd(cwd: string): string | null {
 
 function resolveTildePath(pathText: string, worktreePath: string | null | undefined): string | null {
   if (!/^~[\\/]/u.test(pathText) || worktreePath === undefined || worktreePath === null) return null
-  const home = inferHomePathFromCwd(worktreePath)
+  const home = inferHomePath(worktreePath)
   if (home === null) return null
   return joinAbsolutePath(home, pathText.slice(2))
 }

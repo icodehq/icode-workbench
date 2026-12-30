@@ -2,6 +2,9 @@ import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+/** Long nested directory used by the chat-file-paths verification scenario. */
+export const FILE_PATHS_LONG_DIR = 'packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma'
+
 /**
  * Deterministic Anthropic-compatible provider used by the real-Electron Chat
  * UI verification run. The real Claude Code CLI (spawned by the real
@@ -301,6 +304,57 @@ export function startFakeProvider(options = {}) {
         })
         return true
       }
+      if (toolUseId === 'toolu_paths_read') {
+        const repoDir = state.repoDir || '.'
+        await streamResponse(res, {
+          blocks: [{
+            type: 'tool_use',
+            id: 'toolu_paths_write',
+            name: 'Write',
+            input: {
+              file_path: `${repoDir}/${FILE_PATHS_LONG_DIR}/ChatFileRow.tsx`,
+              content: 'export const pathRow = 1\nexport const second = 2\n',
+            },
+          }],
+        })
+        return true
+      }
+      if (toolUseId === 'toolu_paths_write') {
+        const repoDir = state.repoDir || '.'
+        await streamResponse(res, {
+          blocks: [{
+            type: 'tool_use',
+            id: 'toolu_paths_edit',
+            name: 'Edit',
+            input: {
+              file_path: `${repoDir}/app.ts`,
+              old_string: 'export const version = 1',
+              new_string: 'export const version = 2\n// file path display',
+            },
+          }],
+        })
+        return true
+      }
+      if (toolUseId === 'toolu_paths_edit') {
+        await streamResponse(res, {
+          blocks: [
+            { type: 'thinking', stream: ['Checked ', 'the edited ', 'file paths.'] },
+            { type: 'text', stream: ['Updated ', 'the file ', 'paths.'] },
+          ],
+          delayMs: 80,
+        })
+        return true
+      }
+      if (toolUseId === 'toolu_paths_live_read') {
+        await streamResponse(res, {
+          blocks: [
+            { type: 'thinking', stream: ['Read ', 'the active ', 'source file.'] },
+            { type: 'text', stream: ['Checked ', 'the active ', 'file path.'] },
+          ],
+          delayMs: 80,
+        })
+        return true
+      }
       if (toolUseId === 'toolu_permission_once') {
         await streamResponse(res, {
           blocks: [{ type: 'text', stream: ['Ran the ', 'approved ', 'command once.'] }],
@@ -446,6 +500,32 @@ export function startFakeProvider(options = {}) {
             input: { file_path: 'README.md' },
           },
         ],
+        delayMs: 60,
+      })
+      return
+    }
+    if (marker === 'file-paths') {
+      const repoDir = state.repoDir || '.'
+      await streamResponse(res, {
+        blocks: [{
+          type: 'tool_use',
+          id: 'toolu_paths_read',
+          name: 'Read',
+          input: { file_path: `${repoDir}/src/active.ts` },
+        }],
+        delayMs: 60,
+      })
+      return
+    }
+    if (marker === 'file-paths-tool') {
+      const repoDir = state.repoDir || '.'
+      await streamResponse(res, {
+        blocks: [{
+          type: 'tool_use',
+          id: 'toolu_paths_live_read',
+          name: 'Read',
+          input: { file_path: `${repoDir}/src/active.ts` },
+        }],
         delayMs: 60,
       })
       return

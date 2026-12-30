@@ -99,9 +99,11 @@ function ToolLine({
       ? <StatusDot color={theme.orange} size={7} />
       : <Check size={14} color={theme.green} />
   const rawTarget = tool.title || tool.path || ''
-  const target = rawTarget.toLowerCase().startsWith(`${tool.name.toLowerCase()} `)
-    ? rawTarget.slice(tool.name.length + 1)
-    : rawTarget
+  const target = tool.displayPath ?? (
+    rawTarget.toLowerCase().startsWith(`${tool.name.toLowerCase()} `)
+      ? rawTarget.slice(tool.name.length + 1)
+      : rawTarget
+  )
   const row = (
     <View style={styles.activityRow}>
       <View style={styles.activityIcon}>{icon}</View>
@@ -155,9 +157,11 @@ function FileLine({
   const key = `${row.id}:diff`
   const open = expanded.has(key)
   const hasDiff = row.diff !== ''
-  const target = row.oldPath !== undefined && row.oldPath !== ''
-    ? `${row.oldPath} → ${row.path}`
-    : row.path
+  const oldPath = row.displayOldPath ?? row.oldPath
+  const path = row.displayPath ?? row.path
+  const target = oldPath !== undefined && oldPath !== ''
+    ? `${oldPath} → ${path}`
+    : path
   const content = (
     <View style={styles.activityRow}>
       <View style={styles.activityIcon}><Check size={14} color={theme.green} /></View>
@@ -176,7 +180,11 @@ function FileLine({
       {hasDiff ? (
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`${row.path} diff`}
+          accessibilityLabel={
+            row.absolutePath !== undefined && row.absolutePath !== path
+              ? `${path} (${row.absolutePath}) diff`
+              : `${path} diff`
+          }
           scaleTo={0.99}
           onPress={() => onToggle(key)}
         >

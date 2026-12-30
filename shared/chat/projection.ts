@@ -14,7 +14,7 @@ import {
   type ChatFileChange,
   type ChatFileChangeKind,
 } from './edit-diff'
-import { workspaceRelativePath } from './file-path'
+import { describeChatPath } from './file-path'
 import { disambiguateSubagentLabels, formatCompactTokens, normalizeSubagentState } from './subagents'
 import type { ChatItemView, ChatTranscriptState, ChatUserAttachment } from './types'
 
@@ -25,7 +25,13 @@ export interface ChatToolRow {
   status: string
   output: string
   diff: string
+  /** Raw path reported by the provider (empty for non-path targets). */
   path: string
+  /** Present when the visible target is a file path (Read/Write/etc.). */
+  displayPath?: string
+  outsideWorkspace?: boolean
+  /** Normalized absolute path when known. */
+  absolutePath?: string
 }
 
 export interface ChatWorkThought {
@@ -101,8 +107,17 @@ export interface ChatSubagentGroupRowData {
 
 export interface ChatFileDiff {
   id: string
+  /** Raw provider path (absolute when reported that way). */
   path: string
   oldPath?: string
+  /** Workspace-relative or shortened display path. */
+  displayPath: string
+  displayOldPath?: string
+  outsideWorkspace?: boolean
+  oldPathOutsideWorkspace?: boolean
+  /** Normalized absolute path when known. */
+  absolutePath?: string
+  absoluteOldPath?: string
   changeKind?: ChatFileChangeKind
   diff: string
   additions: number
@@ -165,8 +180,17 @@ export type ChatRow =
   | {
       kind: 'file'
       id: string
+      /** Raw provider path (absolute when reported that way). */
       path: string
       oldPath?: string
+      /** Workspace-relative or shortened display path. */
+      displayPath: string
+      displayOldPath?: string
+      outsideWorkspace?: boolean
+      oldPathOutsideWorkspace?: boolean
+      /** Normalized absolute path when known. */
+      absolutePath?: string
+      absoluteOldPath?: string
       changeKind?: ChatFileChangeKind
       diff: string
       additions: number
@@ -280,7 +304,11 @@ interface ToolState extends ChatToolRow {
   input: unknown
 }
 
-function toolStates(turn: ChatTurn, items: ChatItemView[]): Map<string, ToolState> {
+function toolStates(
+  turn: ChatTurn,
+  items: ChatItemView[],
+  workspaceRoot: string | undefined,
+): Map<string, ToolState> {
   const merged = new Map<string, ToolState>()
   for (const item of items) {
     if (!item.kind.startsWith('tool.')) continue
@@ -290,8 +318,14 @@ function toolStates(turn: ChatTurn, items: ChatItemView[]): Map<string, ToolStat
     const input = payload.input ?? current?.input ?? {}
     const name = textOf(payload.name) || current?.name || 'Tool'
     const command = textOf(payload.command) || textOf(input.command)
-    const path = textOf(payload.path) || textOf(input.path) || textOf(input.file_path)
-    const title = textOf(payload.title) || command || path || summarizeToolInput(input) || current?.title || ''
+    const eventPath = textOf(payload.path) || textOf(input.path) || textOf(input.file_path)
+    const path = eventPath || current?.path || ''
+    const title = textOf(payload.title) || command || eventPath || summarizeToolInput(input) || current?.title || ''
+    // Only the visible target that is itself a file path gets path formatting;
+    // commands, URLs, queries, and search patterns stay as plain text.
+    const pathDisplay = path !== '' && title.trim() === path.trim()
+      ? describeChatPath(path, workspaceRoot)
+      : null
     const resultText = textOf(payload.result)
       || (payload.result === undefined || payload.result === null ? '' : JSON.stringify(payload.result, null, 2))
     const output = textOf(payload.output) || resultText
@@ -308,7 +342,12 @@ function toolStates(turn: ChatTurn, items: ChatItemView[]): Map<string, ToolStat
       status: current?.status === 'failed' ? 'failed' : status,
       output: output || current?.output || (payload.exitCode !== undefined ? 'exit ' + String(payload.exitCode) : ''),
       diff: textOf(payload.diff) || current?.diff || '',
-      path: path || current?.path || '',
+      path,
+      ...(pathDisplay === null ? {} : {
+        displayPath: pathDisplay.displayPath,
+        ...(pathDisplay.outsideWorkspace ? { outsideWorkspace: true } : {}),
+        ...(pathDisplay.absolutePath === null ? {} : { absolutePath: pathDisplay.absolutePath }),
+      }),
       input,
     })
   }
@@ -324,29 +363,52 @@ function toolRowsFromStates(states: Map<string, ToolState>): ChatToolRow[] {
     output: state.output,
     diff: state.diff,
     path: state.path,
+    ...(state.displayPath === undefined ? {} : { displayPath: state.displayPath }),
+    ...(state.outsideWorkspace === true ? { outsideWorkspace: true } : {}),
+    ...(state.absolutePath === undefined ? {} : { absolutePath: state.absolutePath }),
   }))
+}
+
+interface FileChangeProjection extends ChatFileChange {
+  /** Canonical key used to match duplicate events across absolute/relative paths. */
+  matchKey: string
+  displayPath: string
+  displayOldPath?: string
+  outsideWorkspace?: boolean
+  oldPathOutsideWorkspace?: boolean
+  absolutePath?: string
+  absoluteOldPath?: string
 }
 
 interface EditProjection {
   tools: ChatToolRow[]
-  derivedEdits: Map<string, ChatFileChange[]>
+  derivedEdits: Map<string, FileChangeProjection[]>
   explicitEditTools: Set<string>
-  fileEventChanges: Map<string, ChatFileChange[]>
+  fileEventChanges: Map<string, FileChangeProjection[]>
   skippedFileEvents: Set<string>
   suppressedToolIds: Set<string>
 }
 
-function normalizeFileChange(
+function projectFileChange(
   change: ChatFileChange,
   workspaceRoot: string | undefined,
-): ChatFileChange {
-  const path = workspaceRelativePath(change.path, workspaceRoot)
-  if (change.oldPath === undefined) {
-    return path === change.path ? change : { ...change, path }
+): FileChangeProjection {
+  const display = describeChatPath(change.path, workspaceRoot)
+  const oldDisplay = change.oldPath === undefined
+    ? null
+    : describeChatPath(change.oldPath, workspaceRoot)
+  return {
+    ...change,
+    matchKey: display.matchKey,
+    displayPath: display.displayPath,
+    ...(display.outsideWorkspace ? { outsideWorkspace: true } : {}),
+    ...(display.absolutePath === null ? {} : { absolutePath: display.absolutePath }),
+    ...(oldDisplay === null ? {} : {
+      displayOldPath: oldDisplay.displayPath,
+      ...(oldDisplay.outsideWorkspace ? { oldPathOutsideWorkspace: true } : {}),
+      ...(oldDisplay.absolutePath === null ? {} : { absoluteOldPath: oldDisplay.absolutePath }),
+    }),
   }
-  const oldPath = workspaceRelativePath(change.oldPath, workspaceRoot)
-  if (path === change.path && oldPath === change.oldPath) return change
-  return { ...change, path, oldPath }
 }
 
 function prepareEditProjection(
@@ -354,26 +416,26 @@ function prepareEditProjection(
   items: ChatItemView[],
   workspaceRoot: string | undefined,
 ): EditProjection {
-  const states = toolStates(turn, items)
-  const derivedEdits = new Map<string, ChatFileChange[]>()
+  const states = toolStates(turn, items, workspaceRoot)
+  const derivedEdits = new Map<string, FileChangeProjection[]>()
   for (const state of states.values()) {
     if (state.status !== 'completed' || !isEditToolName(state.name)) continue
     const changes = deriveEditToolChanges(state.name, state.input, { resultText: state.output })
-      .map((change) => normalizeFileChange(change, workspaceRoot))
+      .map((change) => projectFileChange(change, workspaceRoot))
     if (changes.length > 0) derivedEdits.set(state.id, changes)
   }
   const derivedPaths = new Set<string>()
   for (const changes of derivedEdits.values()) {
-    for (const change of changes) derivedPaths.add(change.path)
+    for (const change of changes) derivedPaths.add(change.matchKey)
   }
-  const fileEventChanges = new Map<string, ChatFileChange[]>()
+  const fileEventChanges = new Map<string, FileChangeProjection[]>()
   const explicitEditTools = new Set<string>()
   const skippedFileEvents = new Set<string>()
   for (const item of items) {
     if (item.kind !== 'file.changed') continue
     const payload = item.payload ?? {}
     const changes = fileChangesFromEventPayload(payload)
-      .map((change) => normalizeFileChange(change, workspaceRoot))
+      .map((change) => projectFileChange(change, workspaceRoot))
     fileEventChanges.set(item.id, changes)
     const toolId = textOf(payload.toolCallId)
     const hasDiff = changes.some((change) => change.diff !== '')
@@ -383,7 +445,7 @@ function prepareEditProjection(
       toolId === '' &&
       !hasDiff &&
       changes.length > 0 &&
-      changes.every((change) => derivedPaths.has(change.path))
+      changes.every((change) => derivedPaths.has(change.matchKey))
     ) {
       skippedFileEvents.add(item.id)
     }
@@ -400,12 +462,18 @@ function prepareEditProjection(
   }
 }
 
-function fileRowsFromChanges(idBase: string, changes: ChatFileChange[]): ChatRow[] {
+function fileRowsFromChanges(idBase: string, changes: FileChangeProjection[]): ChatRow[] {
   return changes.map((change, index): ChatRow => ({
     kind: 'file',
     id: changes.length === 1 ? idBase : `${idBase}:${String(index)}`,
     path: change.path,
+    displayPath: change.displayPath,
+    ...(change.outsideWorkspace === true ? { outsideWorkspace: true } : {}),
+    ...(change.absolutePath === undefined ? {} : { absolutePath: change.absolutePath }),
     ...(change.oldPath === undefined ? {} : { oldPath: change.oldPath }),
+    ...(change.displayOldPath === undefined ? {} : { displayOldPath: change.displayOldPath }),
+    ...(change.oldPathOutsideWorkspace === true ? { oldPathOutsideWorkspace: true } : {}),
+    ...(change.absoluteOldPath === undefined ? {} : { absoluteOldPath: change.absoluteOldPath }),
     changeKind: change.changeKind,
     diff: change.diff,
     additions: change.additions,
@@ -415,18 +483,20 @@ function fileRowsFromChanges(idBase: string, changes: ChatFileChange[]): ChatRow
 
 function fileRowsFromEventItem(
   item: ChatItemView,
-  changes: ChatFileChange[],
+  changes: FileChangeProjection[],
   workspaceRoot: string | undefined,
 ): ChatRow[] {
   if (changes.length > 0) return fileRowsFromChanges(item.id, changes)
   const payload = item.payload ?? {}
+  const rawPath = textOf(payload.path) || textOf(payload.filePath) || 'Changed file'
+  const display = describeChatPath(rawPath, workspaceRoot)
   return [{
     kind: 'file',
     id: item.id,
-    path: workspaceRelativePath(
-      textOf(payload.path) || textOf(payload.filePath) || 'Changed file',
-      workspaceRoot,
-    ),
+    path: rawPath,
+    displayPath: display.displayPath,
+    ...(display.outsideWorkspace ? { outsideWorkspace: true } : {}),
+    ...(display.absolutePath === null ? {} : { absolutePath: display.absolutePath }),
     diff: textOf(payload.diff),
     additions: Number(payload.additions ?? 0),
     deletions: Number(payload.deletions ?? 0),
@@ -511,7 +581,13 @@ function rollupFileRows(rows: ChatRow[], turnId: string): ChatRow[] {
     files.push({
       id: row.id,
       path: row.path,
+      displayPath: row.displayPath,
+      ...(row.outsideWorkspace === true ? { outsideWorkspace: true } : {}),
+      ...(row.absolutePath === undefined ? {} : { absolutePath: row.absolutePath }),
       ...(row.oldPath === undefined ? {} : { oldPath: row.oldPath }),
+      ...(row.displayOldPath === undefined ? {} : { displayOldPath: row.displayOldPath }),
+      ...(row.oldPathOutsideWorkspace === true ? { oldPathOutsideWorkspace: true } : {}),
+      ...(row.absoluteOldPath === undefined ? {} : { absoluteOldPath: row.absoluteOldPath }),
       ...(row.changeKind === undefined ? {} : { changeKind: row.changeKind }),
       diff: row.diff,
       additions: row.additions,

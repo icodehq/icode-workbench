@@ -2418,26 +2418,75 @@ describe('ChatSessionPane', () => {
 
   it('shows transcript file paths relative to the workspace root', async () => {
     const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const longRaw = `${root}/shared/session/chat/transcript/rows/ChatFileRow.tsx`
+    const outsideRaw = '/home/olive/Desktop/notes/plan.md'
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{
         turnId: 'trn_paths', state: 'completed', prompt: 'Edit',
         startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
       }],
-      items: [{
-        ordinal: 1, turnId: 'trn_paths', kind: 'file.changed',
-        payload: {
-          toolCallId: 'file_abs', path: `${root}/src/file.ts`,
-          diff: '-old\n+new', additions: 1, deletions: 1,
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_paths', kind: 'file.changed',
+          payload: {
+            toolCallId: 'file_abs', path: longRaw,
+            diff: '-old\n+new', additions: 1, deletions: 1,
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
         },
+        {
+          ordinal: 2, turnId: 'trn_paths', kind: 'file.changed',
+          payload: {
+            toolCallId: 'file_outside', path: outsideRaw,
+            diff: '-a\n+b', additions: 1, deletions: 1,
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      requests: [], hasMore: false,
+    })
+    await mountPane({ workspaceRoot: root })
+    const rollup = container?.querySelector('.chat-turn-diff')
+    expect(rollup?.textContent).toContain('shared/session/chat/transcript/rows/ChatFileRow.tsx')
+    expect(rollup?.textContent).not.toContain('/home/olive')
+    const rows = [...(rollup?.querySelectorAll<HTMLElement>('.chat-turn-diff-file') ?? [])]
+    expect(rows[0]?.getAttribute('data-turn-diff-path')).toBe(longRaw)
+    expect(rows[0]?.querySelector('.chat-path-dir')?.textContent).toBe('shared/session/chat/transcript/rows/')
+    expect(rows[0]?.querySelector('.chat-path-name')?.textContent).toBe('ChatFileRow.tsx')
+    expect(rows[0]?.querySelector('.file-path')?.getAttribute('title')).toBe(
+      `shared/session/chat/transcript/rows/ChatFileRow.tsx\n${longRaw}`,
+    )
+    expect(rows[1]?.querySelector('.chat-path-name')?.textContent).toBe('plan.md')
+    expect(rows[1]?.querySelector('.chat-path-outside')?.textContent).toBe('outside')
+    expect(rows[1]?.querySelector('.file-path')?.getAttribute('title')).toContain(outsideRaw)
+  })
+
+  it('shows path-like tool targets relative to the workspace root in an active turn', async () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const raw = `${root}/src/active.ts`
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_tool_paths', state: 'streaming', prompt: 'Read',
+        startedAt: new Date().toISOString(),
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_tool_paths', kind: 'tool.started',
+        payload: { toolCallId: 'read_1', name: 'Read', input: { file_path: raw } },
         createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
       }],
       requests: [], hasMore: false,
     })
     await mountPane({ workspaceRoot: root })
-    const rollup = container?.querySelector('.chat-turn-diff')
-    expect(rollup?.textContent).toContain('src/file.ts')
-    expect(rollup?.textContent).not.toContain('/home/olive')
-    expect(rollup?.querySelector('.file-path')?.textContent).toBe('src/file.ts')
+    const toolsSummary = container?.querySelector('.chat-tools-summary')
+    expect(toolsSummary?.textContent).toContain('Reading 1 file')
+    await act(async () => { click(toolsSummary) })
+    await flush()
+    const target = container?.querySelector<HTMLElement>('.chat-tool-target.chat-path')
+    expect(target?.querySelector('.chat-path-dir')?.textContent).toBe('src/')
+    expect(target?.querySelector('.chat-path-name')?.textContent).toBe('active.ts')
+    expect(target?.getAttribute('data-raw-path')).toBe(raw)
+    expect(target?.getAttribute('title')).toBe(`src/active.ts\n${raw}`)
+    expect(container?.textContent).not.toContain('/home/olive')
   })
 
   it('collapses an active edit diff card by default and toggles its chevron', async () => {
