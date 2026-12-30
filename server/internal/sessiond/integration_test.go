@@ -216,28 +216,29 @@ func waitTerminalContains(t *testing.T, events <-chan []byte, needle string, tim
 
 func shellCommand(script string) []string {
 	if goruntime.GOOS == "windows" {
-		return []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script}
+		return []string{"cmd.exe", "/c", script}
 	}
 	return []string{"/bin/sh", "-c", script}
 }
 
 func tickingShellCommand() []string {
 	if goruntime.GOOS == "windows" {
-		return shellCommand(`$i = 0; while ($true) { Write-Output ('TICK' + $i); $i++; Start-Sleep -Milliseconds 100 }`)
+		// cmd.exe starts fast and prints TICK immediately, then stays alive.
+		return shellCommand(`echo TICK & ping -n 31 127.0.0.1 >nul`)
 	}
 	return shellCommand(`i=0; while true; do printf 'TICK%d\n' "$i"; i=$((i+1)); sleep 0.1; done`)
 }
 
 func idleShellCommand() []string {
 	if goruntime.GOOS == "windows" {
-		return shellCommand(`Start-Sleep -Seconds 30`)
+		return shellCommand(`ping -n 31 127.0.0.1 >nul`)
 	}
 	return shellCommand(`sleep 30`)
 }
 
 func leaseShellCommand() []string {
 	if goruntime.GOOS == "windows" {
-		return shellCommand(`Write-Output 'LEASE_READY'; Start-Sleep -Seconds 30`)
+		return shellCommand(`echo LEASE_READY & ping -n 31 127.0.0.1 >nul`)
 	}
 	return shellCommand(`printf 'LEASE_READY\n'; sleep 30`)
 }

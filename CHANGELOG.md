@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer steals focus from a control focused during the delay (such as the
   background-task dock toggle after Escape); a deterministic fake-timer
   regression test covers the case.
+- **Chat permission/question state ordering.** Pending permission and question
+  requests now mark their turn `waiting_input` before the request row is
+  recorded, so history snapshots cannot briefly report a pending request on a
+  still-streaming turn.
 - **Windows CI verification record.** `verification/upgrade-continuity/report.md`
   now records master CI run 52719591445, its four failing jobs, root causes
   and the corresponding fixes.

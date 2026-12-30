@@ -477,13 +477,15 @@ func (s *Service) handleChatPermissionRequested(sessionID, incarnationID string,
 	if existing, err := store.Chat().GetChatRequest(context.Background(), sessionID, incarnationID, requestID); err == nil && existing.State != "pending" {
 		return
 	}
+	// Mark the turn waiting before publishing the pending request so history
+	// readers never observe a pending request on a still-streaming turn.
+	s.setChatTurnState(sessionID, incarnationID, event.TurnID, "waiting_input")
 	payload := string(event.Data)
 	_ = store.Chat().RecordRequest(context.Background(), hostdata.ChatRequest{
 		RequestID: requestID, SessionID: sessionID, IncarnationID: incarnationID,
 		TurnID: event.TurnID, Kind: "permission", Payload: payload, State: "pending",
 		CreatedAt: s.now(),
 	})
-	s.setChatTurnState(sessionID, incarnationID, event.TurnID, "waiting_input")
 	mode := s.chatPermissionMode(sessionID)
 	if mode == ChatPermissionFullAccess {
 		_ = chat.Respond(context.Background(), ChatResponse{
@@ -508,12 +510,14 @@ func (s *Service) handleChatQuestionRequested(sessionID, incarnationID string, e
 	if existing, err := store.Chat().GetChatRequest(context.Background(), sessionID, incarnationID, requestID); err == nil && existing.State != "pending" {
 		return
 	}
+	// Mark the turn waiting before publishing the pending request so history
+	// readers never observe a pending request on a still-streaming turn.
+	s.setChatTurnState(sessionID, incarnationID, event.TurnID, "waiting_input")
 	_ = store.Chat().RecordRequest(context.Background(), hostdata.ChatRequest{
 		RequestID: requestID, SessionID: sessionID, IncarnationID: incarnationID,
 		TurnID: event.TurnID, Kind: "question", Payload: string(event.Data), State: "pending",
 		CreatedAt: s.now(),
 	})
-	s.setChatTurnState(sessionID, incarnationID, event.TurnID, "waiting_input")
 	s.applyChatActivity(sessionID, incarnationID, s.runtimeHarness(sessionID), activity.TerminalWaiting,
 		attentionKind(activity.ProgramQuestion), nil, nil, false, nil)
 	s.publishChatEvent(sessionID, incarnationID, event, 0)

@@ -210,3 +210,28 @@ signing (no certificate configured), macOS Developer ID signing/notarization
 and TCC/LaunchAgent runtime checks, real WSL2, official v0.104 app binary,
 real electron-updater feed, Linux installer formats and systemd/XDG/noexec
 checks were not promoted to PASS by this CI fix.
+
+### Intermediate fix-branch CI feedback
+
+The first fix-branch CI run (52729015911) confirmed success for Desktop
+renderer, Desktop shell checks, Go Linux, Go macOS arm64, Desktop package
+Windows and Update E2E (Windows), but still reported two failures:
+
+1. **Go (macOS x64), `TestRuntimeChatContinuityAcrossHandoverAndAPIRestart`:**
+   a history snapshot could briefly contain a pending permission request while
+   the turn row was still `streaming`, because `RecordRequest` ran before
+   `setChatTurnState(..., "waiting_input")`. Both permission and question
+   handlers now set the turn state first, so any snapshot seeing the pending
+   request also sees `waiting_input`. No test assertion was weakened.
+2. **Go (Windows), `TestTerminalSurvivesHostReconnectAndStop`:** waiting only
+   3 seconds for the first `TICK` output was too tight when the test used
+   PowerShell startup on a loaded runner. The Windows sessiond test commands
+   now use `cmd.exe` with immediate `echo TICK` followed by a 30-second ping
+   keepalive (and equivalent idle/lease commands), keeping the same test
+   assertions.
+
+Both fixes were committed and a fresh branch CI run (with `update_e2e=true`)
+was dispatched; the final branch/master/Release outcomes are recorded in the
+release run report. Local reruns after these changes: `go test` and race tests
+pass; Windows `sessiond` tests pass locally through WSL Windows interop with
+the `cmd.exe` commands.
