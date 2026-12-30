@@ -203,13 +203,53 @@ describe('GroupWorkerStrip', () => {
     const host = await render(createElement(GroupWorkerStrip, {
       group: value, stoppingWorkerId: null, onOpenWorker, onStopWorker,
     }))
-    expect(host.querySelector('[data-group-worker-strip]')?.textContent).toContain('Ship it')
+    const strip = host.querySelector<HTMLElement>('[data-group-worker-strip]')
+    expect(strip?.classList.contains('chat-worker-strip')).toBe(true)
+    expect(strip?.textContent).toContain('Ship it')
     expect(host.textContent).toContain('Worker dispatch')
+    expect(host.querySelectorAll('[data-group-worker-strip-row]')).toHaveLength(1)
     const open = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Open')
     await act(async () => { open?.click() })
     expect(onOpenWorker).toHaveBeenCalledWith(expect.objectContaining({ id: 'wrk_1' }))
     const stop = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Stop')
     await act(async () => { stop?.click() })
     expect(onStopWorker).toHaveBeenCalledWith(expect.objectContaining({ id: 'wrk_1' }))
+  })
+
+  it('lists active workers else the most recent finished one', async () => {
+    const worker = (id: string, status: string, updatedAt: string) => ({
+      id, title: id, status, branch: `icode/${id}`, branchLabel: `icode/${id}`,
+      botHostId: 'hst_local', botId: 'bot_nova', createdAt: '2026-12-01T10:00:00.000Z', updatedAt,
+    })
+    const finished = group({
+      members: [member({
+        activeWorkers: [
+          worker('wrk_old', 'completed', '2026-12-01T10:00:00.000Z') as never,
+          worker('wrk_new', 'completed', '2026-12-01T11:00:00.000Z') as never,
+        ],
+      })],
+    })
+    const finishedHost = await render(createElement(GroupWorkerStrip, {
+      group: finished, stoppingWorkerId: null, onStopWorker: vi.fn(),
+    }))
+    expect(Array.from(finishedHost.querySelectorAll('[data-group-worker-strip-row]'))
+      .map((row) => row.getAttribute('data-group-worker-strip-row'))).toEqual(['wrk_new'])
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+
+    const active = group({
+      members: [member({
+        activeWorkers: [
+          worker('wrk_done', 'completed', '2026-12-01T11:00:00.000Z') as never,
+          worker('wrk_run', 'running', '2026-12-01T10:00:00.000Z') as never,
+        ],
+      })],
+    })
+    const activeHost = await render(createElement(GroupWorkerStrip, {
+      group: active, stoppingWorkerId: null, onStopWorker: vi.fn(),
+    }))
+    expect(Array.from(activeHost.querySelectorAll('[data-group-worker-strip-row]'))
+      .map((row) => row.getAttribute('data-group-worker-strip-row'))).toEqual(['wrk_run'])
   })
 })

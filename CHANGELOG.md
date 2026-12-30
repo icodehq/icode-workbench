@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the toggle reopens on the last active tab, its tooltip lists Items,
   Members and Files, and it carries the needs-you dot while the panel is
   closed.
+- **Group worker strip width and Bot Chat-only status.** The in-room worker
+  strip now matches the Background tasks dock width and alignment (centered,
+  800px max, 1120px on wide displays, same narrow-screen margins). The Bots
+  list row and the Bot Chat file-tab Home Chat status badge reflect only that
+  Bot's own Bot Chat, so dispatched workers no longer turn them into Working
+  or Needs you; group activity stays on the room row and worker strip, and
+  worker requests stay in the Bot Chat dock.
 
 ## [0.105.0] - 2026-12-30
 

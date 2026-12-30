@@ -1009,6 +1009,11 @@ html[data-motion="reduced"] .chat-tools-live .chat-tools-label { animation: none
   box-shadow: var(--ic-elev-1);
   font-size: 11.5px;
 }
+.chat-worker-strip {
+  flex: 0 0 auto;
+  width: min(800px, calc(100% - 40px));
+  margin: 0 auto 6px;
+}
 .chat-task-dock-head {
   display: flex;
   align-items: center;
@@ -1258,7 +1263,7 @@ html[data-motion="reduced"] .chat-tools-live .chat-tools-label { animation: none
 .chat-subagent-stop { flex: 0 0 auto; margin-left: auto; }
 
 @media (max-width: 900px) {
-  .chat-task-dock { width: calc(100% - 28px); }
+  .chat-task-dock, .chat-worker-strip { width: calc(100% - 28px); }
   .chat-subagent-bar { padding: 6px 14px 10px; }
   .chat-subagent-switcher { max-width: 130px; }
 }
@@ -1875,7 +1880,7 @@ html[data-motion="reduced"] .chat-subagent-toggle .chat-disclosure-chevron { tra
   .chat-dock { padding: 0 32px; }
   .chat-card { width: min(1120px, 100%); }
   .chat-queue { width: min(1120px, 100%); }
-  .chat-task-dock { width: min(1120px, calc(100% - 64px)); }
+  .chat-task-dock, .chat-worker-strip { width: min(1120px, calc(100% - 64px)); }
   .chat-request-dock .chat-receipt { width: min(1120px, 100%); }
   .chat-subagent-bar { padding: 8px 32px 14px; }
   .chat-subagent-bar > * { width: min(1120px, 100%); }

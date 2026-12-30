@@ -441,7 +441,7 @@ export function BotWorkspace({
     },
   }
 
-  const status = botStatusFor(deriveBotActivity(session !== null ? [session] : chats, workers))
+  const status = botStatusFor(deriveBotActivity(session !== null ? [session] : chats))
   const statusLabel = t(status.labelKey)
   const headerMenuItems: MenuItem[] = [
     {
