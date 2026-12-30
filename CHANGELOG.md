@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-30
+
+### Added
+
+- **Safe Bot harness switching.** Changing a Bot's Harness in Bot settings
+  with active chats now requires confirmation: the current Bot chats are
+  stopped and archived (transcripts kept), the Bot configuration is updated,
+  and a new Home Chat launches with the new Harness plus the selected
+  provider, model, permission mode, and instructions. Failures roll back the
+  old Bot configuration and restore/resume the previous chats. A new internal
+  host method `bot.updateSwitch` performs the confirmed switch; older hosts
+  return `host_unsupported` before changing anything and must be updated.
+- **Legacy harness mismatch recovery.** When a Bot's configured Harness
+  differs from its active Home Chat, Bot Chat and Bot settings show the chat's
+  actual agent with a banner and a Start fresh repair action; no automatic
+  migration is performed. Stale providers fail clearly and link to Bot
+  settings, where the Provider field warns and requires a matching provider
+  or Machine default.
+- **Bot Harness switch verification evidence.** `verification/bot-harness-switch/`
+  adds Go/Vitest/Playwright coverage and real-Electron verification evidence
+  (screenshots, recording, raw logs, and independent review) for the switch,
+  rollback, legacy repair, and stale-provider flows.
+
+### Fixed
+
+- **Bot chats bound to the old Harness after switching.** Existing Home Chats
+  no longer silently keep running the previous Harness/provider handle while
+  Bot settings show a different agent; switching replaces the chat instead of
+  mutating existing sessions.
+- **Group seats stay on their current agent during a switch.** Existing group
+  room seats are not archived or modified; newly created or rebuilt seats use
+  the Bot's new Harness. Provider/model/instructions changes apply to new
+  chats while permission mode continues to sync immediately.
+
+### Notes
+
+- **Upgrade recovery.** If a Bot's configured Harness and existing Home Chat
+  differ after upgrading, open the Bot page and follow the banner's Start
+  fresh action (or switch Harness in Bot settings and confirm). Remote or
+  older hosts must be updated to a host version that supports
+  `bot.updateSwitch`.
+- Real Antigravity end-to-end verification with a signed-in account remains
+  a post-release smoke; this release verified Antigravity through the
+  repository's ACP fixture wired through the real bridge adapter, host, API,
+  and Session store.
+
 ## [0.101.0] - 2026-12-30
 
 ### Added
