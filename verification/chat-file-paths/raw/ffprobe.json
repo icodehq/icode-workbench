@@ -11,7 +11,7 @@
       }
     ],
     "format": {
-      "duration": "35.280000"
+      "duration": "35.800000"
     }
   },
   "output": {
@@ -30,11 +30,11 @@
       }
     ],
     "format": {
-      "duration": "24.360000",
-      "size": "581013",
-      "bit_rate": "190808"
+      "duration": "24.480000",
+      "size": "582308",
+      "bit_rate": "190296"
     }
   },
-  "trimStartSeconds": 10.895,
-  "rawDurationSeconds": 35.28
+  "trimStartSeconds": 11.285,
+  "rawDurationSeconds": 35.8
 }

@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-30T04:06:25.781Z",
+  "startedAt": "2026-12-30T04:39:09.849Z",
   "checks": {
     "expandCollapse": true,
     "toolTargetFormatted": true,
@@ -41,11 +41,11 @@
   ],
   "rows": {
     "longLight": {
-      "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
       "displayPath": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
+      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
       "dirText": "packages/workbench/client/src/…/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/",
       "dirColor": "rgb(102, 102, 102)",
       "nameText": "ChatFileRow.tsx",
@@ -92,33 +92,33 @@
     },
     "renameLight": {
       "old": {
-        "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/legacy/old-name.ts",
-        "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/legacy/old-name.ts",
+        "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/legacy/old-name.ts",
+        "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/legacy/old-name.ts",
         "displayPath": "src/legacy/old-name.ts",
-        "title": "src/legacy/old-name.ts\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/legacy/old-name.ts",
+        "title": "src/legacy/old-name.ts\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/legacy/old-name.ts",
         "dirText": "src/legacy/",
         "nameText": "old-name.ts",
         "outside": false
       },
       "current": {
-        "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/current/new-name.ts",
-        "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/current/new-name.ts",
+        "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/current/new-name.ts",
+        "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/current/new-name.ts",
         "displayPath": "src/current/new-name.ts",
-        "title": "src/current/new-name.ts\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/current/new-name.ts",
+        "title": "src/current/new-name.ts\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/current/new-name.ts",
         "dirText": "src/current/",
         "nameText": "new-name.ts",
         "outside": false
       },
       "arrow": "→",
-      "ariaLabel": "Show diff: src/legacy/old-name.ts (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/legacy/old-name.ts) → src/current/new-name.ts (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/current/new-name.ts)"
+      "ariaLabel": "Show diff: src/legacy/old-name.ts (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/legacy/old-name.ts) → src/current/new-name.ts (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/current/new-name.ts)"
     },
     "outsideLight": {
-      "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md",
-      "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md",
-      "displayPath": "~/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md",
-      "title": "~/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md",
-      "ariaLabel": "Show diff: ~/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md (/home/olive/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md)",
-      "dirText": "~/.cache/icode-chat-file-paths-OcaSrE/outside/notes/",
+      "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md",
+      "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md",
+      "displayPath": "~/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md",
+      "title": "~/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md\n/home/olive/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md",
+      "ariaLabel": "Show diff: ~/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md (/home/olive/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md)",
+      "dirText": "~/.cache/icode-chat-file-paths-nSl270/outside/notes/",
       "dirColor": "rgb(102, 102, 102)",
       "nameText": "plan.md",
       "nameColor": "rgb(0, 0, 0)",
@@ -163,11 +163,11 @@
       "viewportHeight": 1440
     },
     "longDark": {
-      "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
       "displayPath": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
+      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
       "dirText": "packages/workbench/client/src/…/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/",
       "dirColor": "rgb(136, 136, 136)",
       "nameText": "ChatFileRow.tsx",
@@ -213,20 +213,20 @@
       "viewportHeight": 1440
     },
     "toolLight": {
-      "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/active.ts",
-      "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/active.ts",
+      "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/active.ts",
+      "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/active.ts",
       "displayPath": "src/active.ts",
-      "title": "src/active.ts\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/active.ts",
-      "ariaLabel": "src/active.ts (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/active.ts)",
+      "title": "src/active.ts\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/active.ts",
+      "ariaLabel": "src/active.ts (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/active.ts)",
       "dirText": "src/",
       "nameText": "active.ts"
     },
     "longNarrowLight": {
-      "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
       "displayPath": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
+      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
       "dirText": "packages/…/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/",
       "dirColor": "rgb(102, 102, 102)",
       "nameText": "ChatFileRow.tsx",
@@ -272,11 +272,11 @@
       "viewportHeight": 900
     },
     "longNarrowDark": {
-      "rawPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "fullPath": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "rawPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "fullPath": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
       "displayPath": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
+      "title": "packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx\n/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+      "ariaLabel": "Show diff: packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx (/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx)",
       "dirText": "packages/…/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/",
       "dirColor": "rgb(136, 136, 136)",
       "nameText": "ChatFileRow.tsx",
@@ -322,10 +322,10 @@
       "viewportHeight": 900
     }
   },
-  "finishedAt": "2026-12-30T04:06:49.089Z",
-  "root": "/home/olive/.cache/icode-chat-file-paths-OcaSrE",
-  "longRaw": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
-  "oldRaw": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/legacy/old-name.ts",
-  "newRaw": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/repo/src/current/new-name.ts",
-  "outsideRaw": "/home/olive/.cache/icode-chat-file-paths-OcaSrE/outside/notes/plan.md"
+  "finishedAt": "2026-12-30T04:39:34.313Z",
+  "root": "/home/olive/.cache/icode-chat-file-paths-nSl270",
+  "longRaw": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/packages/workbench/client/src/features/chat/transcript/components/rows/editors/very-long-directory-name/another-long-directory-name/deeply-nested-directory-segment-alpha/deeply-nested-directory-segment-beta/deeply-nested-directory-segment-gamma/ChatFileRow.tsx",
+  "oldRaw": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/legacy/old-name.ts",
+  "newRaw": "/home/olive/.cache/icode-chat-file-paths-nSl270/repo/src/current/new-name.ts",
+  "outsideRaw": "/home/olive/.cache/icode-chat-file-paths-nSl270/outside/notes/plan.md"
 }

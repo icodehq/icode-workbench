@@ -1,11 +1,22 @@
 # Chat 文件路径显示修复验证报告
 
 - 分支：`feature/diff-banner-shorten`
-- 基线：`origin/master` `484aa55`（chore(release): v0.102.0），已合入当前分支
-- checkpoint commit：`74fa1a7`（fix(chat): shorten transcript file paths）
-- merge commit：`d250bb4`（Merge remote-tracking branch 'origin/master' into feature/diff-banner-shorten）
+- 历史提交：`74fa1a7`（checkpoint）、`d250bb4`（上次 merge）、`18ec4d7`（上次最终提交）
+- 最新基线：`origin/master` `64cbb27`（chore(release): v0.103.0，含 v0.102.0 Bot Harness Switch 与 v0.103.0 Group Chat 单一 Group = 单一 Chat 架构），已合入当前分支
+- 本次 merge commit：`adcce5a`（`merge: sync origin/master into feature/diff-banner-shorten`）
+- 最终验证提交：本报告所在提交（`merge: sync master and refresh chat file path verification`，hash 见 `git log -1`）
 - 验证日期：2026-12-30
-- 范围：Worktree Chat / Bot Chat 的共享 transcript 行（`ChatFileRow`、`ChatTurnDiffRow`、`ChatToolRow`）以及移动端 `ChatRows` 对 projection 显示字段的复用；未改后端/路由/版本号/CHANGELOG。
+- 范围：Worktree Chat / Bot Chat / Group Chat 的共享 transcript 行（`ChatFileRow`、`ChatTurnDiffRow`、`ChatToolRow`）以及移动端 `ChatRows` 对 projection 显示字段的复用；未改后端/路由/版本号/CHANGELOG。
+
+## 0. 合并最新 master 与冲突解决
+
+- 合并方式：`git merge origin/master`（未 rebase），HEAD 从 `18ec4d7` 前进到 merge commit `adcce5a`，`origin/master`（`64cbb27`）为祖先。
+- 冲突文件与解决方式：
+  - `shared/chat/projection.ts`：保留 master 新增的 `scopedChatStateForTurn()` 与 `projectChatTurn()`（Group Chat 按 turn 投影），同时保留本分支的 `ProjectChatOptions` / `workspaceRoot`；为 `projectChatTurn()` 增加 `workspaceRoot` 选项并传给 `projectChat()`，保证 Group Chat 复用同一 raw/display 路径规则。
+  - `desktop/renderer/playwright.config.ts`：合并两侧 `testMatch`，同时包含 `chat-file-paths` 与 master 的 `group-chat-concepts`，保留 master 的端口环境变量支持。
+- 无产品决策冲突；已实现的路径显示规则、raw 路径保留与去重逻辑未改变。
+- Group Chat 新 UI 适配（非冲突、按任务要求接线）：`shared/group/group-view-model.ts` 的 `projectGroupTurn(turn, seat, now, workspaceRoot?)`；`BotGroupTranscript` 传 `group.workspacePath`；`GroupSeatRegistry` 将 root 传给 seat `useChatController` 与 `GroupSeatBridges`；`BotGroupWorkspace` 将 `group.workspacePath` 传给 group seats 与 `ChatSubagentView`。Group Chat 成员 turn 的 file/tool 行经 `ChatRowView` 使用 `ChatFilePath` 的同一显示逻辑；新增 `group-view-model.test.ts` 与 `BotGroupTranscript.test.tsx` 覆盖。
+- `verification/chat-ui/fake-provider.mjs`：保留并确认本分支扩展仍然必要——`verification/chat-file-paths/{scenario,record,screenshots}.mjs` 依赖其中的 `FILE_PATHS_LONG_DIR` 与 `file-paths` / `file-paths-tool` 场景；与 master 兼容，仅为 additive（常量 + 两个 scenario + 对应 continuation），未改既有场景，不影响旧 chat-ui 证据；master 的 Group Chat 使用独立 `verification/group-chat/fake-provider.mjs`。
 
 ## 1. 改动摘要
 
@@ -27,6 +38,7 @@
   - Worktree Chat：`WorkspaceSurface` 传 `tab.worktreePath` → `ChatSessionPane` → `useChatController` → `buildChatViewModel` → `projectChat`。
   - Bot Chat：`BotWorkspace` 传 `bot.workspacePath`。
   - 子代理 transcript：`ChatSessionPane` → `ChatSubagentView` → `projectSubagentChat`。
+  - Group Chat：`BotGroupTranscript` 将 `group.workspacePath` 传入 `projectGroupTurn`；group seat controller 与子代理视图同样接收该 root；成员 turn 的 file/tool 行通过共享 `ChatRowView` 使用 `ChatFilePath`。
   - 移动端：`projectChat(state, { workspaceRoot: worktree?.path })`，`ChatRows` 使用 `displayPath` / `displayOldPath` / `absolutePath`。
 - `shared/terminal/links/file-link-paths.ts`：导出既有 `inferHomePath()` 供 `~/` 推断复用（逻辑不变）。
 - i18n：`catalog.ts` 增加 `Outside workspace` / `outside`。
@@ -61,16 +73,17 @@
 
 | 命令 | 结果 | 原始输出 |
 |---|---|---|
+| `cd server && go test -count=1 ./...` | 34 个包（32 `ok` + 2 no-test `?`），0 `FAIL`，`GO_EXIT=0` | `raw/test-go.txt` |
 | `cd desktop/renderer && node node_modules/typescript/bin/tsc --noEmit` | `TSC_EXIT=0` | `raw/test-tsc.txt` |
-| `cd desktop/renderer && node node_modules/vitest/vitest.mjs run` | `Test Files 196 passed (196)`，`Tests 1148 passed (1148)`，`VITEST_EXIT=0` | `raw/test-vitest.txt` |
+| `cd desktop/renderer && node node_modules/vitest/vitest.mjs run` | `Test Files 201 passed (201)`，`Tests 1232 passed (1232)`，`VITEST_EXIT=0` | `raw/test-vitest.txt` |
 | `node scripts/check-ui-boundaries.mjs` | `UI boundaries OK`，`BOUNDARIES_EXIT=0` | `raw/test-boundaries.txt` |
-| `cd desktop/renderer && node node_modules/@playwright/test/cli.js test --reporter=list,json` | `106 passed (2.4m)`，`E2E_EXIT=0`；JSON：expected=106, unexpected=0, skipped=0, flaky=0, durationMs=141731.281 | `raw/e2e.txt`、`raw/e2e-results.json` |
-| `cd desktop/renderer && node node_modules/@playwright/test/cli.js test e2e/chat-file-paths.spec.ts --reporter=list` | `2 passed (3.9s)`，`PATHS_E2E_EXIT=0` | `raw/e2e-paths.txt` |
+| `cd desktop/renderer && node node_modules/@playwright/test/cli.js test --reporter=list,json` | `114 passed (3.5m)`，`E2E_EXIT=0`；JSON：expected=114, unexpected=0, skipped=0, flaky=0, durationMs=209224.905；包含 `chat-file-paths`(2)、`bot-harness`(5)、`group-chat-concepts`(8)、`bot`(11)、`group`(8) 等 | `raw/e2e.txt`、`raw/e2e-results.json` |
+| `cd desktop/renderer && node node_modules/@playwright/test/cli.js test e2e/chat-file-paths.spec.ts --reporter=list` | `2 passed (4.8s)`，`PATHS_E2E_EXIT=0` | `raw/e2e-paths.txt` |
 | `cd mobile && node node_modules/typescript/bin/tsc --noEmit` | `MOBILE_TSC_EXIT=0` | `raw/test-mobile-tsc.txt` |
 | `cd mobile && node node_modules/vitest/vitest.mjs run` | `Test Files 12 passed (12)`，`Tests 45 passed (45)`，`MOBILE_VITEST_EXIT=0` | `raw/test-mobile-vitest.txt` |
 | `git diff --check` | `DIFF_CHECK_EXIT=0` | `raw/git-diff-check.txt` |
 | `node verification/chat-file-paths/screenshots.mjs` | `SHOTS_EXIT=0`，5 张截图、7 组行数据断言通过 | `raw/electron-screenshots.txt`、`raw/electron-summary.json` |
-| `node verification/chat-file-paths/record.mjs` + `encode.mjs` | `RECORD_EXIT=0`，`ENCODE_EXIT=0`，成片 24.36s | `raw/electron-record.txt`、`raw/electron-encode.txt` |
+| `node verification/chat-file-paths/record.mjs` + `encode.mjs` | `RECORD_EXIT=0`，`ENCODE_EXIT=0`，成片 24.48s（ffprobe） | `raw/electron-record.txt`、`raw/electron-encode.txt` |
 
 补充：真实运行物已从当前 worktree 源码重新构建：`server/cmd/icode-api`、`server/cmd/icodelet`（Go 1.26.3）到 `desktop/runtime/bin/`；`bridge/scripts/build.mjs` 生成 `icode-bridge.mjs`；`desktop/renderer` 执行 `vite build` 生成 `dist/`（均被 `.gitignore` 忽略）。
 
@@ -95,8 +108,9 @@
     - `screenshots/03-tool-path-light-2560x1440.png`
     - `screenshots/04-paths-narrow-light-960x900.png`
     - `screenshots/05-paths-narrow-dark-960x900.png`
-  - 录屏：`chat-file-paths.mp4`（H.264/yuv420p，1920×1080，25fps，24.36s，581,013 bytes，5 条中文字幕，MD5 见下）；原始 `raw/recording.webm`（VP9，35.28s）；时间线与 ffprobe 见 `raw/timeline.json`、`raw/video-timeline.json`、`raw/ffprobe.json`、`raw/captions.ass`。
-  - MD5：`chat-file-paths.mp4` `b56972a2449033b2d27be9bef2dee022`；`raw/recording.webm` `00e723644216564e305240954efa03db`；截图 `01`…`05` 分别为 `12030ca9460b9d9fccd6316923900f5a`、`50aa2f1f2af31e9363fc7f3824e0a907`、`c03483013952498e1705c8abde52f4fc`、`20219e5a5307c17a4f4c7831d69bc91f`、`7aba868c8259f3abd59e702687a7180c`。
+  - 录屏：`chat-file-paths.mp4`（H.264/yuv420p，1920×1080，25fps，24.48s，582,308 bytes，5 条中文字幕，MD5 见下）；原始 `raw/recording.webm`（VP9，35.80s）；时间线与 ffprobe 见 `raw/timeline.json`、`raw/video-timeline.json`、`raw/ffprobe.json`、`raw/captions.ass`。
+  - MD5：`chat-file-paths.mp4` `eae99536ceb041bcab967517213c4908`；`raw/recording.webm` `2ed17b2bc701e5ad07d31888c487b995`；截图 `01`…`05` 分别为 `62d07c4274b70ea34cdc1823c3619abe`、`f2ece097746592ad176cabcf707e3c86`、`2824015e821987b9470c75807aa5f10f`、`a058c015e689fd6d0ab0fa5d15d1ea24`、`89c47e5136a1d7bbada42fbb2399e15d`。
+  - 本次合并后已从最终代码树重新构建 Go runtime/bin bridge/renderer dist，并重跑全部验证与 Electron 截图/录屏；`raw/`、`screenshots/`、`chat-file-paths.mp4`、`raw/recording.webm` 均为合并后最终代码树产物。
   - DOM 汇总：`raw/electron-summary.json`（7 组行断言、截图清单、检查项）。
 
 ## 6. 已知限制 / 后续项
@@ -107,10 +121,11 @@
 - **窄宽度**：真实桌面应用 `body { min-width: 960px }`，Electron 窄宽度证据采用 960×900（最小支持宽度）；520px 断点由 Playwright fixture（`e2e/chat-file-paths.spec.ts`）覆盖，组件测量逻辑在真实 Chromium 中生效。
 - **home 推断**：`~/` 仅识别 `/home/<user>`、`/Users/<user>`、`/root`、`C:/Users/<user>`；其它工作区外路径使用 `…/tail` 加 outside 标记。
 - **目录省略宽度**：依赖真实布局（ResizeObserver + 等宽字体测量）；happy-dom 无布局，单元测试用 `maxDirectoryChars` 覆盖纯函数与 DOM 结构，真实布局由 Playwright 与 Electron 覆盖。
+- **Group Chat root**：Group Chat 使用 `group.workspacePath` 作为显示 root；同机成员共享 room workspace 时路径可相对化，远程成员自有 workspace 的绝对路径不在该 root 下时按工作区外 `~/...`/`…/tail` + outside 标记显示（未新增按成员 workspace 的 root 查询）。
 
 ## 7. 证据文件
 
-- `verification/chat-file-paths/raw/`: `test-tsc.txt`、`test-vitest.txt`、`test-boundaries.txt`、`test-mobile-tsc.txt`、`test-mobile-vitest.txt`、`e2e.txt`、`e2e-results.json`、`git-diff-check.txt`、`electron-screenshots.txt`、`electron-record.txt`、`electron-encode.txt`、`electron-summary.json`、`recording.webm`、`timeline.json`、`video-timeline.json`、`captions.ass`、`ffprobe.json`、`e2e-paths.txt`。
+- `verification/chat-file-paths/raw/`: `test-go.txt`、`test-tsc.txt`、`test-vitest.txt`、`test-boundaries.txt`、`test-mobile-tsc.txt`、`test-mobile-vitest.txt`、`e2e.txt`、`e2e-results.json`、`git-diff-check.txt`、`electron-screenshots.txt`、`electron-record.txt`、`electron-encode.txt`、`electron-summary.json`、`recording.webm`、`timeline.json`、`video-timeline.json`、`captions.ass`、`ffprobe.json`、`e2e-paths.txt`。
 - `verification/chat-file-paths/screenshots/`: 5 张 PNG + `manifest.json`。
 - `verification/chat-file-paths/chat-file-paths.mp4`。
 - 验证脚本：`scenario.mjs`、`screenshots.mjs`、`record.mjs`、`encode.mjs`；provider 场景扩展在 `verification/chat-ui/fake-provider.mjs`（additive：`file-paths`、`file-paths-tool`）。

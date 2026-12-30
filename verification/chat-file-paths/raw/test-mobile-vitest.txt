@@ -5,7 +5,7 @@
 
  Test Files  12 passed (12)
       Tests  45 passed (45)
-   Start at  12:07:52
-   Duration  260ms (import 39%, tests 29%, transform 20%, worker 11%)
+   Start at  12:38:57
+   Duration  315ms (transform 52%, import 24%, tests 17%, worker 7%)
 
 MOBILE_VITEST_EXIT=0

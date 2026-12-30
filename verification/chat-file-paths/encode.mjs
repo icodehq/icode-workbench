@@ -109,6 +109,8 @@ writeFileSync(ASS_PATH, `${assHeader}${dialogues.join('\n')}\n`)
 
 execFileSync(ffmpeg, [
   '-y',
+  '-nostats',
+  '-loglevel', 'error',
   '-ss', trimStart.toFixed(3),
   '-i', RAW_VIDEO,
   '-vf', `subtitles=${ASS_PATH}:fontsdir=${FONTS_DIR}`,
