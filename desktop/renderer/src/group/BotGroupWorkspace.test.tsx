@@ -147,9 +147,9 @@ describe('BotGroupWorkspace', () => {
     expect(document.body.textContent).toContain('Add or remove members')
   })
 
-  it('shows an optimistic post and rolls it back with an error when posting fails', async () => {
+  it('marks a failed optimistic post and lets it retry or discard', async () => {
     let rejectPost: (cause: unknown) => void = () => {}
-    groupsApi.createBotGroupPost.mockImplementation(() => new Promise((_, reject) => {
+    groupsApi.createBotGroupPost.mockImplementationOnce(() => new Promise((_, reject) => {
       rejectPost = reject
     }))
     const host = await renderWorkspace(group())
@@ -165,9 +165,25 @@ describe('BotGroupWorkspace', () => {
 
     await act(async () => { rejectPost(new Error('Network down')) })
     await flush()
-    expect(host.querySelector('.chat-pending')).toBeNull()
-    expect(host.textContent).toContain('Network down')
-    expect(host.querySelector('textarea')?.value).toBe('@Nova hello')
+    const failed = host.querySelector('[data-group-post-state="failed"]')
+    expect(failed?.textContent).toContain('@Nova hello')
+    expect(failed?.textContent).toContain('Network down')
+    expect(failed?.querySelector('button')?.textContent).toContain('Retry')
+    expect(host.querySelector('textarea')?.value).toBe('')
+
+    const retry = Array.from(failed?.querySelectorAll('button') ?? []).find((button) => button.textContent?.trim() === 'Retry')
+    groupsApi.createBotGroupPost.mockResolvedValueOnce({
+      group: group({
+        posts: [{
+          id: 'gpost_new', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+          attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+        }],
+      }),
+    })
+    await act(async () => { retry?.click() })
+    await flush()
+    expect(groupsApi.createBotGroupPost).toHaveBeenCalledTimes(2)
+    expect(host.querySelector('[data-group-post-state="failed"]')).toBeNull()
   })
 
   it('shows an optimistic image preview until the posted snapshot lands', async () => {

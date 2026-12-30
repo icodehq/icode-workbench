@@ -81,7 +81,7 @@ describe('BotGroupActivityPanel', () => {
     expect(host.textContent).toContain('Forge')
     expect(host.textContent).toContain('Permission · Bash')
     expect(host.textContent).toContain('Fix release notes')
-    expect(host.textContent).toContain('1 active')
+    expect(host.textContent).toContain('Nova · Working')
     expect(host.querySelector('[data-group-worker-id="wrk_run"]')).not.toBeNull()
 
     const stop = host.querySelector<HTMLButtonElement>('[data-group-worker-id="wrk_run"] button')

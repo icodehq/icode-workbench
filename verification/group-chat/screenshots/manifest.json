@@ -1,0 +1,230 @@
+{
+  "generatedAt": "2026-12-30T03:37:33.514Z",
+  "width": 2560,
+  "height": 1440,
+  "screenshots": [
+    {
+      "file": "01-group-overview-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C18",
+        "I17",
+        "I18"
+      ],
+      "description": "2560x1440 light Group room: header status/Replies chip, single timeline, Items/Members/Files sidebar."
+    },
+    {
+      "file": "02-group-turn-details-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C01",
+        "C06",
+        "C08",
+        "C17",
+        "I01",
+        "I02",
+        "I03"
+      ],
+      "description": "2560x1440 light Group turn details: Worked for fold, 6-file diff rollup with expanded diff, shared seat rows."
+    },
+    {
+      "file": "03-group-turn-details-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C06",
+        "C08",
+        "C18",
+        "I17"
+      ],
+      "description": "2560x1440 dark Group turn details: shared rows and diff rollup on the flat design baseline."
+    },
+    {
+      "file": "04-group-members-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C04",
+        "C18",
+        "I18"
+      ],
+      "description": "2560x1440 light Members panel: unique seat ids, roles, presence and default reply coordinator."
+    },
+    {
+      "file": "05-group-files-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C17",
+        "C18",
+        "I18"
+      ],
+      "description": "2560x1440 light Files panel: shared group workspace tree with member writer hints."
+    },
+    {
+      "file": "06-group-approvals-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C07",
+        "C12",
+        "I07",
+        "I17"
+      ],
+      "description": "2560x1440 light Waiting: header Waiting + note, multi-member Approval switcher with shared request cards."
+    },
+    {
+      "file": "07-group-approval-receipt-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C12",
+        "I08"
+      ],
+      "description": "2560x1440 light Approval receipt: Allow once writes a durable dock receipt; remaining member card stays mounted."
+    },
+    {
+      "file": "18-group-approval-deny-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C12",
+        "I10"
+      ],
+      "description": "2560x1440 light Deny receipt: Patch approval Deny is kept in the dock beside Forge Allow once; Patch turn replies without running the denied command."
+    },
+    {
+      "file": "19-group-approval-session-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C12",
+        "I09"
+      ],
+      "description": "2560x1440 light Allow for session receipt: three durable dock receipts (Allow once, Deny, Allow for session) with Forge turn continuing after the host allow-for-session decision."
+    },
+    {
+      "file": "08-group-items-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C18",
+        "I18",
+        "C20"
+      ],
+      "description": "2560x1440 dark Items panel: Needs you / Workers / Background / Recent aggregation; no prototype tools or threads."
+    },
+    {
+      "file": "09-group-queue-busy-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C07",
+        "C11",
+        "C13",
+        "I11",
+        "I12",
+        "I13"
+      ],
+      "description": "2560x1440 light busy Queue: per-seat target → Nova, Steer enabled, Send now disabled with explanation."
+    },
+    {
+      "file": "10-group-queue-paused-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C11",
+        "C13",
+        "I12",
+        "I16"
+      ],
+      "description": "2560x1440 light stopped turn: active turn cancelled, queued turn retained paused with Resume and enabled Send now."
+    },
+    {
+      "file": "11-group-queue-paused-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C11",
+        "C13",
+        "C18",
+        "I12"
+      ],
+      "description": "2560x1440 dark paused Queue: Paused after stop retained on the flat design baseline."
+    },
+    {
+      "file": "12-group-compact-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C15",
+        "I21"
+      ],
+      "description": "2560x1440 light Compact: real Claude CLI compaction row inside the group turn; command audience /compact → Nova."
+    },
+    {
+      "file": "13-group-worker-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C19",
+        "I19"
+      ],
+      "description": "2560x1440 light Worker strip: independent Worker Session dispatch above shared background dock."
+    },
+    {
+      "file": "14-group-frozen-members-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C04",
+        "C06",
+        "C18"
+      ],
+      "description": "2560x1440 light member removal: former seat keeps old turns as a visibly marked Frozen snapshot; new seat on re-add."
+    },
+    {
+      "file": "15-group-frozen-members-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C04",
+        "C06",
+        "C13",
+        "C18",
+        "I17"
+      ],
+      "description": "2560x1440 dark frozen history: former seat turns stay readable as partial/frozen content, never faked as live."
+    },
+    {
+      "file": "16-group-composer-context-light.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C10",
+        "C14",
+        "C21",
+        "I14"
+      ],
+      "description": "2560x1440 light composer: @Scout mention shows Sends to Scout audience, Codex recipient meta and real 8% context usage ring."
+    },
+    {
+      "file": "17-group-composer-context-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "ids": [
+        "C10",
+        "C14",
+        "C21",
+        "C18",
+        "I14"
+      ],
+      "description": "2560x1440 dark composer: audience preview, Codex recipient meta and real context usage ring on the flat design baseline."
+    }
+  ]
+}

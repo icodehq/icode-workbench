@@ -7,6 +7,8 @@ export interface ChatQueueCardsProps {
   pause: ChatQueuePause | null
   busy: boolean
   canSteer: boolean
+  /** Optional seat target shown on each card (Group room queues). */
+  targetLabel?: string
   translate: (key: string, vars?: Record<string, string | number>) => string
   onEdit: (queueId: string, text: string) => Promise<void>
   onDelete: (queueId: string) => Promise<void>
@@ -33,6 +35,7 @@ export function ChatQueueCards({
   pause,
   busy,
   canSteer,
+  targetLabel,
   translate,
   onEdit,
   onDelete,
@@ -74,6 +77,9 @@ export function ChatQueueCards({
       {items.map((item) => (
         <div className="chat-queue-item" key={item.queueId}>
           <span className="chat-queue-position">{item.position}</span>
+          {targetLabel !== undefined && targetLabel !== '' ? (
+            <span className="chat-queue-target">→ {targetLabel}</span>
+          ) : null}
           {editing === item.queueId ? (
             <input
               autoFocus

@@ -114,6 +114,7 @@ describe('BotGroupMembersPanel', () => {
       'Open Patch’s chat',
       'Mention @Patch',
       'Make coordinator',
+      'Stop member',
       'Remove Patch from room…',
     ])
     await act(async () => { items[0]?.click() })
@@ -131,7 +132,7 @@ describe('BotGroupMembersPanel', () => {
     await act(async () => {
       rows[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 40 }))
     })
-    await act(async () => { menuButtons()[3]?.click() })
+    await act(async () => { menuButtons()[4]?.click() })
     expect(onRequestRemove).toHaveBeenCalledWith(expect.objectContaining({ name: 'Patch' }))
   })
 

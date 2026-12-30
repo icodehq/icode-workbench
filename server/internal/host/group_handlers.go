@@ -112,6 +112,10 @@ func (a *Agent) handleGroupMemberClose(ctx context.Context, params []byte) (any,
 				return nil, hostRPCError(stopErr)
 			}
 		}
+		if request.KeepHistory {
+			// Former seats stay as read-only history; they are no longer live.
+			continue
+		}
 		if _, removeErr := a.service.Remove(ctx, seat.ID); removeErr != nil {
 			if errors.Is(removeErr, session.ErrSessionNotFound) {
 				removed++

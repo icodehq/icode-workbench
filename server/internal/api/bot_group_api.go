@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -67,14 +68,15 @@ func (s *Server) handleGroupGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGroupPatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name      *string            `json:"name"`
-		ReplyMode *BotGroupReplyMode `json:"replyMode"`
+		Name             *string            `json:"name"`
+		ReplyMode        *BotGroupReplyMode `json:"replyMode"`
+		ExpectedRevision *int               `json:"expectedRevision"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
-	snap, err := s.groups.updateGroup(r.Context(), r.PathValue("groupId"), body.Name, body.ReplyMode)
+	snap, err := s.groups.updateGroup(r.Context(), r.PathValue("groupId"), body.Name, body.ReplyMode, body.ExpectedRevision)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return
@@ -91,7 +93,73 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupStop(w http.ResponseWriter, r *http.Request) {
-	snap, err := s.groups.stopGroup(r.Context(), r.PathValue("groupId"))
+	var body struct {
+		MemberID string `json:"memberId"`
+	}
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, errRequestBodyEmpty) {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.groups.stopGroup(r.Context(), r.PathValue("groupId"), body.MemberID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleGroupQueueResume(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		MemberID string `json:"memberId"`
+	}
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, errRequestBodyEmpty) {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.groups.resumeGroupQueue(r.Context(), r.PathValue("groupId"), body.MemberID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleGroupTurnSteer(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.groups.steerGroupTurn(r.Context(), r.PathValue("groupId"), r.PathValue("turnId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleGroupTurnSendNow(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.groups.sendGroupTurnNow(r.Context(), r.PathValue("groupId"), r.PathValue("turnId"))
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleGroupTurnQueueUpdate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	snap, err := s.groups.updateGroupQueueText(r.Context(), r.PathValue("groupId"), r.PathValue("turnId"), body.Text)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleGroupTurnQueueDelete(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.groups.removeGroupQueuedTurn(r.Context(), r.PathValue("groupId"), r.PathValue("turnId"))
 	if err != nil {
 		writeMappedError(w, r, err)
 		return

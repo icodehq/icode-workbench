@@ -540,7 +540,8 @@ func TestGroupOfflineDeliveryStopAndRetry(t *testing.T) {
 	if remoteHost.wakeCount() != 1 {
 		t.Fatalf("wake count after reconnect = %d", remoteHost.wakeCount())
 	}
-	// Stopping the room cancels the running turn on its host and drops queued turns.
+	// Stopping the room cancels the running turn on its host and keeps queued
+	// turns paused in the per-seat queue instead of dropping them.
 	env.post(t, groupID, "@Scribe second") // queued behind Scribe's active turn
 	status, body := groupHTTP(t, env, http.MethodPost, "/v1/groups/"+groupID+"/stop", nil)
 	if status != http.StatusOK {
@@ -552,8 +553,14 @@ func TestGroupOfflineDeliveryStopAndRetry(t *testing.T) {
 	}
 	for _, p := range stopped.Posts {
 		for _, turn := range p.Turns {
-			if turn.Status != groupTurnCancelled {
-				t.Fatalf("turn after stop = %+v", turn)
+			if p.ID == postID {
+				if turn.Status != groupTurnCancelled || turn.Outcome != "stopped" {
+					t.Fatalf("active turn after stop = %+v", turn)
+				}
+				continue
+			}
+			if turn.Status != groupTurnQueued || !turn.Paused || turn.Outcome != "" {
+				t.Fatalf("queued turn after stop = %+v", turn)
 			}
 		}
 	}
