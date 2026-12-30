@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.103.1] - 2026-12-30
+
+### Fixed
+
+- **Readable chat file paths in edit, tool, and turn-diff rows.** Chat
+  transcripts now display workspace-relative file paths with a muted directory
+  and a primary file name, shortening only the middle of long directories so
+  the file name, `+N −N` stats, and disclosure chevron stay visible. The full
+  absolute path is preserved in tooltips, accessible labels, and raw row data,
+  and duplicate absolute/relative file events collapse to one row. Renames
+  format both sides the same way, workspace-outside paths fall back to
+  `~/...` or a shortened tail with an outside marker, and missing workspace
+  roots use a readable tail instead of a full absolute path. Path-like tool
+  targets (such as Read and Write) use the same display while command, URL,
+  query, and pattern targets stay unchanged; unified Group Chat member turns
+  and mobile chat rows share the same display rules.
+
 ## [0.103.0] - 2026-12-30
 
 ### Added
