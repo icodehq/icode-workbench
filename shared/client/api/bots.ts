@@ -20,12 +20,18 @@ export function createBot(hostId: string, input: BotCreateInput): Promise<{ bot:
   })
 }
 
+export interface BotUpdateResponse {
+  bot: Bot
+  /** Set only when a confirmed harness switch replaced active chats with a new Home chat. */
+  session?: Session
+}
+
 export function updateBot(
   hostId: string,
   botId: string,
   input: BotUpdateInput,
-): Promise<{ bot: Bot }> {
-  return request<{ bot: Bot }>(
+): Promise<BotUpdateResponse> {
+  return request<BotUpdateResponse>(
     `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}`,
     { method: 'PATCH', body: input },
   )

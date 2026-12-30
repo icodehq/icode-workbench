@@ -2916,7 +2916,7 @@ func statusForCode(code string) int {
 		protocol.ErrReviewNotFound:
 		return http.StatusNotFound
 	case protocol.ErrGroupConflict, protocol.ErrGroupMemberConflict, protocol.ErrGroupLastLocalMember,
-		protocol.ErrBotConflict, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
+		protocol.ErrBotConflict, protocol.ErrBotHarnessConfirmRequired, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
 		protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,

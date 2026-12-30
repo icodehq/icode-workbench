@@ -79,6 +79,16 @@ describe('bots api', () => {
     expect(path).toBe('/v1/hosts/host_1/bots/bot_nova')
     expect(init.method).toBe('PATCH')
     expect(init.body).toBe(JSON.stringify({ name: 'Nova II', permissionMode: 'auto' }))
+
+    const session = { id: 'ses_new', harness: 'antigravity' }
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { bot, session }))
+    const switched = await updateBot('host_1', 'bot_nova', {
+      harness: 'antigravity', providerId: '', confirmHarnessSwitch: true,
+    })
+    ;[path, init] = call(2)
+    expect(path).toBe('/v1/hosts/host_1/bots/bot_nova')
+    expect(init.body).toBe(JSON.stringify({ harness: 'antigravity', providerId: '', confirmHarnessSwitch: true }))
+    expect(switched.session).toEqual(session)
   })
 
   it('deletes a bot and manages its chats', async () => {

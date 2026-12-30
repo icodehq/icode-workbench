@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
@@ -76,30 +79,86 @@ func (s *Server) handleBotUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.BotID = r.PathValue("botId")
-	if params.ProviderID != nil && *params.ProviderID != "" {
-		harness := ""
-		if params.Harness != nil {
-			harness = *params.Harness
-		} else {
-			var current protocol.BotSnapshot
-			if err := s.callHost(r.Context(), conn, protocol.MethodBotGet,
-				protocol.BotIDParams{BotID: params.BotID}, &current, 15*time.Second); err != nil {
-				writeMappedError(w, r, err)
-				return
-			}
-			harness = current.Harness
+	needsCurrent := params.Harness != nil || params.ProviderID != nil || params.ConfirmHarnessSwitch
+	var current protocol.BotSnapshot
+	if needsCurrent {
+		if err := s.callHost(r.Context(), conn, protocol.MethodBotGet,
+			protocol.BotIDParams{BotID: params.BotID}, &current, 15*time.Second); err != nil {
+			writeMappedError(w, r, err)
+			return
 		}
-		cfg, err := s.providers.Get(r.Context(), *params.ProviderID)
+	}
+	harnessIn := ""
+	if params.Harness != nil {
+		harnessIn = strings.TrimSpace(*params.Harness)
+		params.Harness = &harnessIn
+	}
+	effectiveHarness := current.Harness
+	if params.Harness != nil {
+		effectiveHarness = harnessIn
+	}
+	harnessChanged := params.Harness != nil && harnessIn != current.Harness
+	if params.ProviderID != nil && strings.TrimSpace(*params.ProviderID) != "" {
+		providerID := strings.TrimSpace(*params.ProviderID)
+		cfg, err := s.providers.Get(r.Context(), providerID)
 		if err != nil {
 			writeMappedError(w, r, err)
 			return
 		}
-		if string(cfg.Harness) != harness {
-			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid, "provider harness does not match the bot harness")
+		if string(cfg.Harness) != effectiveHarness {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid,
+				fmt.Sprintf("provider %q does not match agent %q; choose a matching provider in Bot settings", providerID, effectiveHarness))
 			return
 		}
-		conn.Grant(*params.ProviderID)
+		conn.Grant(providerID)
+	} else if harnessChanged && params.ProviderID == nil && current.ProviderID != "" {
+		cfg, err := s.providers.Get(r.Context(), current.ProviderID)
+		if err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid,
+				fmt.Sprintf("provider %q is unavailable; choose a matching provider in Bot settings", current.ProviderID))
+			return
+		}
+		if string(cfg.Harness) != effectiveHarness {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid,
+				fmt.Sprintf("provider %q does not match agent %q; choose a matching provider in Bot settings", current.ProviderID, effectiveHarness))
+			return
+		}
+		// The host re-validates providers on switch; allow it to resolve the
+		// retained provider just like an explicitly supplied one.
+		conn.Grant(current.ProviderID)
 	}
+	if harnessChanged && params.ConfirmHarnessSwitch {
+		var result protocol.BotUpdateResult
+		if err := s.callHost(r.Context(), conn, protocol.MethodBotUpdateSwitch, params, &result, 30*time.Second); err != nil {
+			var rpc *protocol.RPCError
+			if errors.As(err, &rpc) && rpc.Code == protocol.CodeMethodNotFound {
+				writeMappedError(w, r, protocol.Errorf(protocol.ErrHostUnsupported,
+					"update this host to switch a bot's agent while keeping its chats"))
+				return
+			}
+			writeMappedError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	if harnessChanged && !params.ConfirmHarnessSwitch {
+		// Older hosts only implement bot.update, which replaces the Bot row
+		// without touching existing chats. Reject the unconfirmed switch before
+		// calling it so an active chat can never silently diverge.
+		var chats protocol.BotChatsResult
+		if err := s.callHost(r.Context(), conn, protocol.MethodBotChats,
+			protocol.BotIDParams{BotID: params.BotID}, &chats, 15*time.Second); err != nil {
+			writeMappedError(w, r, err)
+			return
+		}
+		if len(chats.Sessions) > 0 {
+			writeAPIError(w, r, http.StatusConflict, protocol.ErrBotHarnessConfirmRequired,
+				"this bot has an active chat; confirm switching the agent to archive it and start a new chat")
+			return
+		}
+	}
+	params.ConfirmHarnessSwitch = false
 	var result protocol.BotSnapshot
 	if err := s.callHost(r.Context(), conn, protocol.MethodBotUpdate, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
@@ -175,9 +234,25 @@ func (s *Server) handleBotChatFresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	botID := r.PathValue("botId")
-	if err := s.grantBotProvider(r.Context(), conn, botID); err != nil {
+	var bot protocol.BotSnapshot
+	if err := s.callHost(r.Context(), conn, protocol.MethodBotGet,
+		protocol.BotIDParams{BotID: botID}, &bot, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
+	}
+	if bot.ProviderID != "" {
+		cfg, err := s.providers.Get(r.Context(), bot.ProviderID)
+		if err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid,
+				fmt.Sprintf("provider %q is unavailable; choose a matching provider in Bot settings", bot.ProviderID))
+			return
+		}
+		if string(cfg.Harness) != bot.Harness {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrProviderInvalid,
+				fmt.Sprintf("provider %q does not match agent %q; choose a matching provider in Bot settings", bot.ProviderID, bot.Harness))
+			return
+		}
+		conn.Grant(bot.ProviderID)
 	}
 	var result protocol.SessionLaunchResult
 	if err := s.callHost(r.Context(), conn, protocol.MethodBotChatFresh,

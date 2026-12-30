@@ -1389,7 +1389,51 @@ function botChats(botId) {
 }
 
 function activeBotChats(botId) {
-  return botChats(botId).filter((entry) => entry.archived !== true)
+  return botChats(botId).filter((entry) => (
+    entry.archived !== true && (entry.groupId === undefined || entry.groupId === '')
+  ))
+}
+
+function fixtureProviders() {
+  return [{
+    id: 'prov_e2e', harness: 'claude', name: 'E2E Provider',
+    baseUrl: 'https://example.invalid', model: 'claude-sonnet-4-5',
+    authStyle: '', hasKey: true,
+  }]
+}
+
+function botProviderError(harness, providerId) {
+  const provider = fixtureProviders().find((entry) => entry.id === providerId)
+  if (provider === undefined) {
+    return `provider "${providerId}" is unavailable; choose a matching provider in Bot settings`
+  }
+  if (provider.harness !== harness) {
+    return `provider "${providerId}" does not match agent "${harness}"; choose a matching provider in Bot settings`
+  }
+  return null
+}
+
+function archiveBotChats(botId) {
+  for (const chat of activeBotChats(botId)) {
+    chat.archived = true
+    chat.state = 'exited'
+    chat.exitRequested = true
+    chat.updatedAt = now()
+    if (chat.activity !== undefined) {
+      chat.activity = { ...chat.activity, state: 'unknown', attentionKind: null, unread: false }
+    }
+  }
+}
+
+function createBotHomeChat(botId, bot) {
+  const chats = botState.chatsByBot[botId]
+  botState.seq += 1
+  const home = makeBotSession(
+    `ses_bot_${botId}_home_${botState.seq}`, bot, true, 'live', bot.name,
+  )
+  chats.unshift(home)
+  botState.sessions.push(home)
+  return home
 }
 
 function freshState() {
@@ -1623,6 +1667,10 @@ const server = createServer(async (request, response) => {
     if (override.bots !== undefined) {
       botState.bots = override.bots
     }
+    if (override.botChats !== undefined) {
+      botState.chatsByBot = override.botChats
+      botState.sessions = Object.values(override.botChats).flat()
+    }
     if (Array.isArray(override.extraHosts)) {
       botState.extraHosts = {}
       for (const spec of override.extraHosts) {
@@ -1656,6 +1704,7 @@ const server = createServer(async (request, response) => {
       bots: botState.bots, hosts: [botState.host, ...extraHosts()],
       workers: botState.workersByBot,
       botSessions: botState.sessions,
+      botHistories: botState.histories,
       lastWorkerRespond: botState.lastWorkerRespond,
       lastWorkerCleanup: botState.lastWorkerCleanup,
       groups: groupState.groups,
@@ -1693,13 +1742,7 @@ const server = createServer(async (request, response) => {
   }
 
   if (path === '/v1/providers' && method === 'GET') {
-    json(response, 200, {
-      providers: [{
-        id: 'prov_e2e', harness: 'claude', name: 'E2E Provider',
-        baseUrl: 'https://example.invalid', model: 'claude-sonnet-4-5',
-        authStyle: '', hasKey: true,
-      }],
-    })
+    json(response, 200, { providers: fixtureProviders() })
     return
   }
 
@@ -1814,6 +1857,15 @@ const server = createServer(async (request, response) => {
             hook: false, program: false, title: false, plugin: false, chat: true,
             chatPermissionModes: ['ask', 'auto', 'full-access'], chatSteer: true,
             chatQuestions: true, chatImages: true, chatCommands: true,
+          },
+        },
+        {
+          id: 'antigravity', label: 'Antigravity', group: 'primary', status: 'available',
+          capabilities: {
+            hook: false, program: false, title: false, plugin: false, chat: true,
+            chatPermissionModes: ['ask', 'full-access'],
+            chatSteer: false, chatQuestions: true, chatImages: false,
+            chatCommands: false, chatInstructions: true,
           },
         },
       ],
@@ -1996,6 +2048,52 @@ const server = createServer(async (request, response) => {
     }
     if (tail === '' && method === 'PATCH') {
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
+      const nextHarness = body.harness !== undefined ? String(body.harness).trim() : bot.harness
+      const harnessChanged = nextHarness !== bot.harness
+      if (body.harness !== undefined) body.harness = nextHarness
+      if (body.providerId !== undefined && body.providerId !== '') {
+        const providerError = botProviderError(nextHarness, body.providerId)
+        if (providerError !== null) {
+          json(response, 400, { error: { code: 'provider_invalid', message: providerError } })
+          return
+        }
+      } else if (harnessChanged && body.providerId === undefined && bot.providerId !== '') {
+        const providerError = botProviderError(nextHarness, bot.providerId)
+        if (providerError !== null) {
+          json(response, 400, { error: { code: 'provider_invalid', message: providerError } })
+          return
+        }
+      }
+      if (harnessChanged) {
+        const active = activeBotChats(botId)
+        if (active.some((chat) => chat.state === 'starting')) {
+          json(response, 409, { error: {
+            code: 'session_starting',
+            message: 'a chat is still starting; wait for it to finish or stop it, then try again',
+          } })
+          return
+        }
+        if (active.length > 0 && body.confirmHarnessSwitch !== true) {
+          json(response, 409, { error: {
+            code: 'bot_harness_switch_required',
+            message: 'this bot has an active chat; confirm switching the agent to archive it and start a new chat',
+          } })
+          return
+        }
+        if (active.length > 0) {
+          archiveBotChats(botId)
+          for (const key of [
+            'name', 'role', 'avatarShape', 'avatarColor', 'harness', 'providerId',
+            'permissionMode', 'model', 'instructions', 'workspacePath', 'coordinatorApprovals',
+          ]) {
+            if (body[key] !== undefined) bot[key] = body[key]
+          }
+          bot.updatedAt = now()
+          const session = createBotHomeChat(botId, bot)
+          json(response, 200, { bot, session })
+          return
+        }
+      }
       for (const key of [
         'name', 'role', 'avatarShape', 'avatarColor', 'harness', 'providerId',
         'permissionMode', 'model', 'instructions', 'workspacePath', 'coordinatorApprovals',
@@ -2031,22 +2129,23 @@ const server = createServer(async (request, response) => {
       return
     }
     if (tail === '/chats/fresh' && method === 'POST') {
-      const chats = botState.chatsByBot[botId]
-      for (const chat of activeBotChats(botId)) {
-        chat.archived = true
-        chat.state = 'exited'
-        chat.exitRequested = true
-        chat.updatedAt = now()
-        if (chat.activity !== undefined) {
-          chat.activity = { ...chat.activity, state: 'unknown', attentionKind: null, unread: false }
+      const active = activeBotChats(botId)
+      if (active.some((chat) => chat.state === 'starting')) {
+        json(response, 409, { error: {
+          code: 'session_starting',
+          message: 'a chat is still starting; wait for it to finish or stop it, then try again',
+        } })
+        return
+      }
+      if (bot.providerId !== '') {
+        const providerError = botProviderError(bot.harness, bot.providerId)
+        if (providerError !== null) {
+          json(response, 400, { error: { code: 'provider_invalid', message: providerError } })
+          return
         }
       }
-      botState.seq += 1
-      const fresh = makeBotSession(
-        `ses_bot_${botId}_home_${botState.seq}`, bot, true, 'live', bot.name,
-      )
-      chats.unshift(fresh)
-      botState.sessions.push(fresh)
+      archiveBotChats(botId)
+      const fresh = createBotHomeChat(botId, bot)
       json(response, 200, { session: fresh, warnings: null })
       return
     }
