@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-30
+
+### Added
+
+- **Unified Group Chat model.** A Group is a single Chat: owner posts and
+  member replies live on one timeline (`BotGroupPost` roots) with no Rooms,
+  Threads, side chats, or per-thread seats. Each member has one Seat Session
+  per Group; Group turns bind their Seat Session `sessionId` and
+  host turn operation id (`operationId`), while removing a member keeps the former seat's
+  history read-only and re-adding creates a new seat. Deleting a Group removes
+  its seats and workspace.
+- **Group Chat on the shared chat stack.** Group seats bridge the shared Chat
+  controller, transcript projection, row renderer, composer, request card,
+  queue cards, subagent view, and background-task dock instead of a separate
+  chat UI. Group turns render shared work folds, edit diffs, turn diff
+  rollups, subagent rows with full subagent history, background tasks,
+  compaction rows, and reply/file links.
+- **Group composer and audience controls.** Room composer supports member
+  `@` mentions, ReplyMode (default responder / all bots / mentions only), live
+  audience preview, per-recipient model/permission metadata, Codex context
+  usage ring, per-room draft restore, `@Name /compact [instructions]` command
+  audience handling, quoted replies that automatically address the quoted
+  member, and Escape-to-stop while the picker is closed.
+- **Approvals, queue, stop, and handoff controls.** Multi-member approval dock
+  with member switcher, shared permission/question cards, durable dock
+  receipts, and request cancellation; Group-level per-seat queue with
+  Steer (real host `session.steer`), Send now (real `BotWake`), Edit/Delete,
+  paused queue with Resume, and busy explanations; per-member and whole-room
+  Stop cutoff that retains queued turns and lets new posts continue; durable
+  handoff reservation, active-target and cutoff deduplication, and handoff
+  limit reporting.
+- **Group sidebar, status, and worker strip.** Right sidebar with Items,
+  Members, and Files: Items aggregates Needs you / Workers / Background /
+  Recent with member filters; Members shows unique seat ids, roles, presence,
+  coordinator selection, and Stop member; Files keeps shared/member workspace
+  trees and writer-aware file links. Header derives Working / Waiting / Idle /
+  Stopped / Offline with a note, and the worker strip keeps repository Worker
+  Sessions separate from seat background tasks.
+- **Group API, host, and persistence.** API schema v12 adds Group revision,
+  per-member stop cutoff, Group post commands, turn `session_id`/outcome/
+  duration/frozen snapshots/queue fields/handoff state, and seat keep-history
+  cleanup; new endpoints cover per-member stop, queue resume, steer, send now,
+  and queue edit/delete. Group responses use `GroupMemberClose{KeepHistory}`,
+  new seats skip resume, and turn completion keeps real host usage data.
+  Frozen journal snapshots keep former-seat history readable when a seat is
+  unavailable.
+- **Group Chat verification evidence.** `verification/group-chat/` includes
+  the contract, Coverage 44/44 report (C01–C22, I01–I22), Go/TypeScript/Vitest/
+  UI-boundary/Playwright results, a real-Electron recording, 19 light/dark
+  2560×1440 screenshots, raw logs, and an independent APPROVE review.
+
+### Fixed
+
+- **Live Group turns after wake.** Turns started from a room wake now emit
+  `turn.started` even when a turn row already exists, and live turn projection
+  synthesizes in-progress state so streaming deltas and file rows appear
+  immediately.
+- **Codex context usage retained after turn completion.** Host turn finish
+  preserves usage written during a running turn (`usage_json` coalesce), so
+  the real Codex context window stays available in history and after reload.
+- **Stopping a Group member no longer drops queued turns.** Stop cancels
+  active/delivering/waiting turns only; queued turns remain paused, and Resume
+  or a new post can deliver them without losing history.
+- **Approval decisions stay in the dock.** Answers call the real host
+  permission/question response path and leave a durable receipt in the
+  approval dock; the transcript no longer duplicates receipts.
+
+### Notes
+
+- **Group queue model.** Group queues are stored as Group-level queued turns
+  per seat, not in the host seat `chat_queue`; Steer and Send now still call
+  the real host `session.steer` and `BotWake` paths.
+- **Approval answers in the room.** Consistent with the confirmed product
+  decision, approval answers go directly to the host with a durable dock
+  receipt and do not create a room owner post; this differs from the Orca
+  room-post model.
+- **Deferred concepts.** Room/Thread/per-thread seats, remote members and
+  remote asks, peer mail, automation/item/report-generated posts, cross-thread
+  Items, non-Claude compact events, non-Codex context windows, full offline
+  subagent history for frozen turns, quiet wake, usage-limit lines, and
+  unread/latest preview remain out of scope for this release and are not
+  fabricated.
+- **Verification notes.** The real-Electron recording is H.264 1920×1140
+  (1920×1080 app frame plus a 60px subtitle bar); 2560×1440 evidence is
+  provided by the 19 light/dark screenshots. The `compact_failed` warning is
+  covered by Playwright/unit fixtures rather than the recorded Claude run.
+
 ## [0.102.0] - 2026-12-30
 
 ### Added

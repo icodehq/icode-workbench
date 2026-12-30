@@ -41,6 +41,13 @@ export function updateBotGroup(
   return request<{ group: BotGroup }>(groupPath(groupId), { method: 'PATCH', body: input })
 }
 
+export function updateBotGroupWithRevision(
+  groupId: string,
+  input: BotGroupUpdateInput & { expectedRevision?: number },
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(groupPath(groupId), { method: 'PATCH', body: input })
+}
+
 export function renameBotGroup(groupId: string, name: string): Promise<{ group: BotGroup }> {
   return updateBotGroup(groupId, { name })
 }
@@ -49,8 +56,50 @@ export function deleteBotGroup(groupId: string): Promise<{ deleted: boolean }> {
   return request<{ deleted: boolean }>(groupPath(groupId), { method: 'DELETE' })
 }
 
-export function stopBotGroup(groupId: string): Promise<{ group: BotGroup }> {
-  return request<{ group: BotGroup }>(groupPath(groupId, '/stop'), { method: 'POST', body: {} })
+export function stopBotGroup(groupId: string, memberId?: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, '/stop'),
+    { method: 'POST', body: memberId === undefined ? {} : { memberId } },
+  )
+}
+
+export function resumeBotGroupQueue(groupId: string, memberId?: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, '/queue/resume'),
+    { method: 'POST', body: memberId === undefined ? {} : { memberId } },
+  )
+}
+
+export function steerBotGroupTurn(groupId: string, turnId: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/turns/${encodeURIComponent(turnId)}/steer`),
+    { method: 'POST', body: {} },
+  )
+}
+
+export function sendBotGroupTurnNow(groupId: string, turnId: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/turns/${encodeURIComponent(turnId)}/send-now`),
+    { method: 'POST', body: {} },
+  )
+}
+
+export function updateBotGroupQueuedTurn(
+  groupId: string,
+  turnId: string,
+  text: string,
+): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/turns/${encodeURIComponent(turnId)}/queue`),
+    { method: 'PATCH', body: { text } },
+  )
+}
+
+export function deleteBotGroupQueuedTurn(groupId: string, turnId: string): Promise<{ group: BotGroup }> {
+  return request<{ group: BotGroup }>(
+    groupPath(groupId, `/turns/${encodeURIComponent(turnId)}/queue`),
+    { method: 'DELETE' },
+  )
 }
 
 export function createBotGroupPost(

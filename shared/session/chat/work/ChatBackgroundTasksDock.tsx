@@ -25,6 +25,8 @@ export interface ChatBackgroundTasksDockProps {
   onStopTask: (taskId: string) => void
   onStopAll: () => void
   onOpenSubagent: (agentId: string) => void
+  /** Optional member attribution for aggregated Group docks. */
+  taskOwner?: (task: ChatBackgroundTask) => string | null
 }
 
 function TaskDockRow({
@@ -35,6 +37,7 @@ function TaskDockRow({
   translate,
   onStopTask,
   onOpenSubagent,
+  ownerLabel,
 }: {
   task: ChatBackgroundTask
   now: number
@@ -43,6 +46,7 @@ function TaskDockRow({
   translate: SessionTranslate
   onStopTask: (taskId: string) => void
   onOpenSubagent: (agentId: string) => void
+  ownerLabel?: string | null
 }) {
   const active = isTaskActive(task)
   const elapsed = backgroundTaskElapsedMs(task, now)
@@ -62,6 +66,9 @@ function TaskDockRow({
       <span className="chat-task-dock-row-body">
         <span className="chat-task-dock-row-head">
           <span className="chat-task-dock-row-label" title={label}>{label}</span>
+          {ownerLabel !== undefined && ownerLabel !== null && ownerLabel !== '' ? (
+            <span className="chat-task-dock-row-owner">{ownerLabel}</span>
+          ) : null}
           <span className={`chat-task-dock-row-state chat-task-dock-row-state-${task.state}`}>{status}</span>
         </span>
         {detail !== '' && detail !== label ? (
@@ -109,6 +116,7 @@ export function ChatBackgroundTasksDock({
   onStopTask,
   onStopAll,
   onOpenSubagent,
+  taskOwner,
 }: ChatBackgroundTasksDockProps) {
   const active = useMemo(() => (
     tasks
@@ -192,6 +200,7 @@ export function ChatBackgroundTasksDock({
               translate={translate}
               onStopTask={onStopTask}
               onOpenSubagent={onOpenSubagent}
+              ownerLabel={taskOwner?.(task) ?? null}
             />
           ))}
         </div>

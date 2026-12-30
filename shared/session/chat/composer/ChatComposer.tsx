@@ -31,6 +31,8 @@ export interface ChatComposerHandle {
   focus: () => void
   /** Room mode: append `@Name ` to the draft (Members panel mention action). */
   insertMention?: (name: string) => void
+  /** Room mode: prefix the draft with `@Name ` (turn Reply action). */
+  replyTo?: (name: string) => void
 }
 
 export interface ChatComposerSessionProps {
@@ -283,11 +285,20 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
     const translate = composer.translate
     useImperativeHandle(ref, () => ({
       acceptsText: () => !room.disabled && !composer.submitting,
-      appendQuote: () => false,
+      appendQuote: (text: string) => composer.appendQuote(text),
       focus: () => composer.editorRef.current?.focus(),
       insertMention: composer.insertMention,
+      replyTo: composer.replyTo,
     }), [composer])
 
+    const liveAudience = room.audienceFor?.(composer.draft, composer.attachments.length > 0)
+    const audienceNode = liveAudience?.label ?? room.audience
+    const contextUsage = liveAudience !== undefined && liveAudience.contextUsage !== undefined
+      ? liveAudience.contextUsage
+      : room.contextUsage ?? null
+    const recipientMeta = liveAudience !== undefined && liveAudience.recipientMeta !== undefined
+      ? liveAudience.recipientMeta
+      : room.recipientMeta
     const pickerOpen = composer.picker !== null
     const pickerItemCount = composer.picker?.kind === 'member' ? composer.memberItems.length : 0
     const ariaControls = pickerOpen && pickerItemCount > 0 ? composer.pickerListId : undefined
@@ -363,7 +374,13 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
                   @
                 </Button>
                 {room.replies}
-                <span className="group-composer-hint">{translate('Bots reply under your post')}</span>
+                {audienceNode ?? <span className="group-composer-hint">{translate('Bots reply under your post')}</span>}
+              </>
+            )}
+            right={(
+              <>
+                {recipientMeta}
+                <ChatContextUsageRing usage={contextUsage} translate={translate} />
               </>
             )}
             primary={(

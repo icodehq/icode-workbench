@@ -298,10 +298,10 @@ func (s *Service) EnsureGroupSeatSession(ctx context.Context, groupID, botID, ti
 			return result.Session, nil
 		}
 		// A seat that cannot be resumed is replaced so the room keeps working.
-	}
-	if existing != nil {
 		_, _ = s.sessions.Remove(ctx, existing.ID)
 	}
+	// A fresh membership creates a new seat. Former seats stay in the store as
+	// read-only history and are never resumed for a re-added member.
 	if roomName == "" {
 		roomName = strings.TrimSpace(strings.TrimSuffix(title, " — "+rec.Name))
 	}

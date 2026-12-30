@@ -1,0 +1,65 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1140
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Microsoft YaHei,30,&H00FFFFFF,&H000000FF,&H00141414,&H99000000,-1,0,0,0,100,100,0,0,3,1.5,0,2,150,150,18,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.10,Caption,,0,0,0,,C02/C03/C22 打开 Release room：单 Group = 单 Chat 时间线；header 显示群名、Replies: Nova、派生状态 pill/note；无 Room/Thread/Chats 菜单（容器边界 C22）。
+Dialogue: 0,0:00:02.10,0:00:03.73,Caption,,0,0,0,,C18/I18 右侧可见标签为 Items / Members / Files；Items 默认展示 Needs you / Workers / Background / Recent 聚合区。
+Dialogue: 0,0:00:03.73,0:00:04.59,Caption,,0,0,0,,C04/I18 Members 面板显示每个活跃成员唯一 Seat（seat · ses_…）、角色与 presence；移除保留历史、重进换新 seat。
+Dialogue: 0,0:00:04.59,0:00:05.54,Caption,,0,0,0,,切换到 Files 面板。
+Dialogue: 0,0:00:05.54,0:00:07.47,Caption,,0,0,0,,C17/I18 Files 面板展示共享工作区树；成员 Turn 中的文件链接按 writer/group workspace 解析。
+Dialogue: 0,0:00:07.47,0:00:08.17,Caption,,0,0,0,,C01/C06/C08 真实 Seat Bridge 通过共享 projectChatTurn 渲染 Nova 已完成 Turn：Worked for 折叠条、diff rollup、assistant 行（无重复 transcript）。
+Dialogue: 0,0:00:08.17,0:00:09.95,Caption,,0,0,0,,I01 点击 Worked for 折叠条展开 Turn work fold，显示真实 reasoning/tool 行。
+Dialogue: 0,0:00:09.95,0:00:13.15,Caption,,0,0,0,,收起 work fold，打开 diff rollup 并点击 Show more。
+Dialogue: 0,0:00:13.15,0:00:14.02,Caption,,0,0,0,,I03/C08 diff rollup 已展开：单文件 diff 行显示绿/红行，Show more 展开 6 个改动文件。
+Dialogue: 0,0:00:14.02,0:00:17.13,Caption,,0,0,0,,C17 点击 Turn 中的 src/change-0.ts 文件链接，打开共享工作区文件 tab。
+Dialogue: 0,0:00:17.13,0:00:20.25,Caption,,0,0,0,,C05/C16/I04 发送 @Nova 真实 subagent 任务：乐观 post 立即出现，Turn 由真实 Claude Agent tool 驱动。
+Dialogue: 0,0:00:20.25,0:00:24.59,Caption,,0,0,0,,C16/I04 Subagent 行 inline 展示 label/prompt/last/operation/状态；点击展开 inline 详情。
+Dialogue: 0,0:00:24.59,0:00:26.62,Caption,,0,0,0,,I04 Open 打开独立子历史视图（共享 ChatSubagentView + Main agent 状态条），显示真实子代理消息。
+Dialogue: 0,0:00:26.62,0:00:31.79,Caption,,0,0,0,,C06/I02 发送真实 Edit 任务：活动 Turn 的 Edit diff 卡片默认折叠。
+Dialogue: 0,0:00:31.79,0:00:37.46,Caption,,0,0,0,,I02 点击活动 diff 卡片展开：显示真实绿/红 diff 行，chevron 与 aria-expanded 同步。
+Dialogue: 0,0:00:37.46,0:00:41.74,Caption,,0,0,0,,C14 发送真实 background watcher 任务：进入真实 background task monitoring 场景。
+Dialogue: 0,0:00:41.74,0:00:43.60,Caption,,0,0,0,,C14/I05 两个真实后台任务在 Turn rows 与共享 Background dock 同步显示（owner: Nova）；展开 dock。
+Dialogue: 0,0:00:43.60,0:00:45.53,Caption,,0,0,0,,I05 点击单个任务 Stop：仅停止第一个后台任务，Turn row 与 dock 同步 done。
+Dialogue: 0,0:00:45.53,0:00:47.57,Caption,,0,0,0,,I06 点击 Stop all：停止其余全部活跃后台任务，Stop all 按钮移除。
+Dialogue: 0,0:00:47.57,0:00:56.79,Caption,,0,0,0,,C15/I21 在 room composer 输入 @Nova /compact：受众预览识别命令受众，发送真实 compact command post。
+Dialogue: 0,0:00:56.79,0:00:57.88,Caption,,0,0,0,,C15/I21 真实 Claude CLI 完成上下文压缩：Turn 内出现共享 Context compacted 分隔行（真实 token 统计），无伪造 compact 事件。
+Dialogue: 0,0:00:57.88,0:01:02.65,Caption,,0,0,0,,C09/I15 发送 @Nova handoff 任务：Nova 回复 @Patch，服务端 durable reserve 后在同 post 下生成 handoff Turn。
+Dialogue: 0,0:01:02.65,0:01:10.53,Caption,,0,0,0,,C09/I15 Hand-off 分隔行显示“Nova asked Patch via @Patch”，目标 Patch Turn 展示 Hand-off from Nova 且带房间上下文。
+Dialogue: 0,0:01:10.53,0:01:14.09,Caption,,0,0,0,,C12/I07/I17 两名成员同时 Waiting：Group header 状态 Waiting + note；Approval dock 多成员 switcher 保留各自卡片状态。
+Dialogue: 0,0:01:14.09,0:01:16.02,Caption,,0,0,0,,I08 点击 Forge Allow once：直接调用真实 host respondPermission，卡片消失、dock 出现 durable receipt。
+Dialogue: 0,0:01:16.02,0:01:21.55,Caption,,0,0,0,,I10 切回 Patch 点击 Deny：请求卡消失、dock 留下 Deny receipt；Forge Turn 按真实 host 语义继续回复。
+Dialogue: 0,0:01:21.55,0:01:24.23,Caption,,0,0,0,,I09 第三次真实请求：点击 Allow for session，host 允许同类请求，dock 新增 Allow for session receipt。
+Dialogue: 0,0:01:24.23,0:01:30.33,Caption,,0,0,0,,C07/C11/I13 发送长任务：Turn 状态行走共享 Working + elapsed + Stop；composer 持续可输入。
+Dialogue: 0,0:01:30.33,0:01:31.27,Caption,,0,0,0,,C11/I11/I12 Queue 显示 → Nova 目标与 busy 说明：Steer 可用，Send now 禁用并带原因。
+Dialogue: 0,0:01:31.27,0:01:43.02,Caption,,0,0,0,,I11 点击 Steer：调用真实 host session.steer 注入运行中的 Nova Turn，队列项移除并显示 steered 记录。
+Dialogue: 0,0:01:43.02,0:01:44.47,Caption,,0,0,0,,C11/I13 忙碌中继续入队两条：Queue 计数 2；点击第一条 Delete 仅移出队列、owner post 保留。
+Dialogue: 0,0:01:44.47,0:01:45.96,Caption,,0,0,0,,C06/C13/I16 点击 Nova 状态行 Stop：真实取消 active Turn；其余 queued Turn 保留 paused，不删除历史。
+Dialogue: 0,0:01:45.96,0:01:48.61,Caption,,0,0,0,,I12 Stop 后 Queue 显示 Paused after stop + Resume，Send now 恢复可用；点击 Send now 立即派发 queued Turn。
+Dialogue: 0,0:01:48.61,0:01:53.79,Caption,,0,0,0,,C13/I16 再发送可停止任务，composer 内按 Escape 触发 Stop all：取消全部活动 Turn 并回到 Stopped/Idle。
+Dialogue: 0,0:01:53.79,0:01:58.52,Caption,,0,0,0,,C13 新 post 在 Stop 后继续：发送 @Nova after stop，group.stopped 被新 post 清除并正常完成回复。
+Dialogue: 0,0:01:58.52,0:02:01.11,Caption,,0,0,0,,C21/I14 点击 Turn Reply：composer 预填 @Nova，实时 audience 预览显示 Sends to Nova。
+Dialogue: 0,0:02:01.11,0:02:02.36,Caption,,0,0,0,,C10/C14/C21/I14 输入 @Scout：受众实时变为 Sends to Scout；单 recipient seat 真实 Codex context usage 显示 8% ring 与 recipient 元数据。
+Dialogue: 0,0:02:02.36,0:02:07.10,Caption,,0,0,0,,选中 assistant 文本，点击 Add to chat 将 Markdown quote 追加到 room composer。
+Dialogue: 0,0:02:07.10,0:02:08.93,Caption,,0,0,0,,C21/I14 quote 已追加：composer 自动补 @Nova 提及并显示 Sends to Nova 受众预览。
+Dialogue: 0,0:02:08.93,0:02:11.36,Caption,,0,0,0,,打开 Replies 默认回复者选择器。
+Dialogue: 0,0:02:11.36,0:02:14.85,Caption,,0,0,0,,C10/I14 切换 All bots：默认回复者与 audience 预览随 ReplyMode 实时更新。
+Dialogue: 0,0:02:14.85,0:02:22.32,Caption,,0,0,0,,C19 发送 worker 任务：真实 icodectl 派发独立 Worker Session，Group Worker strip 显示（非 seat background task）。
+Dialogue: 0,0:02:22.32,0:02:36.71,Caption,,0,0,0,,I19 点击 Worker strip Open：离开 Group 打开独立 Worker Worktree Session（与 seat background task 分离）。
+Dialogue: 0,0:02:36.71,0:02:39.66,Caption,,0,0,0,,I19 返回 Group 并点击 Worker strip Stop：停止独立 Worker，不影响 seat background task 历史。
+Dialogue: 0,0:02:39.66,0:02:43.86,Caption,,0,0,0,,C04/C06 移除 Forge：旧 seat 保留历史不再 active，历史 Turn 回退到冻结 journal 快照。
+Dialogue: 0,0:02:43.86,0:02:44.87,Caption,,0,0,0,,C04/C06 Forge 已移除：旧 seat 的历史 Turn 明确标记 Frozen snapshot / Member removed，旧历史仍可读。
+Dialogue: 0,0:02:44.87,0:02:53.81,Caption,,0,0,0,,在 Manage members 中重新勾选 Forge 并应用。
+Dialogue: 0,0:02:53.81,0:02:54.75,Caption,,0,0,0,,C04 重新加入 Forge 创建全新 seat（与旧 seat 不同），旧历史仍可读；删除 Group 才真正移除全部 seats。
+Dialogue: 0,0:02:54.75,0:02:56.05,Caption,,0,0,0,,切回 Items 面板查看最终聚合状态。
+Dialogue: 0,0:02:56.05,0:02:57.37,Caption,,0,0,0,,C18/I18 回到 Items 四区聚合与成员过滤；C20/C22 后置概念（Room/Thread、remote member、peer mail、automation post、非 Claude compact、非 Codex context window、离线完整子历史等）不在产品伪造；I20 2560×1440 明暗截图与 I22 Worktree/Bot Chat 回归由独立截图与测试覆盖。
+Dialogue: 0,0:02:57.37,0:02:58.46,Caption,,0,0,0,,真实 Electron + 真实 embedded Go API/host + 真实 bridge + 真实 Claude/Codex CLI 演示结束。
