@@ -1,12 +1,12 @@
-[2026-12-30T08:27:45.374Z] did-finish-load icode://app/
-[2026-12-30T08:27:45.567Z] runtime cli status
-[2026-12-30T08:27:45.653Z] did-finish-load icode://app/
-[2026-12-30T08:27:48.499Z] did-finish-load icode://app/
-[2026-12-30T08:27:53.114Z] [updates] APPIMAGE env is not defined, current application is not an AppImage
-[2026-12-30T08:27:54.397Z] api proxy failed connect ECONNREFUSED 127.0.0.1:43739
-[2026-12-30T08:28:04.620Z] api proxy failed connect ECONNREFUSED 127.0.0.1:43739
-[2026-12-30T08:28:08.065Z] did-finish-load icode://app/
-[2026-12-30T08:28:10.423Z] did-finish-load icode://app/
-[2026-12-30T08:28:13.140Z] did-finish-load icode://app/
-[2026-12-30T08:28:20.637Z] did-finish-load icode://app/
-[2026-12-30T08:28:28.029Z] did-finish-load icode://app/
+[2026-12-30T09:08:05.500Z] did-finish-load icode://app/
+[2026-12-30T09:08:05.709Z] runtime cli status
+[2026-12-30T09:08:05.803Z] did-finish-load icode://app/
+[2026-12-30T09:08:08.660Z] did-finish-load icode://app/
+[2026-12-30T09:08:13.268Z] [updates] APPIMAGE env is not defined, current application is not an AppImage
+[2026-12-30T09:08:14.536Z] api proxy failed connect ECONNREFUSED 127.0.0.1:41367
+[2026-12-30T09:08:25.216Z] api proxy failed connect ECONNREFUSED 127.0.0.1:41367
+[2026-12-30T09:08:28.863Z] did-finish-load icode://app/
+[2026-12-30T09:08:31.282Z] did-finish-load icode://app/
+[2026-12-30T09:08:34.222Z] did-finish-load icode://app/
+[2026-12-30T09:08:41.830Z] did-finish-load icode://app/
+[2026-12-30T09:08:49.247Z] did-finish-load icode://app/

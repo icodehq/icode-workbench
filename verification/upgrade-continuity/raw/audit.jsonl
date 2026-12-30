@@ -1,12 +1,12 @@
-{"method":"runtime.apply","ok":true,"time":"2026-12-30T08:27:45.00175361Z"}
-{"method":"runtime.restart-api","ok":true,"time":"2026-12-30T08:27:54.612948696Z"}
-{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T08:28:00.74593922Z"}
-{"method":"runtime.stage","ok":true,"time":"2026-12-30T08:28:04.593150439Z"}
-{"method":"runtime.apply","ok":true,"time":"2026-12-30T08:28:06.971591789Z"}
-{"method":"runtime.update-policy","ok":true,"time":"2026-12-30T08:28:10.263550431Z"}
-{"method":"runtime.update-policy","ok":true,"time":"2026-12-30T08:28:12.993530326Z"}
-{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T08:28:17.479213685Z"}
-{"method":"runtime.restart-api","ok":true,"time":"2026-12-30T08:28:17.948125962Z"}
-{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T08:28:27.581735663Z"}
-{"method":"runtime.stage","ok":true,"time":"2026-12-30T08:28:32.642625121Z"}
-{"error":"runtime: API apply failed: start icode-api: fork/exec /var/tmp/icode-electron-continuity-jP3n83/runtime/versions/0.107.0/icode-api: permission denied","method":"runtime.apply","ok":false,"time":"2026-12-30T08:28:32.886724812Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T09:08:05.168000302Z"}
+{"method":"runtime.restart-api","ok":true,"time":"2026-12-30T09:08:14.753364813Z"}
+{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T09:08:21.058961623Z"}
+{"method":"runtime.stage","ok":true,"time":"2026-12-30T09:08:25.136093319Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T09:08:27.584366439Z"}
+{"method":"runtime.update-policy","ok":true,"time":"2026-12-30T09:08:31.081415497Z"}
+{"method":"runtime.update-policy","ok":true,"time":"2026-12-30T09:08:34.024119912Z"}
+{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T09:08:38.664154967Z"}
+{"method":"runtime.restart-api","ok":true,"time":"2026-12-30T09:08:39.127494375Z"}
+{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T09:08:48.770576089Z"}
+{"method":"runtime.stage","ok":true,"time":"2026-12-30T09:08:53.865432049Z"}
+{"error":"runtime: API apply failed: start icode-api: fork/exec /var/tmp/icode-electron-continuity-n8Jtai/runtime/versions/0.107.0/icode-api: permission denied","method":"runtime.apply","ok":false,"time":"2026-12-30T09:08:54.115809803Z"}

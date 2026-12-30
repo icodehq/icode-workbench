@@ -1,0 +1,13 @@
+[2026-12-30T09:07:41.381Z] seeding real profile before official v0.104.0 schema synthesis
+[2026-12-30T09:07:49.280Z] official v0.104.0 profile synthesized (host v16, api v13, bot/member sprites present; official v0.104 app not run)
+[2026-12-30T09:07:55.161Z] STEP official v0.104 profile first boot: default continuity state, schemas and backups
+[2026-12-30T09:07:55.307Z] PASS official v0.104 profile first boot: default continuity state, schemas and backups (146ms)
+[2026-12-30T09:07:55.307Z] STEP first-boot summary dialog is shown for official v0.104 profile and acknowledged
+[2026-12-30T09:07:56.685Z] screenshot 11-official-v104-first-boot-summary 2560x1440
+[2026-12-30T09:07:56.922Z] PASS first-boot summary dialog is shown for official v0.104 profile and acknowledged (1615ms)
+[2026-12-30T09:07:56.922Z] STEP downgrade-check(target=0.104.0) is blocked and requires Stop & Quit + downgrade-prepare
+[2026-12-30T09:07:57.498Z] PASS downgrade-check(target=0.104.0) is blocked and requires Stop & Quit + downgrade-prepare (576ms)
+[2026-12-30T09:07:57.498Z] STEP Stop & Quit + downgrade-prepare restores official v0.104.0 host v16/API v13 schema
+[2026-12-30T09:07:58.455Z] PASS Stop & Quit + downgrade-prepare restores official v0.104.0 host v16/API v13 schema (957ms)
+[2026-12-30T09:07:58.455Z] all official v0.104.0 profile upgrade/downgrade steps passed
+[2026-12-30T09:07:59.356Z] video encoded /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/verification/upgrade-continuity/video/official-v104-upgrade.webm frames=3 bytes=11390

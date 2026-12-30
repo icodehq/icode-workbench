@@ -1,71 +1,71 @@
 {
-  "startedAt": "2026-12-30T08:27:39.735Z",
-  "workRoot": "/var/tmp/icode-electron-continuity-jP3n83",
+  "startedAt": "2026-12-30T09:07:59.787Z",
+  "workRoot": "/var/tmp/icode-electron-continuity-n8Jtai",
   "steps": [
     {
       "name": "electron startup and packaged runtime staging",
       "status": "passed",
-      "ms": 230,
+      "ms": 252,
       "detail": {
-        "apiUrl": "https://127.0.0.1:43739",
-        "hostId": "hst_c5bc13e6ff71c5c2dcc9ebae489637cb",
-        "runtimeRoot": "/var/tmp/icode-electron-continuity-jP3n83/runtime"
+        "apiUrl": "https://127.0.0.1:41367",
+        "hostId": "hst_7f2d86cda08561b00db6efbdaaff4ee1",
+        "runtimeRoot": "/var/tmp/icode-electron-continuity-n8Jtai/runtime"
       }
     },
     {
       "name": "create repository, worktree, shell terminal and run command",
       "status": "passed",
-      "ms": 538,
+      "ms": 544,
       "detail": {
-        "worktreeId": "wt_9ab143dc7f3a5a169ada81e1e8c78a80",
-        "sessionId": "ses_fc42dd729128fed37f4377a694ef85ab",
+        "worktreeId": "wt_bb6b655be2cb124948e75c00edbe4833",
+        "sessionId": "ses_e9959a12be8e2289df497950eec96252",
         "slots": {
-          "0.104.0": 1590895
+          "0.105.0": 1756106
         },
         "processes": {
-          "api": 1590904,
-          "host": 1590913
+          "api": 1756481,
+          "host": 1756494
         }
       }
     },
     {
       "name": "renderer terminal pane attaches and auto-reconnects across API restart",
       "status": "passed",
-      "ms": 7939,
+      "ms": 8088,
       "detail": {
-        "apiBefore": 1590904,
-        "apiAfter": 1591394,
-        "host": 1590913,
-        "slot": 1590895
+        "apiBefore": 1756481,
+        "apiAfter": 1756947,
+        "host": 1756494,
+        "slot": 1756106
       }
     },
     {
       "name": "host handover keeps shell and variable state",
       "status": "passed",
-      "ms": 4893,
+      "ms": 4894,
       "detail": {
-        "hostBefore": 1590913,
-        "hostAfter": 1591454,
-        "slot": 1590895
+        "hostBefore": 1756494,
+        "hostAfter": 1757022,
+        "slot": 1756106
       }
     },
     {
-      "name": "stage and apply 0.105.0 runtime; old slot survives and new slot serves new sessions",
+      "name": "stage and apply 0.106.0 runtime; old slot survives and new slot serves new sessions",
       "status": "passed",
-      "ms": 6729,
+      "ms": 7236,
       "detail": {
         "slots": {
-          "0.104.0": 1590895,
-          "0.105.0": 1591701
+          "0.105.0": 1756106,
+          "0.106.0": 1757476
         },
-        "api": 1591661,
-        "host": 1591672
+        "api": 1757360,
+        "host": 1757441
       }
     },
     {
       "name": "restricted security update blocks new sessions but keeps running sessions",
       "status": "passed",
-      "ms": 4709,
+      "ms": 4972,
       "detail": {
         "blockedStatus": 409,
         "blockedCode": "update_required"
@@ -74,10 +74,10 @@
     {
       "name": "Bot Chat with real bridge: pending question, queued message, host handover, API restart",
       "status": "passed",
-      "ms": 9378,
+      "ms": 9471,
       "detail": {
         "botId": "bot_nova",
-        "botChatId": "ses_21c32d868b8af1272b4a9ae4e0567de6",
+        "botChatId": "ses_0db34d382baa1fa79d629e2badfd7aba",
         "questionRequest": "pi_q-1",
         "piEvents": 10,
         "turns": 4
@@ -86,9 +86,9 @@
     {
       "name": "Group Chat seat coordination with real bridge survives handover",
       "status": "passed",
-      "ms": 7373,
+      "ms": 7414,
       "detail": {
-        "groupId": "grp_ea7e7ff5f6631e98cd98d71d",
+        "groupId": "grp_78bdf64b4ce7cc9eab8920bc",
         "requestId": "pi_q-1",
         "members": 2,
         "posts": 1
@@ -97,15 +97,15 @@
     {
       "name": "apply failure rollback on Electron-launched runtime preserves sessions",
       "status": "passed",
-      "ms": 2509,
+      "ms": 2515,
       "detail": {
-        "apiBefore": 1592209,
+        "apiBefore": 1759316,
         "current": {
-          "apiVersion": "0.105.0",
-          "hostVersion": "0.105.0",
-          "daemonVersion": "0.105.0",
-          "supervisorVersion": "0.105.0",
-          "updatedAt": "2026-12-30T08:28:32.717974589Z"
+          "apiVersion": "0.106.0",
+          "hostVersion": "0.106.0",
+          "daemonVersion": "0.106.0",
+          "supervisorVersion": "0.106.0",
+          "updatedAt": "2026-12-30T09:08:53.945435381Z"
         }
       }
     }
@@ -132,7 +132,7 @@
     {
       "name": "03-terminal-pane",
       "file": "verification/upgrade-continuity/screenshots/03-terminal-pane.png",
-      "bytes": 101586,
+      "bytes": 101521,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -141,7 +141,7 @@
     {
       "name": "04-terminal-after-api-restart",
       "file": "verification/upgrade-continuity/screenshots/04-terminal-after-api-restart.png",
-      "bytes": 121195,
+      "bytes": 121069,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -150,7 +150,7 @@
     {
       "name": "05-terminal-after-host-handover",
       "file": "verification/upgrade-continuity/screenshots/05-terminal-after-host-handover.png",
-      "bytes": 144109,
+      "bytes": 144086,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -168,7 +168,7 @@
     {
       "name": "07-restricted-update-banner",
       "file": "verification/upgrade-continuity/screenshots/07-restricted-update-banner.png",
-      "bytes": 74226,
+      "bytes": 74217,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -177,7 +177,7 @@
     {
       "name": "08-bot-chat-after-continuity",
       "file": "verification/upgrade-continuity/screenshots/08-bot-chat-after-continuity.png",
-      "bytes": 79470,
+      "bytes": 79496,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -186,7 +186,7 @@
     {
       "name": "09-group-chat-after-handover",
       "file": "verification/upgrade-continuity/screenshots/09-group-chat-after-handover.png",
-      "bytes": 98997,
+      "bytes": 99000,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -194,6 +194,6 @@
     }
   ],
   "errors": [],
-  "completedAt": "2026-12-30T08:28:34.925Z",
+  "completedAt": "2026-12-30T09:08:56.124Z",
   "status": "passed"
 }

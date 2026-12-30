@@ -1,106 +1,108 @@
-# iCode upgrade-continuity verification report (v0.104.0 merge sync)
+# iCode upgrade-continuity verification report (v0.105.0 release-prep)
 
 Date: 2026-12-30
 Branch: `feature/session-daemon`
 Repo: `/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743`
 
-## 0. Git / merge state
+## 0. Git / version state
 
-- Baseline docs: `484aa55` (v0.102.0); earlier master sync `64cbb27` (v0.103.0) merged at `dbf159a`; original continuity implementation `c1e0583`.
-- `git fetch origin` confirmed `origin/master == 341314c23716babddb041f8ce2836536322430d6` (`chore(release): v0.104.0`; includes v0.103.0 Group Chat unification, v0.103.1 Chat file path fix, v0.104.0 Bot Identity Prompt Sprites).
-- **Merge commit**: `4c4e6b4f1d556666cd13fd2a47a9ce6933fa5484` — `merge: sync origin/master (v0.104.0) into feature/session-daemon` (merge commit, no rebase, no history rewrite).
-- **Final commit**: the commit containing this report (final HEAD on `feature/session-daemon`; merge commit followed by schema-merge tests/script/documentation/evidence updates). Version is `0.104.0` from the master merge; not bumped, `CHANGELOG.md` release section not edited manually. Nothing pushed, merged to master, tagged or published.
+- Baseline result HEAD: `16c075e21b4cfbfb61fd49959d839e628980e759` (after merging `origin/master` `341314c`, v0.104.0, at merge commit `4c4e6b4f1d556666cd13fd2a47a9ce6933fa5484`).
+- `origin/master` and tag `v0.104.0` remain `341314c23716babddb041f8ce2836536322430d6`; v0.105.0 is **not** tagged/released and tag `v0.104.0` was not moved.
+- Release-prep commit: `33eb78e5d089d8bcb085eb090abbc7be55ee3067` — `release: prepare v0.105.0 continuity floor and schema-version scripts`.
+- Final commit: the commit containing this report and refreshed evidence (final HEAD on `feature/session-daemon`; see final report reply).
+- Version is now **`0.105.0`** in `package.json`, `desktop/package.json`, and `mobile/app.json`; `CHANGELOG.md` adds `## [0.105.0] - 2026-12-30` under `[Unreleased]` without rewriting v0.104.0 history. Not pushed, not merged to master, not tagged, not published.
 
-## 1. Schema / protocol conflict resolution (summary)
+## 1. Release-prep changes
 
-Both sides used hostdata v16 and API v13:
+1. **Version + changelog + UI fallbacks**: package/mobile versions and root README badge/status are `0.105.0`; mobile version fallbacks/demo versions updated; CHANGELOG 0.105.0 records the continuity architecture, v0.104.0 schema reconciliation, Group Chat/Chat path/Bot Identity retention, floor change, and verification.
+2. **Architecture floor**: `server/internal/runtime/types.go` `ArchitectureMinVersion` is `"0.105.0"`; `server/internal/api/server.go` default floor is `"0.105.0"`. Official v0.104.0 (no continuity; host v16/API v13) is now cross-architecture. Manager error text uses the floor constant (`... below the continuity architecture floor 0.105.0; use Stop & Quit, downgrade-prepare...`). Unit tests assert `IsCrossArchitectureDowngrade("0.104.0") == true`, `("0.105.0") == false`, and `DowngradeCheckFor(target=0.104.0)` with a live session returns `allowed=false` with `requires=[stop-and-quit, downgrade-prepare]`.
+3. **Default upgrade source**: `server/internal/runtimectl/manager.go` and `server/internal/runtime/continuity.go` defaults changed from `0.103.0` to `"0.104.0"`; `desktop/README.md` default updated. Packaged Electron passes `--version` = package version (`0.105.0`) and does not set `ICODE_FROM_VERSION`; official-v0.104 profile startup produces `fromVersion=0.104.0`, `toVersion=0.105.0`. `ICODE_FROM_VERSION` remains only as a test override for the simulated v0.102 legacy path.
+4. **Manager Stop & Quit control guard**: while `stopping` is set after Stop & Quit, manager control methods other than `status`/`shutdown` are rejected with `manager_stopping`, so CLI `downgrade-check`/`downgrade-prepare` fall back to their direct paths instead of racing manager shutdown mid-restore (this race was exposed by the legacy E2E after the version update and is fixed).
+5. **Version-coupled verification scripts**:
+   - `run-electron-continuity.mjs` reads current version from `desktop/package.json` (asserts `0.105.0`), removes `ICODE_FROM_VERSION`, uses `nextVersion = 0.106.0` for stage/apply and `failingVersion = 0.107.0` for failed-apply rollback (assertions updated for all slots/paths/status/rollback), and uses `nextVersion` for restricted-update policy.
+   - `run-legacy-downgrade.mjs` keeps the v0.102 host v15/API v11 profile path with `ICODE_FROM_VERSION=0.102.0` for simulation, asserts upgrade target `0.105.0`, downgrade to `0.102.0` still cross-architecture, and restoration to host v15/API v11.
+   - New `run-official-v104-downgrade.mjs`: seeds a real current profile, synthesizes the official v0.104.0 profile shape (host schema v16 with `bots.avatar_sprite`/`avatar_accent`; API schema v13 with `bot_group_members.avatar_sprite`/`avatar_accent`, no `hosts.protocol`; no continuity marker; existing Bot/member rows), launches the packaged **0.105.0** Electron **without** `ICODE_FROM_VERSION`, and verifies default continuity + summar/ack + downgrade guard + restore. **The official v0.104.0 packaged app binary was not run in this environment; only the official v0.104.0 schema/profile shape was synthesized and the restored schema was verified compatible.** Do not read this as “launched v0.104.0 app”.
+6. **Go tests** updated for 0.105 baseline/0.106 next/0.107 failing candidate, new floor/default assertions, and API test versions (203/1261 renderer and 116 Playwright tests unchanged in behavior).
 
-| Side | API DB | host.db |
-| --- | --- | --- |
-| feature/session-daemon before sync | v13 = `hosts.protocol` | v16 = `session_owner_runtime` table/index |
-| origin/master v0.104.0 | v13 = Bot Identity (`bot_group_members.avatar_sprite/avatar_accent`) | v16 = Bot Identity (`bots.avatar_sprite/avatar_accent`) |
+## 2. Schema / migration summary (unchanged by release-prep)
 
-**Unified sequential chain (implemented):**
+- API DB final schema **v14**: `v12` Group Chat contract → `v13` master Bot Identity (`bot_group_members.avatar_sprite`/`avatar_accent`) → `v14` continuity (`hosts.protocol INTEGER NOT NULL DEFAULT 2`); v14 heals unreleased feature-branch v13 profiles.
+- host.db final schema **v17**: `v15` Group Chat/workspace → `v16` master Bot Identity (`bots.avatar_sprite`/`avatar_accent`) → `v17` continuity (`session_owner_runtime` table/index); v17 heals unreleased feature-branch v16 profiles.
+- Migration pre-backup prefix is `backups/host.db.pre-v17.<ts>.db` + `migration.json` (toVersion 17, keeps latest 3).
+- `downgrade-prepare` restores the pre-continuity backup: official v0.104.0 profile → host v16 / API v13 (no `hosts.protocol`); v0.102 profile → host v15 / API v11.
+- API host protocol remains v3 / legacy v2 / range [2,3] with additive Bot Identity DTO fields; frozen daemon protocol remains v1 (no protocol changes in release-prep).
 
-- API DB final `schemaVersion = 14`: `v1..v12` (existing, v11 = v0.102, v12 = Group Chat contract) → **v13** (master Bot Identity: `bot_group_members.avatar_sprite`, `avatar_accent`) → **v14** (continuity: `hosts.protocol INTEGER NOT NULL DEFAULT 2`). `migrateV14` conditionally adds missing Bot Identity columns to heal an unreleased feature-branch v13 profile, preserves an existing `protocol` value, and sets `user_version = 14`.
-- host.db final `schemaVersion = 17`: `v1..v15` (v15 = v0.102 Group Chat/workspace) → **v16** (master Bot Identity: `bots.avatar_sprite`, `avatar_accent`) → **v17** (continuity: `session_owner_runtime` table + index, `IF NOT EXISTS`). `migrateV17` conditionally adds missing Bot Identity columns to heal an unreleased feature-branch v16 profile.
-- Opening a real v0.102-style profile (hostdata v15 + API v11) applies v15→v16→v17 and v11→v12→v13→v14 in a single open; both feature sets are present.
-- Pre-migration hostdata backup prefix is now `backups/host.db.pre-v17.<ts>.db` with `migration.json` (`fromVersion` 15 or 16, `toVersion` 17), keeping latest 3.
-- `downgrade-prepare` still restores the pre-continuity backup: host.db v15 (no avatar columns, no owner-runtime table) and API DB v11 (no avatar/protocol columns).
-- Protocol: API host protocol range remains v3 / legacy v2 / range [2,3]; master Bot Identity added only optional JSON fields (`avatarSprite`/`avatarAccent`) to Bot DTOs and no protocol bump was needed. Daemon core remains frozen at v1; no continuity protocol change.
-- New tests: `server/internal/api/store_migration_test.go` (`TestSchemaV14MigratesMasterV13BotIdentityProfile`, `TestSchemaV14HealsFeatureV13ProtocolProfileWithBotIdentityColumns`, `TestSchemaV11V0102ProfileMigratesToV14WithBothFeatures`) and `server/internal/hostdata/schema_merge_test.go` (v15→v17, master v16→v17, feature v16→v17, Bot Identity/OwnerRuntime preservation), plus the existing Bot Identity tests.
+## 3. Commands and actual results (final tree)
 
-## 2. Commands and actual results (final merged tree)
-
-All commands were run after resolving conflicts/committing the merge; logs are under `verification/upgrade-continuity/raw/`.
+All logs are under `verification/upgrade-continuity/raw/`.
 
 | # | Command | Result | Evidence |
 | --- | --- | --- | --- |
-| 1 | `cd server && gofmt -l .` | PASS, no unformatted files | `raw/cross-compile.log` (gofmt section) |
+| 1 | `cd server && gofmt -l .` | PASS, no output | `raw/cross-compile.log` |
 | 2 | `cd server && go vet ./...` | PASS, exit 0 (`VET=0`) | `raw/cross-compile.log` |
-| 3 | `cd server && go test -count=1 ./...` | PASS, exit 0, 37 `ok` packages, wall 59.777s | `raw/go-test.log` |
-| 4 | `cd server && go test -race -count=1 ./...` | PASS, exit 0, 37 `ok` packages, wall 1m13.916s | `raw/go-test-race.log` |
+| 3 | `cd server && go test -count=1 ./...` | PASS, exit 0, 37 `ok` packages, 1m2.693s | `raw/go-test.log` |
+| 4 | `cd server && go test -race -count=1 ./...` | PASS, exit 0, 37 `ok` packages, 1m31.492s | `raw/go-test-race.log` |
 | 5 | `cd desktop/renderer && npx tsc --noEmit` | PASS, exit 0 | `raw/tsc.log` |
-| 6 | `cd desktop/renderer && npx vitest run` | PASS, 203 files / 1261 tests, 21.58s | `raw/vitest.log` |
+| 6 | `cd desktop/renderer && npx vitest run` | PASS, 203 files / 1261 tests, 25.61s | `raw/vitest.log` |
 | 7 | `node scripts/check-ui-boundaries.mjs` | PASS, `UI boundaries OK` | `raw/ui-boundaries.log` |
-| 8 | `cd desktop/renderer && npx playwright test --reporter=list,json` | PASS, 116 passed, wall 3.2m | `raw/playwright.log`, `raw/playwright-results.json` |
-| 9 | `cd mobile && pnpm typecheck` / `pnpm test` | PASS, exit 0; 12 files / 45 tests, 0.317s | `raw/mobile-typecheck.log`, `raw/mobile-test.log` |
-| 10 | `node --test desktop/*.test.cjs` | PASS, 26 tests, 26 pass | `raw/desktop-node-tests.log` |
-| 11 | `node desktop/scripts/package.cjs --platform linux --arch x64` | PASS, exit 0; manifest version `0.104.0` | `raw/package-build.log` |
-| 12 | `node verification/upgrade-continuity/run-legacy-downgrade.mjs` | PASS 4/4; host v15→17 + API v11→14 schema/migration backup checks; downgrade restores host v15/API v11; 3 video frames | `raw/legacy-run.log`, `raw/legacy-run.json`, `raw/legacy-electron-main.log`, `raw/legacy-audit.jsonl`, `raw/seed-electron-main.log`, `screenshots/10-first-boot-summary.png`, `video/legacy-downgrade.webm` |
-| 13 | `node verification/upgrade-continuity/run-electron-continuity.mjs` | PASS 9/9; screenshots 01–09; 38 video frames | `raw/electron-run.log`, `raw/electron-run.json`, `raw/electron-main.log`, `raw/electron-console.log`, `raw/fake-pi.log`, `raw/api-0.104.0.log`, `raw/api-0.105.0.log`, `raw/host-0.104.0.log`, `raw/host-0.105.0.log`, `raw/runtime-sessiond-sd_0_104_0_*.log`, `raw/runtime-sessiond-sd_0_105_0_*.log`, `raw/manager.log`, `raw/audit.jsonl`, `screenshots/01..09-*.png`, `video/electron-continuity.webm` |
-| 14 | `GOOS=windows GOARCH=amd64 go build ./...`; `GOOS=darwin GOARCH=arm64/amd64 go build ./...`; key-package `go test -c` for windows/darwin (`runtime/localipc/sessiond/ptyx/wslbridge/host/hostdata/api/runtimectl/continuity/icode-runtime/icodelet`) | PASS, all build constants 0 and test compiles OK | `raw/cross-compile.log` |
+| 8 | `cd desktop/renderer && npx playwright test --reporter=list,json` | PASS, 116 passed, 5.3m | `raw/playwright.log`, `raw/playwright-results.json` (an earlier full run hit one transient `group-chat-concepts` web-server socket reset; that test passed alone 1/1 and the full clean rerun passed 116/116) |
+| 9 | `cd mobile && pnpm typecheck && pnpm test` | PASS, typecheck exit 0; 12 files / 45 tests | `raw/mobile-typecheck.log`, `raw/mobile-test.log` |
+| 10 | `node --test desktop/*.test.cjs` | PASS, 26 tests / 26 pass | `raw/desktop-node-tests.log` |
+| 11 | `node desktop/scripts/package.cjs --platform linux --arch x64` | PASS, exit 0; runtime manifest version `0.105.0` | `raw/package-build.log` |
+| 12 | `node verification/upgrade-continuity/run-legacy-downgrade.mjs` | PASS 4/4 (09:07:20.764Z–09:07:40.137Z): v0.102 host v15/API v11 → 0.105.0; pre-v17 backup check; downgrade restores v15/v11; 3 video frames | `raw/legacy-run.log`, `raw/legacy-run.json`, `raw/legacy-electron-main.log`, `raw/legacy-audit.jsonl`, `raw/seed-electron-main.log`, `screenshots/10-first-boot-summary.png`, `video/legacy-downgrade.webm` |
+| 13 | `node verification/upgrade-continuity/run-official-v104-downgrade.mjs` | PASS 4/4 (09:07:41.380Z–09:07:58.455Z): synthesized official v0.104 profile (host v16/API v13) → default 0.104.0→0.105.0; host v16→v17/API v13→v14; bot/member sprite+accent preserved; `hosts.protocol` default 2; pre-v17 backup fromVersion 16; pre-continuity backup v16/v13; UI summary/ack; `downgrade-check(target=0.104.0)` blocked with required Stop & Quit + downgrade-prepare; Stop & Quit + prepare restores host v16/API v13, clears marker, writes downgrade manifest/pre-downgrade backup; 3 video frames | `raw/official-v104-run.log`, `raw/official-v104-run.json`, `raw/official-v104-electron-main.log`, `raw/official-v104-audit.jsonl`, `raw/official-v104-runtime-sessiond-*.log`, `raw/seed-official-v104-electron-main.log`, `screenshots/11-official-v104-first-boot-summary.png`, `video/official-v104-upgrade.webm` |
+| 14 | `node verification/upgrade-continuity/run-electron-continuity.mjs` | PASS 9/9 (09:07:59.787Z–09:08:56.124Z): packaged 0.105.0 staging; API restart terminal reconnect; host handover; stage/apply 0.106.0 (old 0.105 slot survives, new 0.106 slot serves new sessions); restricted security update; Bot Chat/Group Chat real bridge; failed 0.107.0 apply rolls back to 0.106.0 preserving terminal; 38 video frames | `raw/electron-run.log`, `raw/electron-run.json`, `raw/electron-main.log`, `raw/electron-console.log`, `raw/fake-pi.log`, `raw/api-0.105.0.log`, `raw/api-0.106.0.log`, `raw/api-0.107.0.log`, `raw/host-0.105.0.log`, `raw/host-0.106.0.log`, `raw/runtime-sessiond-*.log`, `raw/manager.log`, `raw/audit.jsonl`, `screenshots/01..09-*.png`, `video/electron-continuity.webm` |
+| 15 | `GOOS=windows GOARCH=amd64 go build ./...`; `GOOS=darwin GOARCH=arm64/amd64 go build ./...`; key-package `go test -c` (runtime/localipc/sessiond/ptyx/wslbridge/host/hostdata/api/runtimectl/continuity/icode-runtime/icodelet; 24 windows/darwin compiles) | PASS, all build constants 0; 24/24 test compiles OK | `raw/cross-compile.log` |
 
-Artifacts: 10 screenshots all **2560×1440** (`screenshots/01-workbench-fresh.png` … `10-first-boot-summary.png`); videos `video/electron-continuity.webm` (38 frames, 47,763 bytes, encoded 08:28:39Z), `video/legacy-downgrade.webm` (3 frames, 16,884 bytes, encoded 08:27:39Z). Real Electron run passed 08:27:39.735Z–08:28:34.925Z; legacy run passed 08:27:20.796Z–08:27:38.731Z. No runtime/slot/Electron processes remained after final runs.
+Artifacts: 11 screenshots all **2560×1440** (`screenshots/01-workbench-fresh.png` … `11-official-v104-first-boot-summary.png`); videos `video/electron-continuity.webm` (38 frames, 51,002 bytes), `video/legacy-downgrade.webm` (3 frames, 16,772 bytes), `video/official-v104-upgrade.webm` (3 frames, 11,390 bytes). No runtime/slot/Electron processes from this worktree remained after final runs.
 
-## 3. W1–W16 / S1–S6 status after v0.104.0 merge
+## 4. W1–W16 / S1–S6 status after release-prep
 
-| ID | Status | Actual implementation / verification / limitations |
+| ID | Status | Current release-prep note |
 | --- | --- | --- |
-| W1 Protocol/contracts/DB | DONE | Frozen daemon core v1 (`sessiond/protocol.go`); API v3/legacy v2 range [2,3] with master additive Bot Identity DTO fields; merged API schema **v14** (v13 Bot Identity + v14 `hosts.protocol`); hostdata **v17** (v16 Bot Identity + v17 `session_owner_runtime`). `go test ./internal/protocol ./internal/api ./internal/hostdata ./internal/runtime`. |
-| W2 runtime/manager | DONE | `internal/runtime/*`, `internal/runtimectl/*`, `cmd/icode-runtime`, `localipc`; detached manager/version slots/pins/GC/rollback/TLS/endpoint/on-demand/optional login-start; package version 0.104.0; manager permits target == own version and rejects other `<0.104.0` targets with Stop & Quit + downgrade-prepare guidance. |
-| W3 session owner PTY/ConPTY/stream/lease/guard | DONE (macOS crash cleanup best-effort) | `sessiond` PTY/ConPTY/scrollback/seq/lease; lease released on owning host disconnect; Linux cgroup v2/process group, Windows Job Object code cross-compiled, macOS PGID best-effort. `sessiond` integration tests + host crash repeat tests. |
-| W4 session owner chat | DONE (real Pi fixture; other harnesses not individually run) | daemon chat/bridge/turn/request/queue/permission/commands/spool/ack/quota; real Node bridge + `fixtures/fake-pi`; Electron Bot Chat + merged Group Chat handover tests passed with master Group Chat contract/Bot Identity. |
-| W5 host.db single writer/migration/backup/reconciliation | DONE | hostdata v17 chain v15→v16 (Bot Identity)→v17 (owner runtime); pre-v17 backup + migration.json keep 3; owner recovery/queue/activity projection; new merged-schema tests plus existing hostdata suite. |
-| W6 host multi-slot/handover/adopt/commit/rollback/crash/storage-move | DONE | `host/{sessiond_owner,control,agent,handlers,upgrade,storage_handlers}`; persistent listener; quiesce→handover→adopt→commit, two-phase ack, host/manager crash adoption, storage move, Stop & Quit graceful session finalization; continuity E2E tests. |
-| W7 API restart/reconnect/UI recovery/protocol range/meta/downgrade guard | DONE | API schema v14 + `/v1/meta`/`/v1/continuity`/update policy/`host.upgrade`; renderer/terminal reconnect; Playwright 116 and vitest 1261 pass; Electron API restart terminal reconnect passes. Out-of-window dedicated UI prompt still not implemented (row preserved, protocol rejection). |
-| W8 update staging/verification/state machine/restricted security update/rollback | DONE (real auto-updater feed install not run) | runtime stage/manifest/hash/signature/rollback/apply; mandatory update restricted mode never silently stops sessions; Settings/IPC; Electron 0.105 apply, old slot survival/new slot new session, restricted update, failure rollback pass. |
-| W9 first v0.102 migration/marker/backup/summary/downgrade-prepare | DONE (synthetic v15 host + API v11 profile; no real v0.102 installer) | Legacy script now creates true host schema v15 + API schema v11 (drops avatar/owner/protocol columns), launches real packaged v0.104.0 Electron; verifies host v15→v17 and API v11→v14 both retain Bot Identity + continuity columns, `pre-v17` backup/migration.json, first-boot summary/ack, live session downgrade block, silent 0.102.0 apply rejection, Stop & Quit, and `downgrade-prepare` restoring host v15 / API v11 / `downgrade.json` / cleared continuity marker. |
-| W10 WSL | PARTIAL (Linux simulation PASS; Windows/WSL2 blocked; bridge supervision still desktop-owned) | detached `icodelet wsl-host`, persistent listener, guest runtime staging, stable Bot API proxy port, dynamic endpoint reconnect, guest daemon slots; `TestWSLGuestHostIndependentReconnect` + netproxy dynamic test pass; Windows cross-compile passes. `desktop/wsl-manager.cjs` still spawns/owns per-distro `wsl-bridge`; no real Windows/WSL2 T-WSL-01..07. |
-| W11 remote host mode/CLI/API opt-in | DONE (local second data dir simulation) | HostMode manager, `remote-runtime.json` opt-in, `host.upgrade` API, service templates; `TestRemoteHostModeUpgradeAndOptInRequest` passes; real remote service templates not run; out-of-window UI prompt/old-remote confirmation UI not implemented. |
-| W12 Windows | CODE/CONFIG DONE, RUNTIME ENV-BLOCKED | ConPTY Job, named pipes owner-only DACL, Authenticode verification, schtasks login task, real Node/runtimeRoot packaging, NSIS config; Windows `go build ./...` + key `go test -c` compile pass. No Windows host: real NSIS update/file-lock, ConPTY Job, DACL/peer, schtasks, Authenticode and Windows Electron not executed. |
-| W13 macOS | CODE/CONFIG DONE, RUNTIME ENV-BLOCKED | Frozen helper id `dev.icode.runtime`, codesign verification, LaunchAgent, hardenedRuntime/notarize/entitlements config; darwin cross-compile/test compile pass. No Apple Team ID/certs/notary or macOS host: codesign/notarytool/spctl, TCC persistence, LaunchAgent login, real macOS Electron/PTY not executed. |
-| W14 Linux | DONE for unpacked Linux (installer formats not built) | Linux unpacked package built and run end-to-end; systemd user/XDG autostart unit test (default off), XDG socket/0600/0700/SO_PEERCRED, launcher. AppImage/deb/rpm not built; no real noexec/systemd login test. |
-| W15 security/observability | DONE (validation gaps remain) | localipc perms/peer UID/Windows DACL, token/secret 0600, stage SHA/path traversal/symlink/signature verification, GC confinement, audit, spool quota/trim/lease release/stale slot cleanup; no automated spool-overflow trigger or secret-scan test. |
-| W16 tests/evidence | DONE (Linux real Electron; remote CI not added) | New Go tests incl. merged schema migration chain, continuity E2E, API/host/runtime/sessiond/localipc; real packaged Electron/legacy scripts; raw logs/screenshots/videos/report. |
-| S1–S6 | S1/S2(Linux)/S6 done; S3 blocked; S4 partial; S5 blocked | S1 frozen daemon protocol + multi-slot E2E; S2 real PTY/bridge/activity ownership + Linux guards, Windows/macOS crash cleanup only code/cross-compile; S3 Windows NSIS/file-lock blocked; S4 WSL guest host Linux simulation pass, Windows/WSL2 real tunnel blocked; S5 macOS signing/TCC blocked; S6 backup/rollback/spool replay/legacy v15+API v11 restore verified. |
+| W1 Protocol/contracts/DB | DONE | Frozen daemon v1; API v3/legacy v2 range [2,3]; final API schema v14 / hostdata v17; v0.105 release-prep changed no protocol/schema beyond version/floor/default. |
+| W2 runtime/manager | DONE | Runtime slots/manager/launcher/on-demand/optional login start; package version 0.105.0; floor 0.105.0; default FromVersion 0.104.0; stopping guard prevents control races during Stop & Quit teardown. |
+| W3 session owner PTY/ConPTY/stream/lease/guard | DONE (macOS crash cleanup best-effort) | Unchanged; Go tests/race pass. |
+| W4 session owner chat | DONE (real Pi fixture; other harnesses not individually run) | Unchanged; real bridge Bot/Group Chat continuity passes on 0.105.0. |
+| W5 host.db single writer/migration/backup | DONE | v15→v16→v17 unified chain; pre-v17 backups; official v0.104 v16/v13 and v0.102 v15/v11 migration paths verified. |
+| W6 host multi-slot/handover/adopt/ack/rollback/crash/storage-move | DONE | Unchanged; 0.105→0.106 slot coexistence/rollback verified. |
+| W7 API restart/reconnect/UI/protocol/meta/downgrade guard | DONE | Floor 0.105.0; default/meta/tests updated; renderer 1261 vitest / 116 Playwright; out-of-window dedicated UI prompt still not implemented. |
+| W8 update staging/verification/restricted security update/rollback | DONE (real auto-updater feed not run) | Electron 0.106 apply, restricted update and 0.107 failed-apply rollback pass. |
+| W9 first upgrade/marker/backup/summary/downgrade-prepare | DONE (synthetic v0.102 and official v0.104 profiles; no old installer binaries) | v0.102 host v15/API v11 flow 4/4; new official v0.104 host v16/API v13 flow 4/4 with default `fromVersion=0.104.0`→`toVersion=0.105.0`; downgrade restores v16/v13 (or v15/v11). |
+| W10 WSL | PARTIAL (Linux simulation PASS; Windows/WSL2 blocked; bridge desktop-owned) | Unchanged; ENV-BLOCKED for real Windows/WSL2 T-WSL-01..07. |
+| W11 remote host mode/CLI/API opt-in | DONE (local second data dir simulation) | Remote host-mode Go E2E updated to 0.105 baseline/0.106/0.107 and passes. |
+| W12 Windows | CODE/CONFIG DONE, RUNTIME ENV-BLOCKED | Cross-compile/test-compile only; no Windows runtime. |
+| W13 macOS | CODE/CONFIG DONE, RUNTIME ENV-BLOCKED | Cross-compile/test-compile only; no Apple creds/macOS runtime. |
+| W14 Linux | DONE for unpacked Linux (installer formats not built) | Linux unpacked 0.105.0 package built and exercised end-to-end; AppImage/deb/rpm/noexec/systemd login not executed. |
+| W15 security/observability | DONE (validation gaps) | Unchanged; spool-overflow trigger/log secret scan automation still absent. |
+| W16 tests/evidence | DONE (Linux real Electron; remote CI not added) | New official-v0.104 script + 11 screenshots/3 videos/raw logs; Go/race/renderer/Playwright/mobile/desktop/cross-compile complete. |
+| S1–S6 | S1/S2(Linux)/S6 done; S3 blocked; S4 partial; S5 blocked | No new platform execution; all environment blockers remain ENV-BLOCKED. |
 
-## 4. Compatibility notes after merging v0.104.0
+## 5. Compatibility notes (v0.105.0)
 
-1. **Version/schema divergence from official v0.104.0**: official master v0.104.0 uses hostdata v16/API v13 without continuity; this merged build is also version `0.104.0` (not bumped) but uses hostdata v17/API v14. Manually downgrading to the official v0.104.0 (no continuity) is not a silent success: its hostdata/API stores will fail with `ErrSchemaNewer` when opening v17/v14 databases. Managed cross-architecture downgrade below the 0.104.0 floor still requires Stop & Quit + `downgrade-prepare`; `downgrade-prepare` restores host v15/API v11.
-2. **Migration order/backups**: hostdata migrates v15→v16 (Bot Identity)→v17 (continuity); API migrates v11/v12→v13 (Bot Identity)→v14 (`hosts.protocol`). Hostdata pre-migration backup prefix is now `host.db.pre-v17.` (not `pre-v16.`); `migration.json.toVersion = 17`. Existing `pre-v16` backups are not deleted by the new backup rotation except when matching the old prefix; GC keeps at most 3 of the current `pre-v17` backups.
-3. **Pre-release feature-branch profiles**: unreleased `feature/session-daemon` v16 (hostdata) / v13 (API) profiles from before this sync are healed: v17/v14 conditionally add missing avatar columns and preserve existing owner-runtime table / `hosts.protocol` value. This avoids duplicate version numbers and skipped features.
-4. **Protocol compatibility**: API host protocol remains v3 with legacy v2 and negotiated range [2,3]; Bot Identity additions (`avatarSprite`/`avatarAccent`) are optional JSON fields in host/API Bot DTOs, so old/new host and API peers inside the window remain compatible. Daemon protocol v1 and continuity methods/events/capabilities are unchanged; no exact version equality is required.
-5. **Bot Identity/Group Chat/Chat path behavior**: master v0.104.0 UI/API changes are preserved; merged renderer tests (203 files/1261 tests), Playwright 116 tests, desktop WSL/clipboard/preview tests (26), and real Electron Bot/Group Chat continuity all pass. Legacy migration preserves existing bots and fills empty `avatar_sprite`/`avatar_accent` (deterministic legacy shape/color fallback remains).
-6. **First-boot migration**: the real legacy E2E now synthesizes a true v15 host.db and API v11 (not just changing `user_version`), proving a v0.102-style profile migrates once to host v17/API v14 while retaining both Bot Identity and continuity tables/columns and creating the pre-v17 backup; first-boot summary/marker/backup and `downgrade-prepare` restore behavior remain correct.
+1. **Official v0.104.0 is cross-architecture**: because v0.104.0 lacks continuity, the architecture floor is `0.105.0`. `downgrade-check` blocks target `0.104.0` while sessions are live and always requires `stop-and-quit` + `downgrade-prepare`; `downgrade-prepare` restores the backed-up official v0.104.0 host v16/API v13 schema (or v0.102 host v15/API v11). Silent downgrade is rejected.
+2. **Packaged default**: normal 0.105.0 startup defaults `fromVersion=0.104.0` → `toVersion=0.105.0` without `ICODE_FROM_VERSION`; fresh profiles record `FromVersion="fresh"` and show no summary. `ICODE_FROM_VERSION` must not be set in production launch; legacy script sets it only to simulate v0.102.
+3. **Schema chain**: host v15→v16 (Bot Identity)→v17 (continuity); API v11/v12→v13 (Bot Identity)→v14 (`hosts.protocol`). Bot Identity rows survive migration and downgrade backup/restore; pre-v17 backup metadata toVersion=17; official v0.104 profile restore yields exactly v16/v13 (no protocol column), v0.102 restore yields v15/v11.
+4. **Protocol**: daemon core v1 frozen; API host protocol range [2,3] and legacy v2 unchanged; Bot Identity fields optional. No release-prep protocol changes.
+5. **Control race hardening**: after Stop & Quit the manager rejects new control operations while stopping; CLI falls back to direct state operations, so `downgrade-check`/`downgrade-prepare` cannot race a dying manager mid-restore (verified by both legacy and official v0.104 scripts).
+6. **CHANGELOG/tag**: `## [0.104.0] - 2026-12-30` unchanged, tag `v0.104.0` unchanged; release-prep adds `## [0.105.0] - 2026-12-30`. No push/PR/merge/tag/release.
 
-## 5. Environment blockers / not executed (not marked PASS)
+## 6. Environment blockers / not executed (ENV-BLOCKED, not PASS)
 
-1. **Windows runtime**: no Windows host/display/cert; real NSIS update with file locks, ConPTY Job object, named pipes/DACL/peer, `schtasks` login task, Authenticode verification, Windows Electron continuity (T-WIN-*, T-WSL-01..07 network/TLS) not executed; code/config/cross-compile only.
-2. **macOS runtime**: no macOS host, Apple Team ID/Developer ID certificate or notarization credentials; codesign/notarytool/spctl, TCC persistence, LaunchAgent login, real macOS Electron/PTY not executed (T-MAC-*, T-AUTOSTART-04); code/config/cross-compile only.
-3. **WSL**: `desktop/wsl-manager.cjs` still spawns/owns `icodelet wsl-bridge` per distro (guest host/daemon are detached and survive/reconnect); manager-owned bridge supervision and real T-WSL-01..07 not implemented/verified without Windows+WSL2.
-4. **Old guest/remote confirmation UI**: initial v0.102 local upgrade covered by release notes/summary/backup/marker; explicit stop-before-confirm dialog (default cancel) for old WSL/remote guests not implemented.
-5. **Real installer/auto-update feed**: electron-updater download/install of NSIS/AppImage/dmg feed not run; local payload stage/apply/rollback verified with real Electron.
-6. **Linux installers/system integration**: only `linux-unpacked` built/run; AppImage/deb/rpm not built; real systemd-user/XDG login autostart and noexec mount not executed (autostart unit test passes, default off).
-7. **Coverage gaps**: automated spool-overflow trigger, automated secret scan of logs, non-Pi harness continuity, real remote service templates (`server/packaging/remote/*`), dedicated out-of-window host UI upgrade prompt, old-remote confirmation UI.
+1. **Windows real runtime**: no Windows host/display/cert — real NSIS update/file locks, ConPTY Job object, named pipes/DACL/peer, `schtasks`, Authenticode verification, Windows Electron continuity, real WSL2 network/TLS tests not executed (cross-compile/test-compile only).
+2. **macOS real runtime**: no macOS host, Apple Team ID/Developer ID certs or notarization credentials — codesign/notarytool/spctl, TCC, LaunchAgent, real macOS Electron/PTY not executed (cross-compile/test-compile only).
+3. **WSL2**: no real Windows+WSL2 environment; `desktop/wsl-manager.cjs` still owns `wsl-bridge` processes (guest host detached); T-WSL-01..07 real tunnel/guest-host upgrade/old-guest confirmation not executed.
+4. **Official v0.104.0 packaged app binary**: not available/run; only its exact DB schema/profile shape (host v16/API v13) was synthesized and migration/restore compatibility verified. Do not report “official v0.104 app launched”.
+5. **Old WSL/remote confirmation UI**, **real electron-updater feed install** (NSIS/AppImage/dmg), **Linux AppImage/deb/rpm installers**, real systemd/XDG login or noexec mount, spool-overflow automation, log secret scanning, non-Pi harness continuity, real remote service templates, out-of-window UI prompt remain unexecuted/ENV-BLOCKED.
 
-## 6. Reproduce
+## 7. Reproduce
 
 ```sh
 cd /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743
 export PATH=/home/olive/.nvm/versions/node/v24.15.0/bin:$PATH
 node desktop/scripts/package.cjs --platform linux --arch x64
 node verification/upgrade-continuity/run-legacy-downgrade.mjs
+node verification/upgrade-continuity/run-official-v104-downgrade.mjs
 node verification/upgrade-continuity/run-electron-continuity.mjs
 cd server && gofmt -l . && go vet ./... && go test -count=1 ./... && go test -race -count=1 ./...
 cd ../desktop/renderer && npx tsc --noEmit && npx vitest run

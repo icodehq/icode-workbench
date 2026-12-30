@@ -1,32 +1,32 @@
-[2026-12-30T08:27:39.735Z] starting packaged Electron /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/icode
-[2026-12-30T08:27:39.736Z] profile=/var/tmp/icode-electron-continuity-jP3n83/profile runtimeRoot=/var/tmp/icode-electron-continuity-jP3n83/runtime
-[2026-12-30T08:27:45.378Z] endpoint https://127.0.0.1:43739 host=hst_c5bc13e6ff71c5c2dcc9ebae489637cb
-[2026-12-30T08:27:45.379Z] STEP electron startup and packaged runtime staging
-[2026-12-30T08:27:45.609Z] PASS electron startup and packaged runtime staging (230ms)
-[2026-12-30T08:27:47.812Z] screenshot 01-workbench-fresh 2560x1440 (47915 bytes)
-[2026-12-30T08:27:47.813Z] STEP create repository, worktree, shell terminal and run command
-[2026-12-30T08:27:48.351Z] PASS create repository, worktree, shell terminal and run command (538ms)
-[2026-12-30T08:27:50.675Z] screenshot 02-workbench-terminal-session 2560x1440 (63327 bytes)
-[2026-12-30T08:27:50.675Z] STEP renderer terminal pane attaches and auto-reconnects across API restart
-[2026-12-30T08:27:54.378Z] screenshot 03-terminal-pane 2560x1440 (101586 bytes)
-[2026-12-30T08:27:58.609Z] screenshot 04-terminal-after-api-restart 2560x1440 (121195 bytes)
-[2026-12-30T08:27:58.614Z] PASS renderer terminal pane attaches and auto-reconnects across API restart (7939ms)
-[2026-12-30T08:27:58.614Z] STEP host handover keeps shell and variable state
-[2026-12-30T08:28:03.507Z] screenshot 05-terminal-after-host-handover 2560x1440 (144109 bytes)
-[2026-12-30T08:28:03.507Z] PASS host handover keeps shell and variable state (4893ms)
-[2026-12-30T08:28:03.507Z] STEP stage and apply 0.105.0 runtime; old slot survives and new slot serves new sessions
-[2026-12-30T08:28:10.236Z] screenshot 06-workbench-after-apply 2560x1440 (64451 bytes)
-[2026-12-30T08:28:10.236Z] PASS stage and apply 0.105.0 runtime; old slot survives and new slot serves new sessions (6729ms)
-[2026-12-30T08:28:10.236Z] STEP restricted security update blocks new sessions but keeps running sessions
-[2026-12-30T08:28:12.588Z] screenshot 07-restricted-update-banner 2560x1440 (74226 bytes)
-[2026-12-30T08:28:14.945Z] PASS restricted security update blocks new sessions but keeps running sessions (4709ms)
-[2026-12-30T08:28:14.946Z] STEP Bot Chat with real bridge: pending question, queued message, host handover, API restart
-[2026-12-30T08:28:24.323Z] screenshot 08-bot-chat-after-continuity 2560x1440 (79470 bytes)
-[2026-12-30T08:28:24.324Z] PASS Bot Chat with real bridge: pending question, queued message, host handover, API restart (9378ms)
-[2026-12-30T08:28:24.324Z] STEP Group Chat seat coordination with real bridge survives handover
-[2026-12-30T08:28:31.697Z] screenshot 09-group-chat-after-handover 2560x1440 (98997 bytes)
-[2026-12-30T08:28:31.697Z] PASS Group Chat seat coordination with real bridge survives handover (7373ms)
-[2026-12-30T08:28:31.697Z] STEP apply failure rollback on Electron-launched runtime preserves sessions
-[2026-12-30T08:28:34.206Z] PASS apply failure rollback on Electron-launched runtime preserves sessions (2509ms)
-[2026-12-30T08:28:34.925Z] all Electron continuity steps passed
-[2026-12-30T08:28:39.031Z] video encoded /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/verification/upgrade-continuity/video/electron-continuity.webm frames=38 bytes=47763
+[2026-12-30T09:07:59.788Z] starting packaged Electron /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/icode
+[2026-12-30T09:07:59.788Z] profile=/var/tmp/icode-electron-continuity-n8Jtai/profile runtimeRoot=/var/tmp/icode-electron-continuity-n8Jtai/runtime
+[2026-12-30T09:08:05.503Z] endpoint https://127.0.0.1:41367 host=hst_7f2d86cda08561b00db6efbdaaff4ee1
+[2026-12-30T09:08:05.503Z] STEP electron startup and packaged runtime staging
+[2026-12-30T09:08:05.755Z] PASS electron startup and packaged runtime staging (252ms)
+[2026-12-30T09:08:07.971Z] screenshot 01-workbench-fresh 2560x1440 (47915 bytes)
+[2026-12-30T09:08:07.971Z] STEP create repository, worktree, shell terminal and run command
+[2026-12-30T09:08:08.515Z] PASS create repository, worktree, shell terminal and run command (544ms)
+[2026-12-30T09:08:10.839Z] screenshot 02-workbench-terminal-session 2560x1440 (63327 bytes)
+[2026-12-30T09:08:10.839Z] STEP renderer terminal pane attaches and auto-reconnects across API restart
+[2026-12-30T09:08:14.516Z] screenshot 03-terminal-pane 2560x1440 (101521 bytes)
+[2026-12-30T09:08:18.922Z] screenshot 04-terminal-after-api-restart 2560x1440 (121069 bytes)
+[2026-12-30T09:08:18.927Z] PASS renderer terminal pane attaches and auto-reconnects across API restart (8088ms)
+[2026-12-30T09:08:18.927Z] STEP host handover keeps shell and variable state
+[2026-12-30T09:08:23.820Z] screenshot 05-terminal-after-host-handover 2560x1440 (144086 bytes)
+[2026-12-30T09:08:23.821Z] PASS host handover keeps shell and variable state (4894ms)
+[2026-12-30T09:08:23.821Z] STEP stage and apply 0.106.0 runtime; old slot survives and new slot serves new sessions
+[2026-12-30T09:08:31.056Z] screenshot 06-workbench-after-apply 2560x1440 (64451 bytes)
+[2026-12-30T09:08:31.057Z] PASS stage and apply 0.106.0 runtime; old slot survives and new slot serves new sessions (7236ms)
+[2026-12-30T09:08:31.057Z] STEP restricted security update blocks new sessions but keeps running sessions
+[2026-12-30T09:08:33.609Z] screenshot 07-restricted-update-banner 2560x1440 (74217 bytes)
+[2026-12-30T09:08:36.029Z] PASS restricted security update blocks new sessions but keeps running sessions (4972ms)
+[2026-12-30T09:08:36.029Z] STEP Bot Chat with real bridge: pending question, queued message, host handover, API restart
+[2026-12-30T09:08:45.500Z] screenshot 08-bot-chat-after-continuity 2560x1440 (79496 bytes)
+[2026-12-30T09:08:45.500Z] PASS Bot Chat with real bridge: pending question, queued message, host handover, API restart (9471ms)
+[2026-12-30T09:08:45.500Z] STEP Group Chat seat coordination with real bridge survives handover
+[2026-12-30T09:08:52.914Z] screenshot 09-group-chat-after-handover 2560x1440 (99000 bytes)
+[2026-12-30T09:08:52.914Z] PASS Group Chat seat coordination with real bridge survives handover (7414ms)
+[2026-12-30T09:08:52.914Z] STEP apply failure rollback on Electron-launched runtime preserves sessions
+[2026-12-30T09:08:55.429Z] PASS apply failure rollback on Electron-launched runtime preserves sessions (2515ms)
+[2026-12-30T09:08:56.124Z] all Electron continuity steps passed
+[2026-12-30T09:09:00.306Z] video encoded /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/verification/upgrade-continuity/video/electron-continuity.webm frames=38 bytes=51002

@@ -1,0 +1,12 @@
+[2026-12-30T09:07:41.547Z] shell starting {"app":"iCode","version":"0.105.0","electron":"43.7.8","chrome":"150.0.7871.250","node":"24.21.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","logDir":"/var/tmp/icode-official-v104-continuity-utYioh/seed-profile/logs"}
+[2026-12-30T09:07:41.590Z] runtime cli stage --payload-dir /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/resources/runtime/bin --version 0.105.0
+[2026-12-30T09:07:42.225Z] runtime cli apply --target 0.105.0 --version 0.105.0 --mobile-listen 127.0.0.1:0
+[2026-12-30T09:07:46.942Z] embedded runtime ready {"api":"https://127.0.0.1:35597","host":"DESKTOP-B6B61NN","profile":"/var/tmp/icode-official-v104-continuity-utYioh/seed-profile","runtimeRoot":"/var/tmp/icode-official-v104-continuity-utYioh/seed-runtime"}
+[2026-12-30T09:07:46.974Z] loading icode://app/
+[2026-12-30T09:07:47.343Z] did-finish-load icode://app/
+[2026-12-30T09:07:49.450Z] shell starting {"app":"iCode","version":"0.105.0","electron":"43.7.8","chrome":"150.0.7871.250","node":"24.21.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","logDir":"/var/tmp/icode-official-v104-continuity-utYioh/official-v104-profile/logs"}
+[2026-12-30T09:07:49.491Z] runtime cli stage --payload-dir /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/resources/runtime/bin --version 0.105.0
+[2026-12-30T09:07:50.124Z] runtime cli apply --target 0.105.0 --version 0.105.0 --mobile-listen 127.0.0.1:0
+[2026-12-30T09:07:54.763Z] embedded runtime ready {"api":"https://127.0.0.1:33267","host":"DESKTOP-B6B61NN","profile":"/var/tmp/icode-official-v104-continuity-utYioh/official-v104-profile","runtimeRoot":"/var/tmp/icode-official-v104-continuity-utYioh/official-v104-runtime"}
+[2026-12-30T09:07:54.796Z] loading icode://app/
+[2026-12-30T09:07:55.151Z] did-finish-load icode://app/

@@ -1,0 +1,7 @@
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T09:07:46.919724102Z"}
+{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T09:07:49.103199132Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T09:07:54.739037803Z"}
+{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T09:07:57.496617428Z"}
+{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T09:07:58.228126297Z"}
+{"error":"runtime manager is stopping","method":"runtime.downgrade-check","ok":false,"time":"2026-12-30T09:07:58.238589403Z"}
+{"error":"runtime manager is stopping","method":"runtime.downgrade-prepare","ok":false,"time":"2026-12-30T09:07:58.249879546Z"}

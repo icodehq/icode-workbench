@@ -1,10 +1,10 @@
-{"method":"runtime.apply","ok":true,"time":"2026-12-30T08:27:26.473601175Z"}
-{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T08:27:28.615931682Z"}
-{"method":"runtime.apply","ok":true,"time":"2026-12-30T08:27:34.140845225Z"}
-{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T08:27:36.720332418Z"}
-{"error":"runtime: 1 active session(s); run Stop \u0026 Quit first","method":"runtime.downgrade-prepare","ok":false,"time":"2026-12-30T08:27:36.730091706Z"}
-{"method":"runtime.stage","ok":true,"time":"2026-12-30T08:27:37.824599167Z"}
-{"error":"runtime: target 0.102.0 is below the continuity architecture floor 0.104.0; use Stop \u0026 Quit, downgrade-prepare and the old installer instead of a silent downgrade","method":"runtime.apply","ok":false,"time":"2026-12-30T08:27:37.839542987Z"}
-{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T08:27:38.585452147Z"}
-{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T08:27:38.598656206Z"}
-{"method":"runtime.downgrade-prepare","ok":true,"time":"2026-12-30T08:27:38.673832426Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T09:07:26.221683685Z"}
+{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T09:07:28.426691175Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T09:07:33.950675264Z"}
+{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T09:07:37.993419493Z"}
+{"error":"runtime: 1 active session(s); run Stop \u0026 Quit first","method":"runtime.downgrade-prepare","ok":false,"time":"2026-12-30T09:07:38.007138854Z"}
+{"method":"runtime.stage","ok":true,"time":"2026-12-30T09:07:39.184782676Z"}
+{"error":"runtime: target 0.102.0 is below the continuity architecture floor 0.105.0; use Stop \u0026 Quit, downgrade-prepare and the old installer instead of a silent downgrade","method":"runtime.apply","ok":false,"time":"2026-12-30T09:07:39.2028665Z"}
+{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T09:07:39.95329183Z"}
+{"error":"runtime manager is stopping","method":"runtime.downgrade-check","ok":false,"time":"2026-12-30T09:07:39.969838028Z"}
+{"error":"runtime manager is stopping","method":"runtime.downgrade-prepare","ok":false,"time":"2026-12-30T09:07:39.98983429Z"}

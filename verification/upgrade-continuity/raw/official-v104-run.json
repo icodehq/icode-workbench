@@ -1,0 +1,377 @@
+{
+  "startedAt": "2026-12-30T09:07:41.380Z",
+  "workRoot": "/var/tmp/icode-official-v104-continuity-utYioh",
+  "officialVersion": "0.104.0",
+  "currentVersion": "0.105.0",
+  "note": "official v0.104.0 profile shape synthesized and restored; official v0.104.0 packaged app binary not run",
+  "steps": [
+    {
+      "name": "official v0.104 profile first boot: default continuity state, schemas and backups",
+      "status": "passed",
+      "ms": 146,
+      "detail": {
+        "continuity": {
+          "fromVersion": "0.104.0",
+          "toVersion": "0.105.0",
+          "backup": "backups/pre-continuity-20261230T090750Z"
+        },
+        "host": {
+          "version": 17,
+          "botColumns": [
+            "id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "harness",
+            "provider_id",
+            "permission_mode",
+            "model",
+            "instructions",
+            "workspace_path",
+            "workspace_path_key",
+            "workspace_managed",
+            "created_at",
+            "updated_at",
+            "coordinator_approvals",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "ownerTable": 1,
+          "bot": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "brace",
+            "accent": "slate"
+          }
+        },
+        "api": {
+          "version": 14,
+          "hostColumns": [
+            "id",
+            "name",
+            "token_hash",
+            "token_prefix",
+            "platform",
+            "arch",
+            "agent_version",
+            "capabilities_json",
+            "created_at",
+            "last_seen_at",
+            "revoked_at",
+            "protocol"
+          ],
+          "hostProtocolDefault": "2",
+          "memberColumns": [
+            "id",
+            "group_id",
+            "bot_host_id",
+            "bot_id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "session_id",
+            "joined_at",
+            "removed_at",
+            "stopped_through_seq",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "member": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "glob",
+            "accent": "plum"
+          },
+          "groupPresent": true
+        },
+        "backupHost": {
+          "version": 16,
+          "botColumns": [
+            "id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "harness",
+            "provider_id",
+            "permission_mode",
+            "model",
+            "instructions",
+            "workspace_path",
+            "workspace_path_key",
+            "workspace_managed",
+            "created_at",
+            "updated_at",
+            "coordinator_approvals",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "ownerTable": 0,
+          "bot": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "brace",
+            "accent": "slate"
+          }
+        },
+        "backupApi": {
+          "version": 13,
+          "hostColumns": [
+            "id",
+            "name",
+            "token_hash",
+            "token_prefix",
+            "platform",
+            "arch",
+            "agent_version",
+            "capabilities_json",
+            "created_at",
+            "last_seen_at",
+            "revoked_at"
+          ],
+          "hostProtocolDefault": null,
+          "memberColumns": [
+            "id",
+            "group_id",
+            "bot_host_id",
+            "bot_id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "session_id",
+            "joined_at",
+            "removed_at",
+            "stopped_through_seq",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "member": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "glob",
+            "accent": "plum"
+          },
+          "groupPresent": true
+        },
+        "preMigration": [
+          "host.db.pre-v17.20261230T090750.365604571.db"
+        ],
+        "migrationInfo": {
+          "fromVersion": 16,
+          "toVersion": 17,
+          "backupFile": "host.db.pre-v17.20261230T090750.365604571.db",
+          "createdAt": "2026-12-30T09:07:50.369086984Z"
+        }
+      }
+    },
+    {
+      "name": "first-boot summary dialog is shown for official v0.104 profile and acknowledged",
+      "status": "passed",
+      "ms": 1615,
+      "detail": {
+        "acknowledged": true
+      }
+    },
+    {
+      "name": "downgrade-check(target=0.104.0) is blocked and requires Stop & Quit + downgrade-prepare",
+      "status": "passed",
+      "ms": 576,
+      "detail": {
+        "check": {
+          "allowed": false,
+          "architectureMinVersion": "0.105.0",
+          "targetVersion": "0.104.0",
+          "reason": "active sessions must be stopped with Stop & Quit before downgrading",
+          "liveSessions": [
+            {
+              "id": "ses_76f96e4c2875af6443b8b8f2a2641815",
+              "title": "v104-live",
+              "kind": "terminal",
+              "harness": "shell",
+              "state": "live"
+            }
+          ],
+          "requires": [
+            "stop-and-quit",
+            "downgrade-prepare"
+          ],
+          "runtimeRunning": true
+        }
+      }
+    },
+    {
+      "name": "Stop & Quit + downgrade-prepare restores official v0.104.0 host v16/API v13 schema",
+      "status": "passed",
+      "ms": 957,
+      "detail": {
+        "state": {
+          "preparedAt": "2026-12-30T09:07:58.251761757Z",
+          "from": "0.105.0",
+          "to": "0.104.0",
+          "backupDir": "/var/tmp/icode-official-v104-continuity-utYioh/official-v104-profile/backups/pre-downgrade-20261230T090758Z",
+          "restoredFrom": "/var/tmp/icode-official-v104-continuity-utYioh/official-v104-profile/backups/pre-continuity-20261230T090750Z",
+          "manifestSha256": "8a7d18ff843d2787e1613d349aa567e46c94804b294e929d8c4f9e162efaf089"
+        },
+        "restoredHost": {
+          "version": 16,
+          "botColumns": [
+            "id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "harness",
+            "provider_id",
+            "permission_mode",
+            "model",
+            "instructions",
+            "workspace_path",
+            "workspace_path_key",
+            "workspace_managed",
+            "created_at",
+            "updated_at",
+            "coordinator_approvals",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "ownerTable": 0,
+          "bot": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "brace",
+            "accent": "slate"
+          }
+        },
+        "restoredApi": {
+          "version": 13,
+          "hostColumns": [
+            "id",
+            "name",
+            "token_hash",
+            "token_prefix",
+            "platform",
+            "arch",
+            "agent_version",
+            "capabilities_json",
+            "created_at",
+            "last_seen_at",
+            "revoked_at"
+          ],
+          "hostProtocolDefault": null,
+          "memberColumns": [
+            "id",
+            "group_id",
+            "bot_host_id",
+            "bot_id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "session_id",
+            "joined_at",
+            "removed_at",
+            "stopped_through_seq",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "member": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "glob",
+            "accent": "plum"
+          },
+          "groupPresent": true
+        },
+        "backupHost": {
+          "version": 17,
+          "botColumns": [
+            "id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "harness",
+            "provider_id",
+            "permission_mode",
+            "model",
+            "instructions",
+            "workspace_path",
+            "workspace_path_key",
+            "workspace_managed",
+            "created_at",
+            "updated_at",
+            "coordinator_approvals",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "ownerTable": 1,
+          "bot": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "brace",
+            "accent": "slate"
+          }
+        },
+        "backupApi": {
+          "version": 14,
+          "hostColumns": [
+            "id",
+            "name",
+            "token_hash",
+            "token_prefix",
+            "platform",
+            "arch",
+            "agent_version",
+            "capabilities_json",
+            "created_at",
+            "last_seen_at",
+            "revoked_at",
+            "protocol"
+          ],
+          "hostProtocolDefault": "2",
+          "memberColumns": [
+            "id",
+            "group_id",
+            "bot_host_id",
+            "bot_id",
+            "name",
+            "role",
+            "avatar_shape",
+            "avatar_color",
+            "session_id",
+            "joined_at",
+            "removed_at",
+            "stopped_through_seq",
+            "avatar_sprite",
+            "avatar_accent"
+          ],
+          "member": {
+            "shape": "hex",
+            "color": "cobalt",
+            "sprite": "glob",
+            "accent": "plum"
+          },
+          "groupPresent": true
+        }
+      }
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "11-official-v104-first-boot-summary",
+      "file": "verification/upgrade-continuity/screenshots/11-official-v104-first-boot-summary.png",
+      "bytes": 66103,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    }
+  ],
+  "errors": [],
+  "completedAt": "2026-12-30T09:07:58.455Z",
+  "status": "passed",
+  "video": "verification/upgrade-continuity/video/official-v104-upgrade.webm"
+}

@@ -1,7 +1,0 @@
-time=2026-12-30T16:27:40.691+08:00 level=INFO msg="host connected" hostId=hst_c5bc13e6ff71c5c2dcc9ebae489637cb connectionId=62c954d0eb71023f protocol=3
-time=2026-12-30T16:27:42.660+08:00 level=WARN msg="host connection ended" error="api_offline: connection closed"
-time=2026-12-30T16:27:43.001+08:00 level=INFO msg="host connected" hostId=hst_c5bc13e6ff71c5c2dcc9ebae489637cb connectionId=553c6b1259edf5cf protocol=3
-time=2026-12-30T16:27:54.390+08:00 level=WARN msg="host connection ended" error="api_offline: connection closed"
-time=2026-12-30T16:27:55.382+08:00 level=INFO msg="host connected" hostId=hst_c5bc13e6ff71c5c2dcc9ebae489637cb connectionId=ae5ad311acc15f80 protocol=3
-time=2026-12-30T16:27:58.782+08:00 level=INFO msg="host connected" hostId=hst_c5bc13e6ff71c5c2dcc9ebae489637cb connectionId=9a5c1a6bc9b10d15 protocol=3
-time=2026-12-30T16:28:04.616+08:00 level=WARN msg="host connection ended" error="api_offline: connection closed"

@@ -195,10 +195,10 @@ Error: connect ECONNREFUSED 127.0.0.1:3000
 
  Test Files  203 passed (203)
       Tests  1261 passed (1261)
-   Start at  16:29:50
-   Duration  21.58s (environment 52%, import 22%, tests 19%, transform 4%, worker 2%, setup 2%)
+   Start at  16:55:33
+   Duration  25.61s (environment 54%, import 20%, tests 18%, transform 4%, worker 2%, setup 2%)
 
-Environment  happy-dom was created 203 times · 131.38s total, 52% of tracked time
+Environment  happy-dom was created 203 times · 156.12s total, 54% of tracked time
              create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
              learn more: https://vitest.dev/guide/improving-performance#test-environments
 

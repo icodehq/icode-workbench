@@ -1,11 +1,11 @@
 {
-  "startedAt": "2026-12-30T08:27:20.796Z",
-  "workRoot": "/var/tmp/icode-legacy-continuity-U8dXu7",
+  "startedAt": "2026-12-30T09:07:20.764Z",
+  "workRoot": "/var/tmp/icode-legacy-continuity-mVCuX2",
   "steps": [
     {
       "name": "first continuity upgrade writes marker, backup and impacted summary",
       "status": "passed",
-      "ms": 77,
+      "ms": 131,
       "detail": {
         "impacted": {
           "total": 2,
@@ -29,7 +29,7 @@
             }
           ]
         },
-        "backup": "backups/pre-continuity-20261230T082729Z",
+        "backup": "backups/pre-continuity-20261230T090729Z",
         "schema": {
           "version": 17,
           "botColumns": [
@@ -88,32 +88,32 @@
           ]
         },
         "preMigration": [
-          "host.db.pre-v17.20261230T082729.934432295.db"
+          "host.db.pre-v17.20261230T090729.577866431.db"
         ]
       }
     },
     {
       "name": "first-boot summary dialog is shown in Electron and acknowledged",
       "status": "passed",
-      "ms": 1595,
+      "ms": 2662,
       "detail": {
-        "summaryShownAt": "2026-12-30T08:27:34.695010237Z",
-        "acknowledgedAt": "2026-12-30T08:27:36.01407332Z"
+        "summaryShownAt": "2026-12-30T09:07:34.838069033Z",
+        "acknowledgedAt": "2026-12-30T09:07:37.111513025Z"
       }
     },
     {
       "name": "live session blocks downgrade and silent cross-architecture apply is rejected",
       "status": "passed",
-      "ms": 1678,
+      "ms": 1928,
       "detail": {
         "check": {
           "allowed": false,
-          "architectureMinVersion": "0.104.0",
+          "architectureMinVersion": "0.105.0",
           "targetVersion": "0.102.0",
           "reason": "active sessions must be stopped with Stop & Quit before downgrading",
           "liveSessions": [
             {
-              "id": "ses_77c2fde48db6cae19c4dbdba8d307f1a",
+              "id": "ses_10972c0f7d4e2eedf7c01420b6bb386b",
               "title": "legacy-live",
               "kind": "terminal",
               "harness": "shell",
@@ -126,21 +126,21 @@
           ],
           "runtimeRunning": true
         },
-        "applyError": "runtime apply --target 0.102.0 failed (1): icode-runtime: runtime_error: runtime: target 0.102.0 is below the continuity architecture floor 0.104.0; use Stop & Quit, downgrade-prepare and the old inst"
+        "applyError": "runtime apply --target 0.102.0 failed (1): icode-runtime: runtime_error: runtime: target 0.102.0 is below the continuity architecture floor 0.105.0; use Stop & Quit, downgrade-prepare and the old inst"
       }
     },
     {
       "name": "Stop & Quit enables downgrade-check and downgrade-prepare restores pre-continuity state",
       "status": "passed",
-      "ms": 875,
+      "ms": 917,
       "detail": {
         "state": {
-          "preparedAt": "2026-12-30T08:27:38.61112956Z",
-          "from": "0.104.0",
+          "preparedAt": "2026-12-30T09:07:39.991769664Z",
+          "from": "0.105.0",
           "to": "0.102.0",
-          "backupDir": "/var/tmp/icode-legacy-continuity-U8dXu7/legacy-profile/backups/pre-downgrade-20261230T082738Z",
-          "restoredFrom": "/var/tmp/icode-legacy-continuity-U8dXu7/legacy-profile/backups/pre-continuity-20261230T082729Z",
-          "manifestSha256": "16426e3efc37af41979631b5b338ab39c34563e6f4c2a7184c473255a242deb7"
+          "backupDir": "/var/tmp/icode-legacy-continuity-mVCuX2/legacy-profile/backups/pre-downgrade-20261230T090739Z",
+          "restoredFrom": "/var/tmp/icode-legacy-continuity-mVCuX2/legacy-profile/backups/pre-continuity-20261230T090729Z",
+          "manifestSha256": "c6151438cfbd3ccb7113ad1bbedad992fb326271bbcc1e03889ac08dcf681109"
         },
         "restored": {
           "version": 15,
@@ -200,7 +200,7 @@
     {
       "name": "10-first-boot-summary",
       "file": "verification/upgrade-continuity/screenshots/10-first-boot-summary.png",
-      "bytes": 73003,
+      "bytes": 72649,
       "dimensions": {
         "width": 2560,
         "height": 1440
@@ -208,7 +208,7 @@
     }
   ],
   "errors": [],
-  "completedAt": "2026-12-30T08:27:38.731Z",
+  "completedAt": "2026-12-30T09:07:40.137Z",
   "status": "passed",
   "video": "verification/upgrade-continuity/video/legacy-downgrade.webm"
 }

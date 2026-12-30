@@ -1,0 +1,4 @@
+time=2026-12-30T17:08:01.047+08:00 level=INFO msg="sessiond slot started" slot=sd_0_105_0_834143 version=0.105.0 endpoint=/var/tmp/icode-electron-continuity-n8Jtai/runtime/run/sd-0861291c-sd_0_105_0_834143.sock pid=1756106
+time=2026-12-30T17:08:36.231+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T09:08:36.230Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+time=2026-12-30T17:08:36.232+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T09:08:36.232Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+time=2026-12-30T17:08:36.233+08:00 level=INFO msg="bridge initialized" adapters=5

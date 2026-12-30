@@ -1,0 +1,2 @@
+time=2026-12-30T17:07:50.401+08:00 level=INFO msg="sessiond slot started" slot=sd_0_105_0_305960 version=0.105.0 endpoint=/tmp/icode-sd-1000/s-c7c37690-ba2f9e7f.sock pid=1754896
+time=2026-12-30T17:07:58.122+08:00 level=INFO msg="sessiond shutting down" slot=sd_0_105_0_305960 reason=rpc

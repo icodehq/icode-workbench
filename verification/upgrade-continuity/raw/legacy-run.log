@@ -1,13 +1,13 @@
-[2026-12-30T08:27:20.796Z] seeding fresh profile for legacy synthesis
-[2026-12-30T08:27:28.783Z] legacy profile synthesized (host schema v15, api schema v11, host_restarted session rows, no continuity marker)
-[2026-12-30T08:27:34.505Z] STEP first continuity upgrade writes marker, backup and impacted summary
-[2026-12-30T08:27:34.582Z] PASS first continuity upgrade writes marker, backup and impacted summary (77ms)
-[2026-12-30T08:27:34.583Z] STEP first-boot summary dialog is shown in Electron and acknowledged
-[2026-12-30T08:27:35.871Z] screenshot 10-first-boot-summary 2560x1440
-[2026-12-30T08:27:36.178Z] PASS first-boot summary dialog is shown in Electron and acknowledged (1595ms)
-[2026-12-30T08:27:36.178Z] STEP live session blocks downgrade and silent cross-architecture apply is rejected
-[2026-12-30T08:27:37.856Z] PASS live session blocks downgrade and silent cross-architecture apply is rejected (1678ms)
-[2026-12-30T08:27:37.856Z] STEP Stop & Quit enables downgrade-check and downgrade-prepare restores pre-continuity state
-[2026-12-30T08:27:38.731Z] PASS Stop & Quit enables downgrade-check and downgrade-prepare restores pre-continuity state (875ms)
-[2026-12-30T08:27:38.731Z] all legacy/downgrade steps passed
-[2026-12-30T08:27:39.373Z] video encoded /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/verification/upgrade-continuity/video/legacy-downgrade.webm frames=3 bytes=16884
+[2026-12-30T09:07:20.764Z] seeding fresh profile for legacy synthesis
+[2026-12-30T09:07:28.610Z] legacy profile synthesized (host schema v15, api schema v11, host_restarted session rows, no continuity marker)
+[2026-12-30T09:07:34.495Z] STEP first continuity upgrade writes marker, backup and impacted summary
+[2026-12-30T09:07:34.626Z] PASS first continuity upgrade writes marker, backup and impacted summary (131ms)
+[2026-12-30T09:07:34.628Z] STEP first-boot summary dialog is shown in Electron and acknowledged
+[2026-12-30T09:07:36.700Z] screenshot 10-first-boot-summary 2560x1440
+[2026-12-30T09:07:37.290Z] PASS first-boot summary dialog is shown in Electron and acknowledged (2662ms)
+[2026-12-30T09:07:37.291Z] STEP live session blocks downgrade and silent cross-architecture apply is rejected
+[2026-12-30T09:07:39.219Z] PASS live session blocks downgrade and silent cross-architecture apply is rejected (1928ms)
+[2026-12-30T09:07:39.219Z] STEP Stop & Quit enables downgrade-check and downgrade-prepare restores pre-continuity state
+[2026-12-30T09:07:40.136Z] PASS Stop & Quit enables downgrade-check and downgrade-prepare restores pre-continuity state (917ms)
+[2026-12-30T09:07:40.137Z] all legacy/downgrade steps passed
+[2026-12-30T09:07:41.021Z] video encoded /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/verification/upgrade-continuity/video/legacy-downgrade.webm frames=3 bytes=16772

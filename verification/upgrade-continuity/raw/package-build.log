@@ -1,6 +1,6 @@
 [package] pnpm --ignore-workspace build
 Already up to date
-Done in 397ms using pnpm v11.16.0
+Done in 389ms using pnpm v11.16.0
 $ tsc --noEmit && vite build
 vite v8.4.4 building client environment for production...
 transforming...
@@ -372,20 +372,20 @@ dist/assets/index-CvqBOaSp.js                         3,789.42 kB │ gzip: 1,08
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 2.64s
+✓ built in 2.69s
 [package] pnpm install --frozen-lockfile
 Already up to date
-Done in 453ms using pnpm v11.16.0
+Done in 371ms using pnpm v11.16.0
 [package] pnpm --ignore-workspace build
 Already up to date
-Done in 392ms using pnpm v11.16.0
+Done in 396ms using pnpm v11.16.0
 $ node scripts/build.mjs
 built dist/icode-bridge.mjs
-[package] go build -p 2 -ldflags -X main.version=0.104.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icode-api ./cmd/icode-api
-[package] go build -p 2 -ldflags -X main.version=0.104.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icodelet ./cmd/icodelet
-[package] go build -p 2 -ldflags -X main.version=0.104.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icode-sessiond ./cmd/icode-sessiond
-[package] go build -p 2 -ldflags -X main.version=0.104.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icode-runtime ./cmd/icode-runtime
-[package] go build -p 2 -ldflags -X main.version=0.104.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icodectl ./cmd/icodectl
+[package] go build -p 2 -ldflags -X main.version=0.105.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icode-api ./cmd/icode-api
+[package] go build -p 2 -ldflags -X main.version=0.105.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icodelet ./cmd/icodelet
+[package] go build -p 2 -ldflags -X main.version=0.105.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icode-sessiond ./cmd/icode-sessiond
+[package] go build -p 2 -ldflags -X main.version=0.105.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icode-runtime ./cmd/icode-runtime
+[package] go build -p 2 -ldflags -X main.version=0.105.0 -o /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/runtime/bin/icodectl ./cmd/icodectl
 [package] /home/olive/.nvm/versions/node/v24.15.0/bin/node /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/node_modules/.pnpm/electron-builder@26.18.0_electron-builder-squirrel-windows@26.18.0_supports-color@7.2.0/node_modules/electron-builder/cli.js --config electron-builder.cjs --linux dir --x64 --publish never
   • electron-builder  version=26.18.0 os=6.6.87.2-microsoft-standard-WSL2
   • loaded configuration  file=/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/electron-builder.cjs
