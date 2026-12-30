@@ -83,7 +83,7 @@ func NewManager(opts ManagerOptions) *Manager {
 		opts.MobileListen = "127.0.0.1:0"
 	}
 	if opts.FromVersion == "" {
-		opts.FromVersion = "0.103.0"
+		opts.FromVersion = "0.104.0"
 	}
 	return &Manager{
 		opts: opts, paths: opts.Paths, logger: opts.Logger,
@@ -261,6 +261,15 @@ func controlError(code string, err error) *ControlError {
 func (m *Manager) handleControl(_ net.Conn, req *ControlRequest) ControlResponse {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	m.mu.Lock()
+	stopping := m.stopping
+	m.mu.Unlock()
+	if stopping && req.Method != MethodStatus && req.Method != MethodShutdown {
+		// Stop & Quit already stopped the children; let the manager finish
+		// exiting and have CLI downgrade/continuity operations fall back to
+		// their direct paths instead of racing manager shutdown mid-restore.
+		return ControlResponse{Error: controlError("manager_stopping", errors.New("runtime manager is stopping"))}
+	}
 	var (
 		result any
 		err    error

@@ -414,7 +414,7 @@ frameless rounding, so it falls back to square there.
 | `ICODE_EMBEDDED` | auto | `1` forces embedded mode; `0` leaves detection on `ICODE_WEB_URL` and runtime files. |
 | `ICODE_PROFILE_DIR` | platform iCode profile | Overrides the profile/data root for development and tests. The default is the legacy `iCode` profile in `app.getPath('appData')`. |
 | `ICODE_RUNTIME_DIR` | platform iCode runtime root | Overrides the per-user runtime version/state root. |
-| `ICODE_FROM_VERSION` | `0.103.0` | Version recorded as the source of the first continuity upgrade. |
+| `ICODE_FROM_VERSION` | `0.104.0` | Version recorded as the source of the first continuity upgrade. |
 | `ICODE_WINDOW_SIZE` | `1440x900` | Window size override (for example `2564x1444` with CDP overrides for 2560×1440 screenshots). |
 | `ICODE_UPDATE_URL` | unset | Packaged builds only: generic update feed override (http/https). Build-time feed is `ICODE_UPDATE_FEED`; see Packaging. |
 | `ICODE_DEVTOOLS` | unset | `1` opens DevTools detached. |

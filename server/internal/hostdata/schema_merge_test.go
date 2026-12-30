@@ -101,7 +101,7 @@ func TestMigrateV17MigratesV15ProfileWithBotIdentityAndOwnerRuntime(t *testing.T
 	}
 	if _, err := store.db.Exec(`INSERT INTO session_owner_runtime
 		(session_id, incarnation_id, slot_id, daemon_version, daemon_protocol, runtime_id, acked_seq, updated_at)
-		VALUES ('ses_x', 'inc_x', 'slot_x', '0.104.0', 1, 'rt_x', 0, 1)`); err == nil {
+		VALUES ('ses_x', 'inc_x', 'slot_x', '0.105.0', 1, 'rt_x', 0, 1)`); err == nil {
 		t.Fatal("owner runtime row inserted without session FK unexpectedly succeeded")
 	}
 }

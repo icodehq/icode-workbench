@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-30
+
+### Added
+
+- **Uninterrupted upgrade continuity architecture.** A detached per-user
+  `icode-runtime` manager now owns `icode-api`, `icodelet`, and versioned
+  `icode-sessiond` slots from a stable launcher/version-slot layout with
+  manifest SHA256 verification, current/previous/pin/GC/rollback, loopback
+  TLS endpoint discovery, on-demand startup, and optional login start (off by
+  default). Session-owner daemons keep PTYs/ConPTYs, chat bridges and harness
+  processes, pending requests, queues, activity ingress, and event spools
+  alive across API/host/manager restarts with a frozen daemon core protocol
+  (v1), ack cursors, replay, and quota guards.
+- **Continuous host and API upgrades.** Multi-slot host handover
+  (quiesce → stop → start → adopt → two-phase ack commit), host-crash and
+  manager-crash adoption, storage-move, apply failure rollback, and an
+  explicit Stop & Quit that finalizes sessions only when requested. The
+  renderer terminal pane auto-reconnects across API restarts with a fresh
+  ticket, snapshot reset, and lease re-acquisition; Settings exposes runtime
+  status, Restart host, Stop & Quit, and login-start controls.
+- **First-upgrade continuity and downgrade protection.** First launch creates
+  `continuity.json`, a verified pre-continuity profile backup, and a one-time
+  first-boot summary dialog (`fromVersion`, `toVersion`, impacted sessions,
+  backup path). `downgrade-check` blocks cross-architecture downgrades while
+  sessions are live, and `downgrade-prepare` preserves a pre-downgrade backup
+  and restores the backed-up pre-continuity host/API databases and identity
+  material after Stop & Quit. Forced security updates enter restricted mode
+  (new sessions/turns blocked) without silently stopping running sessions.
+- **Platform and remote hardening.** Fixed macOS helper identity
+  `dev.icode.runtime` (LaunchAgent opt-in), Windows ConPTY Job object,
+  owner-only named-pipe DACL, Authenticode verification hooks, Linux
+  systemd/XDG opt-in autostart, detached WSL guest host with guest runtime
+  staging and stable Bot API proxy, remote host-only runtime mode with
+  explicit `allowRemoteUpgrade` opt-in, and a packaged runtime payload with a
+  real Node binary, `icode-bridge.mjs`, and `manifest.json` outside the app
+  archive.
+
+### Changed
+
+- **Schema unification with v0.104.0.** Both sides previously used host.db
+  v16 and API DB v13. The merged schema chain is now host.db v17 (`v16` Bot
+  Identity `bots.avatar_sprite`/`avatar_accent`, `v17` continuity
+  `session_owner_runtime`) and API DB v14 (`v13` Bot Identity
+  `bot_group_members.avatar_sprite`/`avatar_accent`, `v14` continuity
+  `hosts.protocol`). Migrations run sequentially from v0.102 profiles
+  (host v15/API v11) and official v0.104.0 profiles (host v16/API v13),
+  preserving Bot Identity values and continuity tables/columns; host
+  pre-migration backups use `host.db.pre-v17.*`. Group Chat unification,
+  Chat file path fixes, and Prompt Sprite Bot Identity from v0.104.0 are
+  retained.
+- **Architecture floor 0.104.0 → 0.105.0 and default upgrade source
+  0.104.0.** Official v0.104.0 predates the continuity runtime and is treated
+  as a cross-architecture downgrade: it requires Stop & Quit and
+  `downgrade-prepare`, which restores the official v0.104.0 host v16/API v13
+  (or older v0.102 host v15/API v11) schema. Normal packaged startup defaults
+  to `fromVersion=0.104.0` → `toVersion=0.105.0` without requiring
+  `ICODE_FROM_VERSION`.
+- **Verification.** Release prep covers Go unit/race tests, renderer
+  typecheck/vitest/Playwright, mobile and desktop tests, Linux packaging, real
+  packaged Electron continuity, legacy v0.102 and official v0.104.0
+  upgrade/downgrade flows, and Windows/macOS cross-compilation. Platform
+  runtime items without real hosts remain tracked in
+  `verification/upgrade-continuity/report.md`.
+
 ## [0.104.0] - 2026-12-30
 
 ### Added

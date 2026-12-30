@@ -20,7 +20,7 @@ func upgradeTestServer(t *testing.T, mutate func(*Options)) (*Server, *httptest.
 	dir := t.TempDir()
 	opts := Options{
 		DataDir: dir, MasterKey: bytes.Repeat([]byte{9}, 32), AdminToken: "admin_test",
-		APIVersion: "0.104.0", ArchitectureMinVersion: "0.104.0",
+		APIVersion: "0.105.0", ArchitectureMinVersion: "0.105.0",
 	}
 	if mutate != nil {
 		mutate(&opts)
@@ -40,7 +40,7 @@ func TestMetaContinuityAndUpdatePolicyEndpoints(t *testing.T) {
 	continuityFile := filepath.Join(dir, "continuity.json")
 	state := runtime.ContinuityState{
 		Schema: 1, Architecture: runtime.ArchitectureVersion,
-		FirstBootAt: time.Now().UTC(), FromVersion: "0.103.0", ToVersion: "0.104.0",
+		FirstBootAt: time.Now().UTC(), FromVersion: "0.104.0", ToVersion: "0.105.0",
 		MigrationID: "mig_test",
 		Impacted:    runtime.ContinuityImpacted{Total: 2, Terminals: 1, Chats: 1},
 	}

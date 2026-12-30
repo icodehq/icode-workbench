@@ -38,7 +38,7 @@ func writePayload(t *testing.T, dir, version string) {
 
 func TestStageSlotsGCAndRollback(t *testing.T) {
 	paths := Paths{ProfileDir: t.TempDir(), RuntimeRoot: t.TempDir()}
-	for _, v := range []string{"0.104.0", "0.105.0", "0.106.0"} {
+	for _, v := range []string{"0.105.0", "0.106.0", "0.107.0"} {
 		payload := filepath.Join(t.TempDir(), "payload-"+v)
 		writePayload(t, payload, v)
 		manifest, err := StagePayload(payload, paths)
@@ -55,39 +55,39 @@ func TestStageSlotsGCAndRollback(t *testing.T) {
 	}
 	// StagePayload is idempotent for identical manifests.
 	payload := filepath.Join(t.TempDir(), "payload-again")
-	writePayload(t, payload, "0.104.0")
+	writePayload(t, payload, "0.105.0")
 	if _, err := StagePayload(payload, paths); err != nil {
 		t.Fatalf("idempotent stage: %v", err)
-	}
-	if _, err := paths.SetCurrentVersion("0.104.0"); err != nil {
-		t.Fatal(err)
 	}
 	if _, err := paths.SetCurrentVersion("0.105.0"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := paths.SetCurrentVersion("0.106.0"); err != nil {
+		t.Fatal(err)
+	}
 	prev, err := paths.PreviousCurrent()
-	if err != nil || prev.SupervisorVersion != "0.104.0" {
+	if err != nil || prev.SupervisorVersion != "0.105.0" {
 		t.Fatalf("previous = %+v err=%v", prev, err)
 	}
-	// Pin 0.104.0 so GC keeps it along with current 0.105.0.
-	if err := paths.PinProcess(ProcessRecord{Role: "test", Version: "0.104.0", PID: os.Getpid(), StartedAt: time.Now()}); err != nil {
+	// Pin 0.105.0 so GC keeps it along with current 0.106.0.
+	if err := paths.PinProcess(ProcessRecord{Role: "test", Version: "0.105.0", PID: os.Getpid(), StartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := paths.GC()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(removed) != 1 || removed[0] != "0.106.0" {
+	if len(removed) != 1 || removed[0] != "0.107.0" {
 		t.Fatalf("removed = %v", removed)
 	}
-	if _, err := os.Stat(paths.VersionDir("0.105.0")); err != nil {
+	if _, err := os.Stat(paths.VersionDir("0.106.0")); err != nil {
 		t.Fatalf("current version removed: %v", err)
 	}
-	if _, err := os.Stat(paths.VersionDir("0.104.0")); err != nil {
+	if _, err := os.Stat(paths.VersionDir("0.105.0")); err != nil {
 		t.Fatalf("pinned version removed: %v", err)
 	}
 	rolled, err := paths.RollbackCurrent()
-	if err != nil || rolled.SupervisorVersion != "0.104.0" {
+	if err != nil || rolled.SupervisorVersion != "0.105.0" {
 		t.Fatalf("rollback = %+v err=%v", rolled, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestStageSlotsGCAndRollback(t *testing.T) {
 func TestStageRejectsTamperedAndTraversal(t *testing.T) {
 	paths := Paths{ProfileDir: t.TempDir(), RuntimeRoot: t.TempDir()}
 	payload := filepath.Join(t.TempDir(), "payload")
-	writePayload(t, payload, "0.104.0")
+	writePayload(t, payload, "0.105.0")
 	if err := os.WriteFile(filepath.Join(payload, "tool"), []byte("tampered"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -157,11 +157,11 @@ func TestContinuityLegacyBackupSummaryAndAck(t *testing.T) {
 		}
 	}
 	_ = db.Close()
-	state, err := EnsureContinuity(paths, "0.103.0", "0.104.0")
+	state, err := EnsureContinuity(paths, "0.104.0", "0.105.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.FromVersion != "0.103.0" || state.ToVersion != "0.104.0" {
+	if state.FromVersion != "0.104.0" || state.ToVersion != "0.105.0" {
 		t.Fatalf("state = %+v", state)
 	}
 	if state.Impacted.Total != 2 || state.Impacted.Terminals != 1 || state.Impacted.Chats != 1 ||
@@ -179,7 +179,7 @@ func TestContinuityLegacyBackupSummaryAndAck(t *testing.T) {
 		t.Fatal("first-boot summary should be needed")
 	}
 	// Idempotent marker.
-	again, err := EnsureContinuity(paths, "0.103.0", "0.104.0")
+	again, err := EnsureContinuity(paths, "0.104.0", "0.105.0")
 	if err != nil || again.MigrationID != state.MigrationID {
 		t.Fatalf("second ensure = %+v err=%v", again, err)
 	}
@@ -196,7 +196,7 @@ func TestContinuityLegacyBackupSummaryAndAck(t *testing.T) {
 	}
 	// Fresh profiles do not show the summary.
 	fresh := Paths{ProfileDir: t.TempDir(), RuntimeRoot: t.TempDir(), HostDataDir: t.TempDir()}
-	freshState, err := EnsureContinuity(fresh, "0.103.0", "0.104.0")
+	freshState, err := EnsureContinuity(fresh, "0.104.0", "0.105.0")
 	if err != nil || freshState.FromVersion != "fresh" || NeedsFirstBootSummary(freshState) {
 		t.Fatalf("fresh = %+v err=%v", freshState, err)
 	}
@@ -222,10 +222,10 @@ func TestDowngradeGuardAndPrepare(t *testing.T) {
 		}
 	}
 	_ = db.Close()
-	if _, err := EnsureContinuity(paths, "0.103.0", "0.104.0"); err != nil {
+	if _, err := EnsureContinuity(paths, "0.104.0", "0.105.0"); err != nil {
 		t.Fatal(err)
 	}
-	within := DowngradeCheckFor(paths, "0.104.1", false)
+	within := DowngradeCheckFor(paths, "0.105.1", false)
 	if !within.Allowed || within.Requires != nil {
 		t.Fatalf("within architecture check = %+v", within)
 	}
@@ -236,7 +236,25 @@ func TestDowngradeGuardAndPrepare(t *testing.T) {
 	if len(check.LiveSessions) != 1 || check.LiveSessions[0].ID != "ses_live" {
 		t.Fatalf("live sessions = %+v", check.LiveSessions)
 	}
-	if _, err := DowngradePrepare(paths, "0.102.0", "0.104.0"); err == nil {
+	// Official v0.104.0 predates continuity; it is a cross-architecture
+	// downgrade and must require Stop & Quit + downgrade-prepare.
+	official104 := DowngradeCheckFor(paths, "0.104.0", false)
+	if official104.Allowed || official104.ArchitectureMinVersion != "0.105.0" {
+		t.Fatalf("official v0.104.0 check = %+v", official104)
+	}
+	hasStopQuit, hasPrepare := false, false
+	for _, requirement := range official104.Requires {
+		if requirement == "stop-and-quit" {
+			hasStopQuit = true
+		}
+		if requirement == "downgrade-prepare" {
+			hasPrepare = true
+		}
+	}
+	if !hasStopQuit || !hasPrepare || len(official104.LiveSessions) != 1 {
+		t.Fatalf("official v0.104.0 requirements = %+v", official104)
+	}
+	if _, err := DowngradePrepare(paths, "0.102.0", "0.105.0"); err == nil {
 		t.Fatal("downgrade-prepare succeeded with live session")
 	}
 	// Mark live session stopped and prepare.
@@ -245,7 +263,7 @@ func TestDowngradeGuardAndPrepare(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.Close()
-	state, err := DowngradePrepare(paths, "0.102.0", "0.104.0")
+	state, err := DowngradePrepare(paths, "0.102.0", "0.105.0")
 	if err != nil {
 		t.Fatalf("downgrade-prepare: %v", err)
 	}
@@ -316,7 +334,7 @@ func TestCompareSemver(t *testing.T) {
 	if CompareSemver("v0.104.0-beta.1", "0.104.0") != 0 {
 		t.Fatal("prerelease compare failed")
 	}
-	if !IsCrossArchitectureDowngrade("0.103.0") || IsCrossArchitectureDowngrade("0.104.0") {
+	if !IsCrossArchitectureDowngrade("0.104.0") || IsCrossArchitectureDowngrade("0.105.0") {
 		t.Fatal("architecture floor check failed")
 	}
 }

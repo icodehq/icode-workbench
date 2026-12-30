@@ -17,6 +17,8 @@ import {
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
 const repoRoot = findRepoRoot()
+const currentVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, 'desktop', 'package.json'), 'utf8')).version
+if (currentVersion !== '0.105.0') throw new Error(`unexpected desktop/package.json version ${currentVersion}; release-prep expects 0.105.0`)
 const artifacts = path.join(repoRoot, 'verification', 'upgrade-continuity')
 const rawDir = path.join(artifacts, 'raw')
 const shotsDir = path.join(artifacts, 'screenshots')
@@ -339,7 +341,7 @@ async function main() {
     const continuity = await apiRequest(client, 'GET', '/v1/continuity')
     if (!continuity.needsSummary || !continuity.continuity) throw new Error('first-boot summary not required')
     const c = continuity.continuity
-    if (c.fromVersion !== '0.102.0' || c.toVersion !== '0.104.0') throw new Error(`versions ${c.fromVersion}->${c.toVersion}`)
+    if (c.fromVersion !== '0.102.0' || c.toVersion !== currentVersion) throw new Error(`versions ${c.fromVersion}->${c.toVersion}`)
     if (c.impacted.total < 2 || c.impacted.chats < 1 || c.impacted.terminals < 1 || c.impacted.resumableChats < 1) {
       throw new Error(`impacted summary unexpected: ${JSON.stringify(c.impacted)}`)
     }
@@ -420,7 +422,7 @@ async function main() {
       throw new Error(`silent cross-architecture apply was not rejected: ${applyError}`)
     }
     const status = runtimeCLI(legacyRuntime, legacyProfile, ['status'])
-    if (status.current?.apiVersion !== '0.104.0') throw new Error(`current changed by rejected downgrade: ${JSON.stringify(status.current)}`)
+    if (status.current?.apiVersion !== currentVersion) throw new Error(`current changed by rejected downgrade: ${JSON.stringify(status.current)}`)
     return { check, applyError: applyError.slice(0, 200) }
   })
 
@@ -434,7 +436,7 @@ async function main() {
     if (check.allowed !== true || !check.requires?.includes('downgrade-prepare')) {
       throw new Error(`downgrade-check after Stop & Quit = ${JSON.stringify(check)}`)
     }
-    const state = runtimeCLI(legacyRuntime, legacyProfile, ['downgrade-prepare', '--target', '0.102.0', '--from', '0.104.0'])
+    const state = runtimeCLI(legacyRuntime, legacyProfile, ['downgrade-prepare', '--target', '0.102.0', '--from', currentVersion])
     if (state.to !== '0.102.0' || !state.manifestSha256) throw new Error(`downgrade-prepare state = ${JSON.stringify(state)}`)
     if (fs.existsSync(path.join(legacyRuntime, 'state', 'continuity.json'))) throw new Error('continuity marker not cleared by downgrade-prepare')
     if (!fs.existsSync(path.join(legacyProfile, 'downgrade.json'))) throw new Error('downgrade.json missing')

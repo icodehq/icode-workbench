@@ -106,7 +106,7 @@ func startRuntimeWithBridge(t *testing.T, withBridge bool) *runtimeEnv {
 	runtimeRoot := filepath.Join(root, "runtime")
 	args := []string{
 		"launch", "--profile-dir", profile, "--runtime-root", runtimeRoot,
-		"--version", "0.104.0", "--from-version", "0.103.0",
+		"--version", "0.105.0", "--from-version", "0.104.0",
 		"--mobile-listen", "127.0.0.1:0", "--idle-timeout", "30m",
 		"--api-bin", filepath.Join(binDir, "icode-api"),
 		"--host-bin", filepath.Join(binDir, "icodelet"),
@@ -538,8 +538,8 @@ func TestRuntimeTerminalContinuityAcrossUpgrade(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	slotsBefore := env.slotPIDs()
-	if _, ok := slotsBefore["0.104.0"]; !ok {
-		t.Fatalf("expected 0.104.0 slot, got %v", slotsBefore)
+	if _, ok := slotsBefore["0.105.0"]; !ok {
+		t.Fatalf("expected 0.105.0 slot, got %v", slotsBefore)
 	}
 	procsBefore := env.processPIDs()
 	if procsBefore["api"] <= 0 || procsBefore["host"] <= 0 {
@@ -591,7 +591,7 @@ func TestRuntimeTerminalContinuityAcrossUpgrade(t *testing.T) {
 	if procsAfterHost["api"] != procsAfterAPI["api"] {
 		t.Fatalf("API PID changed during host handover: %v -> %v", procsAfterAPI, procsAfterHost)
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("daemon slot PID changed during host handover: %v -> %v", slotsBefore, got)
 	}
 	env.waitHostOnline()
@@ -605,18 +605,18 @@ func TestRuntimeTerminalContinuityAcrossUpgrade(t *testing.T) {
 	term3.close()
 
 	// Stage and apply a newer runtime. Existing session stays on the old slot.
-	payload := filepath.Join(t.TempDir(), "payload-0.105.0")
-	env.makePayload(payload, "0.105.0")
+	payload := filepath.Join(t.TempDir(), "payload-0.106.0")
+	env.makePayload(payload, "0.106.0")
 	if out, err := runCLI(t, env.binDir, "stage", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--payload-dir", payload); err != nil {
 		t.Fatalf("stage: %v\n%s", err, out)
 	}
-	if out, err := runCLI(t, env.binDir, "apply", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--target", "0.105.0"); err != nil {
+	if out, err := runCLI(t, env.binDir, "apply", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--target", "0.106.0"); err != nil {
 		t.Fatalf("apply: %v\n%s", err, out)
 	}
 	if got := env.processPIDs(); got["api"] == procsAfterHost["api"] || got["host"] == procsAfterHost["host"] {
 		t.Fatalf("processes did not move to applied version: %v", got)
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("existing session slot changed after apply: %v", got)
 	}
 	env.waitHostOnline()
@@ -634,15 +634,15 @@ func TestRuntimeTerminalContinuityAcrossUpgrade(t *testing.T) {
 	deadline = time.Now().Add(15 * time.Second)
 	for {
 		slots := env.slotPIDs()
-		if slots["0.105.0"] > 0 {
+		if slots["0.106.0"] > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("new daemon slot for 0.105.0 not created: %v", slots)
+			t.Fatalf("new daemon slot for 0.106.0 not created: %v", slots)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("old daemon slot changed when new slot started: %v", got)
 	}
 	term5 := env.openTerminal(session2)

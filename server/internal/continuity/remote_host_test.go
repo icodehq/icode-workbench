@@ -64,7 +64,7 @@ func TestRemoteHostModeUpgradeAndOptInRequest(t *testing.T) {
 		_, _ = runCLI(t, env.binDir, remoteArgs("stop-all")...)
 	})
 	if out, err := runCLI(t, env.binDir, remoteArgs("launch",
-		"--host-mode", "--version", "0.104.0", "--from-version", "0.103.0",
+		"--host-mode", "--version", "0.105.0", "--from-version", "0.104.0",
 		"--host-bin", filepath.Join(env.binDir, "icodelet"),
 		"--sessiond-bin", filepath.Join(env.binDir, "icode-sessiond"),
 		"--idle-timeout", "30m")...); err != nil {
@@ -108,12 +108,12 @@ func TestRemoteHostModeUpgradeAndOptInRequest(t *testing.T) {
 
 	// CLI stage + apply on the remote host-only manager must hand the host
 	// over and keep the daemon-owned terminal session alive.
-	payload105 := filepath.Join(remoteRoot, "payload-0.105.0")
-	env.makePayload(payload105, "0.105.0")
-	if out, err := runCLI(t, env.binDir, remoteArgs("stage", "--payload-dir", payload105)...); err != nil {
+	payload106 := filepath.Join(remoteRoot, "payload-0.106.0")
+	env.makePayload(payload106, "0.106.0")
+	if out, err := runCLI(t, env.binDir, remoteArgs("stage", "--payload-dir", payload106)...); err != nil {
 		t.Fatalf("remote stage: %v\n%s", err, out)
 	}
-	if out, err := runCLI(t, env.binDir, remoteArgs("apply", "--target", "0.105.0")...); err != nil {
+	if out, err := runCLI(t, env.binDir, remoteArgs("apply", "--target", "0.106.0")...); err != nil {
 		t.Fatalf("remote apply: %v\n%s", err, out)
 	}
 	waitRemoteOnline()
@@ -137,7 +137,7 @@ func TestRemoteHostModeUpgradeAndOptInRequest(t *testing.T) {
 		}
 		return current
 	}
-	if current := readCurrent(); current.HostVersion != "0.105.0" || current.DaemonVersion != "0.105.0" {
+	if current := readCurrent(); current.HostVersion != "0.106.0" || current.DaemonVersion != "0.106.0" {
 		t.Fatalf("remote current after apply = %+v", current)
 	}
 	term2 := env.openTerminal(sessionID)
@@ -156,20 +156,20 @@ func TestRemoteHostModeUpgradeAndOptInRequest(t *testing.T) {
 		[]byte(`{"allowRemoteUpgrade": true}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	payload106 := filepath.Join(remoteRoot, "payload-0.106.0")
-	env.makePayload(payload106, "0.106.0")
-	if out, err := runCLI(t, env.binDir, remoteArgs("stage", "--payload-dir", payload106)...); err != nil {
-		t.Fatalf("remote stage 0.106: %v\n%s", err, out)
+	payload107 := filepath.Join(remoteRoot, "payload-0.107.0")
+	env.makePayload(payload107, "0.107.0")
+	if out, err := runCLI(t, env.binDir, remoteArgs("stage", "--payload-dir", payload107)...); err != nil {
+		t.Fatalf("remote stage 0.107: %v\n%s", err, out)
 	}
 	var upgradeResult struct {
 		Accepted      bool   `json:"accepted"`
 		TargetVersion string `json:"targetVersion"`
 	}
 	if err := env.api(http.MethodPost, "/v1/hosts/"+remoteHostID+"/upgrade",
-		map[string]any{"targetVersion": "0.106.0"}, &upgradeResult); err != nil {
+		map[string]any{"targetVersion": "0.107.0"}, &upgradeResult); err != nil {
 		t.Fatalf("API host.upgrade: %v", err)
 	}
-	if !upgradeResult.Accepted || upgradeResult.TargetVersion != "0.106.0" {
+	if !upgradeResult.Accepted || upgradeResult.TargetVersion != "0.107.0" {
 		t.Fatalf("upgrade result = %+v", upgradeResult)
 	}
 	waitRemoteOnline()
@@ -180,7 +180,7 @@ func TestRemoteHostModeUpgradeAndOptInRequest(t *testing.T) {
 			OK            bool   `json:"ok"`
 			TargetVersion string `json:"targetVersion"`
 		}
-		if data, err := os.ReadFile(resultPath); err == nil && json.Unmarshal(data, &result) == nil && result.OK && result.TargetVersion == "0.106.0" {
+		if data, err := os.ReadFile(resultPath); err == nil && json.Unmarshal(data, &result) == nil && result.OK && result.TargetVersion == "0.107.0" {
 			break
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -191,11 +191,11 @@ func TestRemoteHostModeUpgradeAndOptInRequest(t *testing.T) {
 		Error         string `json:"error"`
 	}
 	resultData, readErr := os.ReadFile(resultPath)
-	if readErr != nil || json.Unmarshal(resultData, &finalResult) != nil || !finalResult.OK || finalResult.TargetVersion != "0.106.0" {
+	if readErr != nil || json.Unmarshal(resultData, &finalResult) != nil || !finalResult.OK || finalResult.TargetVersion != "0.107.0" {
 		t.Fatalf("remote upgrade result missing or failed: %v %s", readErr, resultData)
 	}
 	waitRemoteOnline()
-	if current := readCurrent(); current.HostVersion != "0.106.0" || current.DaemonVersion != "0.106.0" {
+	if current := readCurrent(); current.HostVersion != "0.107.0" || current.DaemonVersion != "0.107.0" {
 		t.Fatalf("remote current after opt-in upgrade = %+v", current)
 	}
 	term3 := env.openTerminal(sessionID)

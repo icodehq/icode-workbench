@@ -56,7 +56,7 @@ func TestRuntimeHostCrashAdoptionAndUpdatePolicy(t *testing.T) {
 	if procsAfter["api"] != procsBefore["api"] {
 		t.Fatalf("API restarted during host crash recovery: %v -> %v", procsBefore, procsAfter)
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("daemon slot changed after host crash: %v -> %v", slotsBefore, got)
 	}
 	env.waitHostOnline()
@@ -308,12 +308,12 @@ func TestRuntimeApplyFailureRollsBackWithoutStoppingSession(t *testing.T) {
 	term.close()
 
 	// API fails to start in the candidate version: apply must roll back.
-	payload := filepath.Join(t.TempDir(), "payload-0.105.0")
-	env.makeFailingPayload(payload, "0.105.0", "icode-api")
+	payload := filepath.Join(t.TempDir(), "payload-0.106.0")
+	env.makeFailingPayload(payload, "0.106.0", "icode-api")
 	if out, err := runCLI(t, env.binDir, "stage", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--payload-dir", payload); err != nil {
 		t.Fatalf("stage failing API: %v\n%s", err, out)
 	}
-	if out, err := runCLI(t, env.binDir, "apply", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--target", "0.105.0"); err == nil {
+	if out, err := runCLI(t, env.binDir, "apply", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--target", "0.106.0"); err == nil {
 		t.Fatalf("apply with failing API unexpectedly succeeded:\n%s", out)
 	}
 	env.waitHostOnline()
@@ -322,13 +322,13 @@ func TestRuntimeApplyFailureRollsBackWithoutStoppingSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	current, _ := status["current"].(map[string]any)
-	if current == nil || current["apiVersion"] != "0.104.0" || current["hostVersion"] != "0.104.0" {
+	if current == nil || current["apiVersion"] != "0.105.0" || current["hostVersion"] != "0.105.0" {
 		t.Fatalf("current after API failure rollback = %#v", status["current"])
 	}
 	if procs := env.processPIDs(); procs["host"] != procsBefore["host"] {
 		t.Fatalf("host PID changed during API-only rollback: %v -> %v", procsBefore, procs)
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("daemon slot changed during rollback: %v -> %v", slotsBefore, got)
 	}
 	term = env.openTerminal(sessionID)
@@ -342,12 +342,12 @@ func TestRuntimeApplyFailureRollsBackWithoutStoppingSession(t *testing.T) {
 
 	// Host handover fails in the candidate version; restore current + API and
 	// start the previous host again, which adopts the daemon session.
-	payload2 := filepath.Join(t.TempDir(), "payload-0.106.0")
-	env.makeFailingPayload(payload2, "0.106.0", "icodelet")
+	payload2 := filepath.Join(t.TempDir(), "payload-0.107.0")
+	env.makeFailingPayload(payload2, "0.107.0", "icodelet")
 	if out, err := runCLI(t, env.binDir, "stage", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--payload-dir", payload2); err != nil {
 		t.Fatalf("stage failing host: %v\n%s", err, out)
 	}
-	if out, err := runCLI(t, env.binDir, "apply", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--target", "0.106.0"); err == nil {
+	if out, err := runCLI(t, env.binDir, "apply", "--profile-dir", env.profile, "--runtime-root", env.runtime, "--target", "0.107.0"); err == nil {
 		t.Fatalf("apply with failing host unexpectedly succeeded:\n%s", out)
 	}
 	env.waitHostOnline()
@@ -356,10 +356,10 @@ func TestRuntimeApplyFailureRollsBackWithoutStoppingSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	current, _ = status["current"].(map[string]any)
-	if current == nil || current["apiVersion"] != "0.104.0" || current["hostVersion"] != "0.104.0" {
+	if current == nil || current["apiVersion"] != "0.105.0" || current["hostVersion"] != "0.105.0" {
 		t.Fatalf("current after host failure rollback = %#v", status["current"])
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("daemon slot changed during host rollback: %v -> %v", slotsBefore, got)
 	}
 	term = env.openTerminal(sessionID)
@@ -407,7 +407,7 @@ func TestRuntimeManagerRestartAdoptsRunningProcesses(t *testing.T) {
 	}
 	time.Sleep(300 * time.Millisecond)
 	out, err := runCLI(t, env.binDir, "launch", "--profile-dir", env.profile, "--runtime-root", env.runtime,
-		"--version", "0.104.0", "--from-version", "0.103.0",
+		"--version", "0.105.0", "--from-version", "0.104.0",
 		"--api-bin", filepath.Join(env.binDir, "icode-api"),
 		"--host-bin", filepath.Join(env.binDir, "icodelet"),
 		"--sessiond-bin", filepath.Join(env.binDir, "icode-sessiond"))
@@ -425,7 +425,7 @@ func TestRuntimeManagerRestartAdoptsRunningProcesses(t *testing.T) {
 	if procsAfter["api"] != procsBefore["api"] || procsAfter["host"] != procsBefore["host"] {
 		t.Fatalf("manager adoption restarted children: before=%v after=%v", procsBefore, procsAfter)
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("manager adoption changed daemon slot: %v -> %v", slotsBefore, got)
 	}
 	env.waitHostOnline()
@@ -445,7 +445,7 @@ func TestRuntimeIdleExitWithoutSessions(t *testing.T) {
 	profile := filepath.Join(root, "profile")
 	runtimeRoot := filepath.Join(root, "runtime")
 	out, err := runCLI(t, binDir, "launch", "--profile-dir", profile, "--runtime-root", runtimeRoot,
-		"--version", "0.104.0", "--from-version", "0.103.0",
+		"--version", "0.105.0", "--from-version", "0.104.0",
 		"--mobile-listen", "127.0.0.1:0", "--idle-timeout", "2s",
 		"--api-bin", filepath.Join(binDir, "icode-api"),
 		"--host-bin", filepath.Join(binDir, "icodelet"),

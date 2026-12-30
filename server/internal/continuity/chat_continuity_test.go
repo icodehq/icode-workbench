@@ -157,7 +157,7 @@ func TestRuntimeChatContinuityAcrossHandoverAndAPIRestart(t *testing.T) {
 		t.Fatal("host PID did not change")
 	}
 	env.waitHostOnline()
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("daemon slot changed during chat handover: %v -> %v", slotsBefore, got)
 	}
 	history = env.waitChat(sessionID, "pending permission after handover", 10*time.Second, func(h chatHistory) bool {
@@ -229,7 +229,7 @@ func TestRuntimeChatContinuityAcrossHandoverAndAPIRestart(t *testing.T) {
 	if got := env.processPIDs(); got["api"] == procsBeforeAPI["api"] {
 		t.Fatal("API PID did not change")
 	}
-	if got := env.slotPIDs(); got["0.104.0"] != slotsBefore["0.104.0"] {
+	if got := env.slotPIDs(); got["0.105.0"] != slotsBefore["0.105.0"] {
 		t.Fatalf("daemon slot changed during API restart: %v", got)
 	}
 	env.waitChat(sessionID, "pending question after API restart", 10*time.Second, func(h chatHistory) bool {

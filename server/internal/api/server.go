@@ -127,7 +127,7 @@ func New(opts Options) (*Server, error) {
 		opts.APIVersion = "dev"
 	}
 	if opts.ArchitectureMinVersion == "" {
-		opts.ArchitectureMinVersion = "0.104.0"
+		opts.ArchitectureMinVersion = "0.105.0"
 	}
 	updateStateFile := opts.UpdateStateFile
 	if updateStateFile == "" {

@@ -106,3 +106,15 @@
 
 - Apple Team ID、Developer ID 证书/私钥、公证（notarytool）凭据必须由发布组织提供并接入发布流水线（决定 D1）。若不能提供，macOS 构建无法签名/公证，按发布阻塞处理；设计仍保持不变。
 - 其余事项（Team 命名、CI runner、发布节奏、门禁阈值等）可由工程/发布团队按现有流程决定，不需要产品另拍板。
+
+
+---
+
+## v0.105.0 release-prep 说明（2026-12-30）
+
+- 产品范围与 5 项决定不变；以下是发布前收口的版本/地板澄清，按本说明执行：
+- 发布版本统一为 **`0.105.0`**（`package.json`/`desktop/package.json`/`mobile/app.json`，CHANGELOG `## [0.105.0] - 2026-12-30`）；不改写 v0.104.0 历史，不移动 tag。
+- 连续性架构下限 `ArchitectureMinVersion = "0.105.0"`：官方 v0.104.0 不带 continuity 架构（hostdata v16 / API v13），因此官方 v0.104.0 与更早的 ≤ v0.102.0 都属于 D5 所述跨架构降级；必须 Stop & Quit + `downgrade-prepare`，不允许静默降级。`downgrade-prepare` 按 pre-continuity 备份恢复：官方 v0.104.0 profile 恢复 host v16/API v13，v0.102 profile 恢复 host v15/API v11。
+- 默认首次升级来源 `FromVersion = "0.104.0"`（`desktop/README.md` 同步），目标为当前版本 0.105.0；打包 Electron 正常启动不依赖 `ICODE_FROM_VERSION`（该变量仅用于测试模拟更早来源，如 v0.102 脚本）。
+- D4 的首次升级摘要/标记/pre-continuity 备份行为同样适用于官方 v0.104.0 profile：合成 v0.104 profile 升级到 0.105 时默认 `fromVersion=0.104.0`、`toVersion=0.105.0`，保留 Bot Identity 值并生成 pre-v17 迁移备份。
+- 未推送、未合并 master、未打 tag、未发布；真实 Windows/macOS/WSL2、签名/公证/TCC、真实自动更新 feed 仍按环境阻塞处理。

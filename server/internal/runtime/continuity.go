@@ -41,7 +41,7 @@ func EnsureContinuity(paths Paths, fromVersion, toVersion string) (*ContinuitySt
 		return state, nil
 	}
 	if fromVersion == "" {
-		fromVersion = "0.103.0"
+		fromVersion = "0.104.0"
 	}
 	if toVersion == "" {
 		toVersion = "dev"

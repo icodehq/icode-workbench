@@ -16,7 +16,7 @@ const ArchitectureVersion = "continuity-v1"
 // ArchitectureMinVersion is the first release that ships this architecture.
 // Targets below it are cross-architecture downgrades and require
 // downgrade-prepare.
-const ArchitectureMinVersion = "0.104.0"
+const ArchitectureMinVersion = "0.105.0"
 
 // ProtocolRange is an inclusive protocol version interval.
 type ProtocolRange struct {

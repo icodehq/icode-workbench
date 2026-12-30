@@ -115,7 +115,7 @@ func TestRemoteUpgradeRequiresExplicitOptIn(t *testing.T) {
 		},
 		logger: slog.New(slog.DiscardHandler),
 	}
-	params := protocol.HostUpgradeParams{TargetVersion: "0.105.0"}
+	params := protocol.HostUpgradeParams{TargetVersion: "0.106.0"}
 	raw, _ := json.Marshal(params)
 	if _, err := agent.handleHostUpgrade(raw); err == nil {
 		t.Fatal("remote upgrade allowed without opt-in")
@@ -135,14 +135,14 @@ func TestRemoteUpgradeRequiresExplicitOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("opt-in upgrade: %v", err)
 	}
-	if accepted := result.(protocol.HostUpgradeResult); !accepted.Accepted || accepted.TargetVersion != "0.105.0" {
+	if accepted := result.(protocol.HostUpgradeResult); !accepted.Accepted || accepted.TargetVersion != "0.106.0" {
 		t.Fatalf("result = %+v", result)
 	}
 	requestPath := filepath.Join(dir, "runtime", "state", "upgrade-request.json")
 	var request struct {
 		TargetVersion string `json:"targetVersion"`
 	}
-	if err := runtime.ReadJSON(requestPath, &request); err != nil || request.TargetVersion != "0.105.0" {
+	if err := runtime.ReadJSON(requestPath, &request); err != nil || request.TargetVersion != "0.106.0" {
 		t.Fatalf("request = %+v err=%v", request, err)
 	}
 }
