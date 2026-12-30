@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-30
+
+### Added
+
+- **Antigravity harness mark.** Session rows now render the Antigravity mark
+  on a light tile instead of the letter-tile fallback; the Antigravity
+  trademark notice was added to NOTICE.
+
 ### Fixed
 
 - **Mobile reasoning time.** Durations of 59.5 and 119.5 seconds now display
