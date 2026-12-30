@@ -1,12 +1,31 @@
 # Group Chat 概念实现与验证报告
 
-- 生成时间：2026-12-30T03:37:48.577Z
+- 生成时间：2026-12-30T04:00:31.743Z
 - 分支：`feature/refactor-group-chat`
 - 基线 commit：`9d2012caba5f5daeb614d518ab1f5876b250aeba`（docs: refresh contributor image cache）
-- 工作区：包含未提交变更（当前工作树 diff + verification/group-chat 证据）
+- 合并 commit：`09faf9e4582f76366f8fe22b3af0ccc39dbb2f04`（merge: sync origin/master into feature/refactor-group-chat）；master：`484aa55c83bdfe65bf60a2dc5c6c6fc232230463`（chore(release): v0.102.0，v0.102.0）；checkpoint：`fe3dba3290f324554d179f1009bd392fc32112cf`（feat(group): unify group chat implementation）
+- 最终 commit：recorded in delivery summary / `git log -1` (commit containing this refreshed report; self-referential)
+- 工作区：包含未提交变更（证据刷新产物）
 - 范围：在 iCode 真实 Group 模型上按原型实现 Group Chat 概念（单 Group = 单 Chat + 每成员唯一 Seat Session + 共享 Chat 契约复用），Worktree Chat / Bot Chat 不回归；含最小后端改动（API schema v12 + 新队列/stop/resume 端点 + host KeepHistory）。
 
 > 独立 reviewer 的 PASS/FAIL 结论见 `verification/group-chat/review.md`。本报告由 `report.mjs` 从真实测试/录制/截图输出生成，不替代独立审查。
+
+## 0. 合并最新 master 与证据刷新
+
+- **合并方式**：`git merge origin/master`（非 rebase）；master 为 `484aa55c83bdfe65bf60a2dc5c6c6fc232230463`（v0.102.0，chore(release): v0.102.0），含 Bot Harness Switch / Antigravity mark 等。
+- **checkpoint**：`fe3dba3290f324554d179f1009bd392fc32112cf`（feat(group): unify group chat implementation），合并前保存全部 Group Chat 实现、测试与 `verification/group-chat/` 证据。
+- **冲突文件与解决**（全部机械解决，无产品决策）：
+  - desktop/renderer/e2e/fixture-server.mjs — kept both fields in `/v1/e2e/state` (HEAD `botStoppedTaskIds`, master `botHistories`)
+  - desktop/renderer/playwright.config.ts — union testMatch: master bot(?:-[a-z]+)? plus HEAD group-chat-concepts
+  - desktop/renderer/src/i18n/catalog.ts — kept both zh-CN key blocks (Group Chat strings + Bot Harness Switch strings; 276 keys, 0 duplicates)
+- **自动合并的重叠文件**：
+  - server/internal/api/httpapi.go — master Bot Harness Switch routes and HEAD Group queue/steer/send-now routes both present
+- **post-review 行为改动**：无 — merge 后无 post-review 行为改动：冲突仅为测试 fixture / Playwright testMatch / i18n 文案合并，产品代码与已验收 checkpoint fe3dba3 相同（除机械合入的 master v0.102.0）；review.md 的核准结论继续覆盖合并后代码树。
+- **证据刷新**：所有测试日志、录屏、截图、coverage.json 与 report.md 均在合并后的最终代码树（merge commit 09faf9e4 + 重建 renderer dist / Go runtime 二进制）重新运行生成；未沿用合并前日志。
+- **刷新日志**：`raw/test-go.txt`、`raw/test-unit.txt`、`raw/test-boundaries.txt`、`raw/e2e.txt`、`raw/e2e-results.json`、`raw/electron-record.txt`、`raw/electron-screenshots.txt`、`raw/encode.txt`、`raw/ffprobe.json`、`raw/group-chat.webm`、`raw/group-chat.ass`、`raw/timeline.json`、`group-chat.mp4`、`screenshots/*.png`
+
+- 合并后重建：`cd desktop/renderer && npm run build`；`cd server && go build -o ../desktop/runtime/bin/icode-api ./cmd/icode-api`（icodelet / icodectl 同理）；bridge 未受 master 影响。
+- 合并后全量重跑：Go `go test -count=1 ./...` exit 0；tsc exit 0；Vitest 199 files / 1196 tests 全过；UI boundaries OK；Playwright 112 passed（含 master 新增 `bot-harness.spec.ts` 与 Group Chat 8 条）；真实 Electron record + encode + 19 张 2560×1440 截图 + coverage/report 重新生成（详见 §2/§3）。
 
 ## 1. 实现摘要
 
@@ -35,9 +54,9 @@ cd desktop/renderer && npx vitest run
 
 ```text
 TSC_EXIT=0
- Test Files  196 passed (196)
-      Tests  1183 passed (1183)
-   Duration  20.31s (environment 50%, import 22%, tests 20%, transform 5%, worker 2%, setup 2%)
+ Test Files  199 passed (199)
+      Tests  1196 passed (1196)
+   Duration  33.72s (environment 49%, import 24%, tests 20%, transform 4%, worker 2%, setup 1%)
 VITEST_EXIT=0
 ```
 
@@ -59,38 +78,38 @@ cd server && go test ./... -count=1   # 或相关包：./internal/api ./internal
 ```
 
 ```text
-ok  	github.com/icodehq/icode-workbench/server/cmd/icodelet	0.025s
-ok  	github.com/icodehq/icode-workbench/server/internal/activity	0.651s
-ok  	github.com/icodehq/icode-workbench/server/internal/agentbridge	0.058s
-ok  	github.com/icodehq/icode-workbench/server/internal/api	4.547s
-ok  	github.com/icodehq/icode-workbench/server/internal/approval	0.008s
-ok  	github.com/icodehq/icode-workbench/server/internal/bot	0.241s
-ok  	github.com/icodehq/icode-workbench/server/internal/botcli	0.058s
-ok  	github.com/icodehq/icode-workbench/server/internal/bridgewire	0.090s
-ok  	github.com/icodehq/icode-workbench/server/internal/cloneauth	0.183s
-ok  	github.com/icodehq/icode-workbench/server/internal/execx	3.489s
-ok  	github.com/icodehq/icode-workbench/server/internal/fsx	3.010s
-ok  	github.com/icodehq/icode-workbench/server/internal/gitx	1.886s
-ok  	github.com/icodehq/icode-workbench/server/internal/globx	0.013s
-ok  	github.com/icodehq/icode-workbench/server/internal/harness	0.335s
-ok  	github.com/icodehq/icode-workbench/server/internal/harness/trust	0.007s
-ok  	github.com/icodehq/icode-workbench/server/internal/host	1.022s
-ok  	github.com/icodehq/icode-workbench/server/internal/hostdata	0.573s
-ok  	github.com/icodehq/icode-workbench/server/internal/hostfs	0.004s
-ok  	github.com/icodehq/icode-workbench/server/internal/imagex	0.004s
-ok  	github.com/icodehq/icode-workbench/server/internal/legacy	0.079s
-ok  	github.com/icodehq/icode-workbench/server/internal/localcert	0.008s
-ok  	github.com/icodehq/icode-workbench/server/internal/lockfile	0.004s
-ok  	github.com/icodehq/icode-workbench/server/internal/mediax	0.005s
-ok  	github.com/icodehq/icode-workbench/server/internal/netproxy	0.012s
-ok  	github.com/icodehq/icode-workbench/server/internal/protocol	0.316s
-ok  	github.com/icodehq/icode-workbench/server/internal/provider	0.136s
-ok  	github.com/icodehq/icode-workbench/server/internal/ptyx	1.628s
-ok  	github.com/icodehq/icode-workbench/server/internal/session	1.561s
-ok  	github.com/icodehq/icode-workbench/server/internal/storage	0.180s
-ok  	github.com/icodehq/icode-workbench/server/internal/trashx	0.009s
-ok  	github.com/icodehq/icode-workbench/server/internal/workspace	4.429s
-ok  	github.com/icodehq/icode-workbench/server/internal/wslbridge	0.009s
+ok  	github.com/icodehq/icode-workbench/server/cmd/icodelet	0.028s
+ok  	github.com/icodehq/icode-workbench/server/internal/activity	0.621s
+ok  	github.com/icodehq/icode-workbench/server/internal/agentbridge	0.053s
+ok  	github.com/icodehq/icode-workbench/server/internal/api	6.980s
+ok  	github.com/icodehq/icode-workbench/server/internal/approval	0.040s
+ok  	github.com/icodehq/icode-workbench/server/internal/bot	0.596s
+ok  	github.com/icodehq/icode-workbench/server/internal/botcli	0.045s
+ok  	github.com/icodehq/icode-workbench/server/internal/bridgewire	0.135s
+ok  	github.com/icodehq/icode-workbench/server/internal/cloneauth	0.251s
+ok  	github.com/icodehq/icode-workbench/server/internal/execx	3.592s
+ok  	github.com/icodehq/icode-workbench/server/internal/fsx	3.201s
+ok  	github.com/icodehq/icode-workbench/server/internal/gitx	3.096s
+ok  	github.com/icodehq/icode-workbench/server/internal/globx	0.052s
+ok  	github.com/icodehq/icode-workbench/server/internal/harness	0.397s
+ok  	github.com/icodehq/icode-workbench/server/internal/harness/trust	0.049s
+ok  	github.com/icodehq/icode-workbench/server/internal/host	1.714s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostdata	0.828s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostfs	0.052s
+ok  	github.com/icodehq/icode-workbench/server/internal/imagex	0.050s
+ok  	github.com/icodehq/icode-workbench/server/internal/legacy	0.117s
+ok  	github.com/icodehq/icode-workbench/server/internal/localcert	0.014s
+ok  	github.com/icodehq/icode-workbench/server/internal/lockfile	0.023s
+ok  	github.com/icodehq/icode-workbench/server/internal/mediax	0.007s
+ok  	github.com/icodehq/icode-workbench/server/internal/netproxy	0.029s
+ok  	github.com/icodehq/icode-workbench/server/internal/protocol	0.404s
+ok  	github.com/icodehq/icode-workbench/server/internal/provider	0.174s
+ok  	github.com/icodehq/icode-workbench/server/internal/ptyx	1.741s
+ok  	github.com/icodehq/icode-workbench/server/internal/session	2.847s
+ok  	github.com/icodehq/icode-workbench/server/internal/storage	0.399s
+ok  	github.com/icodehq/icode-workbench/server/internal/trashx	0.008s
+ok  	github.com/icodehq/icode-workbench/server/internal/workspace	7.500s
+ok  	github.com/icodehq/icode-workbench/server/internal/wslbridge	0.030s
 GO_EXIT=0
 ```
 
@@ -107,35 +126,35 @@ E2E_FIXTURE_PORT=8892 E2E_APP_PORT=4174 PLAYWRIGHT_JSON_OUTPUT_NAME=../../verifi
 原始输出尾部（完整见 `raw/e2e.txt`，JSON 见 `raw/e2e-results.json`）：
 
 ```text
-  ✓  102 [desktop] › e2e/visual.spec.ts:5:1 › matches the reviewed chat appearance in light mode (764ms)
-  ✓  103 [desktop] › e2e/visual.spec.ts:22:1 › matches the reviewed chat appearance in dark mode (780ms)
-  ✓  104 [mobile] › e2e/mobile.spec.ts:9:1 › fits a phone viewport and keeps touch targets usable (1.0s)
-  ✓  105 [mobile] › e2e/mobile.spec.ts:32:1 › pastes and sends an image with touch interactions (1.7s)
-  ✓  106 [wide] › e2e/wide.spec.ts:5:1 › uses the centered column and a windowed transcript at 2K (1.6s)
-  ✓  107 [wide] › e2e/wide.spec.ts:49:1 › keeps background tasks and subagent rows inside the 2K column (773ms)
+  ✓  107 [desktop] › e2e/visual.spec.ts:5:1 › matches the reviewed chat appearance in light mode (646ms)
+  ✓  108 [desktop] › e2e/visual.spec.ts:22:1 › matches the reviewed chat appearance in dark mode (666ms)
+  ✓  109 [mobile] › e2e/mobile.spec.ts:9:1 › fits a phone viewport and keeps touch targets usable (836ms)
+  ✓  110 [mobile] › e2e/mobile.spec.ts:32:1 › pastes and sends an image with touch interactions (1.6s)
+  ✓  111 [wide] › e2e/wide.spec.ts:5:1 › uses the centered column and a windowed transcript at 2K (1.6s)
+  ✓  112 [wide] › e2e/wide.spec.ts:49:1 › keeps background tasks and subagent rows inside the 2K column (793ms)
 
-  107 passed (3.0m)
+  112 passed (3.2m)
 ```
 
-机器可读统计：expected=107, unexpected=0, flaky=0, skipped=0, durationMs=177138.593；新增 group-chat-concepts 测试数=8。
+机器可读统计：expected=112, unexpected=0, flaky=0, skipped=0, durationMs=192713.585；新增 group-chat-concepts 测试数=8。
 
 ### 2.5 真实 Electron 录屏与成片
 
 ```bash
-node verification/group-chat/record.mjs     # 真实 Electron + embedded Go API/host/bridge + 真实 Claude/Codex CLI；输出 raw/group-chat.webm + raw/timeline.json
-node verification/group-chat/encode.mjs     # 裁掉 21.786s 非镜头准备段 + ASS 中文字幕烧录 + H.264 MP4
+node verification/group-chat/record.mjs     # 真实 Electron + embedded Go API/host/bridge + 真实 Claude/Codex CLI；输出 raw/group-chat.webm + raw/timeline.json（日志：raw/electron-record.txt）
+node verification/group-chat/encode.mjs     # 裁掉 21.864s 非镜头准备段 + ASS 中文字幕烧录 + H.264 MP4（日志：raw/encode.txt）
 ```
 
 - 录制方式：`desktop/main.cjs` 真实 Electron 启动，真实 embedded Go API/host（`icode-api`/`icodelet`）+ 真实 bridge runtime；隔离临时 profile + 固定 seed git repo + 共享 room workspace；真实 Linux Claude Code CLI 与真实 Codex app-server 协议对端为 `fake-provider.mjs`/`fake-codex.mjs`；owner post 使用自然语言 prompt（不在 UI 暴露 scenario 标记）；无前端 DOM/store 注入；所有事件经 bridge → host → 每 seat ChatSessionStore → UI；交互为 Playwright Electron 真实鼠标/键盘；Playwright `recordVideo` 1920×1080 25fps。
 - 对齐与字幕校验：`record.mjs` 在动作/结果边界精确打 mark（每个 caption 显式包含且仅包含其 ids，脚本强校验；动作前后有明确停顿和结果验证，如 quote 断言 `@Nova` + quote 后再切 caption）；`encode.mjs` 以 harness 记录的 `launchStartWall` 作为 Playwright 视频起点校准并再次校验 caption IDs 后才生成 ASS 字幕；`encode.mjs` 在 1920×1080 应用画面下方 pad 60px 独立字幕栏（1920×1140，ASS PlayResY=1140，MarginV=18），字幕不覆盖 composer、审批 receipt dock、队列或 context ring；`coverage.mjs` 从 caption 文本解析 ID，缺失/不一致即失败，汇总 caption 不计入 ID 证据。
 - 字幕：`raw/group-chat.ass` 由 timeline 生成，中文字幕包含概念 ID + 动作/结果，经 ffmpeg libass（Microsoft YaHei，fontsdir）烧录；共 51 条 timeline 标记，覆盖全部 C01–C22 / I01–I22。
-- 原始录制：`raw/group-chat.webm`（VP9，1920×1080，25fps，191.72s）；成片：`group-chat.mp4`（H.264 yuv420p，1920×1140 = 1920×1080 应用画面 + 60px 独立字幕栏，25fps，faststart，169.92s，满足 60–180s 与 ≥1920×1080；2560×1440 由独立截图覆盖）。
-- SHA-256：group-chat.mp4 `1df06a216b6c07ec6ea88a360f95b82945ccc2ee44d7cf4497fb3966d923e326`；raw/group-chat.webm `b288eb5a1a0fa17828038c3532406babe7c0aba2c87329fae918c2c8cdf95d7f`。
+- 原始录制：`raw/group-chat.webm`（VP9，1920×1080，25fps，200.32s）；成片：`group-chat.mp4`（H.264 yuv420p，1920×1140 = 1920×1080 应用画面 + 60px 独立字幕栏，25fps，faststart，178.44s，满足 60–180s 与 ≥1920×1080；2560×1440 由独立截图覆盖）。
+- SHA-256：group-chat.mp4 `a0e3e469e788dfc19b7a9c3ccfa796c3d56bdbf633be88fffda0ea7248937c2a`；raw/group-chat.webm `712335db8fb57e00e32ef923977adc340cbf3c52dcf753eddd6f5da8ff8789a2`。
 
 ### 2.6 2560×1440 明暗关键截图
 
 ```bash
-node verification/group-chat/screenshots.mjs
+node verification/group-chat/screenshots.mjs   # 日志：raw/electron-screenshots.txt
 ```
 
 - 真实 Electron 页面经 CDP `Emulation.setDeviceMetricsOverride({width:2560,height:1440,deviceScaleFactor:1,mobile:false})` 后由真实 `page.screenshot` 输出；每个 PNG 读写尺寸断言 2560×1440；共 19 张（light/dark，含 16/17 composer context usage ring + audience/recipient meta 的 light/dark 截图），清单见 `screenshots/manifest.json`。
@@ -156,9 +175,9 @@ node verification/group-chat/report.mjs
     "missing": 0
   },
   "e2e": {
-    "startTime": "2026-12-30T03:14:20.186Z",
-    "duration": 177138.593,
-    "expected": 107,
+    "startTime": "2026-12-30T03:50:46.383Z",
+    "duration": 192713.585,
+    "expected": 112,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0
@@ -167,10 +186,10 @@ node verification/group-chat/report.mjs
     "log": "raw/test-unit.txt",
     "typecheckExit": 0,
     "vitestExit": 0,
-    "testFilesPassed": 196,
-    "testFilesTotal": 196,
-    "testsPassed": 1183,
-    "testsTotal": 1183
+    "testFilesPassed": 199,
+    "testFilesTotal": 199,
+    "testsPassed": 1196,
+    "testsTotal": 1196
   },
   "video": {
     "codec": "h264",
@@ -178,8 +197,8 @@ node verification/group-chat/report.mjs
     "height": 1140,
     "pixelFormat": "yuv420p",
     "frameRate": "25/1",
-    "durationSeconds": 169.92,
-    "sizeBytes": 8990726
+    "durationSeconds": 178.44,
+    "sizeBytes": 9279867
   },
   "screenshots": 19
 }
@@ -198,9 +217,9 @@ ffprobe -v error -show_entries format=duration,size,bit_rate:stream=index,codec_
   "height": 1140,
   "pixelFormat": "yuv420p",
   "frameRate": "25/1",
-  "durationSeconds": 169.92,
-  "sizeBytes": 8990726,
-  "bitRate": 423292
+  "durationSeconds": 178.44,
+  "sizeBytes": 9279867,
+  "bitRate": 416044
 }
 ```
 
@@ -216,44 +235,44 @@ ffprobe -v error -show_entries format=duration,size,bit_rate:stream=index,codec_
 | C04 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:03 (4) | 3 | `desktop/renderer/src/group/BotGroupMembersPanel.tsx`<br>`server/internal/api/bot_group_service.go`<br>`server/internal/host/group_handlers.go`<br>`server/internal/bot/group.go` |
 | C05 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats<br>[PASS] [C05][I20] optimistic post failure retry/discard and 2560 wide layout | 0:17 (1) | 0 | `desktop/renderer/src/group/BotGroupTranscript.tsx`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx`<br>`shared/bot/group-mentions.ts` |
 | C06 | PASS | [PASS] [C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links | 0:07 (5) | 4 | `shared/group/group-view-model.ts`<br>`server/internal/api/bot_group_frozen.go`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx` |
-| C07 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:23 (1) | 2 | `shared/group/group-view-model.ts`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx`<br>`shared/session/chat/transcript/rows/ChatTurnStatusRow.tsx` |
+| C07 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:24 (1) | 2 | `shared/group/group-view-model.ts`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx`<br>`shared/session/chat/transcript/rows/ChatTurnStatusRow.tsx` |
 | C08 | PASS | [PASS] [C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links | 0:07 (2) | 2 | `shared/group/group-view-model.ts`<br>`shared/session/chat/transcript/ChatRowView.tsx`<br>`shared/chat/projection.ts` |
-| C09 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:56 (2) | 0 | `server/internal/api/bot_group_turns.go`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx`<br>`shared/group/group-view-model.ts` |
-| C10 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 2:00 (2) | 2 | `shared/group/audience.ts`<br>`desktop/renderer/src/group/group-composer-room.tsx`<br>`desktop/renderer/src/group/BotGroupReplyPicker.tsx` |
-| C11 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:23 (3) | 3 | `desktop/renderer/src/group/GroupQueueDock.tsx`<br>`shared/group/group-view-model.ts`<br>`shared/session/chat/queue/ChatQueueCards.tsx`<br>`server/internal/api/bot_group_turns.go` |
-| C12 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:09 (1) | 4 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go`<br>`shared/session/chat/dock/ChatRequestCard.tsx` |
+| C09 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:57 (2) | 0 | `server/internal/api/bot_group_turns.go`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx`<br>`shared/group/group-view-model.ts` |
+| C10 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 2:01 (2) | 2 | `shared/group/audience.ts`<br>`desktop/renderer/src/group/group-composer-room.tsx`<br>`desktop/renderer/src/group/BotGroupReplyPicker.tsx` |
+| C11 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:24 (3) | 3 | `desktop/renderer/src/group/GroupQueueDock.tsx`<br>`shared/group/group-view-model.ts`<br>`shared/session/chat/queue/ChatQueueCards.tsx`<br>`server/internal/api/bot_group_turns.go` |
+| C12 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:10 (1) | 4 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go`<br>`shared/session/chat/dock/ChatRequestCard.tsx` |
 | C13 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:44 (3) | 4 | `server/internal/api/bot_group_service.go`<br>`server/internal/api/bot_group_turns.go`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx` |
-| C14 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:36 (3) | 2 | `desktop/renderer/src/group/GroupBackgroundDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTasksDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTaskRow.tsx` |
-| C15 | PASS | [PASS] [C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection | 0:46 (2) | 1 | `server/internal/api/bot_group_commands.go`<br>`server/internal/api/bot_group_turns.go`<br>`shared/session/chat/transcript/rows/ChatCompactionRow.tsx` |
+| C14 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:37 (3) | 2 | `desktop/renderer/src/group/GroupBackgroundDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTasksDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTaskRow.tsx` |
+| C15 | PASS | [PASS] [C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection | 0:47 (2) | 1 | `server/internal/api/bot_group_commands.go`<br>`server/internal/api/bot_group_turns.go`<br>`shared/session/chat/transcript/rows/ChatCompactionRow.tsx` |
 | C16 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:17 (2) | 0 | `desktop/renderer/src/group/BotGroupWorkspace.tsx`<br>`shared/session/chat/work/ChatSubagentView.tsx`<br>`shared/session/chat/work/ChatSubagentGroupRow.tsx` |
 | C17 | PASS | [PASS] [C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links | 0:05 (2) | 2 | `desktop/renderer/src/group/BotGroupWorkspace.tsx`<br>`shared/session/chat/transcript/bot-file-links.tsx`<br>`desktop/renderer/src/group/BotGroupFilesPanel.tsx` |
 | C18 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:02 (2) | 9 | `desktop/renderer/src/group/BotGroupActivityPanel.tsx`<br>`desktop/renderer/src/group/BotGroupMembersPanel.tsx`<br>`desktop/renderer/src/group/BotGroupFilesPanel.tsx` |
 | C19 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 2:14 (1) | 1 | `desktop/renderer/src/group/GroupWorkerStrip.tsx`<br>`desktop/renderer/src/group/BotGroupActivityPanel.tsx`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx` |
-| C20 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 2:47 (1) | 1 | `verification/group-chat/contract.md`<br>`verification/group-chat/report.md` |
+| C20 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 2:56 (1) | 1 | `verification/group-chat/contract.md`<br>`verification/group-chat/report.md` |
 | C21 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats<br>[PASS] [C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection | 1:58 (3) | 2 | `desktop/renderer/src/group/group-composer-room.tsx`<br>`shared/session/chat/composer/ChatComposer.tsx`<br>`shared/session/chat/composer/useRoomComposer.ts`<br>`shared/session/chat/composer/room.ts` |
 | C22 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 0:01 (2) | 0 | `scripts/check-ui-boundaries.mjs`<br>`shared/group/group-view-model.ts`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx` |
 | I01 | PASS | [PASS] [C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links | 0:08 (1) | 1 | `shared/session/chat/transcript/rows/ChatTurnFoldRow.tsx`<br>`shared/chat/projection.ts` |
 | I02 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:26 (2) | 1 | `shared/session/chat/transcript/rows/ChatFileRow.tsx`<br>`shared/chat/edit-diff.ts` |
 | I03 | PASS | [PASS] [C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links | 0:13 (1) | 1 | `shared/session/chat/transcript/rows/ChatTurnDiffRow.tsx`<br>`shared/chat/projection.ts` |
 | I04 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:17 (3) | 0 | `shared/session/chat/work/ChatSubagentGroupRow.tsx`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx`<br>`shared/session/chat/work/ChatSubagentView.tsx` |
-| I05 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:40 (2) | 0 | `desktop/renderer/src/group/GroupBackgroundDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTasksDock.tsx` |
-| I06 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:44 (1) | 0 | `desktop/renderer/src/group/GroupBackgroundDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTasksDock.tsx` |
-| I07 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:09 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx` |
-| I08 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:13 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go` |
+| I05 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:41 (2) | 0 | `desktop/renderer/src/group/GroupBackgroundDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTasksDock.tsx` |
+| I06 | PASS | [PASS] [C14][C16][I02][I04][I05][I06] active edit cards, subagent full history and background task stops | 0:45 (1) | 0 | `desktop/renderer/src/group/GroupBackgroundDock.tsx`<br>`shared/session/chat/work/ChatBackgroundTasksDock.tsx` |
+| I07 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:10 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx` |
+| I08 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:14 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go` |
 | I09 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:21 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go` |
-| I10 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:15 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go` |
+| I10 | PASS | [PASS] [C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts | 1:16 (1) | 1 | `desktop/renderer/src/group/BotGroupApprovalDock.tsx`<br>`server/internal/api/bot_group_service.go` |
 | I11 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:30 (2) | 1 | `desktop/renderer/src/group/GroupQueueDock.tsx`<br>`shared/session/chat/queue/ChatQueueCards.tsx`<br>`server/internal/api/bot_group_turns.go` |
 | I12 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:30 (2) | 3 | `desktop/renderer/src/group/GroupQueueDock.tsx`<br>`shared/group/group-view-model.ts`<br>`server/internal/api/bot_group_turns.go` |
-| I13 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:23 (2) | 1 | `desktop/renderer/src/group/GroupQueueDock.tsx`<br>`shared/session/chat/queue/ChatQueueCards.tsx`<br>`server/internal/api/bot_group_turns.go` |
+| I13 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:24 (2) | 1 | `desktop/renderer/src/group/GroupQueueDock.tsx`<br>`shared/session/chat/queue/ChatQueueCards.tsx`<br>`server/internal/api/bot_group_turns.go` |
 | I14 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 1:58 (4) | 2 | `desktop/renderer/src/group/group-composer-room.tsx`<br>`shared/session/chat/composer/useRoomComposer.ts`<br>`shared/group/audience.ts` |
-| I15 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:56 (2) | 0 | `server/internal/api/bot_group_turns.go`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx` |
+| I15 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:57 (2) | 0 | `server/internal/api/bot_group_turns.go`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx` |
 | I16 | PASS | [PASS] [C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape | 1:44 (2) | 1 | `desktop/renderer/src/group/BotGroupWorkspace.tsx`<br>`desktop/renderer/src/group/BotGroupTranscript.tsx`<br>`server/internal/api/bot_group_service.go` |
-| I17 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 1:09 (1) | 4 | `shared/group/group-view-model.ts`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx` |
+| I17 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 1:10 (1) | 4 | `shared/group/group-view-model.ts`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx` |
 | I18 | PASS | [PASS] [C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, composer audience/draft/quote, items and members seats | 0:02 (4) | 4 | `desktop/renderer/src/group/BotGroupActivityPanel.tsx`<br>`desktop/renderer/src/group/BotGroupMembersPanel.tsx`<br>`desktop/renderer/src/group/BotGroupFilesPanel.tsx` |
 | I19 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 2:22 (2) | 1 | `desktop/renderer/src/group/GroupWorkerStrip.tsx`<br>`desktop/renderer/src/group/BotGroupWorkspace.tsx` |
-| I20 | PASS | [PASS] [C05][I20] optimistic post failure retry/discard and 2560 wide layout | 2:47 (1) | 0 | `shared/session/chat/chat.css`<br>`shared/bot/group.css`<br>`verification/group-chat/screenshots.mjs` |
-| I21 | PASS | [PASS] [C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection | 0:46 (2) | 1 | `server/internal/api/bot_group_commands.go`<br>`shared/session/chat/transcript/rows/ChatCompactionRow.tsx`<br>`shared/chat/projection.ts` |
-| I22 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 2:47 (1) | 0 | `desktop/renderer/e2e/chat.spec.ts`<br>`desktop/renderer/e2e/bot.spec.ts`<br>`desktop/renderer/e2e/visual.spec.ts`<br>`desktop/renderer/e2e/wide.spec.ts` |
+| I20 | PASS | [PASS] [C05][I20] optimistic post failure retry/discard and 2560 wide layout | 2:56 (1) | 0 | `shared/session/chat/chat.css`<br>`shared/bot/group.css`<br>`verification/group-chat/screenshots.mjs` |
+| I21 | PASS | [PASS] [C15][C21][I21] compact command audience, live compacting/compacted/failed events and empty-audience rejection | 0:47 (2) | 1 | `server/internal/api/bot_group_commands.go`<br>`shared/session/chat/transcript/rows/ChatCompactionRow.tsx`<br>`shared/chat/projection.ts` |
+| I22 | PASS | [PASS] [C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat background tasks | 2:56 (1) | 0 | `desktop/renderer/e2e/chat.spec.ts`<br>`desktop/renderer/e2e/bot.spec.ts`<br>`desktop/renderer/e2e/visual.spec.ts`<br>`desktop/renderer/e2e/wide.spec.ts` |
 
 > 视频时间戳为成片 `group-chat.mp4` 中的第一个 mark 时间；每个 ID 的 caption 均含 ID 并有机器校验 `captionVerified=true`。
 
@@ -352,7 +371,7 @@ ffprobe -v error -show_entries format=duration,size,bit_rate:stream=index,codec_
 ## 9. 原始证据索引
 
 - `verification/group-chat/contract.md` — Step 0 契约/映射/冲突/逐 ID 计划 + 用户 C1–C13 确认记录与实现补充
-- `verification/group-chat/raw/` — Go/unit/boundaries/e2e 日志与 JSON、原始 webm、ASS、ffprobe、timeline
+- `verification/group-chat/raw/` — Go/unit/boundaries/e2e 日志与 JSON、electron-record.txt、electron-screenshots.txt、encode.txt、原始 webm、ASS、ffprobe、timeline
 - `verification/group-chat/timeline.json` — 成片时间线（每个 caption + 视频秒数）
 - `verification/group-chat/coverage.json` — 机器生成逐 ID 覆盖
 - `verification/group-chat/screenshots/` — 2560×1440 light/dark PNG + manifest

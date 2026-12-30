@@ -392,11 +392,51 @@ const summary = {
   missing: entries.filter((entry) => entry.status === 'MISSING').length,
 }
 
+// Merge / evidence metadata. The report is generated on the merge commit
+// before the final evidence commit is created, so the final commit hash is
+// self-referential and recorded in the delivery summary (`git log -1`).
+const headFull = git(['rev-parse', 'HEAD'])
+const headParents = git(['rev-list', '--parents', '-n', '1', 'HEAD']).split(' ').filter(Boolean)
+const headIsMerge = headParents.length > 2
+const mergeCommit = headIsMerge ? headFull : git(['rev-parse', 'HEAD^'])
+const checkpointCommit = headIsMerge
+  ? headParents[1]
+  : git(['rev-parse', `${mergeCommit}^1`])
+const masterCommit = headIsMerge
+  ? (headParents[2] ?? '')
+  : git(['rev-parse', `${mergeCommit}^2`])
+const mergeBase = masterCommit === '' ? checkpointCommit : git(['merge-base', checkpointCommit, masterCommit])
+const mergeInfo = {
+  branch: git(['rev-parse', '--abbrev-ref', 'HEAD']),
+  baseCommit: mergeBase,
+  baseCommitSubject: git(['log', '-1', '--format=%s', mergeBase]),
+  checkpointCommit,
+  checkpointSubject: git(['log', '-1', '--format=%s', checkpointCommit]),
+  masterCommit,
+  masterSubject: masterCommit === '' ? '' : git(['log', '-1', '--format=%s', masterCommit]),
+  masterVersion: masterCommit === '' ? '' : git(['show', `${masterCommit}:package.json`]).match(/"version"\s*:\s*"([^"]+)"/)?.[1] ?? '',
+  mergeCommit,
+  mergeCommitSubject: git(['log', '-1', '--format=%s', mergeCommit]),
+  finalCommit: 'recorded in delivery summary / `git log -1` (commit containing this refreshed report; self-referential)',
+  conflictsResolved: [
+    'desktop/renderer/e2e/fixture-server.mjs — kept both fields in `/v1/e2e/state` (HEAD `botStoppedTaskIds`, master `botHistories`)',
+    'desktop/renderer/playwright.config.ts — union testMatch: master bot(?:-[a-z]+)? plus HEAD group-chat-concepts',
+    'desktop/renderer/src/i18n/catalog.ts — kept both zh-CN key blocks (Group Chat strings + Bot Harness Switch strings; 276 keys, 0 duplicates)',
+  ],
+  autoMergedOverlap: [
+    'server/internal/api/httpapi.go — master Bot Harness Switch routes and HEAD Group queue/steer/send-now routes both present',
+  ],
+  postReviewBehaviorDelta: false,
+  postReviewNote: 'merge 后无 post-review 行为改动：冲突仅为测试 fixture / Playwright testMatch / i18n 文案合并，产品代码与已验收 checkpoint fe3dba3 相同（除机械合入的 master v0.102.0）；review.md 的核准结论继续覆盖合并后代码树。',
+  conflictPolicy: '未遇到需要产品决策的冲突；未改动已验收的 Group Chat 行为、版本号或 CHANGELOG。',
+}
+
 const coverage = {
   generatedAt: new Date().toISOString(),
-  branch: git(['rev-parse', '--abbrev-ref', 'HEAD']),
-  baseCommit: git(['rev-parse', 'HEAD']),
-  baseCommitSubject: git(['log', '-1', '--format=%s']),
+  branch: mergeInfo.branch,
+  baseCommit: mergeInfo.baseCommit,
+  baseCommitSubject: mergeInfo.baseCommitSubject,
+  merge: mergeInfo,
   workingTreeDirty: git(['status', '--porcelain']) !== '',
   scope: {
     worktreeChat: true,
@@ -415,6 +455,16 @@ const coverage = {
     encodeScript: 'verification/group-chat/encode.mjs',
     screenshotsScript: 'verification/group-chat/screenshots.mjs',
     coverageScript: 'verification/group-chat/coverage.mjs',
+  },
+  refreshedEvidence: {
+    refreshedAt: new Date().toISOString(),
+    afterMergeCommit: mergeInfo.mergeCommit,
+    rawLogs: [
+      'raw/test-go.txt', 'raw/test-unit.txt', 'raw/test-boundaries.txt', 'raw/e2e.txt', 'raw/e2e-results.json',
+      'raw/electron-record.txt', 'raw/electron-screenshots.txt', 'raw/encode.txt', 'raw/ffprobe.json', 'raw/group-chat.webm',
+      'raw/group-chat.ass', 'raw/timeline.json', 'group-chat.mp4', 'screenshots/*.png',
+    ],
+    note: `所有测试日志、录屏、截图、coverage.json 与 report.md 均在合并后的最终代码树（merge commit ${mergeInfo.mergeCommit.slice(0, 8)} + 重建 renderer dist / Go runtime 二进制）重新运行生成；未沿用合并前日志。`,
   },
   reproducibleCommands: [
     'node verification/group-chat/record.mjs',

@@ -146,12 +146,12 @@ DOMException [NotSupportedError]: Failed to load iframe page "http://localhost:3
     at commitPlacement (/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/desktop/renderer/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:14337:11)
     at runWithFiberInDEV (/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_2de699bef2b1d7d357ca39bdbca03bed/desktop/renderer/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
 
- Test Files  196 passed (196)
-      Tests  1183 passed (1183)
-   Start at  11:13:55
-   Duration  20.31s (environment 50%, import 22%, tests 20%, transform 5%, worker 2%, setup 2%)
+ Test Files  199 passed (199)
+      Tests  1196 passed (1196)
+   Start at  11:49:40
+   Duration  33.72s (environment 49%, import 24%, tests 20%, transform 4%, worker 2%, setup 1%)
 
-Environment  happy-dom was created 196 times · 118.70s total, 50% of tracked time
+Environment  happy-dom was created 199 times · 190.49s total, 49% of tracked time
              create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
              learn more: https://vitest.dev/guide/improving-performance#test-environments
 

@@ -11,7 +11,7 @@
       }
     ],
     "format": {
-      "duration": "191.720000"
+      "duration": "200.320000"
     }
   },
   "output": {
@@ -30,12 +30,12 @@
       }
     ],
     "format": {
-      "duration": "169.920000",
-      "size": "8990726",
-      "bit_rate": "423292"
+      "duration": "178.440000",
+      "size": "9279867",
+      "bit_rate": "416044"
     }
   },
   "ffmpeg": "/tmp/icode-tools/ffmpeg-7.0.2-amd64-static/ffmpeg",
   "ffprobe": "/tmp/icode-tools/ffmpeg-7.0.2-amd64-static/ffprobe",
-  "trimStartSeconds": 21.786
+  "trimStartSeconds": 21.864
 }
