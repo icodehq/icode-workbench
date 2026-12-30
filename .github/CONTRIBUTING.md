@@ -28,7 +28,7 @@ built from `server/`.
 | `desktop/renderer/` | Desktop workbench UI (React + Vite) and its tests |
 | `server/` | Go host (`icodelet`) and API (`icode-api`) |
 | `shared/` | Shared UI, client API, terminal, and i18n code |
-| `resources/build/` | Installer icons and signing entitlements |
+| `resources/build/` | Installer icons and NSIS include |
 | `tests/release/` | Release and packaged-update end-to-end scripts |
 | `desktop/release/`, `out/`, `dist/`, `artifacts/` | Generated output and machine-local evidence; never committed |
 
@@ -106,9 +106,9 @@ node desktop/scripts/verify-release-metadata.cjs --platform linux --dir desktop/
 ```
 
 Configurations live in `desktop/electron-builder.cjs`; release metadata merging
-lives in `desktop/scripts/merge-update-metadata.cjs`. Signing is inert without
-credentials: macOS Developer ID/notarization and Windows Authenticode activate
-from the standard environment variables used by CI.
+lives in `desktop/scripts/merge-update-metadata.cjs`. Signing and notarization
+are disabled for now: packaging produces unsigned artifacts, CI does not read
+signing secrets, and runtime staging verifies manifest SHA256 hashes only.
 
 **Packaging on DrvFs.** `electron-builder` scans the module tree while packaging.
 On a `/mnt/d` checkout that scan can take far longer than on ext4. If packaging

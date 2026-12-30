@@ -50,9 +50,6 @@ func StagePayload(payloadDir string, paths Paths) (*Manifest, error) {
 			return nil, fmt.Errorf("runtime: component %s sha256 mismatch", name)
 		}
 	}
-	if err := VerifyPlatformSignature(payloadDir, manifest); err != nil {
-		return nil, err
-	}
 	if err := os.MkdirAll(paths.VersionsDir(), 0o700); err != nil {
 		return nil, err
 	}

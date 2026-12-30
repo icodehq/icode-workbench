@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
@@ -22,20 +21,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// signDarwinTestBinary ad-hoc signs synthetic test payloads on macOS so the
-// production VerifyPlatformSignature gate still runs in tests. Other
-// platforms do not require a native signature.
-func signDarwinTestBinary(t *testing.T, path string) {
-	t.Helper()
-	if goruntime.GOOS != "darwin" {
-		return
-	}
-	cmd := exec.Command("codesign", "--force", "--sign", "-", "--identifier", "dev.icode.runtime", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("codesign test payload %s: %v: %s", path, err, strings.TrimSpace(string(out)))
-	}
-}
-
 func writePayload(t *testing.T, dir, version string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -46,7 +31,6 @@ func writePayload(t *testing.T, dir, version string) {
 	if err := os.WriteFile(tool, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	signDarwinTestBinary(t, tool)
 	sum := sha256.Sum256(data)
 	manifest := Manifest{
 		Version: version, APIVersion: version, HostVersion: version, DaemonVersion: version,

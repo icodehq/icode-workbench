@@ -95,14 +95,8 @@ module.exports = {
     target: ['dmg', 'zip'],
     category: 'public.app-category.developer-tools',
     icon: path.join(root, 'resources', 'build', 'icon.icns'),
-    hardenedRuntime: true,
-    entitlements: path.join(root, 'resources', 'build', 'entitlements.mac.plist'),
-    entitlementsInherit: path.join(root, 'resources', 'build', 'entitlements.mac.inherit.plist'),
-    gatekeeperAssess: false,
     minimumSystemVersion: '12.0',
-    notarize: true,
-    // Runtime helpers are signed before manifest hashing with the frozen
-    // helper identifier (dev.icode.runtime) by scripts/package.cjs.
+    // Signing and notarization are disabled for now; builds are unsigned.
     artifactName: '${productName}-${version}-mac-${arch}.${ext}',
   },
 }

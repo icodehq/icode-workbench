@@ -208,7 +208,7 @@ events update the rail and selected session in place; repo/worktree changes,
 reconnects and dropped events trigger a silent refresh. No reload is needed to
 see a session started from another client.
 
-Auto-update and signing hooks exist (see Packaging). Remote/multi-user auth is
+Auto-update hooks exist (see Packaging); signing is disabled for now. Remote/multi-user auth is
 still out of scope.
 
 ## Providers
@@ -312,9 +312,8 @@ runs electron-builder. Outputs:
   <name>` per WSL host, which stages guest versions and launches the detached
   guest host. Cross-target Node binaries require `ICODE_NODE_BINARY_<GOOS>_<GOARCH>`
   (or `ICODE_NODE_BINARY`). Set `ICODE_WSL=0` to disable WSL management for
-  diagnostics. Optional signing uses `ICODE_MAC_SIGN_IDENTITY`/`CSC_NAME`
-  (macOS, identifier `dev.icode.runtime`) and `ICODE_WIN_SIGN_CERT`/`ICODE_WIN_SIGNTOOL`
-  (Windows Authenticode).
+  diagnostics. Platform signing is disabled for now: packaged binaries are
+  unsigned on every platform.
 - `resources/app-update.yml` with the same GitHub feed as the installed app.
 
 Run the unpacked Linux build with:
@@ -345,9 +344,9 @@ runners.
   NSIS build through a local update feed, and verifies that the old app's
   updater installs and relaunches the rewrite at the new version. It is opt-in
   for dispatches/PRs and runs before publishing on a release.
-- Signing uses the standard electron-builder secrets
-  (`WINDOWS_CSC_*`, `MACOS_CSC_*`, `APPLE_*`); without them CI produces unsigned
-  artifacts and skips signature verification.
+- Signing, notarization and signing credentials are disabled for now; CI
+  produces unsigned artifacts on every platform and no longer reads signing
+  secrets.
 
 ### Auto-update
 
@@ -379,19 +378,14 @@ installers and channel files through GitHub Actions.
 
 ### Signing
 
-Packaging reads electron-builder's standard signing environment; no certificate
-or identity is configured in the repository:
-
-- Windows: `CSC_LINK` (path or base64 of a `.pfx`) and `CSC_KEY_PASSWORD`.
-- macOS: `CSC_LINK` / `CSC_KEY_PASSWORD` for signing, plus electron-builder's
-  notarization variables (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
-  `APPLE_TEAM_ID`, or an App Store Connect API key). Signing and notarization
-  require a macOS build host.
-- Linux: AppImage builds are unsigned.
-
-Unsigned Windows/macOS builds run with OS warnings and are not suitable for
-distribution. Certificates, notarization credentials and a hosted feed remain
-deployment setup outside this repo.
+Platform signing, code signing and notarization are **disabled for now** on
+every platform. Packaging produces unsigned desktop installers and unsigned
+runtime binaries, and CI does not read any signing secrets. Runtime staging
+validates the manifest SHA256 hashes and file layout only; it does not require
+or verify a platform signature. Windows SmartScreen or macOS Gatekeeper will
+warn on first launch; on macOS, right-click the app and choose **Open** to
+allow it. Reintroducing signatures later needs a certificate pipeline and a
+matching runtime verification design; do not add signing hooks back partially.
 
 ## Window chrome
 
@@ -437,6 +431,7 @@ real error page instead of leaving it white.
   loopback-only TLS; remote hosts use `icode-runtime --host-mode` with their own
   enrollment and optional `allowRemoteUpgrade` opt-in.
 - Provisioning signing certificates, notarization credentials and a hosted
-  update feed. Packaging supports them; the repository publishes neither.
+  update feed. Signing is disabled for now and the repository publishes no
+  credentials or hosted feed.
 - TypeScript/build step for the shell. `main.cjs`/`preload.cjs` are plain
   CommonJS on purpose; the renderer has its own TypeScript/Vite build.

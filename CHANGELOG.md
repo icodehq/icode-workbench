@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.1] - 2026-12-31
+
+### Fixed
+
+- **Windows startup after upgrading to 0.105.0/0.106.0.** The local runtime
+  failed to start with `authenticode verification failed for icode-api` because
+  release binaries were unsigned while runtime staging enforced Authenticode.
+  Platform signing, notarization and the runtime signature gate are disabled
+  for now on every platform; runtime staging still validates the manifest
+  SHA256 hashes, file types and paths. CI now runs a runtime `stage` smoke
+  against each packaged payload and requires the packaged smoke (and the
+  Windows update E2E) to reach a ready local runtime, so a non-starting build
+  fails before publishing. Users on 0.106.0 can install this update from the
+  existing shell.
+
 ## [0.106.0] - 2026-12-30
 
 ### Added

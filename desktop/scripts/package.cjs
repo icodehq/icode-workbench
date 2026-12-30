@@ -116,57 +116,10 @@ for (const [binary] of goBuilds) {
   })
 }
 
-// Native signing runs before manifest hashing so the manifest verifies the
-// exact signed bytes that will execute from the user runtime root.
-function signMacRuntime() {
-  if (goos !== 'darwin') return
-  const identity = process.env.ICODE_MAC_SIGN_IDENTITY || process.env.CSC_NAME || ''
-  if (!identity) {
-    if (process.env.ICODE_RELEASE === '1') {
-      throw new Error('[package] signing the runtime requires ICODE_MAC_SIGN_IDENTITY or CSC_NAME')
-    }
-    console.warn('[package] macOS runtime has no Developer ID; ad-hoc signing dev runtime (identifier dev.icode.runtime)')
-  }
-  const entitlements = path.join(root, 'resources', 'build', 'entitlements.mac.plist')
-  for (const binary of ['icode-sessiond', 'icode-runtime', 'icode-api', 'icodelet', 'icodectl']) {
-    const target = path.join(runtime, binary)
-    const args = [
-      '--force', '--sign', identity || '-',
-      '--identifier', 'dev.icode.runtime',
-      '--entitlements', entitlements,
-    ]
-    if (identity) args.push('--options', 'runtime', '--timestamp')
-    args.push(target)
-    run('codesign', args, desktop, process.env)
-  }
-}
-function signWindowsRuntime() {
-  if (goos !== 'windows') return
-  const signtool = process.env.ICODE_WIN_SIGNTOOL || 'signtool.exe'
-  const cert = process.env.ICODE_WIN_SIGN_CERT || ''
-  const password = process.env.ICODE_WIN_SIGN_PASSWORD || ''
-  if (!cert) {
-    if (process.env.ICODE_RELEASE === '1') {
-      throw new Error('[package] Authenticode signing requires ICODE_WIN_SIGN_CERT')
-    }
-    console.warn('[package] WARNING: Windows runtime Authenticode signing skipped (dev build); set ICODE_WIN_SIGN_CERT')
-    return
-  }
-  for (const binary of ['icode-sessiond', 'icode-runtime', 'icode-api', 'icodelet', 'icodectl']) {
-    const target = path.join(runtime, `${binary}.exe`)
-    const args = ['sign', '/fd', 'SHA256', '/tr', process.env.ICODE_WIN_TIMESTAMP_URL || 'http://timestamp.digicert.com']
-    if (/\.(pfx|p12)$/i.test(cert)) {
-      args.push('/f', cert)
-      if (password) args.push('/p', password)
-    } else {
-      args.push('/sha1', cert)
-    }
-    args.push(target)
-    run(signtool, args, desktop, process.env)
-  }
-}
-signMacRuntime()
-signWindowsRuntime()
+// Platform signing is intentionally disabled for now: installers and runtime
+// binaries are shipped unsigned, and runtime staging validates the manifest
+// SHA256 hashes only. Do not reintroduce signing hooks here without a matching
+// certificate pipeline and runtime verification design.
 
 function sha256File(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')

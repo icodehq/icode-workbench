@@ -1847,6 +1847,25 @@ async function captureAndQuit() {
   } catch (error) {
     log('screenshot failed', error.message);
   }
+  const runtimeReady = EMBEDDED && !runtimeError && embeddedRuntime.port > 0;
+  try {
+    fs.writeFileSync(
+      path.join(PROFILE_DIR, 'smoke-result.json'),
+      `${JSON.stringify({
+        embedded: EMBEDDED,
+        runtimeReady,
+        runtimeError: runtimeError ? runtimeError.message : null,
+        apiUrl: embeddedRuntime.apiUrl || '',
+      }, null, 2)}\n`,
+    );
+  } catch (error) {
+    log('smoke result write failed', error.message);
+  }
+  if (!runtimeReady) {
+    log('smoke failed', runtimeError ? runtimeError.message : 'runtime is not ready');
+    app.exit(1);
+    return;
+  }
   app.quit();
 }
 
@@ -1957,7 +1976,11 @@ if (!hasLock) {
     }
     createWindow();
     if (UPDATE_E2E && UPDATE_E2E_TARGET && app.getVersion() === UPDATE_E2E_TARGET) {
-      writeUpdateE2EResult(app.getVersion());
+      if (runtimeError) {
+        writeUpdateE2EResult(`error:${runtimeError.message}`);
+      } else {
+        writeUpdateE2EResult(app.getVersion());
+      }
       setTimeout(() => app.quit(), 1000);
     }
     if (runtimeError) {

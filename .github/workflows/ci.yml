@@ -203,11 +203,6 @@ jobs:
           pnpm exec expo prebuild --platform android --clean --no-install
           chmod +x android/gradlew
       - name: Configure release signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
@@ -290,11 +285,6 @@ jobs:
           pod install
       - name: Check iOS signing secrets
         id: signing
-        env:
-          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
-          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: |
           set -euo pipefail
           configured=0
@@ -312,10 +302,6 @@ jobs:
           fi
       - name: Import signing certificate and profile
         if: steps.signing.outputs.signed == 'true'
-        env:
-          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
         run: |
           set -euo pipefail
           keychain="$RUNNER_TEMP/icode-ios.keychain-db"
@@ -344,7 +330,6 @@ jobs:
       - name: Archive and export signed IPA
         if: steps.signing.outputs.signed == 'true'
         env:
-          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD }}
         run: |
           set -euo pipefail
@@ -524,6 +509,13 @@ jobs:
           test -f desktop/release/linux-unpacked/resources/app-update.yml
           test -x desktop/release/linux-unpacked/resources/runtime/bin/icode-api
           test -x desktop/release/linux-unpacked/resources/runtime/bin/icodelet
+      - name: Runtime stage smoke
+        run: |
+          root="$(mktemp -d)"
+          version="$(node -p "require('./desktop/package.json').version")"
+          bin="$PWD/desktop/release/linux-unpacked/resources/runtime/bin"
+          "$bin/icode-runtime" stage --profile-dir "$root" --runtime-root "$root/runtime" \
+            --payload-dir "$bin" --version "$version"
       - name: Packaged smoke
         run: |
           profile="$(mktemp -d)"
@@ -531,6 +523,7 @@ jobs:
             ICODE_SCREENSHOT="$PWD/linux-smoke.png" \
             xvfb-run -a desktop/release/linux-unpacked/icode --no-sandbox --disable-gpu
           test -s linux-smoke.png
+          node -e "const r = require(process.argv[1]); if (!r.runtimeReady) { console.error(JSON.stringify(r)); process.exit(1) }" "$profile/smoke-result.json"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x64
@@ -573,21 +566,7 @@ jobs:
         run: pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false
       - name: Package NSIS
         shell: pwsh
-        env:
-          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:CSC_LINK)) { Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue }
-          if ([string]::IsNullOrEmpty($env:CSC_KEY_PASSWORD)) { Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue }
-          node desktop/scripts/package.cjs --platform win --arch x64 --installer
-          if ("$env:CSC_LINK" -ne "") {
-            $installers = Get-ChildItem desktop/release/*setup*.exe
-            if ($installers.Count -eq 0) { throw "no installer was produced" }
-            foreach ($installer in $installers) {
-              $status = (Get-AuthenticodeSignature $installer).Status
-              if ($status -ne "Valid") { throw "$($installer.Name) is not validly signed: $status" }
-            }
-          }
+        run: node desktop/scripts/package.cjs --platform win --arch x64 --installer
       - name: Verify packaged update metadata
         shell: pwsh
         run: |
@@ -604,6 +583,14 @@ jobs:
           if (-not (Test-Path desktop/release/win-unpacked/resources/runtime/bin/wsl/icodelet-linux-amd64)) {
             throw "packaged WSL guest binary is missing"
           }
+      - name: Runtime stage smoke
+        shell: pwsh
+        run: |
+          $version = node -p "require('./desktop/package.json').version"
+          $root = Join-Path $env:TEMP "icode-stage-$([guid]::NewGuid())"
+          $bin = Join-Path $PWD "desktop/release/win-unpacked/resources/runtime/bin"
+          & (Join-Path $bin "icode-runtime.exe") stage --profile-dir $root --runtime-root (Join-Path $root "runtime") --payload-dir $bin --version $version
+          if ($LASTEXITCODE -ne 0) { throw "runtime stage smoke exited $LASTEXITCODE" }
       - name: Packaged smoke
         shell: pwsh
         run: |
@@ -624,6 +611,8 @@ jobs:
           if (-not (Test-Path $shot) -or (Get-Item $shot).Length -eq 0) {
             throw "packaged smoke produced no screenshot"
           }
+          $result = Get-Content -Raw (Join-Path $profile "smoke-result.json") | ConvertFrom-Json
+          if (-not $result.runtimeReady) { throw "packaged smoke runtime not ready: $($result.runtimeError)" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
@@ -704,19 +693,7 @@ jobs:
         # (we never build Squirrel targets).
         run: pnpm install --ignore-workspace --frozen-lockfile --config.strict-dep-builds=false
       - name: Package dmg and zip
-        env:
-          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          [ -n "$CSC_LINK" ] || unset CSC_LINK
-          [ -n "$CSC_KEY_PASSWORD" ] || unset CSC_KEY_PASSWORD
-          [ -n "$APPLE_ID" ] || unset APPLE_ID
-          [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] || unset APPLE_APP_SPECIFIC_PASSWORD
-          [ -n "$APPLE_TEAM_ID" ] || unset APPLE_TEAM_ID
-          node desktop/scripts/package.cjs --platform mac --arch ${{ matrix.arch }} --installer
+        run: node desktop/scripts/package.cjs --platform mac --arch ${{ matrix.arch }} --installer
       - name: Verify packaged update metadata
         run: |
           node desktop/scripts/verify-release-metadata.cjs --platform mac --dir desktop/release --arch ${{ matrix.arch }}
@@ -725,6 +702,14 @@ jobs:
           test -f "$app/Contents/Resources/app-update.yml"
           test -x "$app/Contents/Resources/runtime/bin/icode-api"
           test -x "$app/Contents/Resources/runtime/bin/icodelet"
+      - name: Runtime stage smoke
+        run: |
+          app="$(find desktop/release -maxdepth 2 -name 'iCode.app' -print -quit)"
+          root="$(mktemp -d)"
+          version="$(node -p "require('./desktop/package.json').version")"
+          bin="$app/Contents/Resources/runtime/bin"
+          "$bin/icode-runtime" stage --profile-dir "$root" --runtime-root "$root/runtime" \
+            --payload-dir "$bin" --version "$version"
       - name: Packaged smoke
         run: |
           profile="$(mktemp -d)"
@@ -733,17 +718,7 @@ jobs:
             ICODE_SCREENSHOT="$PWD/mac-smoke-${{ matrix.arch }}.png" \
             "$app/Contents/MacOS/iCode" --no-sandbox --disable-gpu
           test -s "mac-smoke-${{ matrix.arch }}.png"
-      - name: Verify signature when configured
-        env:
-          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
-        run: |
-          if [ -n "$CSC_LINK" ]; then
-            app="$(find desktop/release -maxdepth 2 -name 'iCode.app' -print -quit)"
-            codesign --verify --deep --strict --verbose=2 "$app"
-            spctl -a -vv --type execute "$app"
-          else
-            echo "No signing certificate configured; skipping signature verification."
-          fi
+          node -e "const r = require(process.argv[1]); if (!r.runtimeReady) { console.error(JSON.stringify(r)); process.exit(1) }" "$profile/smoke-result.json"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}

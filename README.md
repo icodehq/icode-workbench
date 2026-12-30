@@ -29,7 +29,7 @@
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.106.0" src="https://img.shields.io/badge/version-v0.106.0-08C?style=flat">
+  <img alt="Version: v0.106.1" src="https://img.shields.io/badge/version-v0.106.1-08C?style=flat">
   <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
@@ -76,10 +76,10 @@ CI builds each release from its tagged commit.
 | **Linux x64 (WSL2/WSLg)** | AppImage, deb, rpm |
 | **macOS x64 / arm64** | dmg or zip |
 
-Release builds sign when the CI signing credentials are configured; unsigned
-builds still produce installers, and Windows SmartScreen or macOS Gatekeeper
-will warn on first launch. On macOS, right-click the app and choose **Open** to
-allow it. Android and iOS preview builds are covered under
+Release builds are unsigned on every platform for now (signing and notarization
+are disabled); Windows SmartScreen or macOS Gatekeeper will warn on first
+launch. On macOS, right-click the app and choose **Open** to allow it. Android
+and iOS preview builds are covered under
 [Mobile companion install](#mobile-companion-install-preview).
 
 ## Quick start
@@ -136,13 +136,13 @@ inspector for Changes, Files, and History; a real editor and previews in the
 same checkout; and attention signals that come from the harness instead of
 screen scraping.
 
-**Status: v0.106.0.** The desktop app is the primary client and runs on Windows,
+**Status: v0.106.1.** The desktop app is the primary client and runs on Windows,
 Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
 (preview)** adds a native Expo companion for Android and iOS for paired desktops: live attention
 across hosts, inline permission and question approvals, native session chat,
 and a host-delivered workbench shell for Terminal, Changes, and Files. The
 mobile app is in preview: CI builds Android APK/AAB and an unsigned iOS device
-build; signed store builds require release signing credentials. See
+build; signing is disabled for now. See
 [Mobile companion](#mobile-companion-preview) and [Known limitations](#known-limitations).
 
 **iCode is the environment, not the agent.** It does not call model APIs and
@@ -375,7 +375,7 @@ a native client, not a shrunken web page:
   and unified diffs; Files browses and previews; Terminal reuses the shared
   `TerminalPane` with a native key rail.
 - **Preview availability.** CI builds an Android APK/AAB and an unsigned iOS
-  device app; signed store builds require release signing credentials. Android
+  device app; signing is disabled for now. Android
   builds are **GMS-free** — no Google Play Services, Firebase, or ML Kit: QR
   scanning uses ZXing, local notifications use a small native module, and CI
   rejects APKs that contain Google Android components. This keeps Huawei/EMUI,
@@ -603,13 +603,12 @@ CI builds each release from its tagged commit.
 | **Linux x64** | AppImage, deb, rpm |
 | **macOS x64 / arm64** | dmg or zip |
 | **Android (preview)** | APK + AAB CI artifacts (`mobile-android`) |
-| **iOS (preview)** | Signed `.ipa` when Apple signing secrets are configured; otherwise an unsigned device app zip for verification |
+| **iOS (preview)** | Unsigned device app zip for compile verification |
 
-Release builds sign when the CI signing credentials are configured; unsigned
-builds still produce installers, and Windows SmartScreen or macOS Gatekeeper
-will warn on first launch. On macOS, right-click the app and choose **Open** to
-allow it. Android preview builds are debug-signed until `ANDROID_KEYSTORE_*`
-secrets are configured.
+Release builds are unsigned on every platform for now (signing and notarization
+are disabled); Windows SmartScreen or macOS Gatekeeper will warn on first
+launch. On macOS, right-click the app and choose **Open** to allow it. Android
+preview builds use the template debug signing key.
 
 The desktop app is a thin Electron shell around the same Go host and API the
 standalone servers expose. Settings → Updates checks for a new release,
@@ -633,12 +632,8 @@ releases; the [changelog](CHANGELOG.md) records every user-visible change.
 
 Mobile artifacts come from the `Mobile package (Android)` and `Mobile package
 (iOS)` CI jobs and attach to releases as described in
-[CI and releases](#ci-and-releases). Signed iOS builds need
-`IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`,
-`IOS_PROVISIONING_PROFILE_BASE64`, and `IOS_TEAM_ID`; Android release signing
-needs `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Without them the jobs still
-build installable-debug Android packages and an unsigned iOS device app for
+[CI and releases](#ci-and-releases). Signing is disabled for now, so the jobs
+build template-debug-signed Android packages and an unsigned iOS device app for
 compile verification.
 
 <details>
@@ -701,16 +696,16 @@ dispatch, and via `workflow_call` from the release workflow:
   vet`, `go test` and `go build`; macOS runs x64 and arm64 with `-race`.
 - **Mobile (Expo)** — `pnpm install`, `pnpm typecheck`, and `pnpm test` in
   `mobile/`.
-- **Mobile package (Android)** — Expo prebuild, release signing configuration
-  when `ANDROID_KEYSTORE_*` secrets exist, and Gradle `assembleRelease
-  bundleRelease`. Uploads `mobile-android` (APK + AAB).
-- **Mobile package (iOS)** — Expo prebuild, CocoaPods, Xcode 26, and either an
-  archive/export signed IPA or an unsigned device build for compile
-  verification. Uploads `mobile-ios`.
+- **Mobile package (Android)** — Expo prebuild and Gradle `assembleRelease
+  bundleRelease` with the template debug signing key (signing is disabled for
+  now). Uploads `mobile-android` (APK + AAB).
+- **Mobile package (iOS)** — Expo prebuild, CocoaPods, Xcode 26, and an unsigned
+  device build for compile verification. Uploads `mobile-ios`.
 - **Desktop renderer / shell** — typecheck, unit tests, UI boundary check,
   renderer build, and Node syntax/identity checks for the Electron shell.
 - **Desktop packages** — Linux x64 (AppImage, deb, rpm), Windows x64 (NSIS),
-  and macOS x64/arm64 (dmg, zip) with packaged smoke checks.
+  and macOS x64/arm64 (dmg, zip) with runtime stage smoke and packaged smoke
+  checks that require the local runtime to start.
 - **Update E2E** — packaged Windows updater test when requested or labeled.
 
 `.github/workflows/release.yml` runs on `v*` tags or manual dispatch of an
@@ -718,14 +713,11 @@ existing tag: it checks that the tag matches `desktop/package.json` and root
 `package.json`, calls `ci.yml` via `workflow_call`, downloads the desktop and
 mobile artifacts, assembles update metadata, and publishes a GitHub Release.
 Release notes come from the matching `CHANGELOG.md` section. Android APK/AAB
-and any signed iOS IPA are attached; an unsigned iOS build remains a workflow
-artifact. Prerelease tags publish as GitHub prereleases.
+and an unsigned iOS device build remain workflow artifacts. Prerelease tags
+publish as GitHub prereleases.
 
-Signing secrets are optional for CI builds and enable verified release
-artifacts: `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` for Windows,
-`MACOS_CSC_LINK` / `MACOS_CSC_KEY_PASSWORD` + `APPLE_*` for macOS,
-`ANDROID_KEYSTORE_*` for Android, and `IOS_CERTIFICATE_*` /
-`IOS_PROVISIONING_PROFILE_*` / `IOS_TEAM_ID` for iOS.
+Signing is disabled for now on every platform: CI builds do not read signing
+secrets and release artifacts are unsigned.
 
 </details>
 
@@ -738,7 +730,7 @@ artifacts: `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` for Windows,
 | `server/` | Go host (`icodelet`) and API (`icode-api`): PTYs, Git, files, sessions, mobile gateway |
 | `shared/` | Shared UI, typed client API, terminal, chat store, workbench logic, and i18n |
 | `mobile/` | Expo React Native companion app, native transport module, shell bridge, web preview |
-| `resources/build` | Installer icons and signing entitlements |
+| `resources/build` | Installer icons and NSIS include |
 | `tests/release` | Packaged-update end-to-end scripts |
 | `.github/workflows` | CI, release, mobile packaging, and telemetry audit workflows |
 
@@ -774,9 +766,9 @@ repository layout, CI, packaging, and the versioning convention.
   between releases.
 - The mobile companion is a preview: pairing is LAN-first, there is no remote
   relay or remote push, notifications are foreground local notifications, and
-  Android packages are debug-signed until release signing secrets are set; iOS
-  builds are unsigned device apps until Apple signing secrets are set. No app
-  store packages are published yet.
+  signing is disabled for now, so Android packages use the template debug
+  signing key and iOS builds are unsigned device apps. No app store packages
+  are published yet.
 - The host-delivered mobile shell is read-only: Terminal, Changes, and Files;
   no stage, commit, discard, or edit actions yet.
 - The desktop app and mobile companion are the UI clients; `icode-api` is a
@@ -820,7 +812,7 @@ Guides and comparisons: [Workbench vs Orca](https://icodehq.vercel.app/compare/o
 - [Translations](TRANSLATIONS.md) — how localized READMEs and UI catalogs are
   maintained.
 - [Mobile README](mobile/README.md) — pairing, pinned transport, the
-  host-delivered shell, and mobile CI signing.
+  host-delivered shell, and mobile CI.
 - [Security](SECURITY.md) — reporting and security model.
 - [Code of Conduct](CODE_OF_CONDUCT.md).
 - Website: [icodehq.vercel.app](https://icodehq.vercel.app/)

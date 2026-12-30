@@ -29,10 +29,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-    # Signing secrets (WINDOWS_CSC_*, MACOS_CSC_*, APPLE_*) reach the package
-    # jobs through the reusable workflow; without `inherit` release builds
-    # would silently publish unsigned artifacts.
-    secrets: inherit
+    # Signing, notarization and signing credentials are intentionally disabled
+    # for now; release builds are unsigned on every platform.
     with:
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
       # Exercise the shipped 0.46 updater against this build before publishing.

@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -51,17 +50,6 @@ func serverRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(wd, "..", ".."))
 }
 
-func signDarwinTestBinary(path string) error {
-	if goruntime.GOOS != "darwin" {
-		return nil
-	}
-	cmd := exec.Command("codesign", "--force", "--sign", "-", "--identifier", "dev.icode.runtime", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("codesign test binary %s: %v: %s", path, err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
 func binaries(t *testing.T) string {
 	t.Helper()
 	buildOnce.Do(func() {
@@ -78,10 +66,6 @@ func binaries(t *testing.T) string {
 			c.Dir = root
 			if data, err := c.CombinedOutput(); err != nil {
 				buildErr = fmt.Errorf("build %s: %v\n%s", cmd, err, data)
-				return
-			}
-			if err := signDarwinTestBinary(out); err != nil {
-				buildErr = err
 				return
 			}
 		}
