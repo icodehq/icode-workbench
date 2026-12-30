@@ -71,6 +71,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runtime items without real hosts remain tracked in
   `verification/upgrade-continuity/report.md`.
 
+### Fixed
+
+- **Windows platform CI and named-pipe IPC.** `localipc.Path()` is now
+  idempotent for already-mapped `\\.\pipe\` endpoints and named pipes use
+  overlapped handles so full-duplex JSON-RPC cannot deadlock between a pending
+  read and response write. This fixes `icode-sessiond`, the runtime manager
+  control pipe and host control dialing on Windows; activity preparation now
+  preserves inherited process environments when a terminal has no explicit
+  `Env`, and the Windows integration tests use cross-platform shells and
+  absolute helper paths.
+- **macOS long runtime socket paths.** `runtime.Paths.ManagerSocket()` falls
+  back to a deterministic per-user short socket path derived from the runtime
+  root hash when the default state path would exceed the Unix `sun_path`
+  limit, keeping manager and CLI sockets identical. Continuity, localipc and
+  runtime tests use short socket directories and exercise the fallback.
+- **macOS runtime signature checks.** Synthetic test payloads and continuity
+  test binaries are ad-hoc signed with the frozen `dev.icode.runtime`
+  identifier before staging; production `VerifyPlatformSignature` behavior is
+  unchanged. Dev/CI macOS packaging ad-hoc signs runtime helpers when no
+  Developer ID is configured, and `ICODE_RELEASE=1` still requires a real
+  signing identity (and now passes it to `codesign --sign`).
+- **Windows login-start long paths.** The optional login task is created from
+  a UTF-16 Task Scheduler XML definition (`schtasks /Create /XML`) with the
+  current user's logon trigger and interactive-token principal, avoiding the
+  261-character `/TR` limit; enable, detection and disable are verified with a
+  long launcher/profile path.
+- **Renderer composer autofocus race.** The initial 30 ms composer autofocus
+  no longer steals focus from a control focused during the delay (such as the
+  background-task dock toggle after Escape); a deterministic fake-timer
+  regression test covers the case.
+- **Windows CI verification record.** `verification/upgrade-continuity/report.md`
+  now records master CI run 52719591445, its four failing jobs, root causes
+  and the corresponding fixes.
+
 ## [0.104.0] - 2026-12-30
 
 ### Added

@@ -110,3 +110,103 @@ cd ../.. && node scripts/check-ui-boundaries.mjs && node --test desktop/*.test.c
 cd desktop/renderer && PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/playwright.json npx playwright test --reporter=list,json
 cd ../../mobile && pnpm typecheck && pnpm test
 ```
+
+## 8. v0.105.0 platform CI fix (fix/v0.105-ci-platform)
+
+After the v0.105.0 release-prep merge was pushed to `master` at
+`e542304ac2a6d402c04d4a4a0b94b2450c62c6c3`, master CI run
+[52719591445](https://github.com/icodehq/icode-workbench/actions/runs/52719591445)
+completed with **failure** and the release was stopped before tagging.
+
+| Job | Result | Details |
+| --- | --- | --- |
+| Desktop shell checks | success | — |
+| Go (Linux) | success | — |
+| Go (macOS x64) | **failure** | `localipc` socket path too long (`bind: invalid argument`), `runtime` unsigned synthetic test payload, `continuity` manager socket failures |
+| Go (macOS arm64) | **failure** | same macOS failures as x64 |
+| Mobile (Expo) | success | — |
+| Desktop renderer | **failure** | `ChatSessionPane.test.tsx` focus race (1 of 1261 tests) |
+| Go (Windows) | **failure** | `localipc` double pipe mapping (sessiond dial), `schtasks /TR` > 261 chars (runtime) |
+| Mobile package (iOS) | cancelled | runner queue cancellation; not treated as a code regression |
+| Mobile package (Android) | success | — |
+| Desktop package (Windows x64) | skipped | upstream failures |
+| Desktop package (Linux x64) | skipped | upstream failures |
+| Desktop package (macOS matrix) | skipped | upstream failures |
+| Update E2E (Windows) | skipped | upstream failures |
+
+Root causes and fixes in `fix/v0.105-ci-platform` (based on `e542304`):
+
+1. **Windows named-pipe double mapping (production bug).**
+   `localipc.Path()` replaced characters in an already-mapped
+   `\\.\pipe\icode-...` endpoint and prefixed it again, producing
+   `\\.\pipe\icode---.-pipe-...`. `Path()` now normalizes an existing
+   `\\.\pipe\` prefix idempotently while still mapping logical names. Running
+   the Windows sessiond tests then exposed a second production bug: named
+   pipe handles opened synchronously serialized pending `ReadFile`/`WriteFile`
+   calls, deadlocking the full-duplex JSON-RPC handshake. `localipc_windows.go`
+   now creates/listens/dials pipes with `FILE_FLAG_OVERLAPPED` and waits for
+   `ConnectNamedPipe` via `GetOverlappedResult`. Added
+   `localipc_windows_test.go` covering idempotent `Path()`, raw-logical and
+   mapped-endpoint `Listen`/`Dial` combinations, and bidirectional data
+   exchange. Also fixed `activity.Prepare` so a nil `Env` keeps inheriting the
+   host environment after activity variables are added (an explicit empty
+   `Env` still runs with no inherited variables), and made the sessiond
+   Windows integration tests use absolute helper executables and
+   platform-appropriate shells. `HostControl` Windows tests pass unchanged
+   against the fixed pipe path.
+2. **macOS Unix socket path length.** `runtime.Paths.ManagerSocket()` now
+   falls back to a deterministic per-user short path
+   `os.TempDir()/icode-rt-<uid>/<hash-of-RuntimeRoot>.sock` when
+   `<runtimeRoot>/state/manager.sock` exceeds the 100-byte safety limit, so
+   manager and CLI resolve the same path and `localipc.Listen` creates the
+   directory `0700`. `localipc_test.go` uses a short temp socket directory;
+   `TestManagerSocketFallbackForLongRuntimeRoot` verifies the long-root
+   fallback, CLI/manager agreement, directory mode, and real listen/dial on
+   Linux. Continuity manager socket failures are resolved by this fallback.
+3. **macOS test and dev packaging signatures.** `runtime_test.go`'s synthetic
+   `tool` payload and the continuity harness's `go build` binaries are
+   ad-hoc signed (`codesign --force --sign - --identifier dev.icode.runtime`)
+   on macOS before staging; production `VerifyPlatformSignature` is not
+   relaxed. `desktop/scripts/package.cjs` ad-hoc signs the packaged runtime
+   helpers when no Developer ID is configured (still requiring a real identity
+   when `ICODE_RELEASE=1`) and now passes `--sign <identity>` for real signing;
+   signing remains before manifest hashing so hashes cover signed bytes.
+4. **Windows login-start long path.** `runtime/autostart.go` now writes a
+   UTF-16LE Task Scheduler XML definition and calls
+   `schtasks.exe /Create /TN ... /XML ... /F` instead of `/TR`, keeping the
+   current-user `ONLOGON` trigger, interactive-token principal and
+   enable/query/disable behavior. `TestLoginStartDefaultsOffAndToggles`
+   constructs a launcher+profile+runtime command longer than 261 characters on
+   Windows; `TestWindowsLoginTaskXMLQuotesLongCommand` validates XML
+   structure/quoting/escaping and UTF-16LE BOM.
+5. **Renderer autofocus race.** `useSessionChatComposer` now checks
+   `document.activeElement` before the initial 30 ms autofocus and skips
+   focusing if another control already has focus, so Escape returning focus to
+   the background-task dock toggle is preserved. Added a deterministic
+   fake-timer regression test in `ChatSessionPane.test.tsx`; it fails without
+   the guard and the full `ChatSessionPane` file passed 5 consecutive runs.
+
+Local validation on `fix/v0.105-ci-platform` (Linux; before fix-branch CI):
+
+- `gofmt -l .` clean; `go vet ./...`; `go test -count=1 ./...` and
+  `go test -race -count=1 ./...` all pass.
+- Windows (`GOOS=windows GOARCH=amd64`) and Darwin (`GOOS=darwin
+  GOARCH=amd64/arm64`) `go vet ./...`, `go build ./...` and key-package
+  `go test -c` pass. Windows test binaries for `localipc`, `sessiond`,
+  `runtime` (including long-path login task XML), `activity` and `host` pass
+  locally via WSL Windows interop.
+- Renderer: `npx tsc --noEmit`; `npx vitest run` (203 files / 1262 tests);
+  `ChatSessionPane.test.tsx` 64/64 repeated 5x; `node
+  scripts/check-ui-boundaries.mjs`; full Playwright 116/116 passed.
+- Desktop shell syntax/identity checks and 22 Node tests pass; Linux unpacked
+  `0.105.0` packaging rebuilt; `run-electron-continuity.mjs` 9/9,
+  `run-legacy-downgrade.mjs` 4/4 and `run-official-v104-downgrade.mjs` 4/4
+  all passed locally. The tracked evidence files under `raw/`, `screenshots/`
+  and `video/` remain the `e542304` release-prep set; branch/master/release CI
+  results for the fix are recorded in the release run report.
+
+Section 6 ENV-BLOCKED items remain ENV-BLOCKED: real Windows Authenticode
+signing (no certificate configured), macOS Developer ID signing/notarization
+and TCC/LaunchAgent runtime checks, real WSL2, official v0.104 app binary,
+real electron-updater feed, Linux installer formats and systemd/XDG/noexec
+checks were not promoted to PASS by this CI fix.

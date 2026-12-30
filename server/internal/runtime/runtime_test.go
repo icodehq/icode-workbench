@@ -1,28 +1,52 @@
 package runtime
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/icodehq/icode-workbench/server/internal/localipc"
+
 	_ "modernc.org/sqlite"
 )
+
+// signDarwinTestBinary ad-hoc signs synthetic test payloads on macOS so the
+// production VerifyPlatformSignature gate still runs in tests. Other
+// platforms do not require a native signature.
+func signDarwinTestBinary(t *testing.T, path string) {
+	t.Helper()
+	if goruntime.GOOS != "darwin" {
+		return
+	}
+	cmd := exec.Command("codesign", "--force", "--sign", "-", "--identifier", "dev.icode.runtime", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("codesign test payload %s: %v: %s", path, err, strings.TrimSpace(string(out)))
+	}
+}
 
 func writePayload(t *testing.T, dir, version string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	tool := filepath.Join(dir, "tool")
 	data := []byte("#!/bin/sh\necho " + version + "\n")
-	if err := os.WriteFile(filepath.Join(dir, "tool"), data, 0o755); err != nil {
+	if err := os.WriteFile(tool, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	signDarwinTestBinary(t, tool)
 	sum := sha256.Sum256(data)
 	manifest := Manifest{
 		Version: version, APIVersion: version, HostVersion: version, DaemonVersion: version,
@@ -291,8 +315,75 @@ func TestDowngradeGuardAndPrepare(t *testing.T) {
 	_ = db.Close()
 }
 
+func TestManagerSocketFallbackForLongRuntimeRoot(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("Windows manager IPC uses named pipes")
+	}
+	base := t.TempDir()
+	longRoot := filepath.Join(base, strings.Repeat("deep-runtime-root-", 8))
+	if err := os.MkdirAll(longRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	candidate := filepath.Join(longRoot, "state", "manager.sock")
+	if len(candidate) <= unixSocketPathLimit {
+		t.Fatalf("fixture path is not long enough: %d bytes", len(candidate))
+	}
+	managerPaths := ResolvePaths(filepath.Join(base, "profile"), longRoot)
+	cliPaths := ResolvePaths(filepath.Join(base, "profile"), longRoot+string(filepath.Separator))
+	managerSocket := managerPaths.ManagerSocket()
+	if managerSocket != cliPaths.ManagerSocket() {
+		t.Fatalf("manager and CLI sockets differ: %q vs %q", managerSocket, cliPaths.ManagerSocket())
+	}
+	if len(managerSocket) > unixSocketPathLimit {
+		t.Fatalf("fallback socket still too long (%d bytes): %s", len(managerSocket), managerSocket)
+	}
+	if !strings.Contains(managerSocket, fmt.Sprintf("icode-rt-%d", os.Getuid())) {
+		t.Fatalf("fallback socket is not in the per-user temp directory: %s", managerSocket)
+	}
+	ln, err := localipc.Listen(managerSocket)
+	if err != nil {
+		t.Fatalf("listen on fallback manager socket: %v", err)
+	}
+	defer ln.Close()
+	defer os.Remove(managerSocket)
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, err := localipc.Dial(ctx, cliPaths.ManagerSocket())
+	if err != nil {
+		t.Fatalf("dial fallback manager socket: %v", err)
+	}
+	defer conn.Close()
+	select {
+	case peer := <-accepted:
+		_ = peer.Close()
+	case <-ctx.Done():
+		t.Fatal("fallback manager socket did not accept the CLI connection")
+	}
+	info, err := os.Stat(filepath.Dir(managerSocket))
+	if err != nil {
+		t.Fatalf("stat fallback socket directory: %v", err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("fallback socket directory mode = %o, want 700", info.Mode().Perm())
+	}
+}
+
 func TestLoginStartDefaultsOffAndToggles(t *testing.T) {
 	home := t.TempDir()
+	if goruntime.GOOS == "windows" {
+		// Exercise the long-path case that broke schtasks /TR (261-char limit).
+		home = filepath.Join(home, strings.Repeat("loginstart-", 3), strings.Repeat("segment-", 2))
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	paths := Paths{ProfileDir: filepath.Join(home, "profile"), RuntimeRoot: filepath.Join(home, "runtime")}
@@ -303,6 +394,13 @@ func TestLoginStartDefaultsOffAndToggles(t *testing.T) {
 	if err := os.WriteFile(launcher, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if goruntime.GOOS == "windows" {
+		cmdLine := strings.Join(quoteWindowsArgs(launcherCommand(launcher, paths.ProfileDir, paths.RuntimeRoot, true)), " ")
+		if len(cmdLine) <= 261 {
+			t.Fatalf("fixture login command length = %d, want > 261", len(cmdLine))
+		}
+	}
+	t.Cleanup(func() { _ = RemoveLoginStart(paths) })
 	if ReadLoginStartSetting(paths).LoginStart {
 		t.Fatal("login start must default off")
 	}
@@ -324,6 +422,79 @@ func TestLoginStartDefaultsOffAndToggles(t *testing.T) {
 	}
 	if ReadLoginStartSetting(paths).LoginStart || LoginStartInstalled(paths, launcher) {
 		t.Fatal("login start still enabled after disable")
+	}
+}
+
+func TestWindowsLoginTaskXMLQuotesLongCommand(t *testing.T) {
+	cmd := []string{
+		`C:\Users\runner\long path\icode-runtime-launcher`,
+		"--at-login",
+		"--profile-dir", `C:\Users\runner\long path\profile`,
+		"--runtime-root", `C:\Users\runner\long path\runtime`,
+	}
+	raw := windowsLoginTaskXML(cmd, "S-1-5-21-1", `HOST\olive`)
+	var parsed struct {
+		Triggers struct {
+			LogonTrigger struct {
+				UserID string `xml:"UserId"`
+			} `xml:"LogonTrigger"`
+		} `xml:"Triggers"`
+		Principals struct {
+			Principal struct {
+				UserID    string `xml:"UserId"`
+				LogonType string `xml:"LogonType"`
+			} `xml:"Principal"`
+		} `xml:"Principals"`
+		Actions struct {
+			Exec struct {
+				Command   string `xml:"Command"`
+				Arguments string `xml:"Arguments"`
+			} `xml:"Exec"`
+		} `xml:"Actions"`
+	}
+	// The on-disk file is UTF-16LE with BOM; the test parses the UTF-8 string
+	// form, so rewrite the declaration for encoding/xml.
+	if err := xml.Unmarshal([]byte(strings.Replace(raw, `encoding="UTF-16"`, `encoding="UTF-8"`, 1)), &parsed); err != nil {
+		t.Fatalf("task XML is not well-formed: %v\n%s", err, raw)
+	}
+	if parsed.Triggers.LogonTrigger.UserID != `HOST\olive` {
+		t.Fatalf("trigger user = %q", parsed.Triggers.LogonTrigger.UserID)
+	}
+	if parsed.Principals.Principal.UserID != "S-1-5-21-1" || parsed.Principals.Principal.LogonType != "InteractiveToken" {
+		t.Fatalf("principal = %+v", parsed.Principals.Principal)
+	}
+	if parsed.Actions.Exec.Command != `C:\Users\runner\long path\icode-runtime-launcher` {
+		t.Fatalf("command = %q", parsed.Actions.Exec.Command)
+	}
+	wantArgs := `--at-login --profile-dir "C:\Users\runner\long path\profile" --runtime-root "C:\Users\runner\long path\runtime"`
+	if parsed.Actions.Exec.Arguments != wantArgs {
+		t.Fatalf("arguments = %q, want %q", parsed.Actions.Exec.Arguments, wantArgs)
+	}
+	escaped := windowsLoginTaskXML([]string{`C:\a&b\launcher.exe`, "--profile-dir", `C:\a&b\p`}, ``, `A&B\user`)
+	var escapedParsed struct {
+		Triggers struct {
+			LogonTrigger struct {
+				UserID string `xml:"UserId"`
+			} `xml:"LogonTrigger"`
+		} `xml:"Triggers"`
+		Actions struct {
+			Exec struct {
+				Command   string `xml:"Command"`
+				Arguments string `xml:"Arguments"`
+			} `xml:"Exec"`
+		} `xml:"Actions"`
+	}
+	if err := xml.Unmarshal([]byte(strings.Replace(escaped, `encoding="UTF-16"`, `encoding="UTF-8"`, 1)), &escapedParsed); err != nil {
+		t.Fatalf("escaped task XML is not well-formed: %v\n%s", err, escaped)
+	}
+	if escapedParsed.Actions.Exec.Command != `C:\a&b\launcher.exe` ||
+		escapedParsed.Actions.Exec.Arguments != `--profile-dir C:\a&b\p` ||
+		escapedParsed.Triggers.LogonTrigger.UserID != `A&B\user` {
+		t.Fatalf("escaped XML parsed wrong: %+v", escapedParsed)
+	}
+	encoded := encodeWindowsTaskXML(raw)
+	if len(encoded) < 4 || encoded[0] != 0xFF || encoded[1] != 0xFE {
+		t.Fatalf("task XML encoding missing UTF-16LE BOM: %v", encoded[:min(4, len(encoded))])
 	}
 }
 

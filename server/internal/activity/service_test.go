@@ -515,6 +515,38 @@ func TestPiCompactionDoesNotCompleteTurn(t *testing.T) {
 	}
 }
 
+func TestPreparePreservesNilEnvInheritance(t *testing.T) {
+	t.Setenv("ICODE_ACTIVITY_TEST_INHERITED", "kept")
+	service := newService(t, Options{})
+	inherited, err := service.Prepare(Spec{
+		SessionID: "ses_env_inherit", IncarnationID: "inc_1", Harness: "claude",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inherited.Close()
+	if got := envValue(inherited.Env, "ICODE_ACTIVITY_TEST_INHERITED"); got != "kept" {
+		t.Fatalf("nil Env dropped host PATH-like variables: inherited=%q", got)
+	}
+	if got := envValue(inherited.Env, "ICODE_SESSION_ID"); got != "ses_env_inherit" {
+		t.Fatalf("ICODE_SESSION_ID = %q", got)
+	}
+	explicitEmpty, err := service.Prepare(Spec{
+		SessionID: "ses_env_empty", IncarnationID: "inc_2", Harness: "claude",
+		Env: []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer explicitEmpty.Close()
+	if got := envValue(explicitEmpty.Env, "ICODE_ACTIVITY_TEST_INHERITED"); got != "" {
+		t.Fatalf("explicit empty Env inherited a host variable: %q", got)
+	}
+	if got := envValue(explicitEmpty.Env, "ICODE_SESSION_ID"); got != "ses_env_empty" {
+		t.Fatalf("explicit empty Env ICODE_SESSION_ID = %q", got)
+	}
+}
+
 func TestCodexIdleCompletesTurn(t *testing.T) {
 	service := newService(t, Options{})
 	prepared, err := service.Prepare(Spec{

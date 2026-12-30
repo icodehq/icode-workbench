@@ -1603,6 +1603,70 @@ describe('ChatSessionPane', () => {
     expect(chatApi.stopBackgroundTask).toHaveBeenLastCalledWith('hst_1', 'ses_chat', undefined)
   })
 
+  it('does not let the initial autofocus steal focus from the task dock after Escape', async () => {
+    const startedAt = Date.now() - 5_000
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_work', state: 'completed', prompt: 'Run the suite',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_work', kind: 'background_task.updated',
+        payload: {
+          id: 'task_shell', taskId: 'task_shell', kind: 'command', label: 'pnpm dev',
+          state: 'working', startedAt, backgrounded: true,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+      supportsTaskStop: true,
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const paneRoot = createRoot(element)
+    try {
+      await act(async () => {
+        paneRoot.render(createElement(ChatSessionPane, {
+          hostId: 'hst_1',
+          sessionId: 'ses_chat',
+          title: 'Fix the rule',
+          visible: true,
+          isAdmin: false,
+          labels,
+          translate: (key: string, vars?: Record<string, string | number>) =>
+            key.replace(/\{(\w+)\}/g, (match, name: string) =>
+              vars?.[name] === undefined ? match : String(vars[name])),
+          onAction: () => undefined,
+        }))
+      })
+      for (let i = 0; i < 4; i += 1) {
+        await act(async () => {
+          await Promise.resolve()
+          await vi.advanceTimersByTimeAsync(0)
+        })
+      }
+      const dock = element.querySelector('.chat-task-dock')
+      expect(dock).not.toBeNull()
+      const toggle = dock?.querySelector<HTMLButtonElement>('.chat-task-dock-toggle')
+      expect(toggle).not.toBeNull()
+      await act(async () => { click(toggle) })
+      expect(dock?.querySelector('.chat-task-dock-list')).not.toBeNull()
+      await act(async () => { keydown(toggle, { key: 'Escape' }) })
+      expect(dock?.querySelector('.chat-task-dock-list')).toBeNull()
+      expect(document.activeElement).toBe(toggle)
+      // Let the delayed initial composer autofocus timer fire; it must not
+      // steal focus back from the dock toggle.
+      await act(async () => { await vi.advanceTimersByTimeAsync(60) })
+      expect(document.activeElement).toBe(toggle)
+    } finally {
+      await act(async () => { paneRoot.unmount() })
+      element.remove()
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a finished background task in the dock roster and the transcript', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{

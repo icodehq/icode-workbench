@@ -125,17 +125,19 @@ function signMacRuntime() {
     if (process.env.ICODE_RELEASE === '1') {
       throw new Error('[package] signing the runtime requires ICODE_MAC_SIGN_IDENTITY or CSC_NAME')
     }
-    console.warn('[package] WARNING: macOS runtime signing skipped (dev build); set ICODE_MAC_SIGN_IDENTITY')
-    return
+    console.warn('[package] macOS runtime has no Developer ID; ad-hoc signing dev runtime (identifier dev.icode.runtime)')
   }
   const entitlements = path.join(root, 'resources', 'build', 'entitlements.mac.plist')
   for (const binary of ['icode-sessiond', 'icode-runtime', 'icode-api', 'icodelet', 'icodectl']) {
     const target = path.join(runtime, binary)
-    run('codesign', [
-      '--force', '--options', 'runtime', '--timestamp',
+    const args = [
+      '--force', '--sign', identity || '-',
       '--identifier', 'dev.icode.runtime',
-      '--entitlements', entitlements, target,
-    ], desktop, process.env)
+      '--entitlements', entitlements,
+    ]
+    if (identity) args.push('--options', 'runtime', '--timestamp')
+    args.push(target)
+    run('codesign', args, desktop, process.env)
   }
 }
 function signWindowsRuntime() {

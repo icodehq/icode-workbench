@@ -220,7 +220,15 @@ func (s *Service) Prepare(spec Spec) (Prepared, error) {
 	}
 	s.mu.Unlock()
 
-	env := append([]string(nil), spec.Env...)
+	// Adding activity variables must not turn a nil Env (inherit the host
+	// environment) into an explicit minimal environment; an explicit empty
+	// slice still means "no inherited variables".
+	var env []string
+	if spec.Env == nil {
+		env = os.Environ()
+	} else {
+		env = append(make([]string, 0, len(spec.Env)), spec.Env...)
+	}
 	args := make([]string, 0, 2)
 	if endpointURL != "" {
 		env = setEnv(env, "ICODE_ACTIVITY_URL", endpointURL)

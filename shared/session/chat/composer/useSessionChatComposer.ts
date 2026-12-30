@@ -231,7 +231,14 @@ export function useSessionChatComposer({
 
   useEffect(() => {
     if (!visible) return
-    const timer = window.setTimeout(() => editorRef.current?.focus(), 30)
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement
+      // Never steal focus from a control the user (or another pane) focused
+      // during the initial autofocus delay, e.g. Escape returning focus to the
+      // background-task dock toggle.
+      if (active !== null && active !== document.body && active !== document.documentElement) return
+      editorRef.current?.focus()
+    }, 30)
     return () => window.clearTimeout(timer)
   }, [editorRef, visible, sessionId])
 

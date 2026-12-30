@@ -49,8 +49,11 @@ func listenPipe(address string) (net.Listener, error) {
 		return nil, err
 	}
 	// Probe that the pipe name can be created before starting the accept loop.
+	// Overlapped mode is required: a synchronous named-pipe handle serializes
+	// its pending ReadFile/WriteFile calls, which deadlocks full-duplex JSON-RPC
+	// where a reader is waiting while the peer writes responses.
 	h, err := windows.CreateNamedPipe(name,
-		windows.PIPE_ACCESS_DUPLEX,
+		windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED,
 		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT,
 		windows.PIPE_UNLIMITED_INSTANCES, pipeBufSize, pipeBufSize, 0, sa)
 	if err != nil {
@@ -77,7 +80,7 @@ func (l *pipeListener) serveHandle(first windows.Handle) {
 				return
 			}
 			handle, err = windows.CreateNamedPipe(name,
-				windows.PIPE_ACCESS_DUPLEX,
+				windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED,
 				windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT,
 				windows.PIPE_UNLIMITED_INSTANCES, pipeBufSize, pipeBufSize, 0, sa)
 			if err != nil {
@@ -90,8 +93,7 @@ func (l *pipeListener) serveHandle(first windows.Handle) {
 				continue
 			}
 		}
-		err := windows.ConnectNamedPipe(handle, nil)
-		if err != nil && !errors.Is(err, syscall.Errno(windows.ERROR_PIPE_CONNECTED)) {
+		if err := connectPipe(handle); err != nil {
 			_ = windows.CloseHandle(handle)
 			handle = 0
 			select {
@@ -106,6 +108,22 @@ func (l *pipeListener) serveHandle(first windows.Handle) {
 		l.deliver(f)
 		handle = 0
 	}
+}
+
+func connectPipe(handle windows.Handle) error {
+	overlapped := new(windows.Overlapped)
+	err := windows.ConnectNamedPipe(handle, overlapped)
+	if err == nil || errors.Is(err, syscall.Errno(windows.ERROR_PIPE_CONNECTED)) {
+		return nil
+	}
+	if errors.Is(err, syscall.Errno(windows.ERROR_IO_PENDING)) {
+		var done uint32
+		err = windows.GetOverlappedResult(handle, overlapped, &done, true)
+		if err == nil || errors.Is(err, syscall.Errno(windows.ERROR_PIPE_CONNECTED)) {
+			return nil
+		}
+	}
+	return err
 }
 
 func (l *pipeListener) deliver(conn net.Conn) {
@@ -180,7 +198,7 @@ func dialPipe(ctx context.Context, address string) (net.Conn, error) {
 	for {
 		h, err := windows.CreateFile(name,
 			windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil,
-			windows.OPEN_EXISTING, 0, 0)
+			windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 		if err == nil {
 			return &pipeConn{File: os.NewFile(uintptr(h), address), address: address}, nil
 		}
@@ -192,7 +210,7 @@ func dialPipe(ctx context.Context, address string) (net.Conn, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("localipc: dial %s: %w (last pipe error: %v)", address, ctx.Err(), err)
 		case <-time.After(25 * time.Millisecond):
 		}
 	}

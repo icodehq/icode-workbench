@@ -1,12 +1,20 @@
 package runtime
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
+
+// unixSocketPathLimit stays below macOS's ~104-byte sun_path limit and leaves
+// room for the trailing NUL. Socket paths longer than this use a short,
+// per-user directory derived from the runtime root.
+const unixSocketPathLimit = 100
 
 // DefaultProfileDir mirrors desktop/main.cjs: legacy appData/iCode unless
 // ICODE_PROFILE_DIR overrides it.
@@ -96,18 +104,30 @@ func (p Paths) PinsDir() string            { return filepath.Join(p.RuntimeRoot,
 func (p Paths) ProcessesDir() string       { return filepath.Join(p.StateDir(), "processes") }
 func (p Paths) CurrentFile() string        { return filepath.Join(p.RuntimeRoot, "current.json") }
 func (p Paths) AvailableFile() string      { return filepath.Join(p.RuntimeRoot, "state", "available.json") }
-func (p Paths) ManagerSocket() string      { return filepath.Join(p.StateDir(), "manager.sock") }
-func (p Paths) ManagerTokenFile() string   { return filepath.Join(p.StateDir(), "manager.token") }
-func (p Paths) EndpointFile() string       { return filepath.Join(p.ProfileDir, "runtime-endpoint.json") }
-func (p Paths) APIPortFile() string        { return filepath.Join(p.StateDir(), "api-port.json") }
-func (p Paths) UpdateFile() string         { return filepath.Join(p.StateDir(), "update.json") }
-func (p Paths) ContinuityFile() string     { return filepath.Join(p.StateDir(), "continuity.json") }
-func (p Paths) DesiredFile() string        { return filepath.Join(p.StateDir(), "desired.json") }
-func (p Paths) SettingsFile() string       { return filepath.Join(p.ProfileDir, "settings", "runtime.json") }
-func (p Paths) BackupDir() string          { return filepath.Join(p.ProfileDir, "backups") }
-func (p Paths) LogsDir() string            { return filepath.Join(p.ProfileDir, "logs") }
-func (p Paths) SessiondDir() string        { return filepath.Join(p.HostDataDir, "sessiond") }
-func (p Paths) SessiondSlotsDir() string   { return filepath.Join(p.SessiondDir(), "slots") }
+func (p Paths) ManagerSocket() string {
+	candidate := filepath.Join(p.StateDir(), "manager.sock")
+	if runtime.GOOS == "windows" || len(candidate) <= unixSocketPathLimit {
+		return candidate
+	}
+	// Deep runtime roots (CI temp dirs, relocated profiles) can exceed macOS's
+	// sun_path limit. The manager and CLI derive the same short path from the
+	// runtime root; localipc.Listen creates/chmods the per-user directory 0700.
+	sum := sha256.Sum256([]byte(filepath.Clean(p.RuntimeRoot)))
+	short := hex.EncodeToString(sum[:])[:12]
+	dir := filepath.Join(os.TempDir(), fmt.Sprintf("icode-rt-%d", os.Getuid()))
+	return filepath.Join(dir, short+".sock")
+}
+func (p Paths) ManagerTokenFile() string { return filepath.Join(p.StateDir(), "manager.token") }
+func (p Paths) EndpointFile() string     { return filepath.Join(p.ProfileDir, "runtime-endpoint.json") }
+func (p Paths) APIPortFile() string      { return filepath.Join(p.StateDir(), "api-port.json") }
+func (p Paths) UpdateFile() string       { return filepath.Join(p.StateDir(), "update.json") }
+func (p Paths) ContinuityFile() string   { return filepath.Join(p.StateDir(), "continuity.json") }
+func (p Paths) DesiredFile() string      { return filepath.Join(p.StateDir(), "desired.json") }
+func (p Paths) SettingsFile() string     { return filepath.Join(p.ProfileDir, "settings", "runtime.json") }
+func (p Paths) BackupDir() string        { return filepath.Join(p.ProfileDir, "backups") }
+func (p Paths) LogsDir() string          { return filepath.Join(p.ProfileDir, "logs") }
+func (p Paths) SessiondDir() string      { return filepath.Join(p.HostDataDir, "sessiond") }
+func (p Paths) SessiondSlotsDir() string { return filepath.Join(p.SessiondDir(), "slots") }
 func (p Paths) LauncherPath() string {
 	return filepath.Join(p.RuntimeRoot, "bin", "icode-runtime-launcher")
 }

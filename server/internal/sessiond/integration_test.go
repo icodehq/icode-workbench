@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -127,7 +128,11 @@ func startTestDaemon(t *testing.T, withBridge bool, mutate func(*sessiond.Option
 		SlotID: "slot_test", Version: "1.0.0", IdleTimeout: 2 * time.Minute,
 	}
 	if withBridge {
-		opts.BridgeCommand = []string{os.Args[0], "-test.run=TestDaemonHelperBridge", "--"}
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.BridgeCommand = []string{exe, "-test.run=TestDaemonHelperBridge", "--"}
 		opts.BridgeEnv = []string{"GO_WANT_DAEMON_BRIDGE=1"}
 	}
 	if mutate != nil {
@@ -209,6 +214,34 @@ func waitTerminalContains(t *testing.T, events <-chan []byte, needle string, tim
 	}
 }
 
+func shellCommand(script string) []string {
+	if goruntime.GOOS == "windows" {
+		return []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script}
+	}
+	return []string{"/bin/sh", "-c", script}
+}
+
+func tickingShellCommand() []string {
+	if goruntime.GOOS == "windows" {
+		return shellCommand(`$i = 0; while ($true) { Write-Output ('TICK' + $i); $i++; Start-Sleep -Milliseconds 100 }`)
+	}
+	return shellCommand(`i=0; while true; do printf 'TICK%d\n' "$i"; i=$((i+1)); sleep 0.1; done`)
+}
+
+func idleShellCommand() []string {
+	if goruntime.GOOS == "windows" {
+		return shellCommand(`Start-Sleep -Seconds 30`)
+	}
+	return shellCommand(`sleep 30`)
+}
+
+func leaseShellCommand() []string {
+	if goruntime.GOOS == "windows" {
+		return shellCommand(`Write-Output 'LEASE_READY'; Start-Sleep -Seconds 30`)
+	}
+	return shellCommand(`printf 'LEASE_READY\n'; sleep 30`)
+}
+
 func TestTerminalSurvivesHostReconnectAndStop(t *testing.T) {
 	td := startTestDaemon(t, false, nil)
 	client, hello := td.dial(t)
@@ -220,7 +253,7 @@ func TestTerminalSurvivesHostReconnectAndStop(t *testing.T) {
 	proxy, err := client.SpawnTerminal(ctx, sessiond.SpawnParams{
 		Kind: "terminal", SessionID: "ses_term", IncarnationID: "inc_term",
 		Terminal: &sessiond.TerminalSpec{
-			Argv: []string{"/bin/sh", "-c", `i=0; while true; do printf 'TICK%d\n' "$i"; i=$((i+1)); sleep 0.1; done`},
+			Argv: tickingShellCommand(),
 			Dir:  t.TempDir(), Cols: 80, Rows: 24, ScrollbackBytes: 1 << 20,
 		},
 	})
@@ -486,7 +519,7 @@ func TestDaemonAuthAndProtocolNegotiation(t *testing.T) {
 	proxy, err := client.SpawnTerminal(ctx, sessiond.SpawnParams{
 		Kind: "terminal", SessionID: "ses_act", IncarnationID: "inc_act",
 		Terminal: &sessiond.TerminalSpec{
-			Argv: []string{"/bin/sh", "-c", "sleep 30"}, Dir: t.TempDir(),
+			Argv: idleShellCommand(), Dir: t.TempDir(),
 			Harness: "claude", PrepareActivity: true,
 		},
 	})
@@ -521,7 +554,7 @@ func TestDaemonIdleExitAndCleanup(t *testing.T) {
 	defer cancel()
 	proxy, err := client.SpawnTerminal(ctx, sessiond.SpawnParams{
 		Kind: "terminal", SessionID: "ses_idle", IncarnationID: "inc_idle",
-		Terminal: &sessiond.TerminalSpec{Argv: []string{"/bin/sh", "-c", "sleep 30"}, Dir: t.TempDir()},
+		Terminal: &sessiond.TerminalSpec{Argv: idleShellCommand(), Dir: t.TempDir()},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -569,7 +602,7 @@ func TestTerminalLeaseReleasedWhenHostConnectionCloses(t *testing.T) {
 	proxyA, err := clientA.SpawnTerminal(ctx, sessiond.SpawnParams{
 		Kind: "terminal", SessionID: "ses_lease", IncarnationID: "inc_lease",
 		Terminal: &sessiond.TerminalSpec{
-			Argv: []string{"/bin/sh", "-c", `printf 'LEASE_READY\n'; sleep 30`},
+			Argv: leaseShellCommand(),
 			Dir:  t.TempDir(), Cols: 80, Rows: 24, ScrollbackBytes: 1 << 20,
 		},
 	})

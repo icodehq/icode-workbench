@@ -11,11 +11,17 @@ import (
 )
 
 func TestUnixSocketPermissionsAndStaleRecovery(t *testing.T) {
-	dir := t.TempDir()
-	address := filepath.Join(dir, "run", "control.sock")
-	ln, err := Listen(address)
+	// Keep the socket path short: macOS sun_path is ~104 bytes and t.TempDir
+	// embeds the full test name plus CI temp prefixes.
+	dir, err := os.MkdirTemp("", "ic-*")
 	if err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	address := filepath.Join(dir, "run", "control.sock")
+	ln, err2 := Listen(address)
+	if err2 != nil {
+		t.Fatal(err2)
 	}
 	info, err := os.Stat(address)
 	if err != nil {

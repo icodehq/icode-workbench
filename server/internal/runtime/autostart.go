@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf16"
 )
 
 // AutostartArtifact describes the login-start item installed for a user.
@@ -99,8 +101,13 @@ func InstallLoginStart(paths Paths, launcher string) (AutostartArtifact, error) 
 		return AutostartArtifact{Kind: "launchd", Path: path, Label: autostartLabel, Command: cmd}, nil
 	case "windows":
 		taskName := autostartLabel
-		tr := strings.Join(quoteWindowsArgs(cmd), " ")
-		create := exec.Command("schtasks.exe", "/Create", "/SC", "ONLOGON", "/TN", taskName, "/TR", tr, "/F")
+		principalUser, triggerUser := windowsTaskUsers()
+		xmlPath, err := writeWindowsLoginTaskXML(cmd, principalUser, triggerUser)
+		if err != nil {
+			return AutostartArtifact{}, fmt.Errorf("runtime: create login task xml: %w", err)
+		}
+		defer os.Remove(xmlPath)
+		create := exec.Command("schtasks.exe", "/Create", "/TN", taskName, "/XML", xmlPath, "/F")
 		if out, err := create.CombinedOutput(); err != nil {
 			return AutostartArtifact{}, fmt.Errorf("runtime: create login task: %v: %s", err, strings.TrimSpace(string(out)))
 		}
@@ -167,6 +174,130 @@ func quoteWindowsArgs(args []string) []string {
 		}
 	}
 	return out
+}
+
+// windowsTaskUsers returns the current user's SID for the task principal and
+// DOMAIN\user form for the logon trigger. Task Scheduler XML avoids the
+// 261-character /TR command-line limit that schtasks /Create /TR enforces.
+func windowsTaskUsers() (principal, trigger string) {
+	if u, err := user.Current(); err == nil {
+		principal = strings.TrimSpace(u.Uid)
+		trigger = strings.TrimSpace(u.Username)
+		if trigger == "" {
+			trigger = strings.TrimSpace(u.Name)
+		}
+	}
+	if trigger == "" {
+		name := strings.TrimSpace(os.Getenv("USERNAME"))
+		domain := strings.TrimSpace(os.Getenv("USERDOMAIN"))
+		if name != "" {
+			if domain != "" {
+				trigger = domain + `\` + name
+			} else {
+				trigger = name
+			}
+		}
+	}
+	if principal == "" {
+		principal = trigger
+	}
+	if trigger == "" {
+		trigger = principal
+	}
+	return principal, trigger
+}
+
+func windowsLoginTaskXML(cmd []string, principalUser, triggerUser string) string {
+	command := ""
+	arguments := ""
+	if len(cmd) > 0 {
+		command = cmd[0]
+		arguments = strings.Join(quoteWindowsArgs(cmd[1:]), " ")
+	}
+	principalID := ""
+	if principalUser != "" {
+		principalID = "\n      <UserId>" + xmlEscape(principalUser) + "</UserId>"
+	}
+	triggerID := ""
+	if triggerUser != "" {
+		triggerID = "\n      <UserId>" + xmlEscape(triggerUser) + "</UserId>"
+	}
+	argumentsXML := ""
+	if arguments != "" {
+		argumentsXML = "\n      <Arguments>" + xmlEscape(arguments) + "</Arguments>"
+	}
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>iCode runtime manager</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>%s
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">%s
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>%s</Command>%s
+    </Exec>
+  </Actions>
+</Task>
+`, triggerID, principalID, xmlEscape(command), argumentsXML)
+}
+
+func encodeWindowsTaskXML(raw string) []byte {
+	units := utf16.Encode([]rune(raw))
+	out := make([]byte, 2+2*len(units))
+	out[0], out[1] = 0xFF, 0xFE
+	for i, unit := range units {
+		out[2+2*i] = byte(unit)
+		out[3+2*i] = byte(unit >> 8)
+	}
+	return out
+}
+
+func writeWindowsLoginTaskXML(cmd []string, principalUser, triggerUser string) (string, error) {
+	file, err := os.CreateTemp("", "icode-login-task-*.xml")
+	if err != nil {
+		return "", err
+	}
+	path := file.Name()
+	raw := windowsLoginTaskXML(cmd, principalUser, triggerUser)
+	if _, err := file.Write(encodeWindowsTaskXML(raw)); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return path, nil
 }
 
 func RemoveLoginStart(paths Paths) error {

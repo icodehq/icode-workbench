@@ -18,18 +18,26 @@ import (
 // ErrClosed is returned by a listener after Close.
 var ErrClosed = errors.New("localipc: listener closed")
 
+const windowsPipePrefix = `\\.\pipe\`
+
 // Path returns the transport address for a logical name. On Unix callers pass
 // an absolute socket path; on Windows a logical name is converted to a pipe.
+// Already-mapped \\.\pipe\ endpoints stay idempotent so registry records and
+// mapped addresses can be passed back to Listen/Dial without double-prefixing.
 func Path(name string) string {
 	if runtime.GOOS == "windows" {
 		name = strings.TrimSpace(name)
+		lower := strings.ToLower(name)
+		if strings.HasPrefix(lower, windowsPipePrefix) {
+			return windowsPipePrefix + name[len(windowsPipePrefix):]
+		}
 		name = strings.ReplaceAll(name, `\`, "-")
 		name = strings.ReplaceAll(name, "/", "-")
 		name = strings.ReplaceAll(name, ":", "-")
 		if !strings.HasPrefix(name, "icode-") {
 			name = "icode-" + name
 		}
-		return `\\.\pipe\` + name
+		return windowsPipePrefix + name
 	}
 	return name
 }
