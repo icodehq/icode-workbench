@@ -239,8 +239,8 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 12 {
-		t.Fatalf("schemaVersion = %d, want 12", schemaVersion)
+	if schemaVersion != 13 {
+		t.Fatalf("schemaVersion = %d, want 13", schemaVersion)
 	}
 	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
 	if err != nil {
@@ -415,7 +415,7 @@ func TestFirstAdminIsTransactional(t *testing.T) {
 	}
 }
 
-func TestSchemaV12AddsMemberAvatarIdentityWithoutRewritingRows(t *testing.T) {
+func TestSchemaV13AddsMemberAvatarIdentityWithoutRewritingRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -423,13 +423,13 @@ func TestSchemaV12AddsMemberAvatarIdentityWithoutRewritingRows(t *testing.T) {
 	}
 	for _, schema := range []string{
 		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
-		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12,
 	} {
 		if _, err := db.Exec(schema); err != nil {
 			t.Fatalf("exec schema: %v", err)
 		}
 	}
-	if _, err := db.Exec("PRAGMA user_version = 11"); err != nil {
+	if _, err := db.Exec("PRAGMA user_version = 12"); err != nil {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
@@ -442,7 +442,7 @@ func TestSchemaV12AddsMemberAvatarIdentityWithoutRewritingRows(t *testing.T) {
 		 VALUES ('gmem_old', 'grp_old', 'hst_old', 'bot_nova', 'Nova', 'Chief of Staff', 'bloom', 'rose', '', 1)`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
-			t.Fatalf("seed v11: %v", err)
+			t.Fatalf("seed v12: %v", err)
 		}
 	}
 	if err := db.Close(); err != nil {

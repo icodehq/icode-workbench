@@ -21,12 +21,15 @@ import (
 )
 
 var (
-	ErrInvalidRequest      = errors.New("bot: invalid request")
-	ErrNotFound            = errors.New("bot: not found")
-	ErrConflict            = errors.New("bot: conflict")
-	ErrWorkspaceInUse      = errors.New("bot: workspace path is already used")
-	ErrWorkspaceChange     = errors.New("bot: workspace path cannot change after chats exist")
-	ErrSessionsUnavailable = errors.New("bot: session service is unavailable")
+	ErrInvalidRequest            = errors.New("bot: invalid request")
+	ErrNotFound                  = errors.New("bot: not found")
+	ErrConflict                  = errors.New("bot: conflict")
+	ErrWorkspaceInUse            = errors.New("bot: workspace path is already used")
+	ErrWorkspaceChange           = errors.New("bot: workspace path cannot change after chats exist")
+	ErrSessionsUnavailable       = errors.New("bot: session service is unavailable")
+	ErrHarnessSwitchConfirmation = errors.New("bot: switching the agent requires confirmation while this bot has an active chat")
+	ErrChatStarting              = errors.New("bot: a chat is still starting")
+	ErrProviderInvalid           = errors.New("bot: provider is invalid")
 )
 
 var avatarShapes = map[string]bool{
@@ -83,6 +86,16 @@ type UpdateInput struct {
 	Instructions         *string
 	WorkspacePath        *string
 	CoordinatorApprovals *bool
+	// ConfirmHarnessSwitch acknowledges archiving active Bot chats and starting
+	// a new Home chat when the harness changes.
+	ConfirmHarnessSwitch bool
+}
+
+// UpdateResult is one applied Bot update. Session is set only when a
+// confirmed harness switch replaced active chats with a new Home chat.
+type UpdateResult struct {
+	Bot     hostdata.Bot
+	Session *session.Snapshot
 }
 
 // SessionControl is the session service subset the Bot service needs.
@@ -110,6 +123,10 @@ type Options struct {
 	// AssignAvatar is optional; tests can inject the default avatar picked
 	// for a new Bot that did not choose one.
 	AssignAvatar func(name, role, id string) (sprite, accent string)
+	// ProviderHarness resolves an explicit provider ID to the harness it belongs
+	// to so updates and chat replacement reject stale providers before any
+	// change. Nil skips provider validation.
+	ProviderHarness func(ctx context.Context, providerID string) (string, error)
 }
 
 type Service struct {
@@ -324,28 +341,33 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (hostdata.Bot, 
 	return rec, nil
 }
 
-// Update applies a partial Bot update and returns the stored record.
-func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hostdata.Bot, error) {
+// Update applies a partial Bot update and returns the stored record. Changing
+// the harness while active non-group chats exist requires ConfirmHarnessSwitch:
+// the current chats are archived (keeping their transcripts) and a new Home
+// chat is launched with the new configuration. Any failure restores the old
+// Bot configuration and chats.
+func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (UpdateResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, err := s.opts.Store.Bots().Get(ctx, id)
 	if err != nil {
 		if errors.Is(err, hostdata.ErrNotFound) {
-			return hostdata.Bot{}, ErrNotFound
+			return UpdateResult{}, ErrNotFound
 		}
-		return hostdata.Bot{}, err
+		return UpdateResult{}, err
 	}
+	oldRec := rec
 	if input.Name != nil {
 		name := strings.TrimSpace(*input.Name)
 		if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
-			return hostdata.Bot{}, fmt.Errorf("%w: name must be 1-%d characters", ErrInvalidRequest, maxNameRunes)
+			return UpdateResult{}, fmt.Errorf("%w: name must be 1-%d characters", ErrInvalidRequest, maxNameRunes)
 		}
 		rec.Name = name
 	}
 	if input.Role != nil {
 		role := strings.TrimSpace(*input.Role)
 		if utf8.RuneCountInString(role) > maxRoleRunes {
-			return hostdata.Bot{}, fmt.Errorf("%w: role is too long", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: role is too long", ErrInvalidRequest)
 		}
 		rec.Role = role
 	}
@@ -353,7 +375,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 	if input.AvatarShape != nil {
 		shape := strings.TrimSpace(*input.AvatarShape)
 		if !avatarShapes[shape] {
-			return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar shape", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: unknown avatar shape", ErrInvalidRequest)
 		}
 		rec.AvatarShape = shape
 		legacyAvatarTouched = true
@@ -361,7 +383,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 	if input.AvatarColor != nil {
 		color := strings.TrimSpace(*input.AvatarColor)
 		if !avatarColors[color] {
-			return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar color", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: unknown avatar color", ErrInvalidRequest)
 		}
 		rec.AvatarColor = color
 		legacyAvatarTouched = true
@@ -371,14 +393,14 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 		if input.AvatarSprite != nil {
 			sprite := strings.TrimSpace(*input.AvatarSprite)
 			if !botavatar.IsSprite(sprite) {
-				return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar sprite", ErrInvalidRequest)
+				return UpdateResult{}, fmt.Errorf("%w: unknown avatar sprite", ErrInvalidRequest)
 			}
 			current.Sprite = sprite
 		}
 		if input.AvatarAccent != nil {
 			accent := strings.TrimSpace(*input.AvatarAccent)
 			if !botavatar.IsAccent(accent) {
-				return hostdata.Bot{}, fmt.Errorf("%w: unknown avatar accent", ErrInvalidRequest)
+				return UpdateResult{}, fmt.Errorf("%w: unknown avatar accent", ErrInvalidRequest)
 			}
 			current.Accent = accent
 		}
@@ -395,7 +417,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 	if input.Harness != nil {
 		harness := strings.TrimSpace(*input.Harness)
 		if harness == "" {
-			return hostdata.Bot{}, fmt.Errorf("%w: harness is required", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: harness is required", ErrInvalidRequest)
 		}
 		rec.Harness = harness
 	}
@@ -405,26 +427,40 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 	if input.PermissionMode != nil {
 		mode := strings.TrimSpace(*input.PermissionMode)
 		if !permissionModes[mode] {
-			return hostdata.Bot{}, fmt.Errorf("%w: unknown permission mode", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: unknown permission mode", ErrInvalidRequest)
 		}
 		rec.PermissionMode = mode
 	}
 	if input.Model != nil {
 		model := strings.TrimSpace(*input.Model)
 		if utf8.RuneCountInString(model) > maxModelRunes {
-			return hostdata.Bot{}, fmt.Errorf("%w: model is too long", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: model is too long", ErrInvalidRequest)
 		}
 		rec.Model = model
 	}
 	if input.Instructions != nil {
 		if len(*input.Instructions) > maxInstructionsBytes {
-			return hostdata.Bot{}, fmt.Errorf("%w: instructions are too long", ErrInvalidRequest)
+			return UpdateResult{}, fmt.Errorf("%w: instructions are too long", ErrInvalidRequest)
 		}
 		rec.Instructions = *input.Instructions
 	}
 	if input.CoordinatorApprovals != nil {
 		rec.CoordinatorApprovals = *input.CoordinatorApprovals
 	}
+	harnessChanged := rec.Harness != oldRec.Harness
+	if harnessChanged || rec.ProviderID != oldRec.ProviderID {
+		if err := s.validateProviderLocked(ctx, rec.Harness, rec.ProviderID); err != nil {
+			return UpdateResult{}, err
+		}
+	}
+
+	var (
+		workspaceChanged bool
+		validatedPath    string
+		createdDir       bool
+		oldManaged       bool
+		oldPath          string
+	)
 	if input.WorkspacePath != nil {
 		wanted := strings.TrimSpace(*input.WorkspacePath)
 		if wanted == "" {
@@ -432,55 +468,112 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (hos
 		}
 		expanded, err := s.expandWorkspacePath(wanted)
 		if err != nil {
-			return hostdata.Bot{}, err
+			return UpdateResult{}, err
 		}
 		if hostdata.PathKey(expanded) != rec.WorkspacePathKey {
 			chats, listErr := s.allChatsLocked(ctx, id)
 			if listErr != nil {
-				return hostdata.Bot{}, listErr
+				return UpdateResult{}, listErr
 			}
 			if len(chats) > 0 {
-				return hostdata.Bot{}, ErrWorkspaceChange
+				return UpdateResult{}, ErrWorkspaceChange
 			}
 			defaultPath := filepath.Clean(filepath.Join(s.opts.WorkspaceRoot, rec.ID))
 			managed := filepath.Clean(expanded) == defaultPath
 			if !managed && pathsOverlap(expanded, s.opts.WorkspaceRoot) {
-				return hostdata.Bot{}, fmt.Errorf("%w: workspace path must not overlap the bots folder", ErrInvalidRequest)
+				return UpdateResult{}, fmt.Errorf("%w: workspace path must not overlap the bots folder", ErrInvalidRequest)
 			}
-			validated, createdDir, err := s.validateAndPreparePath(ctx, expanded, id)
+			validated, created, err := s.validateAndPreparePath(ctx, expanded, id)
 			if err != nil {
-				return hostdata.Bot{}, err
+				return UpdateResult{}, err
 			}
-			oldManaged := rec.WorkspaceManaged
-			oldPath := rec.WorkspacePath
+			workspaceChanged = true
+			validatedPath = validated
+			createdDir = created
+			oldManaged = rec.WorkspaceManaged
+			oldPath = rec.WorkspacePath
 			rec.WorkspacePath = validated
 			rec.WorkspacePathKey = hostdata.PathKey(validated)
 			rec.WorkspaceManaged = managed
-			// Update first; only remove the old managed directory after commit.
-			if err := s.updateStored(ctx, rec, input.PermissionMode); err != nil {
-				if createdDir {
-					_ = os.RemoveAll(validated)
-				}
-				return hostdata.Bot{}, err
-			}
-			if oldManaged {
-				_ = os.Remove(oldPath)
-			}
-			return rec, nil
 		}
 	}
-	if err := s.updateStored(ctx, rec, input.PermissionMode); err != nil {
-		return hostdata.Bot{}, err
+	cleanupWorkspace := func() {
+		if workspaceChanged && createdDir {
+			_ = os.RemoveAll(validatedPath)
+		}
 	}
-	return resolveBotAvatar(rec), nil
+
+	if harnessChanged {
+		if s.sessions == nil {
+			cleanupWorkspace()
+			return UpdateResult{}, ErrSessionsUnavailable
+		}
+		chats, err := s.sessions.ListByBot(ctx, id)
+		if err != nil {
+			cleanupWorkspace()
+			return UpdateResult{}, err
+		}
+		if len(chats) > 0 {
+			if !input.ConfirmHarnessSwitch {
+				cleanupWorkspace()
+				return UpdateResult{}, ErrHarnessSwitchConfirmation
+			}
+			archived, err := s.archiveChatsLocked(ctx, chats)
+			if err != nil {
+				cleanupWorkspace()
+				return UpdateResult{}, err
+			}
+			restoreChats := func() { s.restoreChatsLocked(ctx, archived) }
+			if err := s.updateBotRecord(ctx, &rec); err != nil {
+				restoreChats()
+				cleanupWorkspace()
+				return UpdateResult{}, err
+			}
+			result, err := s.createHomeChatLocked(ctx, rec)
+			if err != nil {
+				_ = s.opts.Store.Bots().Update(ctx, oldRec)
+				restoreChats()
+				cleanupWorkspace()
+				return UpdateResult{}, err
+			}
+			if workspaceChanged && oldManaged {
+				_ = os.Remove(oldPath)
+			}
+			return UpdateResult{Bot: resolveBotAvatar(rec), Session: &result.Session}, nil
+		}
+		if err := s.updateBotRecord(ctx, &rec); err != nil {
+			cleanupWorkspace()
+			return UpdateResult{}, err
+		}
+		if workspaceChanged && oldManaged {
+			_ = os.Remove(oldPath)
+		}
+		return UpdateResult{Bot: resolveBotAvatar(rec)}, nil
+	}
+
+	if err := s.updateStored(ctx, &rec, input.PermissionMode); err != nil {
+		cleanupWorkspace()
+		return UpdateResult{}, err
+	}
+	if workspaceChanged && oldManaged {
+		_ = os.Remove(oldPath)
+	}
+	return UpdateResult{Bot: resolveBotAvatar(rec)}, nil
 }
 
-func (s *Service) updateStored(ctx context.Context, rec hostdata.Bot, permissionMode *string) error {
+func (s *Service) updateBotRecord(ctx context.Context, rec *hostdata.Bot) error {
 	rec.UpdatedAt = s.opts.Now().UTC()
-	if err := s.opts.Store.Bots().Update(ctx, rec); err != nil {
+	if err := s.opts.Store.Bots().Update(ctx, *rec); err != nil {
 		if errors.Is(err, hostdata.ErrConflict) {
 			return ErrWorkspaceInUse
 		}
+		return err
+	}
+	return nil
+}
+
+func (s *Service) updateStored(ctx context.Context, rec *hostdata.Bot, permissionMode *string) error {
+	if err := s.updateBotRecord(ctx, rec); err != nil {
 		return err
 	}
 	if permissionMode != nil && s.sessions != nil {
@@ -582,6 +675,9 @@ func (s *Service) EnsureHomeChat(ctx context.Context, botID string) (session.Sna
 			return chat, nil
 		}
 	}
+	if err := s.validateProviderLocked(ctx, rec.Harness, rec.ProviderID); err != nil {
+		return session.Snapshot{}, err
+	}
 	result, err := s.sessions.Create(ctx, createRequest(rec, true, rec.Name))
 	if err != nil {
 		return session.Snapshot{}, err
@@ -590,8 +686,8 @@ func (s *Service) EnsureHomeChat(ctx context.Context, botID string) (session.Sna
 }
 
 // StartFresh replaces the Bot's active conversation with a new Home chat. The
-// current chat is stopped (if running) and archived, keeping its row and
-// transcript in host storage but hiding it from the Bot. The replacement
+// current chats are stopped (if running) and archived, keeping their rows and
+// transcripts in host storage but hiding them from the Bot. The replacement
 // always launches: Start fresh is an explicit request for a new live
 // conversation even when the previous chat was stopped, and Stop/Resume then
 // act on the new chat. If archiving or launching fails, previously archived
@@ -610,44 +706,91 @@ func (s *Service) StartFresh(ctx context.Context, botID string) (session.LaunchR
 	if s.sessions == nil {
 		return session.LaunchResult{}, ErrSessionsUnavailable
 	}
+	if err := s.validateProviderLocked(ctx, rec.Harness, rec.ProviderID); err != nil {
+		return session.LaunchResult{}, err
+	}
 	chats, err := s.sessions.ListByBot(ctx, botID)
 	if err != nil {
 		return session.LaunchResult{}, err
 	}
-	type archivedChat struct {
-		id        string
-		wasActive bool
+	archived, err := s.archiveChatsLocked(ctx, chats)
+	if err != nil {
+		return session.LaunchResult{}, err
 	}
-	archived := make([]archivedChat, 0, len(chats))
-	restore := func() {
-		for index := len(archived) - 1; index >= 0; index-- {
-			entry := archived[index]
-			if _, restoreErr := s.sessions.Unarchive(ctx, entry.id); restoreErr != nil {
-				continue
-			}
-			if entry.wasActive {
-				_, _ = s.sessions.Resume(ctx, entry.id)
-			}
+	result, err := s.createHomeChatLocked(ctx, rec)
+	if err != nil {
+		s.restoreChatsLocked(ctx, archived)
+		return session.LaunchResult{}, err
+	}
+	return result, nil
+}
+
+type archivedChat struct {
+	id        string
+	wasActive bool
+}
+
+// archiveChatsLocked archives a Bot's active chats and returns the undo log.
+// Starting chats are rejected before anything is archived so a switch cannot
+// leave a partially changed Bot.
+func (s *Service) archiveChatsLocked(ctx context.Context, chats []session.Snapshot) ([]archivedChat, error) {
+	for _, chat := range chats {
+		if chat.State == session.StateStarting {
+			return nil, fmt.Errorf("%w: wait for the current chat to finish starting or stop it, then try again", ErrChatStarting)
 		}
 	}
+	archived := make([]archivedChat, 0, len(chats))
 	for _, chat := range chats {
 		entry := archivedChat{id: chat.ID, wasActive: chat.State.Active()}
 		if _, err := s.sessions.Archive(ctx, chat.ID); err != nil {
-			restore()
-			return session.LaunchResult{}, err
+			s.restoreChatsLocked(ctx, archived)
+			if errors.Is(err, session.ErrSessionStarting) {
+				return nil, fmt.Errorf("%w: wait for the current chat to finish starting or stop it, then try again", ErrChatStarting)
+			}
+			return nil, err
 		}
 		archived = append(archived, entry)
 	}
+	return archived, nil
+}
+
+func (s *Service) restoreChatsLocked(ctx context.Context, archived []archivedChat) {
+	for index := len(archived) - 1; index >= 0; index-- {
+		entry := archived[index]
+		if _, err := s.sessions.Unarchive(ctx, entry.id); err != nil {
+			continue
+		}
+		if entry.wasActive {
+			_, _ = s.sessions.Resume(ctx, entry.id)
+		}
+	}
+}
+
+func (s *Service) createHomeChatLocked(ctx context.Context, rec hostdata.Bot) (session.LaunchResult, error) {
 	result, err := s.sessions.Create(ctx, createRequest(rec, true, rec.Name))
 	if err != nil {
 		var launchErr *session.LaunchError
 		if errors.As(err, &launchErr) && launchErr.SessionID != "" {
 			_, _ = s.sessions.Remove(ctx, launchErr.SessionID)
 		}
-		restore()
 		return session.LaunchResult{}, err
 	}
 	return result, nil
+}
+
+func (s *Service) validateProviderLocked(ctx context.Context, harness, providerID string) error {
+	providerID = strings.TrimSpace(providerID)
+	if providerID == "" || s.opts.ProviderHarness == nil {
+		return nil
+	}
+	got, err := s.opts.ProviderHarness(ctx, providerID)
+	if err != nil {
+		return fmt.Errorf("%w: provider %q could not be resolved (%v); choose a matching provider in Bot settings", ErrProviderInvalid, providerID, err)
+	}
+	if strings.TrimSpace(got) != harness {
+		return fmt.Errorf("%w: provider %q does not match agent %q; choose a matching provider in Bot settings", ErrProviderInvalid, providerID, harness)
+	}
+	return nil
 }
 
 func createRequest(rec hostdata.Bot, home bool, title string) session.CreateRequest {

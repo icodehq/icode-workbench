@@ -137,12 +137,12 @@ func TestUpdateAvatarAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.AvatarSprite != "brace" || updated.AvatarAccent != "terracotta" {
-		t.Fatalf("updated avatar = %+v", updated)
+	if updated.Bot.AvatarSprite != "brace" || updated.Bot.AvatarAccent != "terracotta" {
+		t.Fatalf("updated avatar = %+v", updated.Bot)
 	}
 	shape, color := botavatar.LegacyFor("brace", "terracotta")
-	if updated.AvatarShape != shape || updated.AvatarColor != color {
-		t.Fatalf("updated legacy mirror = %s/%s", updated.AvatarShape, updated.AvatarColor)
+	if updated.Bot.AvatarShape != shape || updated.Bot.AvatarColor != color {
+		t.Fatalf("updated legacy mirror = %s/%s", updated.Bot.AvatarShape, updated.Bot.AvatarColor)
 	}
 	bad := "nope"
 	if _, err := service.Update(ctx, bot.ID, UpdateInput{AvatarSprite: &bad}); !errors.Is(err, ErrInvalidRequest) {
@@ -160,12 +160,12 @@ func TestUpdateAvatarAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacyUpdate.AvatarShape != "bloom" || legacyUpdate.AvatarColor != "rose" {
-		t.Fatalf("legacy update lost fields: %s/%s", legacyUpdate.AvatarShape, legacyUpdate.AvatarColor)
+	if legacyUpdate.Bot.AvatarShape != "bloom" || legacyUpdate.Bot.AvatarColor != "rose" {
+		t.Fatalf("legacy update lost fields: %s/%s", legacyUpdate.Bot.AvatarShape, legacyUpdate.Bot.AvatarColor)
 	}
 	want := botavatar.Resolve("", "", "bloom", "rose", "Atlas", "", bot.ID)
-	if legacyUpdate.AvatarSprite != want.Sprite || legacyUpdate.AvatarAccent != want.Accent {
-		t.Fatalf("legacy update avatar = %s/%s, want %s/%s", legacyUpdate.AvatarSprite, legacyUpdate.AvatarAccent, want.Sprite, want.Accent)
+	if legacyUpdate.Bot.AvatarSprite != want.Sprite || legacyUpdate.Bot.AvatarAccent != want.Accent {
+		t.Fatalf("legacy update avatar = %s/%s, want %s/%s", legacyUpdate.Bot.AvatarSprite, legacyUpdate.Bot.AvatarAccent, want.Sprite, want.Accent)
 	}
 	stored, err := store.Bots().Get(ctx, bot.ID)
 	if err != nil {
@@ -238,5 +238,73 @@ func TestLegacyBotsResolveDeterministicallyAcrossRestart(t *testing.T) {
 	}
 	if stored.AvatarShape != "orb" || stored.AvatarColor != "ink" {
 		t.Fatalf("legacy fields changed: %+v", stored)
+	}
+}
+
+func TestHarnessSwitchPreservesAndUpdatesAvatar(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{
+		Name: "Nova", Harness: "claude", PermissionMode: "ask",
+		AvatarSprite: "chevron", AvatarAccent: "cobalt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.EnsureHomeChat(ctx, bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Switching the harness together with an identity edit keeps both: the new
+	// Home chat is created and the updated sprite/accent are returned/stored.
+	harness := "antigravity"
+	sprite := "at"
+	accent := "teal"
+	switched, err := service.Update(ctx, bot.ID, UpdateInput{
+		Harness: &harness, AvatarSprite: &sprite, AvatarAccent: &accent,
+		ConfirmHarnessSwitch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if switched.Session == nil || switched.Session.Harness != "antigravity" || !switched.Session.BotHome {
+		t.Fatalf("switch session = %+v", switched.Session)
+	}
+	if switched.Bot.AvatarSprite != "at" || switched.Bot.AvatarAccent != "teal" {
+		t.Fatalf("switch avatar = %s/%s", switched.Bot.AvatarSprite, switched.Bot.AvatarAccent)
+	}
+	shape, color := botavatar.LegacyFor("at", "teal")
+	if switched.Bot.AvatarShape != shape || switched.Bot.AvatarColor != color {
+		t.Fatalf("switch legacy mirror = %s/%s", switched.Bot.AvatarShape, switched.Bot.AvatarColor)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.AvatarSprite != "at" || stored.AvatarAccent != "teal" || stored.Harness != "antigravity" {
+		t.Fatalf("stored after switch = %+v", stored)
+	}
+	// A harness-only switch preserves the existing identity on the result.
+	second, err := service.Create(ctx, CreateInput{
+		Name: "Relay", Harness: "claude", PermissionMode: "ask",
+		AvatarSprite: "slash", AvatarAccent: "rosewood",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.EnsureHomeChat(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	antigravity := "antigravity"
+	preserved, err := service.Update(ctx, second.ID, UpdateInput{
+		Harness: &antigravity, ConfirmHarnessSwitch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preserved.Bot.AvatarSprite != "slash" || preserved.Bot.AvatarAccent != "rosewood" {
+		t.Fatalf("preserved avatar = %s/%s", preserved.Bot.AvatarSprite, preserved.Bot.AvatarAccent)
+	}
+	if len(sessions.created) < 4 {
+		t.Fatalf("expected new home chats on switch, created = %d", len(sessions.created))
 	}
 }

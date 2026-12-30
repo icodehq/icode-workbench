@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import type { ChatAttachment } from '@shared/client/types/chat'
 import type { BotGroupMemberPresence } from '@shared/client/types/group'
+import type { ChatContextUsageView } from '@shared/chat/view-model'
 import type { SessionTranslate } from '@shared/session/session-status'
 
 export const identityComposerTranslate: SessionTranslate = (key, vars) => {
@@ -26,6 +27,14 @@ export interface ComposerRoomMember {
   presence: BotGroupMemberPresence
 }
 
+/** Dynamic room composer audience/recipient pieces derived from the live draft. */
+export interface ChatComposerRoomAudience {
+  label: ReactNode
+  /** Real context usage from the single resolved recipient seat, if any. */
+  contextUsage?: ChatContextUsageView | null
+  recipientMeta?: ReactNode
+}
+
 export interface ChatComposerRoomConfig {
   groupId: string
   roomName: string
@@ -34,6 +43,18 @@ export interface ChatComposerRoomConfig {
   disabledReason: string | null
   /** Optional Replies picker rendered in the hint row. */
   replies?: ReactNode
+  /** Static audience preview ("Replies: Nova") rendered beside the picker. */
+  audience?: ReactNode
+  /** Draft-aware audience preview; overrides `audience`/`contextUsage`/`recipientMeta`. */
+  audienceFor?: (draft: string, hasAttachments: boolean) => ChatComposerRoomAudience
+  /** Selected/single-recipient model/permission summary. */
+  recipientMeta?: ReactNode
+  /** Real context usage from the selected/single-recipient seat, if any. */
+  contextUsage?: ChatContextUsageView | null
+  /** Persists the draft per room (localStorage key scope). */
+  draftScopeKey?: string
+  /** Escape while the picker is closed (Group Stop). */
+  onEscape?: () => void
   placeholder?: string
   ariaLabel?: string
   translate?: SessionTranslate

@@ -1872,3 +1872,25 @@ html[data-motion="reduced"] .chat-subagent-toggle .chat-disclosure-chevron { tra
   .chat-tool, .chat-reasoning { font-size: 12.5px; }
   .chat-task-row, .chat-task-dock, .chat-subagent-group { font-size: 12.5px; }
 }
+
+.chat-queue-target {
+  flex: 0 0 auto;
+  max-width: 9rem;
+  overflow: hidden;
+  color: var(--ic-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-task-dock-row-owner {
+  flex: 0 0 auto;
+  max-width: 8rem;
+  overflow: hidden;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ic-surface);
+  color: var(--ic-muted);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

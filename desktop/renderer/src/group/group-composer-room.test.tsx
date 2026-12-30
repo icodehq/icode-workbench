@@ -521,4 +521,68 @@ describe('group room composer', () => {
     expect(sendButton()?.disabled).toBe(false)
     expect(host.querySelector('.chat-attachment-image img[alt="slow.png"]')).not.toBeNull()
   })
+
+  it('shows live audience, single-recipient context ring and meta, reply prefill, quote and draft scope', async () => {
+    const onEscape = vi.fn()
+    const harness = {
+      id: 'claude', label: 'Claude Code', group: 'primary', status: 'available',
+      capabilities: { hook: true, program: true, title: true, plugin: true, chat: true, chatSteer: true },
+    }
+    const seats = new Map([['gmem_nova', {
+      memberId: 'gmem_nova',
+      state: null,
+      viewModel: { context: { usage: { usedTokens: 24000, windowTokens: 200000, percent: 12 } } },
+      session: {
+        id: 'ses_nova', worktreeId: '', title: 'Nova', harness: 'claude', providerId: '',
+        permissionMode: 'ask' as const, state: 'live' as const, exitCode: null, exitRequested: false,
+        error: null, resumeAvailable: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+      },
+      harness,
+    }]])
+    const draftScopeKey = 'room-draft-test-key'
+    localStorage.removeItem(`icode.chat.draft.room.${draftScopeKey}`)
+    const { host, ref } = await renderComposer({
+      replyMode: { kind: 'mentions' },
+      seats: seats as never,
+      draftScopeKey,
+      onEscape,
+    })
+    const textarea = host.querySelector('textarea')!
+    await act(async () => { setTextareaValue(textarea, '@No') })
+    await act(async () => { click(optionByLabel(host, '@Nova') ?? null) })
+    expect(host.querySelector('[data-group-audience]')?.textContent).toContain('Sends to Nova')
+    expect(host.querySelector('[data-group-audience]')?.getAttribute('data-group-audience')).toBe('member')
+    expect(host.querySelector('[data-chat-context-usage]')?.getAttribute('title'))
+      .toBe('Context 12% used · 24k / 200k tokens')
+    expect(host.querySelector('.group-recipient-meta')?.textContent).toContain('Claude Code')
+    expect(host.querySelector('.group-recipient-meta')?.textContent).toContain('Ask every time')
+
+    await act(async () => { setTextareaValue(textarea, 'hello @No') })
+    await act(async () => { keydown(textarea, 'Escape') })
+    await flush()
+    // Picker opens again on a new token; the second Escape reaches the Stop handler.
+    await act(async () => { keydown(textarea, 'Escape') })
+    await flush()
+    expect(onEscape).toHaveBeenCalled()
+
+    await act(async () => { ref.current?.replyTo?.('Nova') })
+    expect(textarea.value).toBe('@Nova hello @No')
+    await act(async () => { ref.current?.appendQuote?.('quoted line') })
+    expect(textarea.value).toBe('@Nova hello @No\n\n> quoted line\n\n')
+    expect(localStorage.getItem(`icode.chat.draft.room.${draftScopeKey}`)).toContain('quoted line')
+
+    // Quoting a turn replaces a bare @Mention draft, addresses the quoted
+    // member and appends the quote in one tick.
+    await act(async () => { setTextareaValue(textarea, '@Scout') })
+    await act(async () => {
+      ref.current?.replyTo?.('Nova')
+      ref.current?.appendQuote?.('same tick')
+    })
+    expect(textarea.value).toBe('@Nova\n\n> same tick\n\n')
+
+    await act(async () => { setTextareaValue(textarea, '/compact') })
+    expect(host.querySelector('[data-group-audience]')?.getAttribute('data-group-audience')).toBe('mentions-only')
+    expect(host.querySelector('[data-group-audience]')?.textContent).toContain('No bot asked')
+  })
+
 })

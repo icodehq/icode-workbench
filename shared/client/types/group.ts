@@ -1,4 +1,5 @@
 import type { BotAvatarColor, BotAvatarShape } from './bot'
+import type { ChatItem, ChatTurn } from './chat'
 import type { BotWorkerPendingRequest } from './worker'
 
 export type BotGroupMemberPresence = 'idle' | 'working' | 'needs' | 'offline'
@@ -53,6 +54,8 @@ export interface BotGroupMember {
   avatarSprite?: string
   avatarAccent?: string
   sessionId?: string
+  /** Per-member Stop cutoff; queued turns at or below it stay paused. */
+  stoppedThroughSequence?: number
   hostName: string
   hostOnline: boolean
   presence: BotGroupMemberPresence
@@ -72,6 +75,17 @@ export interface BotGroupReceipt {
   decision: string
   actor: string
   createdAt: string
+}
+
+export interface BotGroupCommand {
+  name: string
+  instructions?: string
+}
+
+export interface BotGroupFrozenTurn {
+  turn?: ChatTurn
+  items?: ChatItem[]
+  truncated?: boolean
 }
 
 export interface BotGroupTurn {
@@ -94,12 +108,24 @@ export interface BotGroupTurn {
   triggerKind: string
   dispatchId?: string
   workers?: BotGroupWorker[]
+  /** Seat session this turn ran in (frozen at dispatch). */
+  sessionId?: string
+  /** Seat session turn id / journal operation identity once bound. */
+  operationId?: string
   hostTurnId?: string
   replyText?: string
   streamingText?: string
   handoffTo?: string[]
   error?: string
   pendingRequest?: BotWorkerPendingRequest
+  outcome?: string
+  durationMs?: number
+  queueText?: string
+  steeredInto?: string
+  queueRemoved?: boolean
+  paused?: boolean
+  memberRemoved?: boolean
+  frozen?: BotGroupFrozenTurn
   createdAt: string
   startedAt?: string
   endedAt?: string
@@ -133,6 +159,7 @@ export interface BotGroupPost {
   handoffLimitReached: boolean
   /** True when the post reached no bot, e.g. unaddressed in mentions-only mode. */
   unasked?: boolean
+  command?: BotGroupCommand
   createdAt: string
   attachments: BotGroupAttachment[]
   turns: BotGroupTurn[]
@@ -144,6 +171,7 @@ export interface BotGroupPendingRequestEntry {
   postId: string
   memberId: string
   memberName: string
+  sessionId?: string
   request: BotWorkerPendingRequest
   createdAt: string
 }
@@ -170,6 +198,7 @@ export interface BotGroup {
   workspacePath: string
   stopped: boolean
   replyMode: BotGroupReplyMode
+  revision?: number
   localMemberCount: number
   createdAt: string
   updatedAt: string
@@ -189,6 +218,7 @@ export interface BotGroupSummary {
   workspacePath: string
   stopped: boolean
   replyMode: BotGroupReplyMode
+  revision?: number
   localMemberCount: number
   members: BotGroupMember[]
   workingCount: number
@@ -215,6 +245,7 @@ export interface BotGroupCreateInput {
 export interface BotGroupUpdateInput {
   name?: string
   replyMode?: BotGroupReplyMode
+  expectedRevision?: number
 }
 
 export interface BotGroupRespondInput {

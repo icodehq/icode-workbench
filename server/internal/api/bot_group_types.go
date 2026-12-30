@@ -4,7 +4,53 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
+
+// BotGroupCommand is the command a post carries (currently /compact). A
+// command post is a root request whose turns run the command instead of
+// reading room history.
+type BotGroupCommand struct {
+	Name         string `json:"name"`
+	Instructions string `json:"instructions,omitempty"`
+}
+
+func encodeBotGroupCommand(command *BotGroupCommand) string {
+	if command == nil || strings.TrimSpace(command.Name) == "" {
+		return ""
+	}
+	data, err := json.Marshal(command)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func decodeBotGroupCommand(raw string) *BotGroupCommand {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var command BotGroupCommand
+	if err := json.Unmarshal([]byte(raw), &command); err != nil {
+		return nil
+	}
+	command.Name = strings.TrimSpace(command.Name)
+	if command.Name == "" {
+		return nil
+	}
+	return &command
+}
+
+// BotGroupFrozenTurnSnapshot is the journal snapshot captured when a turn
+// reached a terminal state, so history stays readable after its seat session
+// is closed or unreachable. Truncated marks a partial snapshot.
+type BotGroupFrozenTurnSnapshot struct {
+	Turn      *protocol.ChatTurnSnapshot  `json:"turn,omitempty"`
+	Items     []protocol.ChatItemSnapshot `json:"items,omitempty"`
+	Truncated bool                        `json:"truncated,omitempty"`
+}
 
 const (
 	groupReplyModeBot      = "bot"
@@ -95,22 +141,23 @@ type BotGroupWorkerSnapshot struct {
 
 // BotGroupMemberSnapshot is one active room member plus live presence.
 type BotGroupMemberSnapshot struct {
-	ID            string                   `json:"id"`
-	BotHostID     string                   `json:"botHostId"`
-	BotID         string                   `json:"botId"`
-	Name          string                   `json:"name"`
-	Role          string                   `json:"role"`
-	AvatarShape   string                   `json:"avatarShape"`
-	AvatarColor   string                   `json:"avatarColor"`
-	AvatarSprite  string                   `json:"avatarSprite,omitempty"`
-	AvatarAccent  string                   `json:"avatarAccent,omitempty"`
-	SessionID     string                   `json:"sessionId,omitempty"`
-	HostName      string                   `json:"hostName"`
-	HostOnline    bool                     `json:"hostOnline"`
-	Presence      string                   `json:"presence"`
-	ActiveTurnID  string                   `json:"activeTurnId,omitempty"`
-	ActiveWorkers []BotGroupWorkerSnapshot `json:"activeWorkers,omitempty"`
-	JoinedAt      time.Time                `json:"joinedAt"`
+	ID                string                   `json:"id"`
+	BotHostID         string                   `json:"botHostId"`
+	BotID             string                   `json:"botId"`
+	Name              string                   `json:"name"`
+	Role              string                   `json:"role"`
+	AvatarShape       string                   `json:"avatarShape"`
+	AvatarColor       string                   `json:"avatarColor"`
+	AvatarSprite      string                   `json:"avatarSprite,omitempty"`
+	AvatarAccent      string                   `json:"avatarAccent,omitempty"`
+	SessionID         string                   `json:"sessionId,omitempty"`
+	StoppedThroughSeq int64                    `json:"stoppedThroughSequence,omitempty"`
+	HostName          string                   `json:"hostName"`
+	HostOnline        bool                     `json:"hostOnline"`
+	Presence          string                   `json:"presence"`
+	ActiveTurnID      string                   `json:"activeTurnId,omitempty"`
+	ActiveWorkers     []BotGroupWorkerSnapshot `json:"activeWorkers,omitempty"`
+	JoinedAt          time.Time                `json:"joinedAt"`
 }
 
 // BotGroupReceiptSnapshot is one durable approval/answer receipt line.
@@ -127,37 +174,48 @@ type BotGroupReceiptSnapshot struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
-// BotGroupTurnSnapshot is one member turn under a post.
+// BotGroupTurnSnapshot is one member turn under a post. operationId is the
+// seat session turn id (journal operation identity) once bound.
 type BotGroupTurnSnapshot struct {
-	ID               string                   `json:"id"`
-	PostID           string                   `json:"postId"`
-	GroupID          string                   `json:"groupId"`
-	MemberID         string                   `json:"memberId"`
-	MemberName       string                   `json:"memberName"`
-	MemberRole       string                   `json:"memberRole"`
-	AvatarShape      string                   `json:"avatarShape"`
-	AvatarColor      string                   `json:"avatarColor"`
-	AvatarSprite     string                   `json:"avatarSprite,omitempty"`
-	AvatarAccent     string                   `json:"avatarAccent,omitempty"`
-	ParentTurnID     string                   `json:"parentTurnId,omitempty"`
-	ParentMemberName string                   `json:"parentMemberName,omitempty"`
-	Handoff          bool                     `json:"handoff,omitempty"`
-	Depth            int                      `json:"depth"`
-	Attempt          int                      `json:"attempt"`
-	Status           string                   `json:"status"`
-	TriggerKind      string                   `json:"triggerKind"`
-	DispatchID       string                   `json:"dispatchId,omitempty"`
-	Workers          []BotGroupWorkerSnapshot `json:"workers,omitempty"`
-	HostTurnID       string                   `json:"hostTurnId,omitempty"`
-	ReplyText        string                   `json:"replyText,omitempty"`
-	StreamingText    string                   `json:"streamingText,omitempty"`
-	HandoffTo        []string                 `json:"handoffTo,omitempty"`
-	Error            string                   `json:"error,omitempty"`
-	PendingRequest   *WorkerPendingRequest    `json:"pendingRequest,omitempty"`
-	CreatedAt        time.Time                `json:"createdAt"`
-	StartedAt        *time.Time               `json:"startedAt,omitempty"`
-	EndedAt          *time.Time               `json:"endedAt,omitempty"`
-	UpdatedAt        time.Time                `json:"updatedAt"`
+	ID               string                      `json:"id"`
+	PostID           string                      `json:"postId"`
+	GroupID          string                      `json:"groupId"`
+	MemberID         string                      `json:"memberId"`
+	MemberName       string                      `json:"memberName"`
+	MemberRole       string                      `json:"memberRole"`
+	AvatarShape      string                      `json:"avatarShape"`
+	AvatarColor      string                      `json:"avatarColor"`
+	AvatarSprite     string                      `json:"avatarSprite,omitempty"`
+	AvatarAccent     string                      `json:"avatarAccent,omitempty"`
+	ParentTurnID     string                      `json:"parentTurnId,omitempty"`
+	ParentMemberName string                      `json:"parentMemberName,omitempty"`
+	Handoff          bool                        `json:"handoff,omitempty"`
+	Depth            int                         `json:"depth"`
+	Attempt          int                         `json:"attempt"`
+	Status           string                      `json:"status"`
+	TriggerKind      string                      `json:"triggerKind"`
+	DispatchID       string                      `json:"dispatchId,omitempty"`
+	Workers          []BotGroupWorkerSnapshot    `json:"workers,omitempty"`
+	SessionID        string                      `json:"sessionId,omitempty"`
+	OperationID      string                      `json:"operationId,omitempty"`
+	HostTurnID       string                      `json:"hostTurnId,omitempty"`
+	ReplyText        string                      `json:"replyText,omitempty"`
+	StreamingText    string                      `json:"streamingText,omitempty"`
+	HandoffTo        []string                    `json:"handoffTo,omitempty"`
+	Error            string                      `json:"error,omitempty"`
+	PendingRequest   *WorkerPendingRequest       `json:"pendingRequest,omitempty"`
+	Outcome          string                      `json:"outcome,omitempty"`
+	DurationMs       int64                       `json:"durationMs,omitempty"`
+	QueueText        string                      `json:"queueText,omitempty"`
+	SteeredInto      string                      `json:"steeredInto,omitempty"`
+	QueueRemoved     bool                        `json:"queueRemoved,omitempty"`
+	Paused           bool                        `json:"paused,omitempty"`
+	MemberRemoved    bool                        `json:"memberRemoved,omitempty"`
+	Frozen           *BotGroupFrozenTurnSnapshot `json:"frozen,omitempty"`
+	CreatedAt        time.Time                   `json:"createdAt"`
+	StartedAt        *time.Time                  `json:"startedAt,omitempty"`
+	EndedAt          *time.Time                  `json:"endedAt,omitempty"`
+	UpdatedAt        time.Time                   `json:"updatedAt"`
 }
 
 // BotGroupAttachmentSnapshot is one image attached to an owner post. Path is
@@ -182,6 +240,7 @@ type BotGroupPostSnapshot struct {
 	// unaddressed post in "only when mentioned" mode). Always sent so the UI
 	// can tell an intentionally quiet post from missing turn data.
 	Unasked     bool                         `json:"unasked"`
+	Command     *BotGroupCommand             `json:"command,omitempty"`
 	CreatedAt   time.Time                    `json:"createdAt"`
 	Attachments []BotGroupAttachmentSnapshot `json:"attachments"`
 	Turns       []BotGroupTurnSnapshot       `json:"turns"`
@@ -204,6 +263,7 @@ type BotGroupPendingRequestSnapshot struct {
 	PostID     string                `json:"postId"`
 	MemberID   string                `json:"memberId"`
 	MemberName string                `json:"memberName"`
+	SessionID  string                `json:"sessionId,omitempty"`
 	Request    *WorkerPendingRequest `json:"request"`
 	CreatedAt  time.Time             `json:"createdAt"`
 }
@@ -232,6 +292,7 @@ type BotGroupSnapshot struct {
 	WorkspacePath    string                           `json:"workspacePath"`
 	Stopped          bool                             `json:"stopped"`
 	ReplyMode        BotGroupReplyMode                `json:"replyMode"`
+	Revision         int                              `json:"revision"`
 	LocalMemberCount int                              `json:"localMemberCount"`
 	CreatedAt        time.Time                        `json:"createdAt"`
 	UpdatedAt        time.Time                        `json:"updatedAt"`
@@ -252,6 +313,7 @@ type BotGroupSummary struct {
 	WorkspacePath    string                   `json:"workspacePath"`
 	Stopped          bool                     `json:"stopped"`
 	ReplyMode        BotGroupReplyMode        `json:"replyMode"`
+	Revision         int                      `json:"revision"`
 	LocalMemberCount int                      `json:"localMemberCount"`
 	Members          []BotGroupMemberSnapshot `json:"members"`
 	WorkingCount     int                      `json:"workingCount"`

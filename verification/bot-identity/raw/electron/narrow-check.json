@@ -56,6 +56,17 @@
       "facesLeft": 24,
       "facesCount": 1,
       "more": null
+    },
+    {
+      "label": "Switch Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 57,
+      "facesLeft": 24,
+      "facesCount": 1,
+      "more": null
     }
   ]
 }

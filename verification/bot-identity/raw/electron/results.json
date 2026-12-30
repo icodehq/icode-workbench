@@ -1,8 +1,8 @@
 {
-  "runAt": "2026-12-30T04:03:20.090Z",
+  "runAt": "2026-12-30T04:48:05.251Z",
   "worktree": "/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_ddf128c8a462f44abc29ff12ebf93cb8",
   "profile": "/tmp/icode-electron-verify",
-  "hostId": "hst_44754f1c881287806c495634bdc6b47e",
+  "hostId": "hst_78e42a552cdd2ccf9aec040a8ed2d5aa",
   "checks": [
     {
       "id": "migration-yancy-api",
@@ -187,6 +187,20 @@
       "pass": true
     },
     {
+      "id": "group-chat-ui-tabs",
+      "requirement": "merged Group Chat UI retained",
+      "description": "Group workspace keeps v0.103.0 Group Chat panels (Items / Members / Files) alongside bot identity",
+      "actual": "{\"items\":1,\"members\":1,\"files\":1}",
+      "pass": true
+    },
+    {
+      "id": "group-members-panel-24",
+      "requirement": "merged Group Chat Members panel identity",
+      "description": "Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood",
+      "actual": "{\"ariaLabel\":\"Nova, Design lead · DESKTOP-B6B61NN, Idle\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"box\":[24,24],\"svgBox\":[24,24]}",
+      "pass": true
+    },
+    {
       "id": "newbot-picker",
       "requirement": "New Bot picker",
       "description": "New Bot dialog reuses the flat picker (12 radios, no nested dialog) and shows Percent/Slate after override",
@@ -218,7 +232,7 @@
       "id": "group-pair-2",
       "requirement": "group mark 2 members",
       "description": "New group via UI creates Pair Room with { } + 2 faces",
-      "actual": "{\"label\":\"Pair Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":533.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":533.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":2,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":524,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
+      "actual": "{\"label\":\"Pair Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":533.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":533.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":2,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":524,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
       "pass": true
     },
     {
@@ -260,7 +274,7 @@
       "id": "group-5-api",
       "requirement": "group mark 5 members",
       "description": "5-member Crew Room renders 3 faces + +2",
-      "actual": "{\"label\":\"Crew Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":\"+2\",\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":604,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":594}}",
+      "actual": "{\"label\":\"Crew Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":\"+2\",\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":604,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":594}}",
       "pass": true
     },
     {
@@ -348,44 +362,72 @@
       "pass": true
     },
     {
+      "id": "switch-room-before",
+      "requirement": "harness switch room before",
+      "description": "Switch Room renders Beacon face from its current identity before the switch",
+      "actual": "{\"beacon\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\"},\"face\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":693.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}}",
+      "pass": true
+    },
+    {
+      "id": "settings-harness-fields",
+      "requirement": "merged Bot Settings layout retained",
+      "description": "Bot Settings keeps v0.102.0 harness switch fields (Harness/Permission/Provider/Model/approvals) alongside the sprite picker",
+      "actual": "{\"harness\":true,\"permissionMode\":true,\"provider\":true,\"model\":true,\"coordinator\":true,\"hasPicker\":true}",
+      "pass": true
+    },
+    {
+      "id": "harness-switch-dialog",
+      "requirement": "merged harness switch confirmation dialog",
+      "description": "switching Beacon from Pi to Codex with an active chat opens the v0.102.0 confirmation dialog",
+      "actual": "{\"text\":\"Switch agent to Codex?Switching to Codex stops and archives the current chat and starts a new chat with Codex. The new chat does not inherit the old conversation context.Archived chats keep their transcripts but are hidden from this bot. Existing group chat seats keep their current agent.CancelSwitch and start new chat\",\"title\":\"Switch agent to Codex?\",\"hasConfirm\":true}",
+      "pass": true
+    },
+    {
+      "id": "harness-switch-identity",
+      "requirement": "harness switch keeps identity + group sync",
+      "description": "confirmed switch starts a new Codex Home chat, stores slash/slate, updates the 28px row, 44px settings header and the Switch Room member face",
+      "actual": "{\"beaconApi\":{\"harness\":\"codex\",\"sprite\":\"slash\",\"accent\":\"slate\"},\"newHome\":{\"id\":\"ses_d68ea5efab7b5bef21f6f4a0feb62116\",\"harness\":\"codex\",\"state\":\"live\",\"botHome\":true},\"beaconRow\":{\"sprite\":\"slash\",\"accent\":\"slate\",\"box\":[28,28]},\"switchRoomFaces\":[{\"sprite\":\"slash\",\"accent\":\"slate\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":693.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"switchHeader\":{\"sprite\":\"slash\",\"accent\":\"slate\",\"variant\":\"full\",\"box\":[44,44]}}",
+      "pass": true
+    },
+    {
       "id": "recording-webm",
       "requirement": "real Electron recording",
       "description": "captioned VP9 WebM recording written",
-      "actual": "{\"file\":\"recording/bot-identity-electron.webm\",\"bytes\":598539,\"durationMs\":58595,\"fps\":10,\"size\":\"1280x720\"}",
+      "actual": "{\"file\":\"recording/bot-identity-electron.webm\",\"bytes\":741715,\"durationMs\":71457,\"fps\":10,\"size\":\"1280x720\"}",
       "pass": true
     },
     {
       "id": "db-after",
       "requirement": "DB persistence additive",
-      "description": "host.db stores Nova at/rosewood and Relay percent/slate; untouched legacy rows keep empty sprite columns; Beacon default persisted",
-      "actual": "{\"nova\":{\"id\":\"bot_nova\",\"name\":\"Nova\",\"avatar_shape\":\"orb\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"at\",\"avatar_accent\":\"rosewood\"},\"relay\":{\"id\":\"bot_relay\",\"name\":\"Relay\",\"avatar_shape\":\"orb\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"percent\",\"avatar_accent\":\"slate\"},\"beacon\":{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"avatar_shape\":\"capsule\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"cursor\",\"avatar_accent\":\"rosewood\"},\"legacyUntouched\":true}",
+      "description": "host.db stores Nova at/rosewood, Relay percent/slate and the switched Beacon slash/slate + codex; untouched legacy rows keep empty sprite columns",
+      "actual": "{\"nova\":{\"id\":\"bot_nova\",\"name\":\"Nova\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"at\",\"avatar_accent\":\"rosewood\"},\"relay\":{\"id\":\"bot_relay\",\"name\":\"Relay\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"percent\",\"avatar_accent\":\"slate\"},\"beacon\":{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"harness\":\"codex\",\"avatar_shape\":\"drop\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"slash\",\"avatar_accent\":\"slate\"},\"legacyUntouched\":true}",
       "pass": true
     },
     {
       "id": "restart-stable",
       "requirement": "restart stability",
       "description": "after restart all bot sprites/accents and group faces are identical",
-      "actual": "{\"bots\":{\"Yancy\":{\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Scout\":{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Nova\":{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Forge\":{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Verity\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Kestrel\":{\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Cinder\":{\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Patch\":{\"sprite\":\"plus\",\"accent\":\"teal\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Relay\":{\"sprite\":\"percent\",\"accent\":\"slate\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Beacon\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Idle\"}},\"groups\":{\"Launch Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\"},{\"sprite\":\"query\",\"accent\":\"teal\"},{\"sprite\":\"hash\",\"accent\":\"terracotta\"}],\"more\":null,\"empty\":false},\"Pair Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"brace\",\"accent\":\"cobalt\"},{\"sprite\":\"percent\",\"accent\":\"terracotta\"}],\"more\":null,\"empty\":false},\"Empty Room\":{\"braces\":2,\"faces\":[],\"more\":null,\"empty\":true},\"Crew Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"cursor\",\"accent\":\"rosewood\"},{\"sprite\":\"hash\",\"accent\":\"terracotta\"},{\"sprite\":\"query\",\"accent\":\"teal\"}],\"more\":\"+2\",\"empty\":false},\"Solo Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"chevron\",\"accent\":\"cobalt\"}],\"more\":null,\"empty\":false}},\"botsStable\":true,\"groupsStable\":true}",
+      "actual": "{\"bots\":{\"Yancy\":{\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Scout\":{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Nova\":{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Forge\":{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Verity\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Kestrel\":{\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Cinder\":{\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Patch\":{\"sprite\":\"plus\",\"accent\":\"teal\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Relay\":{\"sprite\":\"percent\",\"accent\":\"slate\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Beacon\":{\"sprite\":\"slash\",\"accent\":\"slate\",\"variant\":\"compact\",\"status\":\"Stopped\"}},\"groups\":{\"Launch Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\"},{\"sprite\":\"query\",\"accent\":\"teal\"},{\"sprite\":\"hash\",\"accent\":\"terracotta\"}],\"more\":null,\"empty\":false},\"Pair Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"percent\",\"accent\":\"terracotta\"},{\"sprite\":\"brace\",\"accent\":\"cobalt\"}],\"more\":null,\"empty\":false},\"Empty Room\":{\"braces\":2,\"faces\":[],\"more\":null,\"empty\":true},\"Crew Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"chevron\",\"accent\":\"cobalt\"},{\"sprite\":\"hash\",\"accent\":\"terracotta\"},{\"sprite\":\"cursor\",\"accent\":\"rosewood\"}],\"more\":\"+2\",\"empty\":false},\"Solo Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"chevron\",\"accent\":\"cobalt\"}],\"more\":null,\"empty\":false},\"Switch Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"slash\",\"accent\":\"slate\"}],\"more\":null,\"empty\":false}},\"botsStable\":true,\"groupsStable\":true}",
       "pass": true
     },
     {
       "id": "restart-no-rewrite",
       "requirement": "read does not rewrite legacy rows",
       "description": "relaunch leaves legacy sprite columns empty (resolution happens on read)",
-      "actual": "{\"legacyStillEmpty\":true,\"bots\":[{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"avatar_shape\":\"capsule\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"cursor\",\"avatar_accent\":\"rosewood\"},{\"id\":\"bot_nova\",\"name\":\"Nova\",\"avatar_shape\":\"orb\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"at\",\"avatar_accent\":\"rosewood\"},{\"id\":\"bot_relay\",\"name\":\"Relay\",\"avatar_shape\":\"orb\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"percent\",\"avatar_accent\":\"slate\"},{\"id\":\"bot_yancy\",\"name\":\"Yancy\",\"avatar_shape\":\"orb\",\"avatar_color\":\"ink\",\"avatar_sprite\":\"\",\"avatar_accent\":\"\"}]}",
+      "actual": "{\"legacyStillEmpty\":true,\"bots\":[{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"harness\":\"codex\",\"avatar_shape\":\"drop\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"slash\",\"avatar_accent\":\"slate\"},{\"id\":\"bot_nova\",\"name\":\"Nova\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"at\",\"avatar_accent\":\"rosewood\"},{\"id\":\"bot_relay\",\"name\":\"Relay\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"percent\",\"avatar_accent\":\"slate\"},{\"id\":\"bot_yancy\",\"name\":\"Yancy\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"ink\",\"avatar_sprite\":\"\",\"avatar_accent\":\"\"}]}",
       "pass": true
     },
     {
       "id": "narrow-sidebar",
       "requirement": "group mark narrow sidebar",
       "description": "at the app minimum 1100x700 group rows keep braces/faces/+N inside the sidebar without horizontal overflow",
-      "actual": "{\"innerWidth\":1100,\"innerHeight\":700,\"rows\":[{\"label\":\"Launch Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":83,\"facesLeft\":24,\"facesCount\":3,\"more\":null},{\"label\":\"Pair Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":70,\"facesLeft\":24,\"facesCount\":2,\"more\":null},{\"label\":\"Empty Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":52,\"facesLeft\":24,\"facesCount\":0,\"more\":null},{\"label\":\"Crew Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":97,\"facesLeft\":24,\"facesCount\":3,\"more\":\"+2\"},{\"label\":\"Solo Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":57,\"facesLeft\":24,\"facesCount\":1,\"more\":null}]}",
+      "actual": "{\"innerWidth\":1100,\"innerHeight\":700,\"rows\":[{\"label\":\"Launch Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":83,\"facesLeft\":24,\"facesCount\":3,\"more\":null},{\"label\":\"Pair Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":70,\"facesLeft\":24,\"facesCount\":2,\"more\":null},{\"label\":\"Empty Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":52,\"facesLeft\":24,\"facesCount\":0,\"more\":null},{\"label\":\"Crew Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":97,\"facesLeft\":24,\"facesCount\":3,\"more\":\"+2\"},{\"label\":\"Solo Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":57,\"facesLeft\":24,\"facesCount\":1,\"more\":null},{\"label\":\"Switch Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":57,\"facesLeft\":24,\"facesCount\":1,\"more\":null}]}",
       "pass": true
     }
   ],
   "summary": {
-    "total": 54,
-    "passed": 54,
+    "total": 60,
+    "passed": 60,
     "failed": 0
   },
   "apiCalls": [
@@ -396,57 +438,57 @@
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_yancy\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.363646887Z\",\"updatedAt\":\"2026-12-30T04:02:05.363646887Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_yancy\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.610980456Z\",\"updatedAt\":\"2026-12-30T04:46:37.610980456Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_scout\",\"name\":\"Scout\",\"role\":\"Researcher\",\"avatarShape\":\"squircle\",\"avatarColor\":\"teal\",\"avatarSprite\":\"query\",\"avatarAccent\":\"teal\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_scout\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.368741006Z\",\"updatedAt\":\"2026-12-30T04:02:05.368741006Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_scout\",\"name\":\"Scout\",\"role\":\"Researcher\",\"avatarShape\":\"squircle\",\"avatarColor\":\"teal\",\"avatarSprite\":\"query\",\"avatarAccent\":\"teal\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_scout\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.616808474Z\",\"updatedAt\":\"2026-12-30T04:46:37.616808474Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_nova\",\"name\":\"Nova\",\"role\":\"Design lead\",\"avatarShape\":\"drop\",\"avatarColor\":\"plum\",\"avatarSprite\":\"glob\",\"avatarAccent\":\"plum\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_nova\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.373268939Z\",\"updatedAt\":\"2026-12-30T04:02:05.373268939Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_nova\",\"name\":\"Nova\",\"role\":\"Design lead\",\"avatarShape\":\"drop\",\"avatarColor\":\"plum\",\"avatarSprite\":\"glob\",\"avatarAccent\":\"plum\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_nova\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.627904511Z\",\"updatedAt\":\"2026-12-30T04:46:37.627904511Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_forge\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.379048052Z\",\"updatedAt\":\"2026-12-30T04:02:05.379048052Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_forge\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.633842523Z\",\"updatedAt\":\"2026-12-30T04:46:37.633842523Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_verity\",\"name\":\"Verity\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"harness\":\"codex\",\"providerId\":\"\",\"permissionMode\":\"ask\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_verity\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.383817316Z\",\"updatedAt\":\"2026-12-30T04:02:05.383817316Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_verity\",\"name\":\"Verity\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"harness\":\"codex\",\"providerId\":\"\",\"permissionMode\":\"ask\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_verity\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.640321056Z\",\"updatedAt\":\"2026-12-30T04:46:37.640321056Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_kestrel\",\"name\":\"Kestrel\",\"role\":\"\",\"avatarShape\":\"squircle\",\"avatarColor\":\"cobalt\",\"avatarSprite\":\"brace\",\"avatarAccent\":\"cobalt\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_kestrel\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.388037687Z\",\"updatedAt\":\"2026-12-30T04:02:05.388037687Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_kestrel\",\"name\":\"Kestrel\",\"role\":\"\",\"avatarShape\":\"squircle\",\"avatarColor\":\"cobalt\",\"avatarSprite\":\"brace\",\"avatarAccent\":\"cobalt\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_kestrel\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.646843318Z\",\"updatedAt\":\"2026-12-30T04:46:37.646843318Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_cinder\",\"name\":\"Cinder\",\"role\":\"\",\"avatarShape\":\"ghost\",\"avatarColor\":\"clay\",\"avatarSprite\":\"percent\",\"avatarAccent\":\"terracotta\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_cinder\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.39286713Z\",\"updatedAt\":\"2026-12-30T04:02:05.39286713Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_cinder\",\"name\":\"Cinder\",\"role\":\"\",\"avatarShape\":\"ghost\",\"avatarColor\":\"clay\",\"avatarSprite\":\"percent\",\"avatarAccent\":\"terracotta\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_cinder\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.653010096Z\",\"updatedAt\":\"2026-12-30T04:46:37.653010096Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_patch\",\"name\":\"Patch\",\"role\":\"Maintainer\",\"avatarShape\":\"cloud\",\"avatarColor\":\"teal\",\"avatarSprite\":\"plus\",\"avatarAccent\":\"teal\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_patch\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:05.397226043Z\",\"updatedAt\":\"2026-12-30T04:02:05.397226043Z\"}}"
+      "body": "{\"bot\":{\"id\":\"bot_patch\",\"name\":\"Patch\",\"role\":\"Maintainer\",\"avatarShape\":\"cloud\",\"avatarColor\":\"teal\",\"avatarSprite\":\"plus\",\"avatarAccent\":\"teal\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_patch\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:37.659179316Z\",\"updatedAt\":\"2026-12-30T04:46:37.659179316Z\"}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/groups",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/groups",
       "status": 200,
-      "body": "{\"group\":{\"id\":\"grp_5faa713a42d9ba0fe51bb6dd\",\"name\":\"Launch Room\",\"hostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-launch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-launch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"localMemberCount\":3,\"createdAt\":\"2026-12-30T04:02:05.404008033Z\",\"updatedAt\":\"2026-12-30T04:02:05.404008033Z\",\"members\":[{\"id\":\"gmem_218db63763a25345c482714f\",\"botHostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"botId\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"sessionId\":\"ses_a23f44bb74258ba1f845f916a9b3ad1b\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-12-30T04:02…"
+      "body": "{\"group\":{\"id\":\"grp_560aacfa585dc44175c3c331\",\"name\":\"Launch Room\",\"hostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-launch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-launch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"revision\":1,\"localMemberCount\":3,\"createdAt\":\"2026-12-30T04:46:37.668512771Z\",\"updatedAt\":\"2026-12-30T04:46:37.668512771Z\",\"members\":[{\"id\":\"gmem_d03c3cfdde3c70cf21530e0c\",\"botHostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"botId\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"sessionId\":\"ses_210807f84668953a31045ace28213b47\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"202…"
     },
     {
       "method": "GET",
@@ -455,182 +497,209 @@
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/groups/grp_5faa713a42d9ba0fe51bb6dd/posts",
+      "path": "/v1/groups/grp_560aacfa585dc44175c3c331/posts",
       "status": 200,
-      "body": "{\"group\":{\"id\":\"grp_5faa713a42d9ba0fe51bb6dd\",\"name\":\"Launch Room\",\"hostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-launch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-launch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"localMemberCount\":3,\"createdAt\":\"2026-12-30T04:02:05.404Z\",\"updatedAt\":\"2026-12-30T04:02:05.404Z\",\"members\":[{\"id\":\"gmem_218db63763a25345c482714f\",\"botHostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"botId\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"sessionId\":\"ses_a23f44bb74258ba1f845f916a9b3ad1b\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-12-30T04:02:05.404Z\"},{…"
+      "body": "{\"group\":{\"id\":\"grp_560aacfa585dc44175c3c331\",\"name\":\"Launch Room\",\"hostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-launch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-launch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"revision\":1,\"localMemberCount\":3,\"createdAt\":\"2026-12-30T04:46:37.668Z\",\"updatedAt\":\"2026-12-30T04:46:37.668Z\",\"members\":[{\"id\":\"gmem_d03c3cfdde3c70cf21530e0c\",\"botHostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"botId\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"sessionId\":\"ses_210807f84668953a31045ace28213b47\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-12-30T04:4…"
     },
     {
       "method": "GET",
-      "path": "/v1/groups/grp_5faa713a42d9ba0fe51bb6dd",
-      "status": 200
-    },
-    {
-      "method": "GET",
-      "path": "/v1/groups/grp_5faa713a42d9ba0fe51bb6dd",
+      "path": "/v1/groups/grp_560aacfa585dc44175c3c331",
       "status": 200
     },
     {
       "method": "GET",
-      "path": "/v1/groups/grp_5faa713a42d9ba0fe51bb6dd",
+      "path": "/v1/groups/grp_560aacfa585dc44175c3c331",
       "status": 200
     },
     {
       "method": "GET",
-      "path": "/v1/groups/grp_5faa713a42d9ba0fe51bb6dd",
+      "path": "/v1/groups/grp_560aacfa585dc44175c3c331",
       "status": 200
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_nova",
+      "path": "/v1/groups/grp_560aacfa585dc44175c3c331",
       "status": 200
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_nova",
       "status": 200
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots",
-      "status": 200,
-      "body": "{\"bot\":{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_beacon\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:02:26.046289488Z\",\"updatedAt\":\"2026-12-30T04:02:26.046289488Z\"}}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/groups",
-      "status": 200,
-      "body": "{\"group\":{\"id\":\"grp_a4e438ae9ab379cc51b93a96\",\"name\":\"Empty Room\",\"hostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-empty-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-empty-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"mentions\"},\"localMemberCount\":0,\"createdAt\":\"2026-12-30T04:02:38.265630405Z\",\"updatedAt\":\"2026-12-30T04:02:38.265630405Z\",\"members\":[],\"posts\":[],\"pendingRequests\":[],\"files\":[]}}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/groups",
-      "status": 200,
-      "body": "{\"group\":{\"id\":\"grp_6f6a8177af1aa3c0d880350a\",\"name\":\"Crew Room\",\"hostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-crew-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-crew-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"localMemberCount\":5,\"createdAt\":\"2026-12-30T04:02:38.28493938Z\",\"updatedAt\":\"2026-12-30T04:02:38.28493938Z\",\"members\":[{\"id\":\"gmem_1880e409f178827106c53d63\",\"botHostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"botId\":\"bot_verity\",\"name\":\"Verity\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"sessionId\":\"ses_f00b94ead5fa3504e164a3b44c9ddc96\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-12-30T04:02:…"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/groups",
-      "status": 200,
-      "body": "{\"group\":{\"id\":\"grp_3c855891fb13e707190d90bb\",\"name\":\"Solo Room\",\"hostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-solo-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-solo-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"bot\",\"botId\":\"bot_yancy\"},\"localMemberCount\":1,\"createdAt\":\"2026-12-30T04:02:38.977149825Z\",\"updatedAt\":\"2026-12-30T04:02:38.977149825Z\",\"members\":[{\"id\":\"gmem_f5c8ad6fa17255f96a7f7acb\",\"botHostId\":\"hst_44754f1c881287806c495634bdc6b47e\",\"botId\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"sessionId\":\"ses_5fc09284ca49827eef6eba8cb80a4b03\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt…"
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_nova/chats",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_nova/chats/home",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_ccecb51db486e8f43defc8724e166dda\",\"worktreeId\":\"\",\"botId\":\"bot_nova\",\"botHome\":true,\"title\":\"Nova\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_aaf627cff55e28b781d72b8a5d4e0f15\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:41.297Z\",\"updatedAt\":\"2026-12-30T04:02:41.334Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603361299,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"bot\":{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_beacon\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:46:59.745567506Z\",\"updatedAt\":\"2026-12-30T04:46:59.745567506Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_2ae997891e0140d884e092ec\",\"name\":\"Empty Room\",\"hostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-empty-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-empty-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"mentions\"},\"revision\":1,\"localMemberCount\":0,\"createdAt\":\"2026-12-30T04:47:12.144707527Z\",\"updatedAt\":\"2026-12-30T04:47:12.144707527Z\",\"members\":[],\"posts\":[],\"pendingRequests\":[],\"files\":[]}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_ffd9909fdc62d2204ad03e5a\",\"name\":\"Crew Room\",\"hostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-crew-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-crew-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"revision\":1,\"localMemberCount\":5,\"createdAt\":\"2026-12-30T04:47:12.161176503Z\",\"updatedAt\":\"2026-12-30T04:47:12.161176503Z\",\"members\":[{\"id\":\"gmem_0d9e49630084fe23e1ac7aa2\",\"botHostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"botId\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"sessionId\":\"ses_70c6967ae2190558747601f20e316cf4\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026…"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_c0dbdc54e4138acda9eb0dfa\",\"name\":\"Solo Room\",\"hostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-solo-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-solo-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"bot\",\"botId\":\"bot_yancy\"},\"revision\":1,\"localMemberCount\":1,\"createdAt\":\"2026-12-30T04:47:12.921072306Z\",\"updatedAt\":\"2026-12-30T04:47:12.921072306Z\",\"members\":[{\"id\":\"gmem_87ebf80383992f583b63b814\",\"botHostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"botId\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"sessionId\":\"ses_e8a5285bee3d6b6d91f9068d6793cd6c\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"id…"
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_scout/chats",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_nova/chats",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_scout/chats/home",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_nova/chats/home",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_6eabef897da794aba8d2485492630366\",\"worktreeId\":\"\",\"botId\":\"bot_scout\",\"botHome\":true,\"title\":\"Scout\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_5775c98dce907689f195468cc1e6d4f8\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:41.383Z\",\"updatedAt\":\"2026-12-30T04:02:41.417Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603361384,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"session\":{\"id\":\"ses_071f241cc8845f25f4a3eed21812f080\",\"worktreeId\":\"\",\"botId\":\"bot_nova\",\"botHome\":true,\"title\":\"Nova\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_6c483946b7e81d23db791acfa49dd953\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:15.427Z\",\"updatedAt\":\"2026-12-30T04:47:15.479Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606035428,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_verity/chats",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_scout/chats",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_verity/chats/home",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_scout/chats/home",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_8e02b74ee4c9e59384170f8a4bd648fb\",\"worktreeId\":\"\",\"botId\":\"bot_verity\",\"botHome\":true,\"title\":\"Verity\",\"kind\":\"chat\",\"harness\":\"codex\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"ask\",\"state\":\"live\",\"incarnationId\":\"inc_bb3f334c97b53ac0010af4e5987c12ba\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:41.464Z\",\"updatedAt\":\"2026-12-30T04:02:41.502Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603361465,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"session\":{\"id\":\"ses_16e888b4dfa9753e60026700c22ee00e\",\"worktreeId\":\"\",\"botId\":\"bot_scout\",\"botHome\":true,\"title\":\"Scout\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_4c0680ed4321a77745cf1c7365afa5b9\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:15.53Z\",\"updatedAt\":\"2026-12-30T04:47:15.574Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606035531,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_yancy/chats",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_verity/chats",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_yancy/chats/home",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_verity/chats/home",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_d0926f84aac137c65ef159863eb8ed8d\",\"worktreeId\":\"\",\"botId\":\"bot_yancy\",\"botHome\":true,\"title\":\"Yancy\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_ccf6ce4d82e569e4b1a1319f6b459b5f\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:41.553Z\",\"updatedAt\":\"2026-12-30T04:02:41.594Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603361555,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"session\":{\"id\":\"ses_59dbac2d2c9f0b23e3eaf00940483cbb\",\"worktreeId\":\"\",\"botId\":\"bot_verity\",\"botHome\":true,\"title\":\"Verity\",\"kind\":\"chat\",\"harness\":\"codex\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"ask\",\"state\":\"live\",\"incarnationId\":\"inc_f833890126ae6dd0a16b409294af299b\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:15.634Z\",\"updatedAt\":\"2026-12-30T04:47:15.681Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606035635,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_forge/chats",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_yancy/chats",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/bots/bot_forge/chats/home",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_yancy/chats/home",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_ff13ccf5163f9a46653131bf8c26653e\",\"worktreeId\":\"\",\"botId\":\"bot_forge\",\"botHome\":true,\"title\":\"Forge\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_39ec469c074a2ea2a586f8e4cd3b07d4\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:41.633Z\",\"updatedAt\":\"2026-12-30T04:02:41.665Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603361635,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/sessions/ses_ff13ccf5163f9a46653131bf8c26653e/stop",
-      "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_ff13ccf5163f9a46653131bf8c26653e\",\"worktreeId\":\"\",\"botId\":\"bot_forge\",\"botHome\":true,\"title\":\"Forge\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"exited\",\"incarnationId\":\"inc_39ec469c074a2ea2a586f8e4cd3b07d4\",\"exitCode\":null,\"exitRequested\":true,\"error\":null,\"resumeAvailable\":true,\"exitedAt\":\"2026-12-30T04:02:41.671Z\",\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:41.633Z\",\"updatedAt\":\"2026-12-30T04:02:41.671Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603361635,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}}}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/sessions/ses_ccecb51db486e8f43defc8724e166dda/prompt",
-      "status": 200,
-      "body": "{\"turnId\":\"trn_dd90077a70ee740d5845e321b8013132\"}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/sessions/ses_6eabef897da794aba8d2485492630366/prompt",
-      "status": 200,
-      "body": "{\"turnId\":\"trn_c720d4b1c416cb2b3021574796f5bc76\"}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/sessions/ses_8e02b74ee4c9e59384170f8a4bd648fb/prompt",
-      "status": 200,
-      "body": "{\"turnId\":\"trn_4298c1747fcf242d3c642018ad1ad1fa\"}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/sessions/ses_d0926f84aac137c65ef159863eb8ed8d/prompt",
-      "status": 200,
-      "body": "{\"turnId\":\"trn_f9cd56deaa5f656640b562229878d064\"}"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/repos",
-      "status": 200,
-      "body": "{\"repo\":{\"id\":\"repo_89f864014af8f3cafcfa6944f94f2af2\",\"path\":\"/tmp/icode-verify-repo\",\"name\":\"icode-verify-repo\",\"defaultBranch\":\"master\",\"available\":true,\"createdAt\":\"2026-12-30T04:02:52.739470943Z\",\"updatedAt\":\"2026-12-30T04:02:52.739470943Z\"}}"
+      "body": "{\"session\":{\"id\":\"ses_1131590f760c08ca328a65742f196bb7\",\"worktreeId\":\"\",\"botId\":\"bot_yancy\",\"botHome\":true,\"title\":\"Yancy\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_689c2cab85f659eee6af8f5115ae50b5\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:15.741Z\",\"updatedAt\":\"2026-12-30T04:47:15.791Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606035743,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
     },
     {
       "method": "GET",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/repos/repo_89f864014af8f3cafcfa6944f94f2af2/worktrees",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_forge/chats",
       "status": 200
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/worktrees/wt_b0788014e1eea70a96102b022d4178bc/sessions",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_forge/chats/home",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_8ef4b8c6d1e57dccd606f2b590d8b366\",\"worktreeId\":\"wt_b0788014e1eea70a96102b022d4178bc\",\"title\":\"Refactor login flow\",\"kind\":\"chat\",\"harness\":\"claude\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_c4159305cdcec69cfc1e4e056dae7a25\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:52.774Z\",\"updatedAt\":\"2026-12-30T04:02:57.799Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603372775,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"session\":{\"id\":\"ses_40b3e1ade382de011f005489eaeeebae\",\"worktreeId\":\"\",\"botId\":\"bot_forge\",\"botHome\":true,\"title\":\"Forge\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_c6b94b9635b80d02bbd556a77e1381fe\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:15.86Z\",\"updatedAt\":\"2026-12-30T04:47:15.91Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606035862,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/worktrees/wt_b0788014e1eea70a96102b022d4178bc/sessions",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/sessions/ses_40b3e1ade382de011f005489eaeeebae/stop",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_e2b719f45d6ba286dcdd0627be4fc14b\",\"worktreeId\":\"wt_b0788014e1eea70a96102b022d4178bc\",\"title\":\"Fix checkout tests\",\"kind\":\"chat\",\"harness\":\"codex\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_c71fa4107e6fa21897fd0f087ad96086\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:57.839Z\",\"updatedAt\":\"2026-12-30T04:02:57.871Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603377840,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"session\":{\"id\":\"ses_40b3e1ade382de011f005489eaeeebae\",\"worktreeId\":\"\",\"botId\":\"bot_forge\",\"botHome\":true,\"title\":\"Forge\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"exited\",\"incarnationId\":\"inc_c6b94b9635b80d02bbd556a77e1381fe\",\"exitCode\":null,\"exitRequested\":true,\"error\":null,\"resumeAvailable\":true,\"exitedAt\":\"2026-12-30T04:47:15.918Z\",\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:15.86Z\",\"updatedAt\":\"2026-12-30T04:47:15.918Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606035862,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}}}"
     },
     {
       "method": "POST",
-      "path": "/v1/hosts/hst_44754f1c881287806c495634bdc6b47e/worktrees/wt_b0788014e1eea70a96102b022d4178bc/sessions",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/sessions/ses_071f241cc8845f25f4a3eed21812f080/prompt",
       "status": 200,
-      "body": "{\"session\":{\"id\":\"ses_4fbe3617c63abd5cf97dbcbfb1cd4316\",\"worktreeId\":\"wt_b0788014e1eea70a96102b022d4178bc\",\"title\":\"Review release notes\",\"kind\":\"chat\",\"harness\":\"antigravity\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_dfa0bc4b8fd7ff8d685340e6670540d0\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:02:57.911Z\",\"updatedAt\":\"2026-12-30T04:02:57.942Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798603377912,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+      "body": "{\"turnId\":\"trn_67d6af73f4e6fca197d7a6af74d21503\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/sessions/ses_16e888b4dfa9753e60026700c22ee00e/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_523faa87c0f0c56bc830656f5e33162a\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/sessions/ses_59dbac2d2c9f0b23e3eaf00940483cbb/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_4dd4e1e77eb6f09991ba091dce8e010c\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/sessions/ses_1131590f760c08ca328a65742f196bb7/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_b66c1e12560af5d38067579a7730afcb\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/repos",
+      "status": 200,
+      "body": "{\"repo\":{\"id\":\"repo_0120205798045ec6898fbc21a94c17cf\",\"path\":\"/tmp/icode-verify-repo\",\"name\":\"icode-verify-repo\",\"defaultBranch\":\"master\",\"available\":true,\"createdAt\":\"2026-12-30T04:47:25.233540018Z\",\"updatedAt\":\"2026-12-30T04:47:25.233540018Z\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/repos/repo_0120205798045ec6898fbc21a94c17cf/worktrees",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/worktrees/wt_5aa53d89797ece2766269816ecd32ac8/sessions",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_dd005be98ede150820945efc7d786e8b\",\"worktreeId\":\"wt_5aa53d89797ece2766269816ecd32ac8\",\"title\":\"Refactor login flow\",\"kind\":\"chat\",\"harness\":\"claude\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_7e297f7469ac4f183f61452f1be7ebb5\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:25.263Z\",\"updatedAt\":\"2026-12-30T04:47:30.29Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606045264,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/worktrees/wt_5aa53d89797ece2766269816ecd32ac8/sessions",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_811591314a2fe1f24c8df844a6b23bda\",\"worktreeId\":\"wt_5aa53d89797ece2766269816ecd32ac8\",\"title\":\"Fix checkout tests\",\"kind\":\"chat\",\"harness\":\"codex\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_337dd0bdbff9ae5315dd7e2caf925fcb\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:30.338Z\",\"updatedAt\":\"2026-12-30T04:47:30.374Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606050338,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/worktrees/wt_5aa53d89797ece2766269816ecd32ac8/sessions",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_23f2a83e64470ca2798eb045839009a9\",\"worktreeId\":\"wt_5aa53d89797ece2766269816ecd32ac8\",\"title\":\"Review release notes\",\"kind\":\"chat\",\"harness\":\"antigravity\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_d7190461aae10d741a5c8135b4ac7023\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:30.423Z\",\"updatedAt\":\"2026-12-30T04:47:30.457Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606050423,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_362421e81c9a89c7d0d99f73\",\"name\":\"Switch Room\",\"hostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-switch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-switch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"bot\",\"botId\":\"bot_beacon\"},\"revision\":1,\"localMemberCount\":1,\"createdAt\":\"2026-12-30T04:47:41.569413825Z\",\"updatedAt\":\"2026-12-30T04:47:41.569413825Z\",\"members\":[{\"id\":\"gmem_aae490f1b9086e5078ef2a6d\",\"botHostId\":\"hst_78e42a552cdd2ccf9aec040a8ed2d5aa\",\"botId\":\"bot_beacon\",\"name\":\"Beacon\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"sessionId\":\"ses_930567eeb78617c1ac236ef18316baab\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"pres…"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_beacon/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_beacon/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_ca7eca198fce0f307a72131a243791c7\",\"worktreeId\":\"\",\"botId\":\"bot_beacon\",\"botHome\":true,\"title\":\"Beacon\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_2e139447ad11817f920c49c6ed64f276\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:47:46.514Z\",\"updatedAt\":\"2026-12-30T04:47:46.545Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606066515,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_beacon",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_78e42a552cdd2ccf9aec040a8ed2d5aa/bots/bot_beacon/chats",
+      "status": 200
     },
     {
       "method": "GET",
@@ -644,7 +713,7 @@
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 1030,
+      "atMs": 1037,
       "at": "00:01"
     },
     {
@@ -652,55 +721,63 @@
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 5871,
+      "atMs": 5946,
       "at": "00:06"
+    },
+    {
+      "name": "03b-group-members-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 11179,
+      "at": "00:11"
     },
     {
       "name": "03-saved-sync-group-light.png",
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 10744,
-      "at": "00:11"
+      "atMs": 12165,
+      "at": "00:12"
     },
     {
       "name": "04-new-bot-picker-light.png",
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 15172,
-      "at": "00:15"
+      "atMs": 16240,
+      "at": "00:16"
     },
     {
       "name": "05-group-plus2-light.png",
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 21734,
-      "at": "00:22"
+      "atMs": 23226,
+      "at": "00:23"
     },
     {
       "name": "06-group-one-light.png",
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 24918,
-      "at": "00:25"
+      "atMs": 26740,
+      "at": "00:27"
     },
     {
       "name": "07-group-states-light.png",
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 29795,
-      "at": "00:30"
+      "atMs": 31569,
+      "at": "00:32"
     },
     {
       "name": "08-statuses-light.png",
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 40034,
+      "atMs": 40180,
       "at": "00:40"
     },
     {
@@ -708,7 +785,7 @@
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 40683,
+      "atMs": 40875,
       "at": "00:41"
     },
     {
@@ -716,7 +793,7 @@
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 51803,
+      "atMs": 52014,
       "at": "00:52"
     },
     {
@@ -724,7 +801,7 @@
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 54543,
+      "atMs": 54832,
       "at": "00:55"
     },
     {
@@ -732,8 +809,24 @@
       "width": 2560,
       "height": 1440,
       "dpr": 1,
-      "atMs": 55956,
-      "at": "00:56"
+      "atMs": 56534,
+      "at": "00:57"
+    },
+    {
+      "name": "15-harness-switch-dialog-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 69215,
+      "at": "01:09"
+    },
+    {
+      "name": "16-harness-switch-synced-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 70490,
+      "at": "01:10"
     },
     {
       "name": "13-restart-stable-light.png",
@@ -764,9 +857,9 @@
   ],
   "recording": {
     "file": "recording/bot-identity-electron.webm",
-    "durationMs": 58595,
-    "duration": "00:59",
-    "frames": 759,
-    "emitted": 579
+    "durationMs": 71457,
+    "duration": "01:11",
+    "frames": 924,
+    "emitted": 709
   }
 }

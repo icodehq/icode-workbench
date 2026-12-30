@@ -318,3 +318,197 @@ html[data-motion='reduced'] .group-turn-dots > span { animation: none; opacity: 
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 html[data-motion='reduced'] .group-toast { animation: none; }
+
+/* --- Group chat concepts: shared rows, queue, items, composer audience --- */
+.group-header-replies {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 14rem;
+  padding: 2px 7px;
+  border: 1px solid var(--ic-border);
+  border-radius: 999px;
+  background: var(--ic-surface);
+  color: var(--ic-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.group-status-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ic-faint);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-member-seat {
+  display: block;
+  overflow: hidden;
+  color: var(--ic-faint);
+  font-family: var(--ic-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-turn-rows {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.group-turn-rows .chat-row,
+.group-turn-rows .chat-notice,
+.group-turn-rows .chat-receipt {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.group-turn-rows .chat-turn-status {
+  margin: 0;
+}
+.group-turn-note {
+  margin: 2px 0 4px;
+  padding: 3px 7px;
+  border: 1px dashed var(--ic-border);
+  border-radius: 5px;
+  background: var(--ic-surface);
+  color: var(--ic-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.group-turn-note[data-group-turn-frozen='true'] {
+  border-style: solid;
+  background: color-mix(in srgb, var(--ic-blue) 6%, var(--ic-surface));
+}
+.group-post-failed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--ic-red-soft);
+  color: var(--ic-red);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.group-command-chip {
+  align-self: flex-start;
+  margin: -4px 0 8px;
+  padding: 2px 7px;
+  border: 1px solid var(--ic-border);
+  border-radius: 5px;
+  background: var(--ic-surface);
+  color: var(--ic-muted);
+  font-family: var(--ic-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.group-handoff-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0;
+  color: var(--ic-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.group-handoff-rule {
+  flex: 1 1 20px;
+  height: 1px;
+  background: var(--ic-border);
+}
+.group-handoff-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-handoff-label b { color: var(--ic-text); font-weight: 600; }
+.group-handoff-via { color: var(--ic-faint); }
+.group-filter-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--ic-border);
+  border-radius: 999px;
+  background: var(--ic-bg);
+  color: var(--ic-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.group-filter-chip:hover { color: var(--ic-text); background: var(--ic-hover); }
+.group-filter-chip.is-selected {
+  border-color: transparent;
+  background: var(--ic-text);
+  color: var(--ic-bg);
+}
+.group-request-dock { display: flex; flex-direction: column; gap: 6px; }
+.group-request-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: min(800px, 100%);
+  margin: 0 auto;
+}
+.group-request-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--ic-border);
+  border-radius: 999px;
+  background: var(--ic-bg);
+  color: var(--ic-muted);
+  font-size: 10.5px;
+}
+.group-request-chip:hover { color: var(--ic-text); }
+.group-request-chip.is-selected {
+  border-color: var(--ic-border-strong);
+  background: var(--ic-surface);
+  color: var(--ic-text);
+}
+.group-request-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ic-orange);
+}
+.group-request-receipts .chat-receipt {
+  width: min(800px, 100%);
+  margin: 0 auto 4px;
+}
+.group-audience {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 22rem;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ic-blue) 9%, transparent);
+  color: var(--ic-blue);
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.group-audience.is-bare {
+  background: var(--ic-surface);
+  color: var(--ic-muted);
+}
+.group-recipient-meta {
+  color: var(--ic-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+@media (min-width: 2000px) {
+  .group-header-replies { max-width: 18rem; font-size: 11px; }
+  .group-status-note { font-size: 11.5px; }
+  .group-request-switcher,
+  .group-request-receipts .chat-receipt { width: min(1120px, 100%); }
+  .group-turn-rows { gap: 5px; }
+}

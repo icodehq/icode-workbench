@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { ApiError } from '@shared/client/api/client'
 import { ensureBotHomeChat, startFreshBotChat } from '@shared/client/api/bots'
 import { cleanupBotWorker, listBotWorkers, stopBotWorker } from '@shared/client/api/workers'
 import { getWorktree } from '@shared/client/api/worktrees'
@@ -21,7 +22,9 @@ import {
   workerHasSession,
 } from '@shared/bot/worker-status'
 import { BotAvatar } from '@shared/bot/BotAvatar'
+import { homeHarnessMismatch } from '@shared/bot/bot-harness'
 import { botStatusFor, deriveBotActivity } from '@shared/bot/bot-status'
+import { HarnessAvatar, harnessLabel } from '@shared/workbench/harness-avatar'
 import { ChatSessionPane } from '@shared/session/chat/ChatSessionPane'
 import {
   describeSessionActionError,
@@ -35,6 +38,7 @@ import { ChatWorkerReportActionsContext } from '@shared/session/chat/transcript/
 import { RemoveWorktreeDialog } from '@shared/workbench/actions/RemoveWorktreeDialog'
 import { BotWorkerStrip } from './bot/BotWorkerStrip'
 import { BotWorkerRequestStack } from './bot/BotWorkerRequestStack'
+import { BotHarnessMismatchNotice } from './bot/BotHarnessMismatchNotice'
 import { describeBotError } from './bot/form'
 import { BotWorkspaceTabs } from './BotWorkspaceTabs'
 import { BotWorkersBody } from './BotWorkersDock'
@@ -57,6 +61,7 @@ export interface BotWorkspaceProps {
   /** The desktop's local host id; only it can reveal paths in the OS file manager. */
   localHostId?: string | null
   onRevealPath?: (absolutePath: string) => void
+  onOpenSettings?: () => void
 }
 
 function sessionSignature(session: Session): string {
@@ -102,6 +107,7 @@ export function BotWorkspace({
   onOpenWorker,
   localHostId = null,
   onRevealPath,
+  onOpenSettings,
 }: BotWorkspaceProps) {
   const t = useT()
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -124,6 +130,7 @@ export function BotWorkspace({
   const [freshOpen, setFreshOpen] = useState(false)
   const [freshBusy, setFreshBusy] = useState(false)
   const [freshError, setFreshError] = useState<string | null>(null)
+  const [freshErrorCode, setFreshErrorCode] = useState<string | null>(null)
   const freshBusyRef = useRef(false)
   const cleanupOpeningRef = useRef(false)
   const requestRef = useRef(0)
@@ -160,6 +167,7 @@ export function BotWorkspace({
     setHeaderMenu(null)
     setFreshOpen(false)
     setFreshError(null)
+    setFreshErrorCode(null)
     async function open(): Promise<void> {
       try {
         const result = await ensureBotHomeChat(host.id, bot.id)
@@ -269,25 +277,31 @@ export function BotWorkspace({
     if (action === 'stop' || action === 'resume') void runLifecycle(action)
   }
 
+  function applyReplacedSession(next: Session): void {
+    sessionRef.current = next
+    setSession(next)
+    setFileTabs((current) => ({ ...current, active: null }))
+    onChatsChanged(host.id, bot.id, [next])
+    onSessionUpdated(host.id, bot.id, next)
+    setWorkerRefreshNonce((value) => value + 1)
+  }
+
   async function confirmStartFresh(): Promise<void> {
     if (freshBusyRef.current) return
     freshBusyRef.current = true
     setFreshBusy(true)
     setFreshError(null)
+    setFreshErrorCode(null)
     setFeedback(null)
     try {
       const result = await startFreshBotChat(host.id, bot.id)
-      const next = result.session
-      sessionRef.current = next
-      setSession(next)
+      applyReplacedSession(result.session)
       setFreshOpen(false)
-      onChatsChanged(host.id, bot.id, [next])
-      onSessionUpdated(host.id, bot.id, next)
-      setWorkerRefreshNonce((value) => value + 1)
       if (result.warnings !== null && result.warnings.length > 0) {
         setFeedback({ tone: 'info', message: result.warnings.join(' · ') })
       }
     } catch (cause) {
+      setFreshErrorCode(cause instanceof ApiError ? cause.code : null)
       setFreshError(describeBotError(cause, t('Could not start a fresh conversation.'), t))
     } finally {
       freshBusyRef.current = false
@@ -438,6 +452,7 @@ export function BotWorkspace({
       onSelect: () => {
         setHeaderMenu(null)
         setFreshError(null)
+        setFreshErrorCode(null)
         setFreshOpen(true)
       },
     },
@@ -491,6 +506,16 @@ export function BotWorkspace({
             <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.005em] text-ink">
               {bot.name}
             </span>
+            {session !== null ? (
+              <span
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel-raised/50 px-1.5 py-0.5 text-[10.5px] text-muted"
+                title={t('Current chat agent: {agent}', { agent: harnessLabel(session.harness) })}
+                aria-label={t('Current chat agent: {agent}', { agent: harnessLabel(session.harness) })}
+              >
+                <HarnessAvatar harness={session.harness} size={14} />
+                <span>{harnessLabel(session.harness)}</span>
+              </span>
+            ) : null}
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <button
                 type="button"
@@ -555,6 +580,20 @@ export function BotWorkspace({
               </button>
             </div>
           </header>
+          {session !== null && homeHarnessMismatch(bot.harness, session) !== null ? (
+            <div className="shrink-0 px-3 py-1.5">
+              <BotHarnessMismatchNotice
+                hostId={host.id}
+                bot={bot}
+                chat={session}
+                onOpenSettings={onOpenSettings}
+                onRepaired={(nextSession) => {
+                  applyReplacedSession(nextSession)
+                  setFeedback(null)
+                }}
+              />
+            </div>
+          ) : null}
           {feedback !== null ? (
             <div className="shrink-0 px-3 py-1.5">
               <Alert
@@ -724,6 +763,7 @@ export function BotWorkspace({
           if (freshBusy) return
           setFreshOpen(false)
           setFreshError(null)
+          setFreshErrorCode(null)
         }}
         footer={(
           <>
@@ -733,6 +773,7 @@ export function BotWorkspace({
               onClick={() => {
                 setFreshOpen(false)
                 setFreshError(null)
+                setFreshErrorCode(null)
               }}
             >
               {t('Cancel')}
@@ -751,6 +792,23 @@ export function BotWorkspace({
             {t('The current conversation will be archived. It is kept in storage but hidden from this bot.')}
           </div>
           {freshError !== null ? <Alert type="error" showIcon message={freshError} /> : null}
+          {freshErrorCode === 'provider_invalid' && onOpenSettings !== undefined ? (
+            <div>
+              <Button
+                size="sm"
+                variant="link"
+                disabled={freshBusy}
+                onClick={() => {
+                  setFreshOpen(false)
+                  setFreshError(null)
+                  setFreshErrorCode(null)
+                  onOpenSettings()
+                }}
+              >
+                {t('Open Bot settings')}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </Dialog>
     </section>

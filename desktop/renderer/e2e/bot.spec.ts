@@ -103,7 +103,7 @@ test('edits Bot settings and creates and deletes a bot', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Bot settings' })).toBeVisible()
 
   const selects = page.locator('select')
-  await expect(selects.nth(0).locator('option')).toHaveText(['Claude Code', 'Codex'])
+  await expect(selects.nth(0).locator('option')).toHaveText(['Claude Code', 'Codex', 'Antigravity'])
   await expect(selects.nth(1).locator('option')).toHaveText([
     'Ask every time', 'Accept edits', 'Auto', 'Full access',
   ])

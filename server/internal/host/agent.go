@@ -200,7 +200,16 @@ func New(opts Options) (*Agent, error) {
 			Logger:  opts.Logger,
 		})
 	}
-	botService, err := bot.New(bot.Options{Store: store, DataDir: opts.DataDir})
+	botService, err := bot.New(bot.Options{
+		Store: store, DataDir: opts.DataDir,
+		ProviderHarness: func(ctx context.Context, providerID string) (string, error) {
+			cfg, err := agent.resolver.Resolve(ctx, providerID)
+			if err != nil {
+				return "", err
+			}
+			return string(cfg.Harness), nil
+		},
+	})
 	if err != nil {
 		_ = workspaceService.Close()
 		_ = store.Close()

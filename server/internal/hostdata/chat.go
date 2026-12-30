@@ -120,7 +120,8 @@ func (s ChatStore) FinishTurn(
 ) error {
 	ok, err := rowsAffected(s.q.ExecContext(ctx, `
 UPDATE chat_turns
-SET state = ?, stop_reason = ?, error_code = ?, error_message = ?, usage_json = ?, ended_at = ?
+SET state = ?, stop_reason = ?, error_code = ?, error_message = ?,
+    usage_json = COALESCE(?, usage_json), ended_at = ?
 WHERE session_id = ? AND incarnation_id = ? AND turn_id = ?`,
 		state, nullString(stopReason), nullString(errorCode), nullString(errorMessage),
 		nullString(usageJSON), epochMillis(now), sessionID, incarnationID, turnID))

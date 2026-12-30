@@ -1,19 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { createGroupFileSource, createGroupMemberFileSource, getBotGroup, removeBotGroupMember, respondBotGroupRequest, retryBotGroupTurn, stopBotGroup, createBotGroupPost, updateBotGroup } from '@shared/client/api/groups'
+import {
+  createBotGroupPost,
+  createGroupFileSource,
+  createGroupMemberFileSource,
+  deleteBotGroupQueuedTurn,
+  getBotGroup,
+  removeBotGroupMember,
+  respondBotGroupRequest,
+  resumeBotGroupQueue,
+  retryBotGroupTurn,
+  sendBotGroupTurnNow,
+  steerBotGroupTurn,
+  stopBotGroup,
+  updateBotGroup,
+  updateBotGroupQueuedTurn,
+} from '@shared/client/api/groups'
+import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
 import { stopBotWorker } from '@shared/client/api/workers'
 import { ApiError } from '@shared/client/api/client'
 import { normalizeBotWorkspacePath } from '@shared/bot/bot-files'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
-import {
-  groupBadgeStatus,
-  groupRoomStatusLabel,
-  groupSnapshotRoomStatus,
-} from '@shared/bot/group-status'
+import { groupBadgeStatus, type GroupStatusTone } from '@shared/bot/group-status'
 import type { BotGroup, BotGroupMember, BotGroupReplyMode, BotGroupRespondInput, BotGroupTurn, BotGroupWorker } from '@shared/client/types/group'
 import type { Host } from '@shared/client/types/host'
 import type { WorkspaceFileSource } from '@shared/client/types/files'
+import type { ChatRow } from '@shared/chat/projection'
+import {
+  buildGroupStatusView,
+  groupStatusNote,
+  type GroupStatusState,
+} from '@shared/group/group-view-model'
+import type { ChatComposerHandle } from '@shared/session/chat/composer/ChatComposer'
+import { ChatSelectionQuote } from '@shared/session/chat/transcript/actions/ChatSelectionQuote'
+import { useChatTranscriptContextMenu } from '@shared/session/chat/transcript/use-chat-transcript-context-menu'
 import { useNow } from '@shared/session/chat/use-now'
+import { ChatSubagentStatusBar } from '@shared/session/chat/work/ChatSubagentStatusBar'
+import { ChatSubagentView } from '@shared/session/chat/work/ChatSubagentView'
 import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
 import { Ellipsis, Folder, Users } from '@shared/ui/icons'
 import { ActivityIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
@@ -22,7 +45,6 @@ import { BotFileViewer } from '../bot/BotFileViewer'
 import { BotWorkspaceTabs, type BotWorkspaceFileTab } from '../BotWorkspaceTabs'
 import { useT } from '../i18n'
 import type { BotEntry } from '../use-bot-directory'
-import type { ChatComposerHandle } from '@shared/session/chat/composer/ChatComposer'
 import { BotGroupActivityPanel } from './BotGroupActivityPanel'
 import { BotGroupApprovalDock } from './BotGroupApprovalDock'
 import { BotGroupFilesPanel } from './BotGroupFilesPanel'
@@ -30,11 +52,21 @@ import { BotGroupMembersDialog } from './BotGroupMembersDialog'
 import { BotGroupMembersPanel } from './BotGroupMembersPanel'
 import { BotGroupReplyPicker } from './BotGroupReplyPicker'
 import { BotGroupTranscript, type BotGroupOptimisticPost } from './BotGroupTranscript'
-import { describeGroupError } from './form'
+import { describeGroupError, replyModeLabel } from './form'
 import { groupFileTabLabel } from './format'
 import { BotGroupRoomComposer } from './group-composer-room'
-import { takeOptimisticGroupAttachments } from './optimistic-attachments'
+import { GroupBackgroundDock } from './GroupBackgroundDock'
+import { GroupQueueDock } from './GroupQueueDock'
+import {
+  GroupSeatBridges,
+  useGroupSeatRegistry,
+  type GroupSeatRecord,
+} from './GroupSeatRegistry'
+import { GroupWorkerStrip } from './GroupWorkerStrip'
+import { forgetOptimisticGroupAttachment, takeOptimisticGroupAttachments } from './optimistic-attachments'
 import { useGroupEvents } from './use-group-events'
+
+const NO_ROWS: ChatRow[] = []
 
 type GroupFileTab =
   | { kind: 'group'; key: string; path: string }
@@ -69,6 +101,28 @@ function isMissingGroupError(cause: unknown): boolean {
     (cause.code === 'group_not_found' || cause.code === 'not_found' || cause.status === 404)
 }
 
+function groupStatusLabel(
+  state: GroupStatusState,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  switch (state) {
+    case 'working': return t('Working')
+    case 'waiting': return t('Waiting')
+    case 'idle': return t('Idle')
+    case 'stopped': return t('Stopped')
+    default: return t('Offline')
+  }
+}
+
+function groupStatusTone(state: GroupStatusState): GroupStatusTone {
+  switch (state) {
+    case 'working': return 'info'
+    case 'waiting': return 'warning'
+    case 'idle': return 'success'
+    default: return null
+  }
+}
+
 export function BotGroupWorkspace({
   groupId,
   localHostId = null,
@@ -92,7 +146,7 @@ export function BotGroupWorkspace({
   const [loadNonce, setLoadNonce] = useState(0)
   const [snapshotNonce, setSnapshotNonce] = useState(0)
   const [snapshotVersion, setSnapshotVersion] = useState(0)
-  const [sidePanel, setSidePanel] = useState<'activity' | 'members' | 'files' | null>('activity')
+  const [sidePanel, setSidePanel] = useState<'items' | 'members' | 'files' | null>('items')
   const [fileTabs, setFileTabs] = useState<{ open: GroupFileTab[]; activeKey: string | null }>({
     open: [],
     activeKey: null,
@@ -100,6 +154,7 @@ export function BotGroupWorkspace({
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
   const [optimisticPosts, setOptimisticPosts] = useState<BotGroupOptimisticPost[]>([])
   const [retryingTurnId, setRetryingTurnId] = useState<string | null>(null)
+  const [stoppingMemberId, setStoppingMemberId] = useState<string | null>(null)
   const [stoppingWorkerId, setStoppingWorkerId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
@@ -107,13 +162,21 @@ export function BotGroupWorkspace({
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
   const [headerMenu, setHeaderMenu] = useState<MenuAnchor | null>(null)
+  const [selectedRequestMemberId, setSelectedRequestMemberId] = useState<string | null>(null)
+  const [itemsMemberFilter, setItemsMemberFilter] = useState<string | null>(null)
+  const [subagentTarget, setSubagentTarget] = useState<{ memberId: string; agentId: string } | null>(null)
+
+  const seatRegistry = useGroupSeatRegistry()
+  const seats = seatRegistry.seats
 
   const groupRef = useRef<BotGroup | null>(null)
   const fetchSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const quoteRootRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const openMembersHandledRef = useRef(0)
+  const postSeqRef = useRef(0)
   const onGroupUpdatedRef = useRef(onGroupUpdated)
   onGroupUpdatedRef.current = onGroupUpdated
   const onGroupsChangedRef = useRef(onGroupsChanged)
@@ -160,17 +223,21 @@ export function BotGroupWorkspace({
     setPhase('loading')
     setMissing(false)
     setLoadError(null)
-    setSidePanel('activity')
+    setSidePanel('items')
     setFileTabs({ open: [], activeKey: null })
     setFeedback(null)
     setOptimisticPosts([])
     setRetryingTurnId(null)
+    setStoppingMemberId(null)
     setStoppingWorkerId(null)
     setToast(null)
     setMembersOpen(false)
     setRemoveTarget(null)
     setRemoveError(null)
     setHeaderMenu(null)
+    setSelectedRequestMemberId(null)
+    setItemsMemberFilter(null)
+    setSubagentTarget(null)
     setSnapshotVersion(0)
     openMembersHandledRef.current = 0
   }, [groupId])
@@ -249,6 +316,12 @@ export function BotGroupWorkspace({
     setSidePanel('members')
     setMembersOpen(true)
   }, [group, openMembersSignal])
+
+  // Drop a selected member filter when that member leaves the room.
+  useEffect(() => {
+    if (group === null || itemsMemberFilter === null) return
+    if (!group.members.some((member) => member.id === itemsMemberFilter)) setItemsMemberFilter(null)
+  }, [group, itemsMemberFilter])
 
   const groupSource = useMemo(() => createGroupFileSource(groupId), [groupId])
   const memberSourcesRef = useRef(new Map<string, WorkspaceFileSource>())
@@ -373,30 +446,58 @@ export function BotGroupWorkspace({
     ? null
     : fileTabs.open.find((tab) => tab.key === fileTabs.activeKey) ?? null
 
-  async function sendPost(text: string, attachmentIds: string[]): Promise<boolean> {
+  async function submitOptimisticPost(temp: BotGroupOptimisticPost): Promise<boolean> {
     const current = groupRef.current
     if (current === null) return false
-    const temp: BotGroupOptimisticPost = {
-      id: `temp_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-      text,
-      createdAt: new Date().toISOString(),
-      attachments: takeOptimisticGroupAttachments(attachmentIds),
-    }
-    setOptimisticPosts((posts) => [...posts, temp])
     setFeedback(null)
     try {
-      const result = await createBotGroupPost(current.id, text, attachmentIds)
+      const result = await createBotGroupPost(current.id, temp.text, [...(temp.attachmentIds ?? [])])
       setOptimisticPosts((posts) => posts.filter((post) => post.id !== temp.id))
       applyGroup(result.group)
       return true
     } catch (cause) {
-      setOptimisticPosts((posts) => posts.filter((post) => post.id !== temp.id))
-      setFeedback({
-        tone: 'error',
-        message: describeGroupError(cause, t('The post could not be sent.'), t),
-      })
-      return false
+      const message = describeGroupError(cause, t('The post could not be sent.'), t)
+      if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500) {
+        // A rejected post (for example a /compact without an audience) keeps
+        // the composer draft and staged attachments so it can be fixed.
+        setOptimisticPosts((posts) => posts.filter((post) => post.id !== temp.id))
+        for (const id of temp.attachmentIds ?? []) forgetOptimisticGroupAttachment(id)
+        setFeedback({ tone: 'error', message })
+        return false
+      }
+      setOptimisticPosts((posts) => posts.map((post) => (
+        post.id === temp.id ? { ...post, state: 'failed', error: message } : post
+      )))
+      return true
     }
+  }
+
+  async function sendPost(text: string, attachmentIds: string[]): Promise<boolean> {
+    const current = groupRef.current
+    if (current === null) return false
+    postSeqRef.current += 1
+    const temp: BotGroupOptimisticPost = {
+      id: `temp_${Date.now()}_${postSeqRef.current}`,
+      text,
+      createdAt: new Date().toISOString(),
+      attachments: takeOptimisticGroupAttachments(attachmentIds),
+      attachmentIds: [...attachmentIds],
+      state: 'sending',
+    }
+    setOptimisticPosts((posts) => [...posts, temp])
+    return submitOptimisticPost(temp)
+  }
+
+  async function retryOptimisticPost(post: BotGroupOptimisticPost): Promise<void> {
+    setOptimisticPosts((posts) => posts.map((entry) => (
+      entry.id === post.id ? { ...entry, state: 'sending', error: undefined } : entry
+    )))
+    await submitOptimisticPost({ ...post, state: 'sending', error: undefined })
+  }
+
+  function discardOptimisticPost(post: BotGroupOptimisticPost): void {
+    for (const id of post.attachmentIds ?? []) forgetOptimisticGroupAttachment(id)
+    setOptimisticPosts((posts) => posts.filter((entry) => entry.id !== post.id))
   }
 
   async function retryTurn(turn: BotGroupTurn): Promise<void> {
@@ -475,6 +576,138 @@ export function BotGroupWorkspace({
         message: describeGroupError(cause, t('The room could not be stopped.'), t),
       })
     }
+  }
+
+  async function stopMember(memberId: string, memberName?: string): Promise<void> {
+    const current = groupRef.current
+    if (current === null || stoppingMemberId !== null) return
+    setStoppingMemberId(memberId)
+    setFeedback(null)
+    try {
+      const result = await stopBotGroup(current.id, memberId)
+      applyGroup(result.group)
+      if (memberName !== undefined && memberName !== '') {
+        showToast(t('Stopped {name}', { name: memberName }))
+      }
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The member could not be stopped.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+    } finally {
+      setStoppingMemberId(null)
+    }
+  }
+
+  async function resumeQueue(memberId: string): Promise<void> {
+    const current = groupRef.current
+    if (current === null) return
+    setFeedback(null)
+    try {
+      const result = await resumeBotGroupQueue(current.id, memberId)
+      applyGroup(result.group)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('Queued posts could not be resumed.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+    }
+  }
+
+  async function steerQueuedTurn(turnId: string): Promise<void> {
+    const current = groupRef.current
+    if (current === null) return
+    setFeedback(null)
+    try {
+      const result = await steerBotGroupTurn(current.id, turnId)
+      applyGroup(result.group)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('This message could not be steered into the running turn.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+    }
+  }
+
+  async function sendQueuedTurnNow(turnId: string): Promise<void> {
+    const current = groupRef.current
+    if (current === null) return
+    setFeedback(null)
+    try {
+      const result = await sendBotGroupTurnNow(current.id, turnId)
+      applyGroup(result.group)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The member is busy — stop or wait for the current turn first.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+    }
+  }
+
+  async function editQueuedTurn(turnId: string, text: string): Promise<void> {
+    const current = groupRef.current
+    if (current === null) return
+    setFeedback(null)
+    try {
+      const result = await updateBotGroupQueuedTurn(current.id, turnId, text)
+      applyGroup(result.group)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The queued message could not be updated.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+    }
+  }
+
+  async function deleteQueuedTurn(turnId: string): Promise<void> {
+    const current = groupRef.current
+    if (current === null) return
+    setFeedback(null)
+    try {
+      const result = await deleteBotGroupQueuedTurn(current.id, turnId)
+      applyGroup(result.group)
+    } catch (cause) {
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('The queued message could not be removed.'), t),
+      })
+      setSnapshotNonce((value) => value + 1)
+    }
+  }
+
+  function replyToTurn(turn: BotGroupTurn): void {
+    window.requestAnimationFrame(() => {
+      composerRef.current?.replyTo?.(turn.memberName)
+      composerRef.current?.focus()
+    })
+  }
+
+  function openGroupSubagent(memberId: string, agentId: string): void {
+    const seat = seats.get(memberId) as GroupSeatRecord | undefined
+    if (seat === undefined) {
+      setFeedback({
+        tone: 'error',
+        message: t('Subagent history is unavailable while this member’s seat is offline.'),
+      })
+      return
+    }
+    seat.controller.openSubagent(agentId)
+    setSubagentTarget({ memberId, agentId })
+  }
+
+  function escapeStop(): void {
+    const current = groupRef.current
+    if (current === null) return
+    const active = current.posts.some((post) => post.turns.some((turn) =>
+      turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting')) ||
+      current.pendingRequests.length > 0
+    if (!active) return
+    void stopRoom()
   }
 
   function requestRemoveMember(member: BotGroupMember): void {
@@ -563,12 +796,65 @@ export function BotGroupWorkspace({
     )
   }
 
-  const hasActiveTurns = group !== null && group.posts.some((post) =>
-    post.turns.some((turn) => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'cancelled'))
+  const hasLiveTurns = group !== null && group.posts.some((post) =>
+    post.turns.some((turn) => turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting'))
   const hasActiveWorkers = group !== null && group.posts.some((post) =>
     post.turns.some((turn) => (turn.workers ?? []).some((worker) =>
       worker.status === 'starting' || worker.status === 'running' || worker.status === 'waiting')))
-  const now = useNow(hasActiveTurns || hasActiveWorkers)
+  const now = useNow(hasLiveTurns || hasActiveWorkers)
+
+  const subagentSeat = subagentTarget === null ? undefined : seats.get(subagentTarget.memberId)
+  const subagentOpen = subagentTarget !== null && subagentSeat !== undefined &&
+    subagentSeat.controller.openAgentId !== null
+  const quoteToComposer = useCallback((text: string): void => {
+    // Quoting a member's reply addresses that member automatically, matching
+    // the reply affordance without requiring a second click.
+    const selection = window.getSelection()
+    const anchor = selection?.anchorNode ?? null
+    const element = anchor instanceof Element ? anchor : anchor?.parentElement ?? null
+    const article = element?.closest<HTMLElement>('article[data-turn-id]') ?? null
+    const turnId = article?.dataset.turnId ?? ''
+    const group = groupRef.current
+    const turn = turnId === '' || group === null
+      ? undefined
+      : group.posts.flatMap((post) => post.turns).find((entry) => entry.id === turnId)
+    if (turn !== undefined) composerRef.current?.replyTo?.(turn.memberName)
+    composerRef.current?.appendQuote(text)
+  }, [])
+  const canQuote = group !== null && group.hostOnline && group.localMemberCount > 0 &&
+    activeTab === null && !subagentOpen
+  const transcriptContextMenu = useChatTranscriptContextMenu({
+    rows: NO_ROWS,
+    rootRef: quoteRootRef,
+    translate: t,
+    ...(canQuote ? { onQuote: quoteToComposer } : {}),
+  })
+
+  useEffect(() => {
+    if (!subagentOpen || activeTab !== null) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.key !== 'Escape'
+        || event.defaultPrevented
+        || event.metaKey
+        || event.ctrlKey
+        || event.altKey
+      ) {
+        return
+      }
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable) return
+        const tag = target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+        if (target.closest('[role="dialog"], [role="menu"]') !== null) return
+      }
+      event.preventDefault()
+      subagentSeat?.controller.goBackFromSubagent()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeTab, subagentOpen, subagentSeat])
 
   const postSignature = group === null
     ? ''
@@ -579,7 +865,7 @@ export function BotGroupWorkspace({
           post.turns.map((turn) => `${turn.id}:${turn.status}:${turn.replyText?.length ?? 0}:${turn.streamingText?.length ?? 0}:${(turn.handoffTo ?? []).length}:${turn.pendingRequest?.requestId ?? ''}`).join(','),
           post.receipts.length,
         ].join('|')).join(';'),
-        optimisticPosts.map((post) => post.id).join(','),
+        optimisticPosts.map((post) => `${post.id}:${post.state ?? ''}`).join(','),
       ].join('\u0000')
 
   useEffect(() => {
@@ -588,8 +874,10 @@ export function BotGroupWorkspace({
     scroll.scrollTop = scroll.scrollHeight
   }, [postSignature])
 
-  const status = group === null ? null : groupSnapshotRoomStatus(group)
-  const statusLabel = status === null ? '' : groupRoomStatusLabel(status, t)
+  const statusView = group === null ? null : buildGroupStatusView(group, seats)
+  const statusLabel = statusView === null ? '' : groupStatusLabel(statusView.state, t)
+  const statusNote = statusView === null ? '' : groupStatusNote(statusView, t)
+  const statusTone = statusView === null ? null : groupStatusTone(statusView.state)
 
   const headerMenuItems: MenuItem[] = group === null ? [] : [
     {
@@ -682,32 +970,54 @@ export function BotGroupWorkspace({
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 gap-2" aria-label={t('Group workspace')}>
+      <GroupSeatBridges
+        members={group.members}
+        visible={activeTab === null}
+        report={seatRegistry.report}
+      />
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
         <header className="flex h-11 shrink-0 items-center gap-2.5 border-b border-line bg-panel px-4">
           <BotGroupFaces members={group.members} large />
           <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.005em] text-ink">
             {group.name}
           </span>
-          {status !== null ? (
+          <span
+            className="group-header-replies"
+            data-group-reply-mode={group.replyMode.kind}
+            title={t('Who replies by default')}
+          >
+            <span className="text-muted">{t('Replies:')}</span>{' '}
+            <span className="truncate text-ink">{replyModeLabel(group.replyMode, group.members, t)}</span>
+          </span>
+          {statusView !== null ? (
             <Badge
-              status={groupBadgeStatus(status.dotTone)}
+              status={groupBadgeStatus(statusTone)}
               text={statusLabel}
-              title={statusLabel}
+              title={statusNote === '' ? statusLabel : statusNote}
             />
+          ) : null}
+          {statusNote !== '' ? (
+            <span
+              className="group-status-note min-w-0 max-w-[24rem] truncate text-[10.5px] text-faint"
+              data-group-status-note=""
+              title={statusNote}
+            >
+              {statusNote}
+            </span>
           ) : null}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <button
               type="button"
-              aria-pressed={sidePanel === 'activity'}
-              aria-label={t('Activity panel')}
-              title={t('Activity panel')}
-              onClick={() => setSidePanel((current) => (current === 'activity' ? null : 'activity'))}
+              aria-pressed={sidePanel === 'items'}
+              aria-label={t('Items panel')}
+              title={t('Items panel')}
+              onClick={() => setSidePanel((current) => (current === 'items' ? null : 'items'))}
               className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'activity' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+                sidePanel === 'items' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
               }`}
             >
               <ActivityIcon className="h-3.5 w-3.5" />
-              <span>{t('Activity')}</span>
+              <span>{t('Items')}</span>
               {groupActivityNeedsYou ? (
                 <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
               ) : null}
@@ -761,7 +1071,7 @@ export function BotGroupWorkspace({
         </header>
         {fileTabs.open.length > 0 ? (
           <BotWorkspaceTabs
-            chatStatusTone={groupBadgeStatus(status?.dotTone ?? null)}
+            chatStatusTone={groupBadgeStatus(statusTone)}
             chatStatusLabel={statusLabel}
             chatLabel={t('Room Chat')}
             ariaLabel={t('Group workspace tabs')}
@@ -812,33 +1122,115 @@ export function BotGroupWorkspace({
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <div className={activeTab === null ? 'relative flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
             <div className="chat-pane">
-              <div className="chat-viewport">
-                <div className="chat-scroll" ref={scrollRef}>
-                  <BotGroupTranscript
-                    group={group}
-                    now={now}
-                    optimisticPosts={optimisticPosts}
-                    retryingTurnId={retryingTurnId}
-                    onRetryTurn={(turn) => { void retryTurn(turn) }}
-                    onOpenFileLink={openFileLink}
-                    onRefuseFileLink={refuseFileLink}
-                    onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
-                    onStopWorker={(worker) => { void stopWorker(worker) }}
-                    stoppingWorkerId={stoppingWorkerId}
+              <div className={subagentOpen ? 'hidden' : 'contents'}>
+                <div className="chat-viewport">
+                  <div className="chat-scroll" ref={scrollRef}>
+                    <div ref={quoteRootRef} onContextMenu={transcriptContextMenu.onContextMenu}>
+                      <BotGroupTranscript
+                        group={group}
+                        seats={seats}
+                        now={now}
+                        optimisticPosts={optimisticPosts}
+                        retryingTurnId={retryingTurnId}
+                        stoppingTurnId={stoppingMemberId}
+                        onRetryTurn={(turn) => { void retryTurn(turn) }}
+                        onStopTurn={(turn) => { void stopMember(turn.memberId, turn.memberName) }}
+                        onReplyToTurn={replyToTurn}
+                        onRetryPost={(post) => { void retryOptimisticPost(post) }}
+                        onDiscardPost={discardOptimisticPost}
+                        onOpenFileLink={openFileLink}
+                        onRefuseFileLink={refuseFileLink}
+                        onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
+                        onStopWorker={(worker) => { void stopWorker(worker) }}
+                        stoppingWorkerId={stoppingWorkerId}
+                        onOpenSubagent={openGroupSubagent}
+                      />
+                    </div>
+                  </div>
+                  <ChatSelectionQuote
+                    rootRef={quoteRootRef}
+                    enabled={canQuote && !transcriptContextMenu.menuOpen}
+                    onAdd={quoteToComposer}
                   />
+                  {transcriptContextMenu.menu}
                 </div>
+                <GroupWorkerStrip
+                  group={group}
+                  stoppingWorkerId={stoppingWorkerId}
+                  onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
+                  onStopWorker={(worker) => { void stopWorker(worker) }}
+                />
+                {!subagentOpen ? (
+                  <GroupBackgroundDock group={group} seats={seats} onOpenSubagent={openGroupSubagent} />
+                ) : null}
+                <GroupQueueDock
+                  group={group}
+                  seats={seats}
+                  onSteer={steerQueuedTurn}
+                  onSendNow={sendQueuedTurnNow}
+                  onEdit={editQueuedTurn}
+                  onDelete={deleteQueuedTurn}
+                  onResume={resumeQueue}
+                />
+                <BotGroupApprovalDock
+                  group={group}
+                  selectedMemberId={selectedRequestMemberId}
+                  onSelectMember={setSelectedRequestMemberId}
+                  onRespond={respondRequest}
+                  onCancelRequest={(memberId) => {
+                    const member = group.members.find((entry) => entry.id === memberId)
+                    void stopMember(memberId, member?.name)
+                  }}
+                />
+                <BotGroupRoomComposer
+                  ref={composerRef}
+                  groupId={group.id}
+                  roomName={group.name}
+                  members={group.members}
+                  replyMode={group.replyMode}
+                  seats={seats}
+                  draftScopeKey={`group:${group.id}`}
+                  onEscape={escapeStop}
+                  disabled={composerDisabled}
+                  disabledReason={composerDisabledReason}
+                  replies={<BotGroupReplyPicker group={group} onChange={changeReplyMode} />}
+                  onSubmit={sendPost}
+                />
               </div>
-              <BotGroupApprovalDock group={group} onRespond={respondRequest} />
-              <BotGroupRoomComposer
-                ref={composerRef}
-                groupId={group.id}
-                roomName={group.name}
-                members={group.members}
-                disabled={composerDisabled}
-                disabledReason={composerDisabledReason}
-                replies={<BotGroupReplyPicker group={group} onChange={changeReplyMode} />}
-                onSubmit={sendPost}
-              />
+              {subagentOpen && subagentSeat !== undefined && subagentSeat.controller.openAgentId !== null ? (
+                <>
+                  <ChatSubagentView
+                    key={`${subagentSeat.hostId}:${subagentSeat.sessionId}:${subagentSeat.controller.openAgentId}`}
+                    hostId={subagentSeat.hostId}
+                    sessionId={subagentSeat.sessionId}
+                    agentId={subagentSeat.controller.openAgentId}
+                    agent={subagentSeat.controller.openAgentRecord ?? null}
+                    state={subagentSeat.controller.state}
+                    visible={activeTab === null}
+                    sessionState={subagentSeat.session?.state}
+                    attachmentPreviewPath={(attachmentId) =>
+                      chatAttachmentPreviewPath(subagentSeat.hostId, subagentSeat.sessionId, attachmentId)}
+                    onLoadHistory={subagentSeat.controller.loadSubagentHistory}
+                    onRetry={subagentSeat.controller.retryOpenSubagent}
+                    onOpenSubagent={subagentSeat.controller.openSubagent}
+                    translate={t}
+                  />
+                  <GroupBackgroundDock group={group} seats={seats} onOpenSubagent={openGroupSubagent} />
+                  <ChatSubagentStatusBar
+                    agent={subagentSeat.controller.openAgentRecord ?? null}
+                    agentId={subagentSeat.controller.openAgentId}
+                    breadcrumb={subagentSeat.controller.openAgentChain}
+                    agents={subagentSeat.controller.viewModel.work.subagents}
+                    canStop={subagentSeat.controller.openAgentCanStop}
+                    stopping={subagentSeat.controller.openAgentStopping}
+                    translate={t}
+                    onBack={subagentSeat.controller.goBackFromSubagent}
+                    onOpenMain={subagentSeat.controller.closeSubagent}
+                    onOpenAgent={subagentSeat.controller.openSubagent}
+                    onStop={subagentSeat.controller.stopOpenSubagent}
+                  />
+                </>
+              ) : null}
             </div>
           </div>
           {activeTab !== null ? (
@@ -865,8 +1257,8 @@ export function BotGroupWorkspace({
           label={t('Group sidebar')}
           tabs={[
             {
-              key: 'activity',
-              label: t('Activity'),
+              key: 'items',
+              label: t('Items'),
               icon: <ActivityIcon className="h-3.5 w-3.5" />,
               dot: groupActivityNeedsYou,
               count: groupActiveWorkers > 0 ? groupActiveWorkers : undefined,
@@ -884,18 +1276,29 @@ export function BotGroupWorkspace({
             },
           ]}
           active={sidePanel}
-          onSelect={(key) => setSidePanel(key === 'activity' ? 'activity' : key === 'members' ? 'members' : 'files')}
+          onSelect={(key) => setSidePanel(key === 'items' ? 'items' : key === 'members' ? 'members' : 'files')}
           onClose={() => setSidePanel(null)}
           closeLabel={t('Close side panel')}
           resizeLabel={t('Resize sidebar')}
           widthKey="icode.group.sidebarWidth"
           content={{
-            activity: (
+            items: (
               <BotGroupActivityPanel
                 group={group}
+                seats={seats}
                 stoppingWorkerId={stoppingWorkerId}
                 onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
                 onStopWorker={(worker) => { void stopWorker(worker) }}
+                onOpenRequest={(memberId) => {
+                  setSelectedRequestMemberId(memberId)
+                  window.requestAnimationFrame(() => {
+                    document
+                      .querySelector(`[data-group-request-card="${CSS.escape(memberId)}"]`)
+                      ?.scrollIntoView({ block: 'nearest' })
+                  })
+                }}
+                selectedMemberFilter={itemsMemberFilter}
+                onSelectMemberFilter={setItemsMemberFilter}
               />
             ),
             members: (
@@ -906,6 +1309,7 @@ export function BotGroupWorkspace({
                 onMentionMember={mentionMember}
                 onMakeCoordinator={(member) => { void makeCoordinator(member) }}
                 onRequestRemove={requestRemoveMember}
+                onStopMember={(member) => { void stopMember(member.id, member.name) }}
                 onManageMembers={() => setMembersOpen(true)}
               />
             ),

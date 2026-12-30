@@ -48,8 +48,10 @@ type fakeGroupSession struct {
 	TurnError      string
 	Origin         string
 	OriginRef      string
+	Items          []protocol.ChatItemSnapshot
 	Requests       []protocol.ChatRequestSnapshot
 	CancelCalls    []string
+	SteerCalls     []protocol.SessionSteerParams
 	PermissionResp []protocol.SessionRespondPermissionParams
 	QuestionResp   []protocol.SessionRespondQuestionParams
 }
@@ -144,6 +146,20 @@ func (h *fakeGroupHost) seatSession(groupID, botID string) *fakeGroupSession {
 		return nil
 	}
 	return h.sessions[id]
+}
+
+func (h *fakeGroupHost) setSeatItems(sessionID string, items ...protocol.ChatItemSnapshot) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if sess, ok := h.sessions[sessionID]; ok {
+		sess.Items = append([]protocol.ChatItemSnapshot(nil), items...)
+	}
+}
+
+func (h *fakeGroupHost) seatSessionByID(sessionID string) *fakeGroupSession {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessions[sessionID]
 }
 
 func (h *fakeGroupHost) completeSeat(sessionID, reply string) {
@@ -417,8 +433,9 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 					sess.State = "live"
 					return h.snapshotLocked(sess), nil
 				}
+				// Former seat stays as read-only history; a fresh membership
+				// below creates a new seat.
 				delete(h.seatIndex, key)
-				delete(h.sessions, id)
 			}
 		}
 		h.seatSeq++
@@ -438,6 +455,13 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		key := req.GroupID + "\x00" + req.BotID
 		removed := 0
 		if id := h.seatIndex[key]; id != "" {
+			if sess, ok := h.sessions[id]; ok && req.KeepHistory {
+				if sess.State == "live" {
+					sess.State = "exited"
+					sess.Activity = "idle"
+				}
+				return protocol.GroupMemberCloseResult{Removed: 0}, nil
+			}
 			delete(h.seatIndex, key)
 			delete(h.sessions, id)
 			removed++
@@ -487,6 +511,7 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		sess.StreamingText = ""
 		sess.Reply = ""
 		sess.TurnError = ""
+		sess.Items = nil
 		sess.Requests = nil
 		sess.Origin = req.Origin
 		sess.OriginRef = req.OriginRef
@@ -529,6 +554,7 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 				Ordinal: 1, TurnID: sess.TurnID, Kind: "message.completed", Payload: payload,
 			})
 		}
+		items = append(items, sess.Items...)
 		requests := append([]protocol.ChatRequestSnapshot(nil), sess.Requests...)
 		var streaming *protocol.ChatStreamingSnapshot
 		if sess.StreamingText != "" && sess.TurnID != "" {
@@ -549,6 +575,20 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			sess.TurnState = "cancelled"
 			sess.Activity = "idle"
 		}
+		return map[string]any{"ok": true}, nil
+	case protocol.MethodSessionSteer:
+		var req protocol.SessionSteerParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid steer")
+		}
+		sess, ok := h.sessions[req.SessionID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrSessionNotFound, "session not found")
+		}
+		if sess.TurnState != "streaming" && sess.TurnState != "waiting_input" {
+			return nil, protocol.Errorf(protocol.ErrChatTurnNotActive, "no active turn to steer")
+		}
+		sess.SteerCalls = append(sess.SteerCalls, req)
 		return map[string]any{"ok": true}, nil
 	case protocol.MethodSessionRespondPermission:
 		var req protocol.SessionRespondPermissionParams

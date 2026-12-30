@@ -151,10 +151,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /v1/groups/{groupId}", s.user(s.handleGroupPatch))
 	s.mux.HandleFunc("DELETE /v1/groups/{groupId}", s.user(s.handleGroupDelete))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/stop", s.user(s.handleGroupStop))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/queue/resume", s.user(s.handleGroupQueueResume))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/posts", s.user(s.handleGroupPostCreate))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/attachments", s.user(s.handleGroupAttachmentUpload))
 	s.mux.HandleFunc("DELETE /v1/groups/{groupId}/attachments/{attachmentId}", s.user(s.handleGroupAttachmentDelete))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/turns/{turnId}/retry", s.user(s.handleGroupTurnRetry))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/turns/{turnId}/steer", s.user(s.handleGroupTurnSteer))
+	s.mux.HandleFunc("POST /v1/groups/{groupId}/turns/{turnId}/send-now", s.user(s.handleGroupTurnSendNow))
+	s.mux.HandleFunc("PATCH /v1/groups/{groupId}/turns/{turnId}/queue", s.user(s.handleGroupTurnQueueUpdate))
+	s.mux.HandleFunc("DELETE /v1/groups/{groupId}/turns/{turnId}/queue", s.user(s.handleGroupTurnQueueDelete))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/members", s.user(s.handleGroupMemberAdd))
 	s.mux.HandleFunc("DELETE /v1/groups/{groupId}/members/{memberId}", s.user(s.handleGroupMemberRemove))
 	s.mux.HandleFunc("POST /v1/groups/{groupId}/requests/{requestId}/respond", s.user(s.handleGroupRequestRespond))
@@ -2916,7 +2921,7 @@ func statusForCode(code string) int {
 		protocol.ErrReviewNotFound:
 		return http.StatusNotFound
 	case protocol.ErrGroupConflict, protocol.ErrGroupMemberConflict, protocol.ErrGroupLastLocalMember,
-		protocol.ErrBotConflict, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
+		protocol.ErrBotConflict, protocol.ErrBotHarnessConfirmRequired, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
 		protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,
 		protocol.ErrNothingToCommit, protocol.ErrNoUpstream, protocol.ErrNoRemote,

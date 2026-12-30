@@ -1447,10 +1447,16 @@ export function DesktopWorkbench() {
                 workspaceRoot={bots.workspaceRootByHost[selectedBotEntry.host.id]}
                 localHostId={runtimeInfo?.localHostId ?? null}
                 onOpenChat={() => setBotView({ ...botView, settings: false })}
-                onUpdated={(bot) => {
+                onUpdated={(bot, session) => {
                   bots.updateBot(selectedBotEntry.host.id, bot)
+                  if (session !== undefined) {
+                    bots.setBotChats(selectedBotEntry.host.id, bot.id, [session])
+                  }
+                  // Refresh sidebar rows and group member faces after an
+                  // identity or harness-switch save.
                   void bots.refreshSilent()
                 }}
+                onChatsChanged={bots.setBotChats}
                 onRequestDelete={() => requestBotDelete(selectedBotEntry)}
               />
             ) : (
@@ -1466,6 +1472,7 @@ export function DesktopWorkbench() {
                 onOpenWorker={openBotWorker}
                 localHostId={runtimeInfo?.localHostId ?? null}
                 onRevealPath={handleRevealInOs}
+                onOpenSettings={() => setBotView({ ...botView, settings: true })}
               />
             )
           ) : (

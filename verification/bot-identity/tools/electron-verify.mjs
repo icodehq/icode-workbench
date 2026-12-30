@@ -810,7 +810,7 @@ function clearLegacyAvatarColumns() {
 function dumpAvatarColumns(label) {
   const hostDb = new DatabaseSync(join(PROFILE, 'host.db'))
   const bots = hostDb.prepare(
-    'SELECT id, name, avatar_shape, avatar_color, avatar_sprite, avatar_accent FROM bots ORDER BY id',
+    'SELECT id, name, harness, avatar_shape, avatar_color, avatar_sprite, avatar_accent FROM bots ORDER BY id',
   ).all()
   hostDb.close()
   const apiDb = new DatabaseSync(join(PROFILE, 'api.db'))
@@ -993,7 +993,7 @@ async function main() {
     page,
     '场景 2',
     '编辑 Bot：单一平面 Sprite Picker（112px 全尺寸预览 + 12 精灵网格 + 6 强调色）',
-    '无嵌套弹层/下拉：radio group 支持键盘方向键；选择 At sign + Rosewood 后保存并同步侧栏 28px / 回复头 18px / 群组 17px',
+    '合并后保留 v0.102.0 Settings 字段（Harness/Permission/Provider）；方向键可选精灵；At sign + Rosewood 保存后同步侧栏 28px / 回复头 18px / 群组 17px',
   )
   await openBotSettingsUI(page, 'Nova')
   await page.waitForTimeout(900)
@@ -1109,6 +1109,41 @@ async function main() {
   const novaApiAfter = (await api.ok('GET', `/v1/hosts/${hostId}/bots/${seededBots.Nova.id}`)).bot
   check('save-api-persisted', 'save updates API identity', 'API returns Nova persisted sprite at/rosewood with legacy mirror', { sprite: novaApiAfter.avatarSprite, accent: novaApiAfter.avatarAccent, shape: novaApiAfter.avatarShape, color: novaApiAfter.avatarColor },
     novaApiAfter.avatarSprite === 'at' && novaApiAfter.avatarAccent === 'rosewood' && novaApiAfter.avatarShape !== '' && novaApiAfter.avatarColor !== '')
+  // Merged master v0.103.0 Group Chat UI: Items / Members / Files panels and
+  // the Members panel's compact 24px member sprites stay wired to the identity.
+  const groupTabs = await page.evaluate(() => ({
+    items: document.querySelectorAll('[aria-label="Items panel"]').length,
+    members: document.querySelectorAll('[aria-label="Members panel"]').length,
+    files: document.querySelectorAll('[aria-label="Files panel"]').length,
+  }))
+  check('group-chat-ui-tabs', 'merged Group Chat UI retained', 'Group workspace keeps v0.103.0 Group Chat panels (Items / Members / Files) alongside bot identity', groupTabs,
+    groupTabs.items > 0 && groupTabs.members > 0 && groupTabs.files > 0)
+  await page.locator('[aria-label="Members panel"]').first().click()
+  await page.locator('[aria-label="Room members"]').waitFor({ state: 'visible', timeout: 8000 })
+  const memberPanel = await waitFor(page, 'members panel Nova identity', async () => {
+    const row = page.locator('[aria-label="Room members"] .group-member-row[aria-label^="Nova,"]').first()
+    if ((await row.count()) === 0) return null
+    const info = await row.evaluate((el) => {
+      const avatar = el.querySelector('.bot-avatar')
+      const rect = avatar?.getBoundingClientRect()
+      const svgRect = avatar?.querySelector('svg')?.getBoundingClientRect()
+      return {
+        ariaLabel: el.getAttribute('aria-label'),
+        sprite: avatar?.getAttribute('data-sprite'),
+        accent: avatar?.getAttribute('data-accent'),
+        variant: avatar?.getAttribute('data-variant'),
+        box: rect ? [Math.round(rect.width), Math.round(rect.height)] : null,
+        svgBox: svgRect ? [Math.round(svgRect.width), Math.round(svgRect.height)] : null,
+      }
+    })
+    return info.sprite === 'at' && info.accent === 'rosewood' ? info : null
+  }, { timeout: 12000 })
+  check('group-members-panel-24', 'merged Group Chat Members panel identity', 'Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood', memberPanel,
+    memberPanel.sprite === 'at' && memberPanel.accent === 'rosewood' && memberPanel.variant === 'compact'
+      && JSON.stringify(memberPanel.box) === '[24,24]' && JSON.stringify(memberPanel.svgBox) === '[24,24]')
+  await shot(page, '03b-group-members-light.png')
+  await page.locator('[aria-label="Items panel"]').first().click()
+  await page.waitForTimeout(400)
   await shot(page, '03-saved-sync-group-light.png')
 
   // ---------------------------------------------------------------- Scene 3 ---
@@ -1165,7 +1200,7 @@ async function main() {
     page,
     '场景 3b',
     '群组标识：{ } 花括号框住最多 3 个紧凑精灵 + 等宽 +N；支持 0 / 1 / 2 / 3 / 5+ 成员',
-    '新建群组与 Manage members 增删成员后，侧栏群组行与群组头部（22px 大版本）实时同步',
+    '基于 v0.103.0 单一 Group = 单一 Chat 结构；新建群组与 Manage members 增删成员后，侧栏行与头部（22px）实时同步',
   )
   await page.locator('button[aria-label="New group chat"]').click()
   const newGroupDialog = page.getByRole('dialog')
@@ -1425,6 +1460,100 @@ async function main() {
   await setTheme(page, 'Light')
   await page.waitForTimeout(800)
 
+  // ---------------------------------------------------------------- Scene 6 ---
+  // v0.102.0 Harness Switch + v0.103.0 Group Chat: edit Beacon (harness +
+  // identity), confirm the switch dialog, verify the new Codex Home chat and
+  // that the identity lands in the sidebar row, settings header and a room face.
+  const switchRoom = await api.ok('POST', `/v1/hosts/${hostId}/groups`, {
+    name: 'Switch Room',
+    members: [{ hostId, botId: beacon.id }],
+  })
+  const switchRoomId = switchRoom.group.id
+  const switchInitial = await waitRow(page, 'Switch Room', true,
+    (r) => r.faceCount === 1 && r.faces[0]?.sprite === beacon.avatarSprite && r.faces[0]?.accent === beacon.avatarAccent,
+    'Switch Room initial face')
+  check('switch-room-before', 'harness switch room before', 'Switch Room renders Beacon face from its current identity before the switch', { beacon: { sprite: beacon.avatarSprite, accent: beacon.avatarAccent }, face: switchInitial.faces[0] },
+    switchInitial.faceCount === 1 && switchInitial.faces[0]?.sprite === beacon.avatarSprite && switchInitial.faces[0]?.accent === beacon.avatarAccent)
+  await ensureHome(beacon.id)
+  await page.waitForTimeout(500)
+  await setCaption(
+    page,
+    '场景 6',
+    'Harness Switch（v0.102.0）与 Group Chat 合并：切换 Agent + 修改精灵 → 确认弹窗 → 新 Home Chat',
+    '保留 Provider 校验 / 确认弹窗 / Start fresh；确认后身份写入、44px 设置头、28px 侧栏行、群成员面同步更新',
+  )
+  await openBotSettingsUI(page, 'Beacon')
+  await page.waitForTimeout(800)
+  const settingsSection = page.locator('section[aria-label="Bot settings"]')
+  const settingsFields = await settingsSection.evaluate((el) => {
+    const text = el.textContent ?? ''
+    return {
+      harness: text.includes('Harness'),
+      permissionMode: text.includes('Permission mode'),
+      provider: text.includes('Provider'),
+      model: text.includes('Model'),
+      coordinator: text.includes('Coordinator approvals'),
+      hasPicker: el.querySelector('.bot-avatar-picker') !== null,
+    }
+  })
+  check('settings-harness-fields', 'merged Bot Settings layout retained', 'Bot Settings keeps v0.102.0 harness switch fields (Harness/Permission/Provider/Model/approvals) alongside the sprite picker', settingsFields,
+    settingsFields.harness && settingsFields.permissionMode && settingsFields.provider && settingsFields.model && settingsFields.coordinator && settingsFields.hasPicker)
+  const beaconHarness = settingsSection.locator('select:has(option[value="codex"])').first()
+  await beaconHarness.selectOption('codex')
+  await page.waitForTimeout(500)
+  const beaconPicker = settingsSection.locator('.bot-avatar-picker').first()
+  await beaconPicker.getByRole('radio', { name: 'Slash', exact: true }).click()
+  await page.waitForTimeout(350)
+  await beaconPicker.getByRole('radio', { name: 'Slate', exact: true }).click()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  const switchDialog = page.getByRole('dialog')
+  await switchDialog.waitFor({ state: 'visible', timeout: 12000 })
+  const switchDialogInfo = await switchDialog.evaluate((el) => ({
+    text: (el.textContent ?? '').slice(0, 500),
+    title: el.querySelector('h2, h3, [role="heading"]')?.textContent ?? '',
+    hasConfirm: Array.from(el.querySelectorAll('button')).some((button) => (button.textContent ?? '').trim() === 'Switch and start new chat'),
+  }))
+  check('harness-switch-dialog', 'merged harness switch confirmation dialog', 'switching Beacon from Pi to Codex with an active chat opens the v0.102.0 confirmation dialog', switchDialogInfo,
+    /Switch agent to Codex\?/.test(`${switchDialogInfo.title} ${switchDialogInfo.text}`)
+      && /stops and archives the current chat/i.test(switchDialogInfo.text)
+      && switchDialogInfo.hasConfirm)
+  await shot(page, '15-harness-switch-dialog-light.png')
+  await switchDialog.getByRole('button', { name: 'Switch and start new chat', exact: true }).click()
+  await switchDialog.waitFor({ state: 'detached', timeout: 15000 })
+  await page.getByText('Saved. A new chat was started with Codex.', { exact: true }).waitFor({ state: 'visible', timeout: 15000 })
+  const beaconApi = (await api.ok('GET', `/v1/hosts/${hostId}/bots/${beacon.id}`)).bot
+  const beaconChats = (await api.ok('GET', `/v1/hosts/${hostId}/bots/${beacon.id}/chats`)).sessions ?? []
+  const newBeaconHome = beaconChats.find((session) => session.botHome === true && session.archived !== true)
+  const beaconRow = await waitRow(page, 'Beacon', false, (r) => r.sprite === 'slash' && r.accent === 'slate', 'Beacon row after switch', 20000)
+  const switchRoomAfter = await waitRow(page, 'Switch Room', true,
+    (r) => r.faceCount === 1 && r.faces[0]?.sprite === 'slash' && r.faces[0]?.accent === 'slate',
+    'Switch Room face synced after switch', 20000)
+  const switchHeader = await settingsSection.locator('header .bot-avatar').first().evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    return {
+      sprite: el.getAttribute('data-sprite'),
+      accent: el.getAttribute('data-accent'),
+      variant: el.getAttribute('data-variant'),
+      box: [Math.round(rect.width), Math.round(rect.height)],
+    }
+  })
+  check('harness-switch-identity', 'harness switch keeps identity + group sync', 'confirmed switch starts a new Codex Home chat, stores slash/slate, updates the 28px row, 44px settings header and the Switch Room member face', {
+    beaconApi: { harness: beaconApi.harness, sprite: beaconApi.avatarSprite, accent: beaconApi.avatarAccent },
+    newHome: newBeaconHome && { id: newBeaconHome.id, harness: newBeaconHome.harness, state: newBeaconHome.state, botHome: newBeaconHome.botHome },
+    beaconRow: { sprite: beaconRow.sprite, accent: beaconRow.accent, box: beaconRow.avatarBox },
+    switchRoomFaces: switchRoomAfter.faces,
+    switchHeader,
+  }, beaconApi.harness === 'codex' && beaconApi.avatarSprite === 'slash' && beaconApi.avatarAccent === 'slate'
+      && newBeaconHome !== undefined && newBeaconHome.harness === 'codex' && newBeaconHome.state === 'live'
+      && beaconRow.sprite === 'slash' && beaconRow.accent === 'slate' && JSON.stringify(beaconRow.avatarBox) === '[28,28]'
+      && switchRoomAfter.faces[0]?.sprite === 'slash' && switchRoomAfter.faces[0]?.accent === 'slate'
+      && switchHeader.sprite === 'slash' && switchHeader.accent === 'slate' && JSON.stringify(switchHeader.box) === '[44,44]')
+  await shot(page, '16-harness-switch-synced-light.png')
+  await page.getByRole('button', { name: 'Back to chat', exact: true }).click()
+  await waitFor(page, 'left beacon settings', async () => (await page.locator('section[aria-label="Bot settings"]').count()) === 0, { timeout: 8000 })
+  await page.waitForTimeout(400)
+
   // ------------------------------------------------------------- stop record ---
   const recording = await stopRecording(page)
   const videoExists = existsSync(join(REC, 'bot-identity-electron.webm'))
@@ -1450,10 +1579,11 @@ async function main() {
   const legacyUntouched = ['Yancy', 'Scout', 'Forge', 'Verity', 'Kestrel', 'Cinder', 'Patch']
     .map((name) => afterDb.bots.find((row) => row.name === name))
     .every((row) => row && row.avatar_sprite === '' && row.avatar_accent === '')
-  check('db-after', 'DB persistence additive', 'host.db stores Nova at/rosewood and Relay percent/slate; untouched legacy rows keep empty sprite columns; Beacon default persisted', {
+  check('db-after', 'DB persistence additive', 'host.db stores Nova at/rosewood, Relay percent/slate and the switched Beacon slash/slate + codex; untouched legacy rows keep empty sprite columns', {
     nova: novaDb, relay: relayDb, beacon: beaconDb, legacyUntouched,
   }, novaDb?.avatar_sprite === 'at' && novaDb?.avatar_accent === 'rosewood'
     && relayDb?.avatar_sprite === 'percent' && relayDb?.avatar_accent === 'slate'
+    && beaconDb?.avatar_sprite === 'slash' && beaconDb?.avatar_accent === 'slate' && beaconDb?.harness === 'codex'
     && legacyUntouched)
 
   // ------------------------------------ Launch 3: restart + narrow + sheets ---
@@ -1502,7 +1632,7 @@ async function main() {
   }
   await groupRow(page3, 'Launch Room').click()
   await page3.waitForTimeout(800)
-  await groupRow(page3, 'Solo Room').scrollIntoViewIfNeeded()
+  await page3.locator('button.bot-row.group').last().scrollIntoViewIfNeeded()
   await page3.waitForTimeout(700)
   const narrow = await page3.evaluate(() => {
     const rows = Array.from(document.querySelectorAll('button.bot-row.group')).map((row) => {

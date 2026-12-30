@@ -1,5 +1,4 @@
-import { memo, useMemo, useState } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import { useMemo, useState } from 'react'
 
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
@@ -10,7 +9,6 @@ import type {
   BotGroupAttachment,
   BotGroupMember,
   BotGroupPost,
-  BotGroupReceipt,
   BotGroupTurn,
   BotGroupWorker,
 } from '@shared/client/types/group'
@@ -22,14 +20,14 @@ import {
   workerStatusTone,
   workerBranchLabel,
 } from '@shared/bot/worker-status'
-import { ChatMarkdownRowContext, chatMarkdownComponents } from '@shared/session/chat/transcript/actions/ChatCodeBlock'
 import {
-  BotChatAnchor,
-  BotFileLinksContext,
-  type BotFileLinksValue,
-} from '@shared/session/chat/transcript/bot-file-links'
-import { markdownRehypePlugins, markdownRemarkPlugins } from '@shared/markdown/markdown-plugins'
-import { remarkBotFileLinks } from '@shared/markdown/remark-bot-file-links'
+  projectGroupTurn,
+  seatViewFor,
+  type GroupSeatCollection,
+  type GroupTurnProjection,
+} from '@shared/group/group-view-model'
+import { BotFileLinksContext, type BotFileLinksValue } from '@shared/session/chat/transcript/bot-file-links'
+import { ChatRowView } from '@shared/session/chat/transcript/ChatRowView'
 import { Badge, Button, Dialog } from '@shared/ui'
 import { Copy, ImageOff } from '@shared/ui/icons'
 import { useT } from '../i18n'
@@ -41,19 +39,29 @@ export interface BotGroupOptimisticPost {
   text: string
   createdAt: string
   attachments?: readonly OptimisticGroupAttachment[]
+  attachmentIds?: readonly string[]
+  state?: 'sending' | 'failed'
+  error?: string
 }
 
 export interface BotGroupTranscriptProps {
   group: BotGroup
+  seats?: GroupSeatCollection
   now: number
   optimisticPosts: readonly BotGroupOptimisticPost[]
   retryingTurnId: string | null
+  stoppingTurnId?: string | null
   onRetryTurn: (turn: BotGroupTurn) => void
+  onStopTurn: (turn: BotGroupTurn) => void
+  onReplyToTurn: (turn: BotGroupTurn) => void
+  onRetryPost?: (post: BotGroupOptimisticPost) => void
+  onDiscardPost?: (post: BotGroupOptimisticPost) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
   onOpenWorker?: (worker: BotGroupWorker) => void
   onStopWorker?: (worker: BotGroupWorker) => void
   stoppingWorkerId?: string | null
+  onOpenSubagent?: (memberId: string, agentId: string) => void
 }
 
 function postTimeLabel(createdAt: string): string {
@@ -119,6 +127,10 @@ function GroupPostRow({
   persistedAttachments = [],
   optimisticAttachments = [],
   pending = false,
+  failed = false,
+  error,
+  onRetry,
+  onDiscard,
 }: {
   text: string
   createdAt: string
@@ -127,6 +139,10 @@ function GroupPostRow({
   persistedAttachments?: readonly BotGroupAttachment[]
   optimisticAttachments?: readonly OptimisticGroupAttachment[]
   pending?: boolean
+  failed?: boolean
+  error?: string
+  onRetry?: () => void
+  onDiscard?: () => void
 }) {
   const t = useT()
   const segments = useMemo(() => splitGroupMentions(text, members), [text, members])
@@ -158,7 +174,11 @@ function GroupPostRow({
   }
 
   return (
-    <div className={`chat-row chat-user${pending ? ' chat-pending' : ''}`} aria-busy={pending || undefined}>
+    <div
+      className={`chat-row chat-user${pending ? ' chat-pending' : ''}${failed ? ' chat-post-failed' : ''}`}
+      aria-busy={pending || undefined}
+      data-group-post-state={failed ? 'failed' : pending ? 'sending' : 'sent'}
+    >
       {text !== '' ? (
         <div className="chat-user-text">
           {segments.map((segment, index) => (
@@ -175,6 +195,17 @@ function GroupPostRow({
           ))}
         </div>
       ) : null}
+      {failed ? (
+        <div className="group-post-failed" role="alert">
+          <span>{error !== undefined && error !== '' ? error : t('The post could not be sent.')}</span>
+          {onRetry !== undefined ? (
+            <Button size="xs" onClick={onRetry}>{t('Retry')}</Button>
+          ) : null}
+          {onDiscard !== undefined ? (
+            <Button size="xs" variant="ghost" onClick={onDiscard}>{t('Discard')}</Button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="chat-user-meta is-hover-only">
         {text !== '' ? (
           <button
@@ -187,39 +218,12 @@ function GroupPostRow({
             <Copy className="h-3 w-3" aria-hidden="true" />
           </button>
         ) : null}
+        {pending ? <span className="chat-user-sending">{t('Sending…')}</span> : null}
         <time className="chat-message-time">{postTimeLabel(createdAt)}</time>
       </div>
     </div>
   )
 }
-
-const GroupReplyMarkdown = memo(function GroupReplyMarkdown({
-  text,
-  rowKey,
-  links,
-}: {
-  text: string
-  rowKey: string
-  links: BotFileLinksValue
-}) {
-  const remarkPlugins = useMemo(() => [...markdownRemarkPlugins, remarkBotFileLinks], [])
-  const components = useMemo<Components>(() => ({ ...chatMarkdownComponents, a: BotChatAnchor }), [])
-  return (
-    <BotFileLinksContext.Provider value={links}>
-      <div className="chat-markdown">
-        <ChatMarkdownRowContext.Provider value={rowKey}>
-          <ReactMarkdown
-            remarkPlugins={remarkPlugins}
-            rehypePlugins={markdownRehypePlugins}
-            components={components}
-          >
-            {text}
-          </ReactMarkdown>
-        </ChatMarkdownRowContext.Provider>
-      </div>
-    </BotFileLinksContext.Provider>
-  )
-})
 
 function GroupTurnWorkers({
   workers,
@@ -300,41 +304,122 @@ function GroupTurnWorkers({
   )
 }
 
+function TurnStatusNote({ turn, projection, t }: {
+  turn: BotGroupTurn
+  projection: GroupTurnProjection
+  t: (key: string, params?: Record<string, string | number>) => string
+}) {
+  if (projection.status === 'queued') {
+    return <div className="group-turn-state">{t('Queued')}</div>
+  }
+  if (projection.status === 'paused') {
+    return <div className="group-turn-state">{t('Paused after stop')}</div>
+  }
+  if (projection.status === 'waiting_host') {
+    return <div className="group-turn-state">{t('Host offline — waiting to reconnect')}</div>
+  }
+  if (projection.status === 'starting') {
+    return <div className="group-turn-state">{t('Starting…')}</div>
+  }
+  if (projection.status === 'steered') {
+    return (
+      <div className="group-turn-state" data-group-turn-steered="">
+        {t('Steered into {name}’s running turn', { name: turn.memberName })}
+      </div>
+    )
+  }
+  if (projection.status === 'removed_queue') {
+    return <div className="group-turn-state">{t('Removed from queue')}</div>
+  }
+  if (projection.status === 'member_removed') {
+    return <div className="group-turn-state">{t('Member removed')}</div>
+  }
+  if (projection.status === 'stopped') {
+    return (
+      <div className="group-turn-state">
+        {turn.error !== undefined && turn.error !== '' ? turn.error : t('Stopped')}
+      </div>
+    )
+  }
+  if (projection.status === 'failed') {
+    return (
+      <div className="group-turn-error" role="alert">
+        {turn.error !== undefined && turn.error !== '' ? turn.error : t('The member turn failed.')}
+      </div>
+    )
+  }
+  if (projection.status === 'completed' && projection.rows.length === 0) {
+    return (
+      <p className="m-0 text-[11.5px] text-muted">
+        {t('The member finished without a reply.')}
+      </p>
+    )
+  }
+  return null
+}
+
 function GroupTurnCard({
   turn,
+  seat,
+  projection,
   now,
   retrying,
+  stopping,
   onRetryTurn,
+  onStopTurn,
+  onReplyToTurn,
   onOpenFileLink,
   onRefuseFileLink,
   onOpenWorker,
   onStopWorker,
   stoppingWorkerId,
+  onOpenSubagent,
 }: {
   turn: BotGroupTurn
+  seat: ReturnType<typeof seatViewFor>
+  projection: GroupTurnProjection
   now: number
   retrying: boolean
+  stopping: boolean
   onRetryTurn: (turn: BotGroupTurn) => void
+  onStopTurn: (turn: BotGroupTurn) => void
+  onReplyToTurn: (turn: BotGroupTurn) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
   onOpenWorker?: (worker: BotGroupWorker) => void
   onStopWorker?: (worker: BotGroupWorker) => void
   stoppingWorkerId: string | null
+  onOpenSubagent?: (memberId: string, agentId: string) => void
 }) {
   const t = useT()
   const links = useMemo<BotFileLinksValue>(() => ({
     openFile: (path: string) => onOpenFileLink(path, turn.memberId),
     refuse: onRefuseFileLink,
   }), [onOpenFileLink, onRefuseFileLink, turn.memberId])
-  const reply = (turn.replyText ?? '').trim()
-  const streaming = (turn.streamingText ?? '').trim()
   const handoffTo = turn.handoffTo ?? []
-  const pendingKind = turn.pendingRequest?.kind
+  const active = projection.status === 'working' || projection.status === 'waiting' ||
+    projection.status === 'compacting' || projection.status === 'starting'
+  const seatsTaskStop = seat?.state?.supportsTaskStop === true
+  const stoppingKeys = seat?.controller?.taskStop.stoppingKeys
+  const onStopTask = useMemo(() => (
+    seat?.controller === undefined
+      ? undefined
+      : (taskKey: string) => { seat.controller?.stopTask(taskKey) }
+  ), [seat])
+  const onOpenAgent = useMemo(() => (
+    onOpenSubagent === undefined
+      ? undefined
+      : (agentId: string) => onOpenSubagent(turn.memberId, agentId)
+  ), [onOpenSubagent, turn.memberId])
+  const ownedOnStop = useMemo(() => (
+    active ? () => onStopTurn(turn) : undefined
+  ), [active, onStopTurn, turn])
   return (
     <article
       className="group-reply"
       data-turn-id={turn.id}
       data-turn-status={turn.status}
+      data-group-turn-state={projection.status}
       aria-label={t('Reply from {name}', { name: turn.memberName })}
     >
       <div className="group-reply-head">
@@ -363,13 +448,59 @@ function GroupTurnCard({
         {turn.attempt > 1 ? (
           <span className="group-reply-handoff">{t('Attempt {count}', { count: turn.attempt })}</span>
         ) : null}
-        <span className="group-reply-time">{groupTurnTimeLabel(turn, now, t)}</span>
+        <span className="group-reply-time">{groupTimeLabel(turn, projection, now, t)}</span>
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label={t('Reply to {name}', { name: turn.memberName })}
+          data-group-reply-turn={turn.id}
+          onClick={() => onReplyToTurn(turn)}
+        >
+          {t('Reply')}
+        </Button>
       </div>
-      {turn.status === 'completed' ? (
-        reply !== ''
-          ? <GroupReplyMarkdown text={turn.replyText ?? ''} rowKey={turn.id} links={links} />
-          : <p className="m-0 text-[11.5px] text-muted">{t('The member finished without a reply.')}</p>
+      {projection.frozen || projection.source === 'reply' ? (
+        <div className="group-turn-note" data-group-turn-frozen={projection.frozen ? 'true' : undefined}>
+          {projection.frozen
+            ? projection.frozenTruncated
+              ? t('Frozen snapshot (partial)')
+              : t('Frozen snapshot')
+            : t('Seat session unavailable — showing the saved reply.')}
+        </div>
       ) : null}
+      <div className="group-turn-body">
+        {projection.rows.length > 0 ? (
+          <BotFileLinksContext.Provider value={links}>
+            <div className="group-turn-rows">
+              {projection.rows.map((row) => (
+                <ChatRowView
+                  key={row.id}
+                  row={row}
+                  attachmentPreviewPath={() => ''}
+                  translate={t}
+                  onOpenSubagent={onOpenAgent}
+                  liveLine={projection.liveLine}
+                  onStopTurn={ownedOnStop}
+                  supportsTaskStop={seatsTaskStop}
+                  stoppingKeys={stoppingKeys}
+                  onStopTask={onStopTask}
+                />
+              ))}
+            </div>
+          </BotFileLinksContext.Provider>
+        ) : null}
+        <TurnStatusNote turn={turn} projection={projection} t={t} />
+        {projection.status === 'failed' ? (
+          <div className="mt-1.5">
+            <Button size="xs" disabled={retrying} loading={retrying} onClick={() => onRetryTurn(turn)}>
+              {t('Retry')}
+            </Button>
+          </div>
+        ) : null}
+        {active && stopping ? (
+          <div className="group-turn-state" role="status">{t('Stopping…')}</div>
+        ) : null}
+      </div>
       {handoffTo.length > 0 ? (
         <div className="group-turn-handoff" data-group-handoff-to={handoffTo.join(',')}>
           ↪ {t('Handed off to {names}', { names: handoffTo.join(', ') })}
@@ -382,63 +513,61 @@ function GroupTurnCard({
         onStopWorker={onStopWorker}
         stoppingWorkerId={stoppingWorkerId}
       />
-      {turn.status === 'running' || turn.status === 'delivering' ? (
-        <>
-          {streaming !== '' ? (
-            <div className="group-reply-stream" data-group-streaming="">
-              <GroupReplyMarkdown text={turn.streamingText ?? ''} rowKey={`${turn.id}:stream`} links={links} />
-            </div>
-          ) : null}
-          <div className="group-turn-state" role="status">
-            <span className="group-turn-dots" aria-hidden="true"><span /><span /><span /></span>
-            {t('Working…')}
-          </div>
-        </>
-      ) : null}
-      {turn.status === 'queued' ? (
-        <div className="group-turn-state">{t('Queued')}</div>
-      ) : null}
-      {turn.status === 'waiting_host' ? (
-        <div className="group-turn-state">{t('Host offline — waiting to reconnect')}</div>
-      ) : null}
-      {turn.status === 'waiting' ? (
-        <div className="group-turn-state" role="status">
-          {pendingKind === 'question' ? t('Waiting for an answer') : t('Waiting for approval')}
-        </div>
-      ) : null}
-      {turn.status === 'cancelled' ? (
-        <div className="group-turn-state">
-          {turn.error !== undefined && turn.error !== '' ? turn.error : t('Stopped')}
-        </div>
-      ) : null}
-      {turn.status === 'failed' ? (
-        <div>
-          <div className="group-turn-error" role="alert">
-            {turn.error !== undefined && turn.error !== '' ? turn.error : t('The member turn failed.')}
-          </div>
-          <div className="mt-1.5">
-            <Button size="xs" disabled={retrying} loading={retrying} onClick={() => onRetryTurn(turn)}>
-              {t('Retry')}
-            </Button>
-          </div>
-        </div>
-      ) : null}
     </article>
   )
 }
 
-function GroupReceiptLine({ receipt }: { receipt: BotGroupReceipt }) {
+function groupTimeLabel(
+  turn: BotGroupTurn,
+  projection: GroupTurnProjection,
+  now: number,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  if (projection.durationMs !== null && (projection.status === 'working' ||
+    projection.status === 'waiting' || projection.status === 'compacting')) {
+    const seconds = Math.max(0, Math.round(projection.durationMs / 1000))
+    const minutes = Math.floor(seconds / 60)
+    const rest = seconds % 60
+    const time = minutes > 0 ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${rest}s`
+    return t('Working · {time}', { time })
+  }
+  switch (projection.status) {
+    case 'completed':
+      return groupTurnTimeLabel(turn, now, t)
+    case 'failed':
+      return t('Failed')
+    case 'stopped':
+      return t('Stopped')
+    case 'member_removed':
+      return t('Member removed')
+    case 'steered':
+      return t('Steered')
+    case 'removed_queue':
+      return t('Removed')
+    case 'waiting':
+      return t('Waiting for you')
+    case 'waiting_host':
+      return t('Waiting for host')
+    case 'paused':
+      return t('Paused')
+    case 'queued':
+      return t('Queued')
+    default:
+      return groupTurnTimeLabel(turn, now, t)
+  }
+}
+
+function GroupHandoffLine({ turn }: { turn: BotGroupTurn }) {
   const t = useT()
-  const label = receipt.kind === 'answer'
-    ? t('{name} answered', { name: receipt.memberName })
-    : t('{name} approval', { name: receipt.memberName })
+  if (turn.handoff !== true || turn.parentMemberName === undefined || turn.parentMemberName === '') return null
   return (
-    <div className="chat-receipt" data-receipt-id={receipt.id}>
-      <span aria-hidden="true">✓</span>
-      <span>{label}</span>
-      {receipt.detail !== '' ? (<><span>·</span><span className="min-w-0 truncate" title={receipt.detail}>{receipt.detail}</span></>) : null}
-      {receipt.decision !== '' ? (<><span>·</span><span>{receipt.decision}</span></>) : null}
-      {receipt.actor !== '' ? <span className="chat-receipt-by">{receipt.actor}</span> : null}
+    <div className="group-handoff-line" data-group-handoff-line={turn.id}>
+      <span className="group-handoff-rule" aria-hidden="true" />
+      <span className="group-handoff-label">
+        ↪ <b>{turn.parentMemberName}</b> {t('asked')} <b>{turn.memberName}</b>{' '}
+        <span className="group-handoff-via">{t('via @{name}', { name: turn.memberName })}</span>
+      </span>
+      <span className="group-handoff-rule rev" aria-hidden="true" />
     </div>
   )
 }
@@ -447,29 +576,40 @@ function GroupPostBlock({
   post,
   groupId,
   members,
+  seats,
   now,
   retryingTurnId,
+  stoppingTurnId,
   onRetryTurn,
+  onStopTurn,
+  onReplyToTurn,
   onOpenFileLink,
   onRefuseFileLink,
   onOpenWorker,
   onStopWorker,
   stoppingWorkerId,
+  onOpenSubagent,
 }: {
   post: BotGroupPost
   groupId: string
   members: readonly GroupMentionMember[]
+  seats?: GroupSeatCollection
   now: number
   retryingTurnId: string | null
+  stoppingTurnId: string | null
   onRetryTurn: (turn: BotGroupTurn) => void
+  onStopTurn: (turn: BotGroupTurn) => void
+  onReplyToTurn: (turn: BotGroupTurn) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
   onOpenWorker?: (worker: BotGroupWorker) => void
   onStopWorker?: (worker: BotGroupWorker) => void
   stoppingWorkerId: string | null
+  onOpenSubagent?: (memberId: string, agentId: string) => void
 }) {
   const t = useT()
   const unasked = post.unasked ?? post.turns.length === 0
+  const receipts = post.receipts ?? []
   return (
     <>
       <GroupPostRow
@@ -479,28 +619,42 @@ function GroupPostBlock({
         groupId={groupId}
         persistedAttachments={post.attachments ?? []}
       />
+      {post.command !== undefined ? (
+        <div className="group-command-chip" data-group-command={post.command.name}>
+          /{post.command.name}
+          {post.command.instructions !== undefined && post.command.instructions !== ''
+            ? ` ${post.command.instructions}` : ''}
+        </div>
+      ) : null}
       {unasked ? (
         <p className="group-unasked" data-group-unasked="">
           {t('No bot was asked. Mention one with @Name or change Replies.')}
         </p>
       ) : null}
-      {post.turns.length > 0 || post.receipts.length > 0 ? (
+      {post.turns.length > 0 || receipts.length > 0 ? (
         <div className="group-replies">
           {post.turns.map((turn) => (
-            <GroupTurnCard
-              key={turn.id}
-              turn={turn}
-              now={now}
-              retrying={retryingTurnId === turn.id}
-              onRetryTurn={onRetryTurn}
-              onOpenFileLink={onOpenFileLink}
-              onRefuseFileLink={onRefuseFileLink}
-              onOpenWorker={onOpenWorker}
-              onStopWorker={onStopWorker}
-              stoppingWorkerId={stoppingWorkerId}
-            />
+            <div key={turn.id} className="group-turn-stack">
+              <GroupHandoffLine turn={turn} />
+              <GroupTurnCard
+                turn={turn}
+                seat={seatViewFor(seats, turn.memberId)}
+                projection={projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now)}
+                now={now}
+                retrying={retryingTurnId === turn.id}
+                stopping={stoppingTurnId === turn.memberId}
+                onRetryTurn={onRetryTurn}
+                onStopTurn={onStopTurn}
+                onReplyToTurn={onReplyToTurn}
+                onOpenFileLink={onOpenFileLink}
+                onRefuseFileLink={onRefuseFileLink}
+                onOpenWorker={onOpenWorker}
+                onStopWorker={onStopWorker}
+                stoppingWorkerId={stoppingWorkerId}
+                onOpenSubagent={onOpenSubagent}
+              />
+            </div>
           ))}
-          {post.receipts.map((receipt) => <GroupReceiptLine key={receipt.id} receipt={receipt} />)}
           {post.handoffLimitReached ? (
             <div className="chat-receipt" data-tone="warning">
               <span aria-hidden="true">!</span>
@@ -515,15 +669,22 @@ function GroupPostBlock({
 
 export function BotGroupTranscript({
   group,
+  seats,
   now,
   optimisticPosts,
   retryingTurnId,
+  stoppingTurnId = null,
   onRetryTurn,
+  onStopTurn,
+  onReplyToTurn,
+  onRetryPost,
+  onDiscardPost,
   onOpenFileLink,
   onRefuseFileLink,
   onOpenWorker,
   onStopWorker,
   stoppingWorkerId = null,
+  onOpenSubagent,
 }: BotGroupTranscriptProps) {
   const t = useT()
   const members = useMemo(() => groupMentionMembers(group), [group])
@@ -543,14 +704,19 @@ export function BotGroupTranscript({
           post={post}
           groupId={group.id}
           members={members}
+          seats={seats}
           now={now}
           retryingTurnId={retryingTurnId}
+          stoppingTurnId={stoppingTurnId}
           onRetryTurn={onRetryTurn}
+          onStopTurn={onStopTurn}
+          onReplyToTurn={onReplyToTurn}
           onOpenFileLink={onOpenFileLink}
           onRefuseFileLink={onRefuseFileLink}
           onOpenWorker={onOpenWorker}
           onStopWorker={onStopWorker}
           stoppingWorkerId={stoppingWorkerId}
+          onOpenSubagent={onOpenSubagent}
         />
       ))}
       {optimisticPosts.map((post) => (
@@ -561,15 +727,19 @@ export function BotGroupTranscript({
           members={members}
           groupId={group.id}
           optimisticAttachments={post.attachments ?? []}
-          pending
+          pending={post.state !== 'failed' && post.state !== 'sending' ? true : post.state === 'sending'}
+          failed={post.state === 'failed'}
+          error={post.error}
+          onRetry={onRetryPost === undefined ? undefined : () => onRetryPost(post)}
+          onDiscard={onDiscardPost === undefined ? undefined : () => onDiscardPost(post)}
         />
       ))}
     </div>
   )
 }
 
-// Members are only needed by the owner-post mention splitter; helper avoids
-// threading the full member list through every row when groups are large.
 export function groupMentionMembers(group: Pick<BotGroup, 'members'>): Array<{ id: string; name: string }> {
   return group.members.map((member: BotGroupMember) => ({ id: member.id, name: member.name }))
 }
+
+export type { GroupTurnProjection }

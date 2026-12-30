@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 12
+const schemaVersion = 13
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -359,6 +359,24 @@ ALTER TABLE bot_dispatches ADD COLUMN placement TEXT NOT NULL DEFAULT 'new';
 ALTER TABLE bot_dispatches ADD COLUMN auto_cleaned INTEGER NOT NULL DEFAULT 0 CHECK (auto_cleaned IN (0,1));
 `
 
+// schemaV12 stores the Group Chat contract on the coordinator DB: group
+// revision for optimistic updates, per-member Stop cutoff, compact command
+// posts, and the seat-session binding plus frozen journal snapshot on turns.
+const schemaV12 = `
+ALTER TABLE bot_groups ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE bot_group_members ADD COLUMN stopped_through_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_group_posts ADD COLUMN command_json TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_turns ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_turns ADD COLUMN outcome TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_turns ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_group_turns ADD COLUMN frozen_json TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_turns ADD COLUMN queue_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_turns ADD COLUMN steered_into_turn_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_turns ADD COLUMN queue_removed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_group_turns ADD COLUMN handed_off_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE bot_group_cleanups ADD COLUMN keep_history INTEGER NOT NULL DEFAULT 0;
+`
+
 // Host is one enrolled execution node.
 type Host struct {
 	ID               string
@@ -560,6 +578,14 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 12"); err != nil {
+			return err
+		}
+	}
+	if version < 13 {
+		if _, err := tx.Exec(schemaV13); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 13"); err != nil {
 			return err
 		}
 	}
@@ -903,10 +929,11 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }
 
-// schemaV12 adds Prompt Sprite identity fields to room member snapshots.
-// Existing rows keep empty values and resolve deterministically from the
-// legacy shape/color, member name and bot id, so the migration is additive.
-const schemaV12 = `
+// schemaV13 adds Prompt Sprite identity fields to room member snapshots on
+// top of the Group Chat contract (v12). Existing rows keep empty values and
+// resolve deterministically from the legacy shape/color, member name and bot
+// id, so the migration is additive and non-destructive.
+const schemaV13 = `
 ALTER TABLE bot_group_members ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT '';
 ALTER TABLE bot_group_members ADD COLUMN avatar_accent TEXT NOT NULL DEFAULT '';
 `

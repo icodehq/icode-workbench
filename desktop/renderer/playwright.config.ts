@@ -3,8 +3,10 @@ import { defineConfig } from '@playwright/test'
 
 const fixtureServer = fileURLToPath(new URL('./e2e/fixture-server.mjs', import.meta.url))
 const viteBin = fileURLToPath(new URL('./node_modules/vite/bin/vite.js', import.meta.url))
-const fixtureURL = 'http://127.0.0.1:8891'
-const appURL = 'http://127.0.0.1:4173'
+const fixturePort = Number(process.env.E2E_FIXTURE_PORT ?? '8891')
+const appPort = Number(process.env.E2E_APP_PORT ?? '4173')
+const fixtureURL = `http://127.0.0.1:${fixturePort}`
+const appURL = `http://127.0.0.1:${appPort}`
 
 export default defineConfig({
   testDir: './e2e',
@@ -25,13 +27,14 @@ export default defineConfig({
   webServer: [
     {
       command: `"${process.execPath}" "${fixtureServer}"`,
-      port: 8891,
+      port: fixturePort,
       reuseExistingServer: false,
       timeout: 30_000,
+      env: { E2E_FIXTURE_PORT: String(fixturePort) },
     },
     {
-      command: `"${process.execPath}" "${viteBin}" --host 127.0.0.1 --port 4173 --strictPort`,
-      port: 4173,
+      command: `"${process.execPath}" "${viteBin}" --host 127.0.0.1 --port ${appPort} --strictPort`,
+      port: appPort,
       reuseExistingServer: false,
       timeout: 60_000,
       env: { ICODE_API_URL: fixtureURL },
@@ -40,7 +43,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testMatch: /(chat|chat-ui-concepts|bot|group|multiclient|a11y|visual|review|terminal-links)\.spec\.ts/,
+      testMatch: /(chat|chat-ui-concepts|bot(?:-[a-z]+)?|group|group-chat-concepts|multiclient|a11y|visual|review|terminal-links)\.spec\.ts/,
       use: { viewport: { width: 1440, height: 1000 } },
     },
     {

@@ -18,6 +18,7 @@ type BotGroup struct {
 	Stopped       bool
 	StoppedAt     *time.Time
 	ReplyMode     BotGroupReplyMode
+	Revision      int
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -25,19 +26,20 @@ type BotGroup struct {
 // BotGroupMember is one Bot's membership snapshot in a room. Removed rows are
 // kept so replies and receipts retain their attribution.
 type BotGroupMember struct {
-	ID           string
-	GroupID      string
-	BotHostID    string
-	BotID        string
-	Name         string
-	Role         string
-	AvatarShape  string
-	AvatarColor  string
-	AvatarSprite string
-	AvatarAccent string
-	SessionID    string
-	JoinedAt     time.Time
-	RemovedAt    *time.Time
+	ID                string
+	GroupID           string
+	BotHostID         string
+	BotID             string
+	Name              string
+	Role              string
+	AvatarShape       string
+	AvatarColor       string
+	AvatarSprite      string
+	AvatarAccent      string
+	SessionID         string
+	StoppedThroughSeq int64
+	JoinedAt          time.Time
+	RemovedAt         *time.Time
 }
 
 // BotGroupPost is one owner post in a room.
@@ -47,6 +49,7 @@ type BotGroupPost struct {
 	Seq                 int64
 	Text                string
 	HandoffLimitReached bool
+	Command             *BotGroupCommand
 	CreatedAt           time.Time
 }
 
@@ -79,12 +82,20 @@ type BotGroupTurn struct {
 	Status            string
 	TriggerKind       string
 	DispatchID        string
+	SessionID         string
 	HostTurnID        string
 	ReplyText         string
 	Error             string
 	PendingRequest    string
 	ResolvedRequestID string
 	RecreateAttempts  int
+	Outcome           string
+	DurationMs        int64
+	FrozenJSON        string
+	QueueText         string
+	SteeredInto       string
+	QueueRemoved      bool
+	HandedOffJSON     string
 	CreatedAt         time.Time
 	StartedAt         *time.Time
 	EndedAt           *time.Time
@@ -127,6 +138,7 @@ type BotGroupCleanup struct {
 	Kind        string
 	Folder      string
 	MembersJSON string
+	KeepHistory bool
 	Attempts    int
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -143,7 +155,7 @@ const (
 	groupTurnCancelled   = "cancelled"
 )
 
-const botGroupColumns = `id, host_id, name, folder, workspace_path, stopped, stopped_at, reply_mode, created_at, updated_at`
+const botGroupColumns = `id, host_id, name, folder, workspace_path, stopped, stopped_at, reply_mode, revision, created_at, updated_at`
 
 func scanBotGroup(row interface{ Scan(...any) error }) (BotGroup, error) {
 	var (
@@ -154,23 +166,30 @@ func scanBotGroup(row interface{ Scan(...any) error }) (BotGroup, error) {
 		createdAt, updatedAt int64
 	)
 	if err := row.Scan(&rec.ID, &rec.HostID, &rec.Name, &rec.Folder, &rec.WorkspacePath,
-		&stopped, &stoppedAt, &replyMode, &createdAt, &updatedAt); err != nil {
+		&stopped, &stoppedAt, &replyMode, &rec.Revision, &createdAt, &updatedAt); err != nil {
 		return BotGroup{}, err
 	}
 	rec.Stopped = stopped != 0
 	rec.StoppedAt = msTime(stoppedAt)
 	rec.ReplyMode = decodeGroupReplyMode(replyMode)
+	if rec.Revision <= 0 {
+		rec.Revision = 1
+	}
 	rec.CreatedAt = timeFromMS(createdAt)
 	rec.UpdatedAt = timeFromMS(updatedAt)
 	return rec, nil
 }
 
 func (s *store) insertBotGroup(ctx context.Context, rec BotGroup) error {
+	revision := rec.Revision
+	if revision <= 0 {
+		revision = 1
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_groups (`+botGroupColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.HostID, rec.Name, rec.Folder, rec.WorkspacePath,
 		boolInt(rec.Stopped), msTimePtr(rec.StoppedAt), encodeGroupReplyMode(rec.ReplyMode),
-		ms(rec.CreatedAt), ms(rec.UpdatedAt))
+		revision, ms(rec.CreatedAt), ms(rec.UpdatedAt))
 	return err
 }
 
@@ -220,13 +239,13 @@ WHERE host_id = ? ORDER BY created_at, id`, hostID)
 }
 
 func (s *store) updateBotGroupName(ctx context.Context, id, name string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET name = ?, updated_at = ? WHERE id = ?`,
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET name = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
 		name, ms(now), id)
 	return err
 }
 
 func (s *store) updateBotGroupReplyMode(ctx context.Context, id string, mode BotGroupReplyMode, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET reply_mode = ?, updated_at = ? WHERE id = ?`,
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET reply_mode = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
 		encodeGroupReplyMode(mode), ms(now), id)
 	return err
 }
@@ -236,8 +255,31 @@ func (s *store) setBotGroupStopped(ctx context.Context, id string, stopped bool,
 	if stopped {
 		stoppedAt = ms(now)
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups SET stopped = ?, stopped_at = ?, updated_at = ? WHERE id = ?`,
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_groups
+SET stopped = ?, stopped_at = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
 		boolInt(stopped), stoppedAt, ms(now), id)
+	return err
+}
+
+func (s *store) bumpBotGroupRevision(ctx context.Context, id string, now time.Time) (int, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE bot_groups
+SET revision = revision + 1, updated_at = ? WHERE id = ?`, ms(now), id); err != nil {
+		return 0, err
+	}
+	var revision int
+	if err := s.db.QueryRowContext(ctx, `SELECT revision FROM bot_groups WHERE id = ?`, id).Scan(&revision); err != nil {
+		return 0, err
+	}
+	return revision, nil
+}
+
+func (s *store) setBotGroupMemberStoppedThrough(ctx context.Context, memberID string, seq int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_members SET stopped_through_seq = ? WHERE id = ?`, seq, memberID)
+	return err
+}
+
+func (s *store) clearBotGroupMemberStoppedThrough(ctx context.Context, memberID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_members SET stopped_through_seq = 0 WHERE id = ?`, memberID)
 	return err
 }
 
@@ -247,7 +289,7 @@ func (s *store) deleteBotGroup(ctx context.Context, id string) error {
 }
 
 const botGroupMemberColumns = `id, group_id, bot_host_id, bot_id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent,
- session_id, joined_at, removed_at`
+ session_id, stopped_through_seq, joined_at, removed_at`
 
 func scanBotGroupMember(row interface{ Scan(...any) error }) (BotGroupMember, error) {
 	var (
@@ -256,7 +298,7 @@ func scanBotGroupMember(row interface{ Scan(...any) error }) (BotGroupMember, er
 		removedAt sql.NullInt64
 	)
 	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.BotHostID, &rec.BotID, &rec.Name, &rec.Role,
-		&rec.AvatarShape, &rec.AvatarColor, &rec.AvatarSprite, &rec.AvatarAccent, &rec.SessionID, &joinedAt, &removedAt); err != nil {
+		&rec.AvatarShape, &rec.AvatarColor, &rec.AvatarSprite, &rec.AvatarAccent, &rec.SessionID, &rec.StoppedThroughSeq, &joinedAt, &removedAt); err != nil {
 		return BotGroupMember{}, err
 	}
 	rec.JoinedAt = timeFromMS(joinedAt)
@@ -266,9 +308,10 @@ func scanBotGroupMember(row interface{ Scan(...any) error }) (BotGroupMember, er
 
 func (s *store) insertBotGroupMember(ctx context.Context, rec BotGroupMember) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_members (`+botGroupMemberColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.GroupID, rec.BotHostID, rec.BotID, rec.Name, rec.Role,
-		rec.AvatarShape, rec.AvatarColor, rec.AvatarSprite, rec.AvatarAccent, rec.SessionID, ms(rec.JoinedAt), msTimePtr(rec.RemovedAt))
+		rec.AvatarShape, rec.AvatarColor, rec.AvatarSprite, rec.AvatarAccent, rec.SessionID, rec.StoppedThroughSeq,
+		ms(rec.JoinedAt), msTimePtr(rec.RemovedAt))
 	return err
 }
 
@@ -356,26 +399,29 @@ func (s *store) deleteBotGroupMember(ctx context.Context, id string) error {
 	return err
 }
 
-const botGroupPostColumns = `id, group_id, seq, text, handoff_limit, created_at`
+const botGroupPostColumns = `id, group_id, seq, text, handoff_limit, command_json, created_at`
 
 func scanBotGroupPost(row interface{ Scan(...any) error }) (BotGroupPost, error) {
 	var (
-		rec       BotGroupPost
-		limit     int
-		createdAt int64
+		rec         BotGroupPost
+		limit       int
+		commandJSON string
+		createdAt   int64
 	)
-	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.Seq, &rec.Text, &limit, &createdAt); err != nil {
+	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.Seq, &rec.Text, &limit, &commandJSON, &createdAt); err != nil {
 		return BotGroupPost{}, err
 	}
 	rec.HandoffLimitReached = limit != 0
+	rec.Command = decodeBotGroupCommand(commandJSON)
 	rec.CreatedAt = timeFromMS(createdAt)
 	return rec, nil
 }
 
 func (s *store) insertBotGroupPost(ctx context.Context, rec BotGroupPost) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_posts (`+botGroupPostColumns+`)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached), ms(rec.CreatedAt))
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached),
+		encodeBotGroupCommand(rec.Command), ms(rec.CreatedAt))
 	return err
 }
 
@@ -389,8 +435,9 @@ func (s *store) insertBotGroupPostWithAttachments(ctx context.Context, rec BotGr
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO bot_group_posts (`+botGroupPostColumns+`)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached), ms(rec.CreatedAt)); err != nil {
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached),
+		encodeBotGroupCommand(rec.Command), ms(rec.CreatedAt)); err != nil {
 		return err
 	}
 	for _, attachmentID := range attachmentIDs {
@@ -572,20 +619,31 @@ func (s *store) setBotGroupPostHandoffLimit(ctx context.Context, id string) erro
 }
 
 const botGroupTurnColumns = `id, post_id, group_id, member_id, parent_turn_id, depth, attempt,
- queue_seq, status, trigger_kind, dispatch_id, host_turn_id, reply_text, error, pending_request_json,
- resolved_request_id, recreate_attempts, created_at, started_at, ended_at, updated_at`
+ queue_seq, status, trigger_kind, dispatch_id, session_id, host_turn_id, reply_text, error,
+ pending_request_json, resolved_request_id, recreate_attempts, outcome, duration_ms, frozen_json,
+ queue_text, steered_into_turn_id, queue_removed, handed_off_json, created_at, started_at,
+ ended_at, updated_at`
 
 func scanBotGroupTurn(row interface{ Scan(...any) error }) (BotGroupTurn, error) {
 	var (
 		rec                  BotGroupTurn
+		queueRemoved         int
+		handedOff            string
 		createdAt, updatedAt int64
 		startedAt, endedAt   sql.NullInt64
 	)
 	if err := row.Scan(&rec.ID, &rec.PostID, &rec.GroupID, &rec.MemberID, &rec.ParentTurnID,
 		&rec.Depth, &rec.Attempt, &rec.QueueSeq, &rec.Status, &rec.TriggerKind, &rec.DispatchID,
-		&rec.HostTurnID, &rec.ReplyText, &rec.Error, &rec.PendingRequest,
-		&rec.ResolvedRequestID, &rec.RecreateAttempts, &createdAt, &startedAt, &endedAt, &updatedAt); err != nil {
+		&rec.SessionID, &rec.HostTurnID, &rec.ReplyText, &rec.Error, &rec.PendingRequest,
+		&rec.ResolvedRequestID, &rec.RecreateAttempts, &rec.Outcome, &rec.DurationMs, &rec.FrozenJSON,
+		&rec.QueueText, &rec.SteeredInto, &queueRemoved, &handedOff,
+		&createdAt, &startedAt, &endedAt, &updatedAt); err != nil {
 		return BotGroupTurn{}, err
+	}
+	rec.QueueRemoved = queueRemoved != 0
+	rec.HandedOffJSON = handedOff
+	if rec.HandedOffJSON == "" {
+		rec.HandedOffJSON = "[]"
 	}
 	rec.CreatedAt = timeFromMS(createdAt)
 	rec.StartedAt = msTime(startedAt)
@@ -595,11 +653,17 @@ func scanBotGroupTurn(row interface{ Scan(...any) error }) (BotGroupTurn, error)
 }
 
 func (s *store) insertBotGroupTurn(ctx context.Context, rec BotGroupTurn) error {
+	handedOff := rec.HandedOffJSON
+	if handedOff == "" {
+		handedOff = "[]"
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_turns (`+botGroupTurnColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.PostID, rec.GroupID, rec.MemberID, rec.ParentTurnID, rec.Depth, rec.Attempt,
-		rec.QueueSeq, rec.Status, rec.TriggerKind, rec.DispatchID, rec.HostTurnID, rec.ReplyText, rec.Error,
-		rec.PendingRequest, rec.ResolvedRequestID, rec.RecreateAttempts,
+		rec.QueueSeq, rec.Status, rec.TriggerKind, rec.DispatchID, rec.SessionID, rec.HostTurnID,
+		rec.ReplyText, rec.Error, rec.PendingRequest, rec.ResolvedRequestID, rec.RecreateAttempts,
+		rec.Outcome, rec.DurationMs, rec.FrozenJSON, rec.QueueText, rec.SteeredInto,
+		boolInt(rec.QueueRemoved), handedOff,
 		ms(rec.CreatedAt), msTimePtr(rec.StartedAt), msTimePtr(rec.EndedAt), ms(rec.UpdatedAt))
 	return err
 }
@@ -669,9 +733,10 @@ FROM bot_group_turns WHERE status IN ('running','waiting') ORDER BY updated_at, 
 
 func (s *store) listDeliverableGroupTurns(ctx context.Context) ([]BotGroupTurn, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.post_id, t.group_id, t.member_id,
- t.parent_turn_id, t.depth, t.attempt, t.queue_seq, t.status, t.trigger_kind, t.dispatch_id, t.host_turn_id,
- t.reply_text, t.error, t.pending_request_json, t.resolved_request_id, t.recreate_attempts,
- t.created_at, t.started_at, t.ended_at, t.updated_at
+ t.parent_turn_id, t.depth, t.attempt, t.queue_seq, t.status, t.trigger_kind, t.dispatch_id,
+ t.session_id, t.host_turn_id, t.reply_text, t.error, t.pending_request_json, t.resolved_request_id,
+ t.recreate_attempts, t.outcome, t.duration_ms, t.frozen_json, t.queue_text, t.steered_into_turn_id,
+ t.queue_removed, t.handed_off_json, t.created_at, t.started_at, t.ended_at, t.updated_at
 FROM bot_group_turns t JOIN bot_group_posts p ON p.id = t.post_id
 WHERE t.status IN ('queued','waiting_host') ORDER BY p.created_at, p.seq, t.queue_seq, t.id`)
 	if err != nil {
@@ -732,12 +797,15 @@ SET status = 'queued', updated_at = ? WHERE id = ? AND status = 'delivering'`,
 	return err
 }
 
-func (s *store) markBotGroupTurnRunning(ctx context.Context, id, hostTurnID string, now time.Time) error {
+func (s *store) markBotGroupTurnRunning(ctx context.Context, id, sessionID, hostTurnID string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
-SET status = 'running', host_turn_id = ?, started_at = COALESCE(started_at, ?),
-    error = '', pending_request_json = '', updated_at = ?
+SET status = 'running',
+    session_id = CASE WHEN ? <> '' THEN ? ELSE session_id END,
+    host_turn_id = ?, started_at = COALESCE(started_at, ?),
+    error = '', pending_request_json = '', outcome = '', steered_into_turn_id = '',
+    queue_removed = 0, updated_at = ?
 WHERE id = ? AND status IN ('delivering','running','waiting','queued')`,
-		hostTurnID, ms(now), ms(now), id)
+		sessionID, sessionID, hostTurnID, ms(now), ms(now), id)
 	return err
 }
 
@@ -755,11 +823,15 @@ WHERE id = ? AND status IN ('running','waiting')`, resolvedRequestID, ms(now), i
 	return err
 }
 
-func (s *store) finishBotGroupTurn(ctx context.Context, id, status, reply, errText string, now time.Time) (bool, error) {
+func (s *store) finishBotGroupTurn(
+	ctx context.Context, id, status, reply, errText, outcome string,
+	durationMs int64, frozenJSON string, now time.Time,
+) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
-SET status = ?, reply_text = ?, error = ?, pending_request_json = '', ended_at = ?, updated_at = ?
+SET status = ?, reply_text = ?, error = ?, pending_request_json = '', outcome = ?,
+    duration_ms = ?, frozen_json = ?, ended_at = ?, updated_at = ?
 WHERE id = ? AND status IN ('delivering','running','waiting')`,
-		status, reply, errText, ms(now), ms(now), id)
+		status, reply, errText, outcome, durationMs, frozenJSON, ms(now), ms(now), id)
 	if err != nil {
 		return false, err
 	}
@@ -767,11 +839,16 @@ WHERE id = ? AND status IN ('delivering','running','waiting')`,
 	return n > 0, err
 }
 
-func (s *store) cancelBotGroupTurn(ctx context.Context, id, errText string, now time.Time) (bool, error) {
+func (s *store) cancelBotGroupTurn(
+	ctx context.Context, id, errText, outcome, frozenJSON string, durationMs int64, now time.Time,
+) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
-SET status = 'cancelled', error = ?, pending_request_json = '', ended_at = ?, updated_at = ?
+SET status = 'cancelled', error = ?, pending_request_json = '', outcome = ?,
+    frozen_json = CASE WHEN ? <> '' THEN ? ELSE frozen_json END,
+    duration_ms = CASE WHEN ? > 0 THEN ? ELSE duration_ms END,
+    ended_at = ?, updated_at = ?
 WHERE id = ? AND status IN ('queued','waiting_host','delivering','running','waiting')`,
-		errText, ms(now), ms(now), id)
+		errText, outcome, frozenJSON, frozenJSON, durationMs, durationMs, ms(now), ms(now), id)
 	if err != nil {
 		return false, err
 	}
@@ -781,10 +858,47 @@ WHERE id = ? AND status IN ('queued','waiting_host','delivering','running','wait
 
 func (s *store) requeueGroupTurnForRecreate(ctx context.Context, id string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
-SET status = 'queued', host_turn_id = '', pending_request_json = '', resolved_request_id = '',
+SET status = 'queued', session_id = '', host_turn_id = '', pending_request_json = '',
+    resolved_request_id = '', outcome = '', frozen_json = '',
     started_at = NULL, ended_at = NULL, error = '', recreate_attempts = recreate_attempts + 1,
     updated_at = ?
 WHERE id = ? AND status IN ('running','waiting')`, ms(now), id)
+	return err
+}
+
+func (s *store) setBotGroupTurnQueueText(ctx context.Context, id, text string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
+SET queue_text = ?, updated_at = ? WHERE id = ? AND status = 'queued'`, text, ms(now), id)
+	return err
+}
+
+func (s *store) markBotGroupTurnSteered(ctx context.Context, id, activeHostTurnID string, now time.Time) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
+SET status = 'completed', outcome = 'steered', steered_into_turn_id = ?, reply_text = '',
+    error = '', pending_request_json = '', ended_at = ?, updated_at = ?
+WHERE id = ? AND status = 'queued'`, activeHostTurnID, ms(now), ms(now), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
+}
+
+func (s *store) markBotGroupTurnQueueRemoved(ctx context.Context, id string, now time.Time) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
+SET status = 'cancelled', outcome = 'removed_queue', queue_removed = 1,
+    error = 'Removed from queue', pending_request_json = '', ended_at = ?, updated_at = ?
+WHERE id = ? AND status = 'queued'`, ms(now), ms(now), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
+}
+
+func (s *store) setBotGroupHandedOff(ctx context.Context, id, handedOffJSON string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_turns
+SET handed_off_json = ?, updated_at = ? WHERE id = ?`, handedOffJSON, ms(now), id)
 	return err
 }
 
@@ -900,17 +1014,19 @@ func (s *store) listBotGroupFileIndex(ctx context.Context, groupID string) ([]Bo
 	return out, rows.Err()
 }
 
-const botGroupCleanupColumns = `id, group_id, host_id, bot_id, kind, folder, members_json, attempts, created_at, updated_at`
+const botGroupCleanupColumns = `id, group_id, host_id, bot_id, kind, folder, members_json, keep_history, attempts, created_at, updated_at`
 
 func scanBotGroupCleanup(row interface{ Scan(...any) error }) (BotGroupCleanup, error) {
 	var (
 		rec                  BotGroupCleanup
+		keepHistory          int
 		createdAt, updatedAt int64
 	)
 	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.HostID, &rec.BotID, &rec.Kind, &rec.Folder,
-		&rec.MembersJSON, &rec.Attempts, &createdAt, &updatedAt); err != nil {
+		&rec.MembersJSON, &keepHistory, &rec.Attempts, &createdAt, &updatedAt); err != nil {
 		return BotGroupCleanup{}, err
 	}
+	rec.KeepHistory = keepHistory != 0
 	rec.CreatedAt = timeFromMS(createdAt)
 	rec.UpdatedAt = timeFromMS(updatedAt)
 	return rec, nil
@@ -918,9 +1034,9 @@ func scanBotGroupCleanup(row interface{ Scan(...any) error }) (BotGroupCleanup, 
 
 func (s *store) insertBotGroupCleanup(ctx context.Context, rec BotGroupCleanup) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_cleanups (`+botGroupCleanupColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.GroupID, rec.HostID, rec.BotID, rec.Kind, rec.Folder, rec.MembersJSON,
-		rec.Attempts, ms(rec.CreatedAt), ms(rec.UpdatedAt))
+		boolInt(rec.KeepHistory), rec.Attempts, ms(rec.CreatedAt), ms(rec.UpdatedAt))
 	return err
 }
 

@@ -63,6 +63,16 @@ type BotUpdateParams struct {
 	Instructions         *string `json:"instructions,omitempty"`
 	WorkspacePath        *string `json:"workspacePath,omitempty"`
 	CoordinatorApprovals *bool   `json:"coordinatorApprovals,omitempty"`
+	// ConfirmHarnessSwitch acknowledges archiving active Bot chats and starting
+	// a new Home chat when the update changes the Bot harness.
+	ConfirmHarnessSwitch bool `json:"confirmHarnessSwitch,omitempty"`
+}
+
+// BotUpdateResult is returned by bot.updateSwitch. Session is set only when a
+// confirmed harness switch replaced active chats with a new Home chat.
+type BotUpdateResult struct {
+	Bot     BotSnapshot      `json:"bot"`
+	Session *SessionSnapshot `json:"session,omitempty"`
 }
 
 type BotDeleteResult struct {

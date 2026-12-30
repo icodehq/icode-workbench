@@ -57,10 +57,10 @@
       "status": "Stopped"
     },
     "Beacon": {
-      "sprite": "cursor",
-      "accent": "rosewood",
+      "sprite": "slash",
+      "accent": "slate",
       "variant": "compact",
-      "status": "Idle"
+      "status": "Stopped"
     }
   },
   "restartedGroups": {
@@ -87,12 +87,12 @@
       "braces": 2,
       "faces": [
         {
-          "sprite": "brace",
-          "accent": "cobalt"
-        },
-        {
           "sprite": "percent",
           "accent": "terracotta"
+        },
+        {
+          "sprite": "brace",
+          "accent": "cobalt"
         }
       ],
       "more": null,
@@ -108,16 +108,16 @@
       "braces": 2,
       "faces": [
         {
-          "sprite": "cursor",
-          "accent": "rosewood"
+          "sprite": "chevron",
+          "accent": "cobalt"
         },
         {
           "sprite": "hash",
           "accent": "terracotta"
         },
         {
-          "sprite": "query",
-          "accent": "teal"
+          "sprite": "cursor",
+          "accent": "rosewood"
         }
       ],
       "more": "+2",
@@ -129,6 +129,17 @@
         {
           "sprite": "chevron",
           "accent": "cobalt"
+        }
+      ],
+      "more": null,
+      "empty": false
+    },
+    "Switch Room": {
+      "braces": 2,
+      "faces": [
+        {
+          "sprite": "slash",
+          "accent": "slate"
         }
       ],
       "more": null,
