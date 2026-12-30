@@ -17,6 +17,8 @@ export interface ChatSubagentViewProps {
   state: ChatTranscriptState
   visible: boolean
   sessionState: string | undefined
+  /** Absolute workspace root used to shorten file paths in the transcript. */
+  workspaceRoot?: string
   attachmentPreviewPath: (attachmentId: string) => string
   onLoadHistory: (agentId: string, before?: number) => Promise<number>
   onRetry: () => void
@@ -32,6 +34,7 @@ export function ChatSubagentView({
   state,
   visible,
   sessionState,
+  workspaceRoot,
   attachmentPreviewPath,
   onLoadHistory,
   onRetry,
@@ -55,7 +58,10 @@ export function ChatSubagentView({
     return loadHistoryRef.current(agentId, oldest)
   }, [agentId])
 
-  const projection = useMemo(() => projectSubagentChat(state, agentId), [state, agentId])
+  const projection = useMemo(
+    () => projectSubagentChat(state, agentId, workspaceRoot === undefined ? {} : { workspaceRoot }),
+    [state, agentId, workspaceRoot],
+  )
   const scroll = useChatTranscriptScroll({
     hostId,
     sessionId: sessionId + ':subagent:' + agentId,

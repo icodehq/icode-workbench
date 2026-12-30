@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 16
+const schemaVersion = 17
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -439,12 +439,22 @@ CREATE TABLE group_workspaces (
 ) STRICT;
 `
 
-// schemaV16 records which session owner daemon slot owns each adopted live
+// schemaV16 adds Prompt Sprite identity fields to Bots. Existing rows keep
+// empty values and resolve deterministically from avatar_shape/avatar_color,
+// name and id, so the migration is additive and never rewrites old data.
+const schemaV16 = `
+ALTER TABLE bots ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN avatar_accent TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV17 records which session owner daemon slot owns each adopted live
 // session and the last durably acknowledged event sequence. It is additive so
 // previous continuity-architecture hosts can still open the database during
-// rollback windows.
-const schemaV16 = `
-CREATE TABLE session_owner_runtime (
+// rollback windows. It runs after the Bot identity columns from v16 (the
+// master v0.104 schema), so v15 profiles upgrade through v16 then v17 in one
+// open.
+const schemaV17 = `
+CREATE TABLE IF NOT EXISTS session_owner_runtime (
   session_id       TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   incarnation_id   TEXT NOT NULL,
   slot_id          TEXT NOT NULL,
@@ -455,5 +465,5 @@ CREATE TABLE session_owner_runtime (
   updated_at       INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX session_owner_runtime_slot_idx ON session_owner_runtime(slot_id);
+CREATE INDEX IF NOT EXISTS session_owner_runtime_slot_idx ON session_owner_runtime(slot_id);
 `

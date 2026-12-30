@@ -123,6 +123,25 @@ describe('projectGroupTurn', () => {
     expect(ids.every((id) => id.startsWith('gturn:gturn_1:'))).toBe(true)
   })
 
+  it('formats group file rows with the room workspace root while keeping raw paths', () => {
+    const root = '/home/u/.icode/host/hst_1/bots/group-release-room'
+    const raw = `${root}/notes/plan.md`
+    const state = turnState({
+      items: [{
+        id: 'file:f1', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: { toolCallId: 'f1', path: raw, changeKind: 'edited', diff: '-a\n+b', additions: 1, deletions: 0 },
+        createdAt: 1, updatedAt: 1,
+      }],
+    })
+    const projection = projectGroupTurn(turn(), seatWithState(state), Date.now(), root)
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
+      path: raw,
+      displayPath: 'notes/plan.md',
+      absolutePath: raw,
+    }])
+  })
+
   it('shows live compacting/waiting status from the seat state', () => {
     const activeTurn = turn({ status: 'running', endedAt: undefined, operationId: 'trn_live', hostTurnId: 'trn_live' })
     const state: ChatTranscriptState = {

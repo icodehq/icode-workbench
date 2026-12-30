@@ -1,5 +1,4 @@
 import type { BotGroup, BotGroupMemberPresence, BotGroupSummary } from '@shared/client/types/group'
-import type { BotAvatarState } from './BotAvatar'
 
 export type GroupRoomActivity = 'needs' | 'working' | 'idle' | 'stopped' | 'offline'
 export type GroupStatusTone = 'success' | 'warning' | 'info' | null
@@ -9,7 +8,6 @@ export interface GroupRoomStatus {
   labelKey: string
   labelParams?: Record<string, number>
   dotTone: GroupStatusTone
-  avatarState: BotAvatarState
 }
 
 type GroupStatusInput = Pick<BotGroupSummary, 'hostOnline' | 'workingCount' | 'needsYouCount' | 'stopped'>
@@ -20,10 +18,10 @@ type GroupStatusInput = Pick<BotGroupSummary, 'hostOnline' | 'workingCount' | 'n
  */
 export function deriveGroupRoomStatus(summary: GroupStatusInput): GroupRoomStatus {
   if (!summary.hostOnline) {
-    return { activity: 'offline', labelKey: 'Offline', dotTone: null, avatarState: 'stopped' }
+    return { activity: 'offline', labelKey: 'Offline', dotTone: null }
   }
   if (summary.needsYouCount > 0) {
-    return { activity: 'needs', labelKey: 'Needs you', dotTone: 'warning', avatarState: 'needs' }
+    return { activity: 'needs', labelKey: 'Needs you', dotTone: 'warning' }
   }
   if (summary.workingCount > 0) {
     return {
@@ -31,13 +29,12 @@ export function deriveGroupRoomStatus(summary: GroupStatusInput): GroupRoomStatu
       labelKey: '{count} working',
       labelParams: { count: summary.workingCount },
       dotTone: 'info',
-      avatarState: 'working',
     }
   }
   if (summary.stopped) {
-    return { activity: 'stopped', labelKey: 'Stopped', dotTone: null, avatarState: 'stopped' }
+    return { activity: 'stopped', labelKey: 'Stopped', dotTone: null }
   }
-  return { activity: 'idle', labelKey: 'Idle', dotTone: 'success', avatarState: 'idle' }
+  return { activity: 'idle', labelKey: 'Idle', dotTone: 'success' }
 }
 
 export function groupRoomStatusLabel(
@@ -104,18 +101,5 @@ export function memberPresenceTone(presence: BotGroupMemberPresence): GroupStatu
       return 'success'
     default:
       return null
-  }
-}
-
-export function memberAvatarState(presence: BotGroupMemberPresence): BotAvatarState {
-  switch (presence) {
-    case 'working':
-      return 'working'
-    case 'needs':
-      return 'needs'
-    case 'offline':
-      return 'stopped'
-    default:
-      return 'idle'
   }
 }

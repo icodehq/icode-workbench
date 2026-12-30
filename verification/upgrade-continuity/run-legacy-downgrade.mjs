@@ -182,6 +182,11 @@ try:
     db.execute("DROP TABLE IF EXISTS session_owner_runtime")
 except Exception:
     pass
+bot_cols = {row[1] for row in db.execute("PRAGMA table_info(bots)")}
+if "avatar_sprite" in bot_cols:
+    db.execute("ALTER TABLE bots DROP COLUMN avatar_sprite")
+if "avatar_accent" in bot_cols:
+    db.execute("ALTER TABLE bots DROP COLUMN avatar_accent")
 cols = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
 rows = [
   ("ses_legacy_chat", "wt_legacy", "Legacy bot chat", "chat", "pi", "exited", "inc_legacy_chat", 1, "host_restarted", "legacy session stopped by the first continuity upgrade"),
@@ -208,6 +213,20 @@ print("synthesized")
 `
   const result = spawnSync('python3', ['-I', '-c', script, dbPath], { encoding: 'utf8' })
   if (result.status !== 0) throw new Error(`synthesize legacy DB failed: ${result.stderr}`)
+}
+
+function inspectHostDatabase(dbPath) {
+  const script = `
+import sqlite3, sys, json
+db = sqlite3.connect(sys.argv[1])
+version = db.execute("PRAGMA user_version").fetchone()[0]
+bot_cols = [row[1] for row in db.execute("PRAGMA table_info(bots)")]
+owner = db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='session_owner_runtime'").fetchone()[0]
+print(json.dumps({"version": version, "botColumns": bot_cols, "ownerTable": owner}))
+`
+  const result = spawnSync('python3', ['-I', '-c', script, dbPath], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`inspect host DB failed: ${result.stderr}`)
+  return JSON.parse(result.stdout.trim())
 }
 
 async function cleanup() {
@@ -278,7 +297,7 @@ async function main() {
     const continuity = await apiRequest(client, 'GET', '/v1/continuity')
     if (!continuity.needsSummary || !continuity.continuity) throw new Error('first-boot summary not required')
     const c = continuity.continuity
-    if (c.fromVersion !== '0.102.0' || c.toVersion !== '0.103.0') throw new Error(`versions ${c.fromVersion}->${c.toVersion}`)
+    if (c.fromVersion !== '0.102.0' || c.toVersion !== '0.104.0') throw new Error(`versions ${c.fromVersion}->${c.toVersion}`)
     if (c.impacted.total < 2 || c.impacted.chats < 1 || c.impacted.terminals < 1 || c.impacted.resumableChats < 1) {
       throw new Error(`impacted summary unexpected: ${JSON.stringify(c.impacted)}`)
     }
@@ -287,7 +306,18 @@ async function main() {
       throw new Error(`pre-continuity backup missing: ${backupDir}`)
     }
     if (!fs.existsSync(path.join(legacyRuntime, 'state', 'continuity.json'))) throw new Error('continuity marker file missing')
-    return { impacted: c.impacted, backup: c.preContinuityBackup }
+    const schema = inspectHostDatabase(path.join(legacyProfile, 'host.db'))
+    if (schema.version !== 17 || !schema.botColumns.includes('avatar_sprite') || !schema.botColumns.includes('avatar_accent') || schema.ownerTable !== 1) {
+      throw new Error(`merged v15->v17 migration incomplete: ${JSON.stringify(schema)}`)
+    }
+    const migrationBackupDir = path.join(legacyProfile, 'backups')
+    const preMigration = fs.existsSync(migrationBackupDir) ? fs.readdirSync(migrationBackupDir).filter((name) => /^host\.db\.pre-v17\..*\.db$/u.test(name)) : []
+    if (preMigration.length === 0) throw new Error('pre-migration host.db backup missing')
+    const migrationInfo = JSON.parse(fs.readFileSync(path.join(migrationBackupDir, 'migration.json'), 'utf8'))
+    if (migrationInfo.fromVersion !== 15 || migrationInfo.toVersion !== 17) {
+      throw new Error(`migration.json unexpected: ${JSON.stringify(migrationInfo)}`)
+    }
+    return { impacted: c.impacted, backup: c.preContinuityBackup, schema, preMigration }
   })
   await step('first-boot summary dialog is shown in Electron and acknowledged', async () => {
     await waitFor(async () => (await page.locator('body').innerText()).includes('iCode was upgraded to the continuous runtime'), 15000, 'first-boot dialog')
@@ -342,7 +372,7 @@ async function main() {
       throw new Error(`silent cross-architecture apply was not rejected: ${applyError}`)
     }
     const status = runtimeCLI(legacyRuntime, legacyProfile, ['status'])
-    if (status.current?.apiVersion !== '0.103.0') throw new Error(`current changed by rejected downgrade: ${JSON.stringify(status.current)}`)
+    if (status.current?.apiVersion !== '0.104.0') throw new Error(`current changed by rejected downgrade: ${JSON.stringify(status.current)}`)
     return { check, applyError: applyError.slice(0, 200) }
   })
 
@@ -356,15 +386,18 @@ async function main() {
     if (check.allowed !== true || !check.requires?.includes('downgrade-prepare')) {
       throw new Error(`downgrade-check after Stop & Quit = ${JSON.stringify(check)}`)
     }
-    const state = runtimeCLI(legacyRuntime, legacyProfile, ['downgrade-prepare', '--target', '0.102.0', '--from', '0.103.0'])
+    const state = runtimeCLI(legacyRuntime, legacyProfile, ['downgrade-prepare', '--target', '0.102.0', '--from', '0.104.0'])
     if (state.to !== '0.102.0' || !state.manifestSha256) throw new Error(`downgrade-prepare state = ${JSON.stringify(state)}`)
     if (fs.existsSync(path.join(legacyRuntime, 'state', 'continuity.json'))) throw new Error('continuity marker not cleared by downgrade-prepare')
     if (!fs.existsSync(path.join(legacyProfile, 'downgrade.json'))) throw new Error('downgrade.json missing')
     if (!fs.existsSync(path.join(state.backupDir, 'continuity.json'))) throw new Error('backup did not preserve continuity marker')
     // Restored host.db is the legacy schema again (user_version 15).
-    const version = spawnSync('python3', ['-I', '-c', 'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); print(db.execute("PRAGMA user_version").fetchone()[0])', path.join(legacyProfile, 'host.db')], { encoding: 'utf8' })
-    if (version.stdout.trim() !== '15') throw new Error(`restored host.db user_version=${version.stdout.trim()} want 15`)
-    return { state }
+    const restored = inspectHostDatabase(path.join(legacyProfile, 'host.db'))
+    if (restored.version !== 15) throw new Error(`restored host.db user_version=${restored.version} want 15`)
+    if (restored.botColumns.includes('avatar_sprite') || restored.botColumns.includes('avatar_accent') || restored.ownerTable !== 0) {
+      throw new Error(`restored host.db is not pre-continuity v15: ${JSON.stringify(restored)}`)
+    }
+    return { state, restored }
   })
 
   report.completedAt = new Date().toISOString()

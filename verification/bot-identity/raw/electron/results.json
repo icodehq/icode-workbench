@@ -1,0 +1,865 @@
+{
+  "runAt": "2026-12-30T04:58:37.788Z",
+  "worktree": "/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_ddf128c8a462f44abc29ff12ebf93cb8",
+  "profile": "/tmp/icode-electron-verify",
+  "hostId": "hst_9dff1eaf48754c65d7e22a0f6f3bdcf2",
+  "checks": [
+    {
+      "id": "migration-yancy-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Yancy: server resolves empty sprite columns via deterministic legacy mapping -> chevron/cobalt",
+      "actual": "{\"actual\":\"chevron/cobalt\",\"id\":\"bot_yancy\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-yancy-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Yancy: sidebar renders compact 28px sprite chevron/cobalt with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Yancy, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":84,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-scout-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Scout: server resolves empty sprite columns via deterministic legacy mapping -> query/teal",
+      "actual": "{\"actual\":\"query/teal\",\"id\":\"bot_scout\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-scout-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Scout: sidebar renders compact 28px sprite query/teal with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Scout, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":124,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-nova-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Nova: server resolves empty sprite columns via deterministic legacy mapping -> glob/plum",
+      "actual": "{\"actual\":\"glob/plum\",\"id\":\"bot_nova\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-nova-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Nova: sidebar renders compact 28px sprite glob/plum with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Nova, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"glob\",\"accent\":\"plum\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":164,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-forge-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Forge: server resolves empty sprite columns via deterministic legacy mapping -> hash/terracotta",
+      "actual": "{\"actual\":\"hash/terracotta\",\"id\":\"bot_forge\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-forge-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Forge: sidebar renders compact 28px sprite hash/terracotta with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Forge, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":204,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-verity-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Verity: server resolves empty sprite columns via deterministic legacy mapping -> cursor/rosewood",
+      "actual": "{\"actual\":\"cursor/rosewood\",\"id\":\"bot_verity\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-verity-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Verity: sidebar renders compact 28px sprite cursor/rosewood with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Verity, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":244,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-kestrel-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Kestrel: server resolves empty sprite columns via deterministic legacy mapping -> brace/cobalt",
+      "actual": "{\"actual\":\"brace/cobalt\",\"id\":\"bot_kestrel\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-kestrel-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Kestrel: sidebar renders compact 28px sprite brace/cobalt with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Kestrel, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":284,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-cinder-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Cinder: server resolves empty sprite columns via deterministic legacy mapping -> percent/terracotta",
+      "actual": "{\"actual\":\"percent/terracotta\",\"id\":\"bot_cinder\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-cinder-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Cinder: sidebar renders compact 28px sprite percent/terracotta with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Cinder, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":324,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-patch-api",
+      "requirement": "legacy deterministic migration",
+      "description": "Patch: server resolves empty sprite columns via deterministic legacy mapping -> plus/teal",
+      "actual": "{\"actual\":\"plus/teal\",\"id\":\"bot_patch\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-patch-dom",
+      "requirement": "legacy deterministic migration",
+      "description": "Patch: sidebar renders compact 28px sprite plus/teal with two capsule eyes from legacy row",
+      "actual": "{\"actual\":{\"label\":\"Patch, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"plus\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":364,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}},\"stored\":\"/\"}",
+      "pass": true
+    },
+    {
+      "id": "migration-group-faces",
+      "requirement": "legacy deterministic migration",
+      "description": "group Launch Room with legacy member rows renders { braces } + 3 compact member sprites (17px art in 19px pills) after migration",
+      "actual": "{\"label\":\"Launch Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"glob\",\"accent\":\"plum\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"glob\",\"accent\":\"plum\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":413.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":413.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":413.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":404,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}}",
+      "pass": true
+    },
+    {
+      "id": "reply-head-before-edit",
+      "requirement": "reply head 18px compact",
+      "description": "Nova reply head renders 18px compact glob/plum sprite before edit",
+      "actual": "{\"sprite\":\"glob\",\"accent\":\"plum\",\"variant\":\"compact\",\"box\":[18,18],\"svgBox\":[18,18]}",
+      "pass": true
+    },
+    {
+      "id": "picker-flat-single-layer",
+      "requirement": "picker flat single layer",
+      "description": "Bot settings picker is one flat layer: 112px full preview, 12 sprite radios, 6 accent radios, no nested dialog/listbox",
+      "actual": "{\"preview\":{\"sprite\":\"glob\",\"accent\":\"plum\",\"variant\":\"full\",\"box\":[112,112],\"viewBox\":\"0 0 128 128\",\"eyes\":2},\"spriteRadios\":12,\"accentRadios\":6,\"spriteLabels\":[\"Chevron\",\"Plus\",\"Query\",\"At sign\",\"Glob\",\"Tilde\",\"Hash\",\"Slash\",\"Cursor\",\"Brace\",\"Bang\",\"Percent\"],\"accentLabels\":[\"Cobalt\",\"Teal\",\"Plum\",\"Terracotta\",\"Rosewood\",\"Slate\"],\"checkedLabel\":\"Glob\",\"nestedDialogs\":0}",
+      "pass": true
+    },
+    {
+      "id": "picker-keyboard",
+      "requirement": "picker accessible keyboard",
+      "description": "ArrowRight on the sprite radiogroup moves selection Glob -> Tilde and keeps focus on the radio",
+      "actual": "{\"sprite\":\"tilde\",\"checked\":\"Tilde\",\"focused\":\"Tilde\"}",
+      "pass": true
+    },
+    {
+      "id": "picker-select",
+      "requirement": "picker select",
+      "description": "selecting At sign + Rosewood updates the 112px preview",
+      "actual": "{\"sprite\":\"at\",\"accent\":\"rosewood\"}",
+      "pass": true
+    },
+    {
+      "id": "save-sidebar-28",
+      "requirement": "save updates sidebar 28px",
+      "description": "after Save changes Nova sidebar row shows 28px compact at/rosewood",
+      "actual": "{\"label\":\"Nova, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":164,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":394}}",
+      "pass": true
+    },
+    {
+      "id": "save-group-17",
+      "requirement": "save updates group mark 17px faces",
+      "description": "group row faces update to at/rosewood for Nova (17px art in 19px pill)",
+      "actual": "[{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":413.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":413.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":413.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}]",
+      "pass": true
+    },
+    {
+      "id": "save-reply-head-18",
+      "requirement": "save updates reply head 18px",
+      "description": "Nova reply head updates to 18px compact at/rosewood",
+      "actual": "{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"box\":[18,18],\"svgBox\":[18,18]}",
+      "pass": true
+    },
+    {
+      "id": "group-header-22",
+      "requirement": "group header mark 22px",
+      "description": "group workspace header renders large { } mark with 22px member art in 24px pills and updated Nova face",
+      "actual": "{\"braces\":2,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\",\"box\":[24,24],\"svgBox\":[22,22]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"box\":[24,24],\"svgBox\":[22,22]},{\"sprite\":\"query\",\"accent\":\"teal\",\"box\":[24,24],\"svgBox\":[22,22]}]}",
+      "pass": true
+    },
+    {
+      "id": "save-api-persisted",
+      "requirement": "save updates API identity",
+      "description": "API returns Nova persisted sprite at/rosewood with legacy mirror",
+      "actual": "{\"sprite\":\"at\",\"accent\":\"rosewood\",\"shape\":\"orb\",\"color\":\"rose\"}",
+      "pass": true
+    },
+    {
+      "id": "group-chat-ui-tabs",
+      "requirement": "merged Group Chat UI retained",
+      "description": "Group workspace keeps v0.103.0 Group Chat panels (Items / Members / Files) alongside bot identity",
+      "actual": "{\"items\":1,\"members\":1,\"files\":1}",
+      "pass": true
+    },
+    {
+      "id": "group-members-panel-24",
+      "requirement": "merged Group Chat Members panel identity",
+      "description": "Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood",
+      "actual": "{\"ariaLabel\":\"Nova, Design lead · DESKTOP-B6B61NN, Idle\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"box\":[24,24],\"svgBox\":[24,24]}",
+      "pass": true
+    },
+    {
+      "id": "newbot-picker",
+      "requirement": "New Bot picker",
+      "description": "New Bot dialog reuses the flat picker (12 radios, no nested dialog) and shows Percent/Slate after override",
+      "actual": "{\"suggested\":{\"sprite\":\"hash\",\"accent\":\"terracotta\"},\"newBotPreview\":{\"sprite\":\"percent\",\"accent\":\"slate\",\"spriteRadios\":12,\"nestedDialogs\":0}}",
+      "pass": true
+    },
+    {
+      "id": "newbot-created",
+      "requirement": "New Bot created with picked sprite",
+      "description": "Relay appears in sidebar as 28px compact percent/slate",
+      "actual": "{\"label\":\"Relay, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"percent\",\"accent\":\"slate\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":404,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":434}}",
+      "pass": true
+    },
+    {
+      "id": "newbot-api",
+      "requirement": "New Bot stores sprite",
+      "description": "API stores Relay avatarSprite=percent/avatarAccent=slate",
+      "actual": "{\"id\":\"bot_relay\",\"sprite\":\"percent\",\"accent\":\"slate\"}",
+      "pass": true
+    },
+    {
+      "id": "newbot-default",
+      "requirement": "new bot stable default sprite",
+      "description": "old-client create without avatar fields gets a deterministic default sprite/accent from the server",
+      "actual": "{\"id\":\"bot_beacon\",\"sprite\":\"cursor\",\"accent\":\"rosewood\"}",
+      "pass": true
+    },
+    {
+      "id": "group-pair-2",
+      "requirement": "group mark 2 members",
+      "description": "New group via UI creates Pair Room with { } + 2 faces",
+      "actual": "{\"label\":\"Pair Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":533.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":533.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":2,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":524,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
+      "pass": true
+    },
+    {
+      "id": "group-4-plus1",
+      "requirement": "group mark 4 members",
+      "description": "adding a 4th member shows 3 faces + mono +1",
+      "actual": "{\"label\":\"Launch Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":\"+1\",\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":484,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
+      "pass": true
+    },
+    {
+      "id": "group-5-plus2",
+      "requirement": "group mark 5+ members",
+      "description": "adding a 5th member shows 3 faces + mono +2",
+      "actual": "{\"label\":\"Launch Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":\"+2\",\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":484,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
+      "pass": true
+    },
+    {
+      "id": "group-1",
+      "requirement": "group mark 1 member",
+      "description": "removing members down to 1 shows { } + one face, no +N",
+      "actual": "{\"label\":\"Launch Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":1,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":484,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
+      "pass": true
+    },
+    {
+      "id": "group-3",
+      "requirement": "group mark 3 members",
+      "description": "restoring members to 3 shows 3 faces and no +N",
+      "actual": "{\"label\":\"Launch Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":493.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":264,\"rowClient\":264,\"rowRect\":{\"x\":16,\"y\":484,\"w\":264,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":272,\"h\":514}}",
+      "pass": true
+    },
+    {
+      "id": "group-0",
+      "requirement": "group mark 0 members",
+      "description": "0-member room renders empty braces { } with is-empty class and no faces/+N",
+      "actual": "{\"label\":\"Empty Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":null,\"accent\":null,\"variant\":null,\"viewBox\":null,\"avatarBox\":null,\"svgBox\":null,\"opacity\":null,\"filter\":null,\"transform\":null,\"avatarClasses\":null,\"stateClassCount\":0,\"eyeCount\":0,\"eyeAnimation\":null,\"isGroup\":true,\"faces\":[],\"faceCount\":0,\"braces\":2,\"more\":null,\"groupEmpty\":true,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":564,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":594}}",
+      "pass": true
+    },
+    {
+      "id": "group-5-api",
+      "requirement": "group mark 5 members",
+      "description": "5-member Crew Room renders 3 faces + +2",
+      "actual": "{\"label\":\"Crew Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":44,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]},{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":57,\"y\":613.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":3,\"braces\":2,\"more\":\"+2\",\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":604,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":594}}",
+      "pass": true
+    },
+    {
+      "id": "group-1-api",
+      "requirement": "group mark 1 member",
+      "description": "1-member Solo Room renders { } + one face",
+      "actual": "{\"label\":\"Solo Room, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[19,19],\"svgBox\":[17,17],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact group-faces-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":true,\"faces\":[{\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":653.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"faceCount\":1,\"braces\":2,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":644,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "status-idle",
+      "requirement": "statuses Idle",
+      "description": "Nova is Idle after a completed turn",
+      "actual": "{\"label\":\"Nova, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":164,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "status-working",
+      "requirement": "statuses Working",
+      "description": "Scout is Working while the fake harness holds the turn",
+      "actual": "{\"label\":\"Scout, Working\",\"status\":\"Working\",\"activity\":\"working\",\"dotTone\":\"info\",\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":124,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "status-needs",
+      "requirement": "statuses Needs you",
+      "description": "Verity is Needs you while a permission request is pending",
+      "actual": "{\"label\":\"Verity, Needs you\",\"status\":\"Needs you\",\"activity\":\"needs\",\"dotTone\":\"warning\",\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":244,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "status-stopped",
+      "requirement": "statuses Stopped",
+      "description": "Forge is Stopped after stopping its home chat",
+      "actual": "{\"label\":\"Forge, Stopped\",\"status\":\"Stopped\",\"activity\":\"stopped\",\"dotTone\":null,\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":204,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "stopped-crisp",
+      "requirement": "stopped avatar 100% readable",
+      "description": "Stopped Forge sprite has opacity 1, no filter/transform, no is-stopped/state classes, two capsule eyes",
+      "actual": "{\"label\":\"Forge, Stopped\",\"status\":\"Stopped\",\"activity\":\"stopped\",\"dotTone\":null,\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":204,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "no-is-stopped",
+      "requirement": "no .is-stopped fade",
+      "description": "document contains no .is-stopped element",
+      "actual": "{\"count\":0}",
+      "pass": true
+    },
+    {
+      "id": "status-yancy-idle",
+      "requirement": "statuses Idle transition",
+      "description": "Yancy work turn completed back to Idle",
+      "actual": "{\"label\":\"Yancy, Idle\",\"status\":\"Idle\",\"activity\":\"idle\",\"dotTone\":\"success\",\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"avatarBox\":[28,28],\"svgBox\":[28,28],\"opacity\":\"1\",\"filter\":\"none\",\"transform\":\"none\",\"avatarClasses\":\"bot-avatar bot-sprite bot-sprite-compact bot-row-avatar\",\"stateClassCount\":0,\"eyeCount\":2,\"eyeAnimation\":\"bot-sprite-blink\",\"isGroup\":false,\"faces\":[],\"faceCount\":0,\"braces\":0,\"more\":null,\"groupEmpty\":false,\"rowScroll\":256,\"rowClient\":256,\"rowRect\":{\"x\":16,\"y\":84,\"w\":256,\"h\":38},\"sectionRect\":{\"x\":12,\"y\":52,\"w\":264,\"h\":634}}",
+      "pass": true
+    },
+    {
+      "id": "workspace-header-24",
+      "requirement": "workspace header compact sprite",
+      "description": "Bot workspace header shows 24px compact Verity sprite (cursor/rosewood) next to the needs-you permission request",
+      "actual": "{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"box\":[24,24],\"viewBox\":\"0 0 64 64\"}",
+      "pass": true
+    },
+    {
+      "id": "eyes-blink",
+      "requirement": "eyes subtle blink",
+      "description": "capsule eyes use the subtle bot-sprite-blink animation (5.8s) and stop under reduced motion",
+      "actual": "{\"blinkBefore\":{\"animationName\":\"bot-sprite-blink\",\"duration\":\"5.8s\"},\"blinkReduced\":{\"animationName\":\"none\"},\"blinkFull\":{\"animationName\":\"bot-sprite-blink\",\"duration\":\"5.8s\"}}",
+      "pass": true
+    },
+    {
+      "id": "harness-marks",
+      "requirement": "harness marks present",
+      "description": "real Electron tree shows Claude, Codex and Antigravity 24px harness mark tiles next to the Bot list",
+      "actual": "[{\"harness\":\"claude\",\"title\":\"Refactor login flow\",\"mark\":{\"label\":\"Claude Code\",\"viewBox\":\"0 0 24 24\",\"box\":[24,24],\"markBox\":[19,19]}},{\"harness\":\"codex\",\"title\":\"Fix checkout tests\",\"mark\":{\"label\":\"Codex\",\"viewBox\":\"0 0 24 24\",\"box\":[24,24],\"markBox\":[24,24]}},{\"harness\":\"antigravity\",\"title\":\"Review release notes\",\"mark\":{\"label\":\"Antigravity\",\"viewBox\":\"0 0 64 64\",\"box\":[24,24],\"markBox\":[20,20]}}]",
+      "pass": true
+    },
+    {
+      "id": "picker-dark",
+      "requirement": "picker in dark",
+      "description": "settings picker renders in dark theme with the same flat single-layer controls",
+      "actual": "{\"previewSprite\":\"at\",\"previewAccent\":\"rosewood\",\"spriteRadios\":12,\"accentRadios\":6,\"theme\":\"dark\"}",
+      "pass": true
+    },
+    {
+      "id": "switch-room-before",
+      "requirement": "harness switch room before",
+      "description": "Switch Room renders Beacon face from its current identity before the switch",
+      "actual": "{\"beacon\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\"},\"face\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":693.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}}",
+      "pass": true
+    },
+    {
+      "id": "settings-harness-fields",
+      "requirement": "merged Bot Settings layout retained",
+      "description": "Bot Settings keeps v0.102.0 harness switch fields (Harness/Permission/Provider/Model/approvals) alongside the sprite picker",
+      "actual": "{\"harness\":true,\"permissionMode\":true,\"provider\":true,\"model\":true,\"coordinator\":true,\"hasPicker\":true}",
+      "pass": true
+    },
+    {
+      "id": "harness-switch-dialog",
+      "requirement": "merged harness switch confirmation dialog",
+      "description": "switching Beacon from Pi to Codex with an active chat opens the v0.102.0 confirmation dialog",
+      "actual": "{\"text\":\"Switch agent to Codex?Switching to Codex stops and archives the current chat and starts a new chat with Codex. The new chat does not inherit the old conversation context.Archived chats keep their transcripts but are hidden from this bot. Existing group chat seats keep their current agent.CancelSwitch and start new chat\",\"title\":\"Switch agent to Codex?\",\"hasConfirm\":true}",
+      "pass": true
+    },
+    {
+      "id": "harness-switch-identity",
+      "requirement": "harness switch keeps identity + group sync",
+      "description": "confirmed switch starts a new Codex Home chat, stores slash/slate, updates the 28px row, 44px settings header and the Switch Room member face",
+      "actual": "{\"beaconApi\":{\"harness\":\"codex\",\"sprite\":\"slash\",\"accent\":\"slate\"},\"newHome\":{\"id\":\"ses_39a6ed0c93cd454b76cdbcfd8adadcf0\",\"harness\":\"codex\",\"state\":\"live\",\"botHome\":true},\"beaconRow\":{\"sprite\":\"slash\",\"accent\":\"slate\",\"box\":[28,28]},\"switchRoomFaces\":[{\"sprite\":\"slash\",\"accent\":\"slate\",\"variant\":\"compact\",\"viewBox\":\"0 0 64 64\",\"box\":{\"x\":31,\"y\":693.5,\"w\":19,\"h\":19},\"svgBox\":[17,17]}],\"switchHeader\":{\"sprite\":\"slash\",\"accent\":\"slate\",\"variant\":\"full\",\"box\":[44,44]}}",
+      "pass": true
+    },
+    {
+      "id": "recording-webm",
+      "requirement": "real Electron recording",
+      "description": "captioned VP9 WebM recording written",
+      "actual": "{\"file\":\"recording/bot-identity-electron.webm\",\"bytes\":742257,\"durationMs\":71103,\"fps\":10,\"size\":\"1280x720\"}",
+      "pass": true
+    },
+    {
+      "id": "db-after",
+      "requirement": "DB persistence additive",
+      "description": "host.db stores Nova at/rosewood, Relay percent/slate and the switched Beacon slash/slate + codex; untouched legacy rows keep empty sprite columns",
+      "actual": "{\"nova\":{\"id\":\"bot_nova\",\"name\":\"Nova\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"at\",\"avatar_accent\":\"rosewood\"},\"relay\":{\"id\":\"bot_relay\",\"name\":\"Relay\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"percent\",\"avatar_accent\":\"slate\"},\"beacon\":{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"harness\":\"codex\",\"avatar_shape\":\"drop\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"slash\",\"avatar_accent\":\"slate\"},\"legacyUntouched\":true}",
+      "pass": true
+    },
+    {
+      "id": "restart-stable",
+      "requirement": "restart stability",
+      "description": "after restart all bot sprites/accents and group faces are identical",
+      "actual": "{\"bots\":{\"Yancy\":{\"sprite\":\"chevron\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Scout\":{\"sprite\":\"query\",\"accent\":\"teal\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Nova\":{\"sprite\":\"at\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Forge\":{\"sprite\":\"hash\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Verity\":{\"sprite\":\"cursor\",\"accent\":\"rosewood\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Kestrel\":{\"sprite\":\"brace\",\"accent\":\"cobalt\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Cinder\":{\"sprite\":\"percent\",\"accent\":\"terracotta\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Patch\":{\"sprite\":\"plus\",\"accent\":\"teal\",\"variant\":\"compact\",\"status\":\"Idle\"},\"Relay\":{\"sprite\":\"percent\",\"accent\":\"slate\",\"variant\":\"compact\",\"status\":\"Stopped\"},\"Beacon\":{\"sprite\":\"slash\",\"accent\":\"slate\",\"variant\":\"compact\",\"status\":\"Stopped\"}},\"groups\":{\"Launch Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"at\",\"accent\":\"rosewood\"},{\"sprite\":\"query\",\"accent\":\"teal\"},{\"sprite\":\"hash\",\"accent\":\"terracotta\"}],\"more\":null,\"empty\":false},\"Pair Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"brace\",\"accent\":\"cobalt\"},{\"sprite\":\"percent\",\"accent\":\"terracotta\"}],\"more\":null,\"empty\":false},\"Empty Room\":{\"braces\":2,\"faces\":[],\"more\":null,\"empty\":true},\"Crew Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"hash\",\"accent\":\"terracotta\"},{\"sprite\":\"chevron\",\"accent\":\"cobalt\"},{\"sprite\":\"cursor\",\"accent\":\"rosewood\"}],\"more\":\"+2\",\"empty\":false},\"Solo Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"chevron\",\"accent\":\"cobalt\"}],\"more\":null,\"empty\":false},\"Switch Room\":{\"braces\":2,\"faces\":[{\"sprite\":\"slash\",\"accent\":\"slate\"}],\"more\":null,\"empty\":false}},\"botsStable\":true,\"groupsStable\":true}",
+      "pass": true
+    },
+    {
+      "id": "restart-no-rewrite",
+      "requirement": "read does not rewrite legacy rows",
+      "description": "relaunch leaves legacy sprite columns empty (resolution happens on read)",
+      "actual": "{\"legacyStillEmpty\":true,\"bots\":[{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"harness\":\"codex\",\"avatar_shape\":\"drop\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"slash\",\"avatar_accent\":\"slate\"},{\"id\":\"bot_nova\",\"name\":\"Nova\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"rose\",\"avatar_sprite\":\"at\",\"avatar_accent\":\"rosewood\"},{\"id\":\"bot_relay\",\"name\":\"Relay\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"slate\",\"avatar_sprite\":\"percent\",\"avatar_accent\":\"slate\"},{\"id\":\"bot_yancy\",\"name\":\"Yancy\",\"harness\":\"pi\",\"avatar_shape\":\"orb\",\"avatar_color\":\"ink\",\"avatar_sprite\":\"\",\"avatar_accent\":\"\"}]}",
+      "pass": true
+    },
+    {
+      "id": "narrow-sidebar",
+      "requirement": "group mark narrow sidebar",
+      "description": "at the app minimum 1100x700 group rows keep braces/faces/+N inside the sidebar without horizontal overflow",
+      "actual": "{\"innerWidth\":1100,\"innerHeight\":700,\"rows\":[{\"label\":\"Launch Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":83,\"facesLeft\":24,\"facesCount\":3,\"more\":null},{\"label\":\"Pair Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":70,\"facesLeft\":24,\"facesCount\":2,\"more\":null},{\"label\":\"Empty Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":52,\"facesLeft\":24,\"facesCount\":0,\"more\":null},{\"label\":\"Crew Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":97,\"facesLeft\":24,\"facesCount\":3,\"more\":\"+2\"},{\"label\":\"Solo Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":57,\"facesLeft\":24,\"facesCount\":1,\"more\":null},{\"label\":\"Switch Room, Idle\",\"scrollWidth\":256,\"clientWidth\":256,\"rowRight\":272,\"sectionRight\":276,\"facesRight\":57,\"facesLeft\":24,\"facesCount\":1,\"more\":null}]}",
+      "pass": true
+    }
+  ],
+  "summary": {
+    "total": 60,
+    "passed": 60,
+    "failed": 0
+  },
+  "apiCalls": [
+    {
+      "method": "GET",
+      "path": "/v1/hosts",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_yancy\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.440565582Z\",\"updatedAt\":\"2026-12-30T04:57:10.440565582Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_scout\",\"name\":\"Scout\",\"role\":\"Researcher\",\"avatarShape\":\"squircle\",\"avatarColor\":\"teal\",\"avatarSprite\":\"query\",\"avatarAccent\":\"teal\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_scout\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.44645261Z\",\"updatedAt\":\"2026-12-30T04:57:10.44645261Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_nova\",\"name\":\"Nova\",\"role\":\"Design lead\",\"avatarShape\":\"drop\",\"avatarColor\":\"plum\",\"avatarSprite\":\"glob\",\"avatarAccent\":\"plum\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_nova\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.450996362Z\",\"updatedAt\":\"2026-12-30T04:57:10.450996362Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_forge\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.455187538Z\",\"updatedAt\":\"2026-12-30T04:57:10.455187538Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_verity\",\"name\":\"Verity\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"harness\":\"codex\",\"providerId\":\"\",\"permissionMode\":\"ask\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_verity\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.462708377Z\",\"updatedAt\":\"2026-12-30T04:57:10.462708377Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_kestrel\",\"name\":\"Kestrel\",\"role\":\"\",\"avatarShape\":\"squircle\",\"avatarColor\":\"cobalt\",\"avatarSprite\":\"brace\",\"avatarAccent\":\"cobalt\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_kestrel\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.468144539Z\",\"updatedAt\":\"2026-12-30T04:57:10.468144539Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_cinder\",\"name\":\"Cinder\",\"role\":\"\",\"avatarShape\":\"ghost\",\"avatarColor\":\"clay\",\"avatarSprite\":\"percent\",\"avatarAccent\":\"terracotta\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_cinder\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.473007841Z\",\"updatedAt\":\"2026-12-30T04:57:10.473007841Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_patch\",\"name\":\"Patch\",\"role\":\"Maintainer\",\"avatarShape\":\"cloud\",\"avatarColor\":\"teal\",\"avatarSprite\":\"plus\",\"avatarAccent\":\"teal\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_patch\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:10.479143246Z\",\"updatedAt\":\"2026-12-30T04:57:10.479143246Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_67d14ad34861922142a205f3\",\"name\":\"Launch Room\",\"hostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-launch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-launch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"revision\":1,\"localMemberCount\":3,\"createdAt\":\"2026-12-30T04:57:10.486472771Z\",\"updatedAt\":\"2026-12-30T04:57:10.486472771Z\",\"members\":[{\"id\":\"gmem_2b7ae676772ef4e09fcb4db6\",\"botHostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"botId\":\"bot_nova\",\"name\":\"Nova\",\"role\":\"Design lead\",\"avatarShape\":\"drop\",\"avatarColor\":\"plum\",\"avatarSprite\":\"glob\",\"avatarAccent\":\"plum\",\"sessionId\":\"ses_40b141fa67b639554fc96a36a9b86a0e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-1…"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/groups/grp_67d14ad34861922142a205f3/posts",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_67d14ad34861922142a205f3\",\"name\":\"Launch Room\",\"hostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-launch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-launch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"revision\":1,\"localMemberCount\":3,\"createdAt\":\"2026-12-30T04:57:10.486Z\",\"updatedAt\":\"2026-12-30T04:57:10.486Z\",\"members\":[{\"id\":\"gmem_2b7ae676772ef4e09fcb4db6\",\"botHostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"botId\":\"bot_nova\",\"name\":\"Nova\",\"role\":\"Design lead\",\"avatarShape\":\"drop\",\"avatarColor\":\"plum\",\"avatarSprite\":\"glob\",\"avatarAccent\":\"plum\",\"sessionId\":\"ses_40b141fa67b639554fc96a36a9b86a0e\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-12-30T04:57:1…"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/groups/grp_67d14ad34861922142a205f3",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/groups/grp_67d14ad34861922142a205f3",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/groups/grp_67d14ad34861922142a205f3",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/groups/grp_67d14ad34861922142a205f3",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_nova",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots",
+      "status": 200,
+      "body": "{\"bot\":{\"id\":\"bot_beacon\",\"name\":\"Beacon\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"harness\":\"pi\",\"providerId\":\"\",\"permissionMode\":\"full-access\",\"model\":\"\",\"instructions\":\"\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/bot_beacon\",\"workspaceManaged\":true,\"coordinatorApprovals\":false,\"createdAt\":\"2026-12-30T04:57:32.001137852Z\",\"updatedAt\":\"2026-12-30T04:57:32.001137852Z\"}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_afee5f9636108184bb0fa79c\",\"name\":\"Empty Room\",\"hostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-empty-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-empty-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"mentions\"},\"revision\":1,\"localMemberCount\":0,\"createdAt\":\"2026-12-30T04:57:43.338435858Z\",\"updatedAt\":\"2026-12-30T04:57:43.338435858Z\",\"members\":[],\"posts\":[],\"pendingRequests\":[],\"files\":[]}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_f8c118a0d0a2c11ce731cd4b\",\"name\":\"Crew Room\",\"hostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-crew-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-crew-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"all\"},\"revision\":1,\"localMemberCount\":5,\"createdAt\":\"2026-12-30T04:57:43.344639894Z\",\"updatedAt\":\"2026-12-30T04:57:43.344639894Z\",\"members\":[{\"id\":\"gmem_46247b2692703eb95b114e54\",\"botHostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"botId\":\"bot_forge\",\"name\":\"Forge\",\"role\":\"Builder\",\"avatarShape\":\"hex\",\"avatarColor\":\"clay\",\"avatarSprite\":\"hash\",\"avatarAccent\":\"terracotta\",\"sessionId\":\"ses_131418828d84237c95422f6fbda90e2a\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"idle\",\"joinedAt\":\"2026-12-3…"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_ba995a65718a761add80a20c\",\"name\":\"Solo Room\",\"hostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-solo-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-solo-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"bot\",\"botId\":\"bot_yancy\"},\"revision\":1,\"localMemberCount\":1,\"createdAt\":\"2026-12-30T04:57:43.983124321Z\",\"updatedAt\":\"2026-12-30T04:57:43.983124321Z\",\"members\":[{\"id\":\"gmem_860dd174cf849022f38a3713\",\"botHostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"botId\":\"bot_yancy\",\"name\":\"Yancy\",\"role\":\"Chief of Staff\",\"avatarShape\":\"orb\",\"avatarColor\":\"ink\",\"avatarSprite\":\"chevron\",\"avatarAccent\":\"cobalt\",\"sessionId\":\"ses_56606504e24e5f86d1bec514f7bce673\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presence\":\"id…"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_nova/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_nova/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_74769f1571f06d21c3f7b54eec7a043a\",\"worktreeId\":\"\",\"botId\":\"bot_nova\",\"botHome\":true,\"title\":\"Nova\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_5099ac2186e6d32610c9410a65ce4394\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:46.581Z\",\"updatedAt\":\"2026-12-30T04:57:46.615Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606666583,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_scout/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_scout/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_43c1b70134f0a8f54fb8d082c724d9b9\",\"worktreeId\":\"\",\"botId\":\"bot_scout\",\"botHome\":true,\"title\":\"Scout\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_e4dd37f66a27b294ad1533c5abf28860\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:46.66Z\",\"updatedAt\":\"2026-12-30T04:57:46.696Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606666661,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_verity/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_verity/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_f56393c76f6a6863e68e76af38cd1952\",\"worktreeId\":\"\",\"botId\":\"bot_verity\",\"botHome\":true,\"title\":\"Verity\",\"kind\":\"chat\",\"harness\":\"codex\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"ask\",\"state\":\"live\",\"incarnationId\":\"inc_2477e6069a5fdbd01076f32bc5e02d09\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:46.741Z\",\"updatedAt\":\"2026-12-30T04:57:46.782Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606666742,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_yancy/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_yancy/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_8ec16c5f313149e0576c5e08e54f62b1\",\"worktreeId\":\"\",\"botId\":\"bot_yancy\",\"botHome\":true,\"title\":\"Yancy\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_d149466fd2a1e0e8191ee3037a75f14b\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:46.828Z\",\"updatedAt\":\"2026-12-30T04:57:46.868Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606666829,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_forge/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_forge/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_7ef1e11188618fe569d35b3b9a7c27a8\",\"worktreeId\":\"\",\"botId\":\"bot_forge\",\"botHome\":true,\"title\":\"Forge\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_0a6226716226e3c1d378e3d0accc4417\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:46.913Z\",\"updatedAt\":\"2026-12-30T04:57:46.949Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606666914,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/sessions/ses_7ef1e11188618fe569d35b3b9a7c27a8/stop",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_7ef1e11188618fe569d35b3b9a7c27a8\",\"worktreeId\":\"\",\"botId\":\"bot_forge\",\"botHome\":true,\"title\":\"Forge\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"exited\",\"incarnationId\":\"inc_0a6226716226e3c1d378e3d0accc4417\",\"exitCode\":null,\"exitRequested\":true,\"error\":null,\"resumeAvailable\":true,\"exitedAt\":\"2026-12-30T04:57:46.955Z\",\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:46.913Z\",\"updatedAt\":\"2026-12-30T04:57:46.955Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606666914,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}}}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/sessions/ses_74769f1571f06d21c3f7b54eec7a043a/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_78f62e568dac97d19984de841511a014\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/sessions/ses_43c1b70134f0a8f54fb8d082c724d9b9/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_903b2b266a77ae04bb041e6f0a311a6c\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/sessions/ses_f56393c76f6a6863e68e76af38cd1952/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_1c60daa098020c057052170739461034\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/sessions/ses_8ec16c5f313149e0576c5e08e54f62b1/prompt",
+      "status": 200,
+      "body": "{\"turnId\":\"trn_79d8dfce0872db9fd7b7d04d744d3f7d\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/repos",
+      "status": 200,
+      "body": "{\"repo\":{\"id\":\"repo_713ad66f770532bf7cfd7fad8130521b\",\"path\":\"/tmp/icode-verify-repo\",\"name\":\"icode-verify-repo\",\"defaultBranch\":\"master\",\"available\":true,\"createdAt\":\"2026-12-30T04:57:58.074819711Z\",\"updatedAt\":\"2026-12-30T04:57:58.074819711Z\"}}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/repos/repo_713ad66f770532bf7cfd7fad8130521b/worktrees",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/worktrees/wt_f9b03d4e7ec3ca326556a4ad1ed4736b/sessions",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_8ca0c4dfb21bc2fb91da0fc8d33fa33d\",\"worktreeId\":\"wt_f9b03d4e7ec3ca326556a4ad1ed4736b\",\"title\":\"Refactor login flow\",\"kind\":\"chat\",\"harness\":\"claude\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_b27badd1dab9455c6cb060116b5783ff\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:57:58.106Z\",\"updatedAt\":\"2026-12-30T04:58:03.132Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606678107,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/worktrees/wt_f9b03d4e7ec3ca326556a4ad1ed4736b/sessions",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_ed79ddabef358e5057d438d25f1238f5\",\"worktreeId\":\"wt_f9b03d4e7ec3ca326556a4ad1ed4736b\",\"title\":\"Fix checkout tests\",\"kind\":\"chat\",\"harness\":\"codex\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_2629e44c73fcdcf0582fa8992f0060ba\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:58:03.177Z\",\"updatedAt\":\"2026-12-30T04:58:03.207Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606683177,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/worktrees/wt_f9b03d4e7ec3ca326556a4ad1ed4736b/sessions",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_688b5ed849cd346d09709c7096d69698\",\"worktreeId\":\"wt_f9b03d4e7ec3ca326556a4ad1ed4736b\",\"title\":\"Review release notes\",\"kind\":\"chat\",\"harness\":\"antigravity\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_67fdccdd6fdcd4bc2495095ce0ad75f7\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:58:03.251Z\",\"updatedAt\":\"2026-12-30T04:58:03.285Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606683252,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/groups",
+      "status": 200,
+      "body": "{\"group\":{\"id\":\"grp_ffcc7508d5c80ca04b31e095\",\"name\":\"Switch Room\",\"hostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"folder\":\"group-switch-room\",\"workspacePath\":\"/tmp/icode-electron-verify/bots/group-switch-room\",\"stopped\":false,\"replyMode\":{\"kind\":\"bot\",\"botId\":\"bot_beacon\"},\"revision\":1,\"localMemberCount\":1,\"createdAt\":\"2026-12-30T04:58:14.45294158Z\",\"updatedAt\":\"2026-12-30T04:58:14.45294158Z\",\"members\":[{\"id\":\"gmem_be3561d9049da43a680b8ebb\",\"botHostId\":\"hst_9dff1eaf48754c65d7e22a0f6f3bdcf2\",\"botId\":\"bot_beacon\",\"name\":\"Beacon\",\"role\":\"Reviewer\",\"avatarShape\":\"capsule\",\"avatarColor\":\"rose\",\"avatarSprite\":\"cursor\",\"avatarAccent\":\"rosewood\",\"sessionId\":\"ses_28812e7409dd440842bd942669320061\",\"hostName\":\"DESKTOP-B6B61NN\",\"hostOnline\":true,\"presen…"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_beacon/chats",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_beacon/chats/home",
+      "status": 200,
+      "body": "{\"session\":{\"id\":\"ses_99e967f70f0f740b8816da2de62639db\",\"worktreeId\":\"\",\"botId\":\"bot_beacon\",\"botHome\":true,\"title\":\"Beacon\",\"kind\":\"chat\",\"harness\":\"pi\",\"providerId\":\"\",\"approvalMode\":\"default\",\"permissionMode\":\"full-access\",\"state\":\"live\",\"incarnationId\":\"inc_1b5c8b22c961533b14dec6078ffbd61f\",\"exitCode\":null,\"exitRequested\":false,\"error\":null,\"resumeAvailable\":false,\"exitedAt\":null,\"attentionAcked\":false,\"createdAt\":\"2026-12-30T04:58:19.389Z\",\"updatedAt\":\"2026-12-30T04:58:19.421Z\",\"activity\":{\"state\":\"unknown\",\"toolName\":null,\"unread\":false,\"outcome\":null,\"since\":1798606699390,\"source\":\"none\",\"prompt\":null,\"message\":null,\"attentionKind\":null,\"subagents\":[]}},\"warnings\":null}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_beacon",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts/hst_9dff1eaf48754c65d7e22a0f6f3bdcf2/bots/bot_beacon/chats",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/v1/hosts",
+      "status": 200
+    }
+  ],
+  "shots": [
+    {
+      "name": "01-migration-bots-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 1047,
+      "at": "00:01"
+    },
+    {
+      "name": "02-picker-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 6090,
+      "at": "00:06"
+    },
+    {
+      "name": "03b-group-members-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 11122,
+      "at": "00:11"
+    },
+    {
+      "name": "03-saved-sync-group-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 12040,
+      "at": "00:12"
+    },
+    {
+      "name": "04-new-bot-picker-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 15901,
+      "at": "00:16"
+    },
+    {
+      "name": "05-group-plus2-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 22240,
+      "at": "00:22"
+    },
+    {
+      "name": "06-group-one-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 25336,
+      "at": "00:25"
+    },
+    {
+      "name": "07-group-states-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 29888,
+      "at": "00:30"
+    },
+    {
+      "name": "08-statuses-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 40090,
+      "at": "00:40"
+    },
+    {
+      "name": "09-needs-you-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 40762,
+      "at": "00:41"
+    },
+    {
+      "name": "10-harness-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 52041,
+      "at": "00:52"
+    },
+    {
+      "name": "11-harness-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 54861,
+      "at": "00:55"
+    },
+    {
+      "name": "12-picker-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 56591,
+      "at": "00:57"
+    },
+    {
+      "name": "15-harness-switch-dialog-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 69121,
+      "at": "01:09"
+    },
+    {
+      "name": "16-harness-switch-synced-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 70102,
+      "at": "01:10"
+    },
+    {
+      "name": "13-restart-stable-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1
+    },
+    {
+      "name": "harness-comparison-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "note": "comparison sheet cropped from 10-harness-light.png"
+    },
+    {
+      "name": "harness-comparison-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "note": "comparison sheet cropped from 11-harness-dark.png"
+    },
+    {
+      "name": "14-narrow-1100.png",
+      "width": 1100,
+      "height": 700,
+      "dpr": 1
+    }
+  ],
+  "recording": {
+    "file": "recording/bot-identity-electron.webm",
+    "durationMs": 71103,
+    "duration": "01:11",
+    "frames": 907,
+    "emitted": 705
+  }
+}

@@ -15,7 +15,7 @@ type BotStore struct {
 // List returns every Bot ordered by creation time.
 func (s BotStore) List(ctx context.Context) ([]Bot, error) {
 	rows, err := s.q.QueryContext(ctx, `
-SELECT id, name, role, avatar_shape, avatar_color, harness,
+SELECT id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness,
        COALESCE(provider_id, '') AS provider_id, permission_mode, model, instructions,
        workspace_path, workspace_path_key, workspace_managed, coordinator_approvals,
        created_at, updated_at
@@ -38,7 +38,7 @@ FROM bots ORDER BY created_at, id`)
 // Get returns one Bot by ID.
 func (s BotStore) Get(ctx context.Context, id string) (Bot, error) {
 	row := s.q.QueryRowContext(ctx, `
-SELECT id, name, role, avatar_shape, avatar_color, harness,
+SELECT id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness,
        COALESCE(provider_id, '') AS provider_id, permission_mode, model, instructions,
        workspace_path, workspace_path_key, workspace_managed, coordinator_approvals,
        created_at, updated_at
@@ -54,11 +54,11 @@ FROM bots WHERE id = ?`, id)
 func (s BotStore) Insert(ctx context.Context, bot Bot) error {
 	_, err := s.q.ExecContext(ctx, `
 INSERT INTO bots (
-  id, name, role, avatar_shape, avatar_color, harness, provider_id,
+  id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness, provider_id,
   permission_mode, model, instructions, workspace_path, workspace_path_key,
   workspace_managed, coordinator_approvals, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		bot.ID, bot.Name, bot.Role, bot.AvatarShape, bot.AvatarColor, bot.Harness,
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		bot.ID, bot.Name, bot.Role, bot.AvatarShape, bot.AvatarColor, bot.AvatarSprite, bot.AvatarAccent, bot.Harness,
 		nullString(bot.ProviderID), bot.PermissionMode, bot.Model, bot.Instructions,
 		bot.WorkspacePath, bot.WorkspacePathKey, boolInt(bot.WorkspaceManaged),
 		boolInt(bot.CoordinatorApprovals), epochMillis(bot.CreatedAt), epochMillis(bot.UpdatedAt))
@@ -69,12 +69,12 @@ INSERT INTO bots (
 func (s BotStore) Update(ctx context.Context, bot Bot) error {
 	ok, err := rowsAffected(s.q.ExecContext(ctx, `
 UPDATE bots SET
-  name = ?, role = ?, avatar_shape = ?, avatar_color = ?, harness = ?,
+  name = ?, role = ?, avatar_shape = ?, avatar_color = ?, avatar_sprite = ?, avatar_accent = ?, harness = ?,
   provider_id = ?, permission_mode = ?, model = ?, instructions = ?,
   workspace_path = ?, workspace_path_key = ?, workspace_managed = ?,
   coordinator_approvals = ?, updated_at = ?
 WHERE id = ?`,
-		bot.Name, bot.Role, bot.AvatarShape, bot.AvatarColor, bot.Harness,
+		bot.Name, bot.Role, bot.AvatarShape, bot.AvatarColor, bot.AvatarSprite, bot.AvatarAccent, bot.Harness,
 		nullString(bot.ProviderID), bot.PermissionMode, bot.Model, bot.Instructions,
 		bot.WorkspacePath, bot.WorkspacePathKey, boolInt(bot.WorkspaceManaged),
 		boolInt(bot.CoordinatorApprovals), epochMillis(bot.UpdatedAt), bot.ID))
@@ -120,7 +120,7 @@ func scanBot(row rowScanner) (Bot, error) {
 		updatedAt int64
 	)
 	if err := row.Scan(
-		&bot.ID, &bot.Name, &bot.Role, &bot.AvatarShape, &bot.AvatarColor, &bot.Harness,
+		&bot.ID, &bot.Name, &bot.Role, &bot.AvatarShape, &bot.AvatarColor, &bot.AvatarSprite, &bot.AvatarAccent, &bot.Harness,
 		&bot.ProviderID, &bot.PermissionMode, &bot.Model, &bot.Instructions,
 		&bot.WorkspacePath, &bot.WorkspacePathKey, &managed, &approvals, &createdAt, &updatedAt,
 	); err != nil {

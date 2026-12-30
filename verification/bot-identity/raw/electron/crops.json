@@ -1,0 +1,100 @@
+{
+  "sidebar": {
+    "x": 8,
+    "y": 52,
+    "w": 280,
+    "h": 763.15625
+  },
+  "bots": [
+    {
+      "name": "Yancy",
+      "sprite": "chevron",
+      "accent": "cobalt",
+      "rect": {
+        "x": 24,
+        "y": 89,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "name": "Scout",
+      "sprite": "query",
+      "accent": "teal",
+      "rect": {
+        "x": 24,
+        "y": 129,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "name": "Nova",
+      "sprite": "at",
+      "accent": "rosewood",
+      "rect": {
+        "x": 24,
+        "y": 169,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "name": "Forge",
+      "sprite": "hash",
+      "accent": "terracotta",
+      "rect": {
+        "x": 24,
+        "y": 209,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "name": "Verity",
+      "sprite": "cursor",
+      "accent": "rosewood",
+      "rect": {
+        "x": 24,
+        "y": 249,
+        "w": 28,
+        "h": 28
+      }
+    }
+  ],
+  "harness": [
+    {
+      "title": "Refactor login flow",
+      "label": "Claude Code",
+      "viewBox": "0 0 24 24",
+      "rect": {
+        "x": 68,
+        "y": 701.15625,
+        "w": 24,
+        "h": 24
+      }
+    },
+    {
+      "title": "Fix checkout tests",
+      "label": "Codex",
+      "viewBox": "0 0 24 24",
+      "rect": {
+        "x": 68,
+        "y": 737.15625,
+        "w": 24,
+        "h": 24
+      }
+    },
+    {
+      "title": "Review release notes",
+      "label": "Antigravity",
+      "viewBox": "0 0 64 64",
+      "rect": {
+        "x": 68,
+        "y": 773.15625,
+        "w": 24,
+        "h": 24
+      }
+    }
+  ]
+}

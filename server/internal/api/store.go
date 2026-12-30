@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 13
+const schemaVersion = 14
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -362,13 +362,6 @@ ALTER TABLE bot_dispatches ADD COLUMN auto_cleaned INTEGER NOT NULL DEFAULT 0 CH
 // schemaV12 stores the Group Chat contract on the coordinator DB: group
 // revision for optimistic updates, per-member Stop cutoff, compact command
 // posts, and the seat-session binding plus frozen journal snapshot on turns.
-// schemaV13 records the negotiated host protocol version for mixed-version
-// capability gating. Additive so previous continuity-architecture APIs can
-// still open the database during a rollback window.
-const schemaV13 = `
-ALTER TABLE hosts ADD COLUMN protocol INTEGER NOT NULL DEFAULT 2;
-`
-
 const schemaV12 = `
 ALTER TABLE bot_groups ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE bot_group_members ADD COLUMN stopped_through_seq INTEGER NOT NULL DEFAULT 0;
@@ -594,6 +587,11 @@ func (s *store) migrate() error {
 			return err
 		}
 		if _, err := tx.Exec("PRAGMA user_version = 13"); err != nil {
+			return err
+		}
+	}
+	if version < 14 {
+		if err := migrateV14(tx); err != nil {
 			return err
 		}
 	}
@@ -935,4 +933,102 @@ func (s *store) setMeta(ctx context.Context, key string, value []byte) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
+}
+
+// schemaV13 adds Prompt Sprite identity fields to room member snapshots on
+// top of the Group Chat contract (v12). Existing rows keep empty values and
+// resolve deterministically from the legacy shape/color, member name and bot
+// id, so the migration is additive and non-destructive.
+const schemaV13 = `
+ALTER TABLE bot_group_members ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_members ADD COLUMN avatar_accent TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV14 records the negotiated host protocol version for mixed-version
+// capability gating (the continuity architecture's migration). It runs after
+// master v0.104's v13 Bot identity member columns so v12 -> v13 -> v14 and
+// master v13 -> v14 both preserve every feature.
+const schemaV14 = `
+ALTER TABLE hosts ADD COLUMN protocol INTEGER NOT NULL DEFAULT 2;
+`
+
+func ensureAPIStoreColumn(tx *sql.Tx, table, column, definition string) error {
+	rows, err := tx.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, kind       string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = tx.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
+	return err
+}
+
+// migrateV14 adds hosts.protocol and heals a pre-release feature-branch v13
+// database (which had hosts.protocol but not the master v0.104 Bot identity
+// member columns) so both sides converge without duplicate version numbers.
+func migrateV14(tx *sql.Tx) error {
+	rows, err := tx.Query(`PRAGMA table_info(hosts)`)
+	if err != nil {
+		return err
+	}
+	hasProtocol := false
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, kind       string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if name == "protocol" {
+			hasProtocol = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasProtocol {
+		if _, err := tx.Exec(schemaV14); err != nil {
+			return err
+		}
+	}
+	if err := ensureAPIStoreColumn(tx, "bot_group_members", "avatar_sprite", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := ensureAPIStoreColumn(tx, "bot_group_members", "avatar_accent", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 14"); err != nil {
+		return err
+	}
+	return nil
 }

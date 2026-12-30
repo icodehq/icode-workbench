@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g transform="translate(0 0)">
+    <path d="M90 24L38 104" fill="none" stroke="#23262D" stroke-width="22" stroke-linecap="round"/>
+    <path d="M90 24L38 104" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="42" cy="40" r="19" fill="#FFFFFF" stroke="#23262D" stroke-width="4.8"/>
+    <rect class="bot-sprite-eye" x="35" y="34" width="7" height="11" rx="3.5" fill="#23262D"/>
+    <rect class="bot-sprite-eye" x="46" y="34" width="7" height="11" rx="3.5" fill="#23262D"/>
+    <circle cx="86" cy="88" r="19" fill="var(--sprite-accent, #4A5568)" stroke="#23262D" stroke-width="4.8"/>
+  </g>
+</svg>

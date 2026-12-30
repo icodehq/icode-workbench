@@ -80,7 +80,7 @@ export function GroupWorkerStrip({
               data-group-worker-strip-row={worker.id}
             >
               {member !== undefined ? (
-                <BotAvatar shape={member.avatarShape} color={member.avatarColor} seed={member.id} className="h-4 w-4 shrink-0" />
+                <BotAvatar sprite={member.avatarSprite} accent={member.avatarAccent} shape={member.avatarShape} color={member.avatarColor} name={member.name} role={member.role} seed={member.botId} variant="compact" className="h-4 w-4 shrink-0" />
               ) : (
                 <Badge status={workerStatusTone(status)} />
               )}

@@ -20,6 +20,8 @@ export interface ComposerRoomMember {
   botId: string
   avatarShape: string
   avatarColor: string
+  avatarSprite?: string
+  avatarAccent?: string
   hostName: string
   hostOnline: boolean
   presence: BotGroupMemberPresence

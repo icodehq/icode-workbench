@@ -219,6 +219,7 @@ export function projectGroupTurn(
   turn: BotGroupTurn,
   seat: GroupSeatView | undefined,
   now: number = Date.now(),
+  workspaceRoot?: string,
 ): GroupTurnProjection {
   const operationId = turn.operationId || turn.hostTurnId
   const prefix = `gturn:${turn.id}`
@@ -229,13 +230,17 @@ export function projectGroupTurn(
   let frozenTruncated = false
   let unreadable = false
   let liveProjection = null as ReturnType<typeof projectChatTurn>
+  const chatOptions = {
+    omitPrompt: true,
+    ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+  }
   if (operationId !== undefined && operationId !== '' && seat?.state !== null && seat?.state !== undefined) {
-    liveProjection = projectChatTurn(liveStateForTurn(seat.state, turn, operationId), operationId, { omitPrompt: true })
+    liveProjection = projectChatTurn(liveStateForTurn(seat.state, turn, operationId), operationId, chatOptions)
   }
   const frozenState = frozenStateForTurn(turn)
   const frozenProjection = frozenState === null || operationId === undefined || operationId === ''
     ? null
-    : projectChatTurn(frozenState, operationId, { omitPrompt: true })
+    : projectChatTurn(frozenState, operationId, chatOptions)
   if (liveProjection !== null && (liveProjection.rows.length > 0 || frozenProjection === null)) {
     rows = liveProjection.rows
     liveLine = liveProjection.liveLine

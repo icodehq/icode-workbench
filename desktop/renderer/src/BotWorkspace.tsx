@@ -461,10 +461,14 @@ export function BotWorkspace({
   const emptyContent = (
     <div className="chat-empty">
       <BotAvatar
+        sprite={bot.avatarSprite}
+        accent={bot.avatarAccent}
         shape={bot.avatarShape}
         color={bot.avatarColor}
-        state="idle"
+        name={bot.name}
+        role={bot.role}
         seed={bot.id}
+        variant="full"
         className="h-10 w-10"
       />
       <h2>{t('What should {name} work on?', { name: bot.name })}</h2>
@@ -489,10 +493,14 @@ export function BotWorkspace({
         <>
           <header className="flex h-11 shrink-0 items-center gap-2.5 border-b border-line bg-panel px-4">
             <BotAvatar
+              sprite={bot.avatarSprite}
+              accent={bot.avatarAccent}
               shape={bot.avatarShape}
               color={bot.avatarColor}
-              state={status.avatarState}
+              name={bot.name}
+              role={bot.role}
               seed={bot.id}
+              variant="compact"
               className="h-6 w-6 shrink-0"
             />
             <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.005em] text-ink">
@@ -621,6 +629,7 @@ export function BotWorkspace({
                       visible={fileTabs.active === null}
                       isAdmin={false}
                       sessionState={session.state}
+                      workspaceRoot={bot.workspacePath}
                       pendingAction={pending}
                       allowRestart={false}
                       allowRemove={false}

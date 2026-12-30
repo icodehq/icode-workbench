@@ -1,0 +1,17 @@
+[2026-12-30T04:57:09.780Z] shell starting {"app":"iCode","version":"0.103.1","electron":"45.8.1","chrome":"156.0.8078.157","node":"24.24.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","hostBin":null,"logDir":"/tmp/icode-electron-verify/logs"}
+[2026-12-30T04:57:09.843Z] [runtime:api:err] time=2026-12-30T12:57:09.842+08:00 level=INFO msg="icode-api listening" addr=127.0.0.1:36089 contextPath="" adminToken=/tmp/icode-electron-verify/admin.token
+[2026-12-30T04:57:10.138Z] [runtime:host:err] time=2026-12-30T12:57:10.138+08:00 level=INFO msg="host connected" hostId=hst_9dff1eaf48754c65d7e22a0f6f3bdcf2 connectionId=0b68ad2992b51c8d
+[2026-12-30T04:57:10.256Z] [runtime:host:err] time=2026-12-30T12:57:10.255+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.255Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[2026-12-30T04:57:10.256Z] [runtime:host:err] time=2026-12-30T12:57:10.256+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.256Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[2026-12-30T04:57:10.257Z] [runtime:host:err] time=2026-12-30T12:57:10.256+08:00 level=INFO msg="bridge initialized" adapters=5
+[2026-12-30T04:57:10.371Z] embedded runtime ready {"api":"https://127.0.0.1:36089","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-electron-verify","hostData":"/tmp/icode-electron-verify"}
+[2026-12-30T04:57:10.386Z] loading icode://app/
+[2026-12-30T04:57:10.387Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[2026-12-30T04:57:10.555Z] [runtime:host:err] time=2026-12-30T12:57:10.555+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.555Z info session created ses_40b141fa67b639554fc96a36a9b86a0e (pi)"
+[2026-12-30T04:57:10.617Z] did-finish-load icode://app/
+[2026-12-30T04:57:10.629Z] [runtime:host:err] time=2026-12-30T12:57:10.619+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.619Z info session created ses_ad720280c9f4fb56c50a2e9785f3f780 (pi)"
+[2026-12-30T04:57:10.706Z] [runtime:host:err] time=2026-12-30T12:57:10.704+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.704Z info session created ses_39e5a71c147e7993d5b056555a90b70b (pi)"
+[2026-12-30T04:57:10.722Z] embedded host stopping
+[2026-12-30T04:57:10.722Z] embedded api stopping
+[2026-12-30T04:57:10.733Z] runtime:api exited {"code":0,"signal":null}
+[2026-12-30T04:57:10.733Z] runtime:host exited {"code":0,"signal":null}

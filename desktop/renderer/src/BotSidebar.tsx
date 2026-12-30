@@ -51,7 +51,6 @@ export interface BotSidebarProps {
 function offlineStatus(): BotStatus {
   return {
     activity: 'stopped',
-    avatarState: 'stopped',
     dotTone: null,
     labelKey: 'Offline',
   }
@@ -345,10 +344,14 @@ export function BotSidebar({
                 }}
               >
                 <BotAvatar
+                  sprite={entry.bot.avatarSprite}
+                  accent={entry.bot.avatarAccent}
                   shape={entry.bot.avatarShape}
                   color={entry.bot.avatarColor}
-                  state={status.avatarState}
+                  name={entry.bot.name}
+                  role={entry.bot.role}
                   seed={entry.bot.id}
+                  variant="compact"
                   className="bot-row-avatar"
                 />
                 <span className="bot-row-name">{entry.bot.name}</span>

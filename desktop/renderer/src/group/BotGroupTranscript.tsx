@@ -64,23 +64,6 @@ export interface BotGroupTranscriptProps {
   onOpenSubagent?: (memberId: string, agentId: string) => void
 }
 
-function turnAvatarState(turn: BotGroupTurn): 'idle' | 'working' | 'needs' | 'stopped' {
-  if (turn.memberRemoved === true) return 'stopped'
-  switch (turn.status) {
-    case 'running':
-    case 'delivering':
-      return 'working'
-    case 'waiting':
-      return 'needs'
-    case 'failed':
-    case 'cancelled':
-    case 'waiting_host':
-      return 'stopped'
-    default:
-      return 'idle'
-  }
-}
-
 function postTimeLabel(createdAt: string): string {
   const date = new Date(createdAt)
   if (Number.isNaN(date.getTime())) return ''
@@ -441,10 +424,14 @@ function GroupTurnCard({
     >
       <div className="group-reply-head">
         <BotAvatar
+          sprite={turn.avatarSprite}
+          accent={turn.avatarAccent}
           shape={turn.avatarShape}
           color={turn.avatarColor}
-          state={turnAvatarState(turn)}
+          name={turn.memberName}
+          role={turn.memberRole}
           seed={turn.memberId}
+          variant="compact"
         />
         <span className="group-reply-name">{turn.memberName}</span>
         {turn.memberRole !== '' ? <span className="group-reply-role">{turn.memberRole}</span> : null}
@@ -588,6 +575,7 @@ function GroupHandoffLine({ turn }: { turn: BotGroupTurn }) {
 function GroupPostBlock({
   post,
   groupId,
+  workspaceRoot,
   members,
   seats,
   now,
@@ -605,6 +593,7 @@ function GroupPostBlock({
 }: {
   post: BotGroupPost
   groupId: string
+  workspaceRoot: string
   members: readonly GroupMentionMember[]
   seats?: GroupSeatCollection
   now: number
@@ -652,7 +641,7 @@ function GroupPostBlock({
               <GroupTurnCard
                 turn={turn}
                 seat={seatViewFor(seats, turn.memberId)}
-                projection={projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now)}
+                projection={projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now, workspaceRoot)}
                 now={now}
                 retrying={retryingTurnId === turn.id}
                 stopping={stoppingTurnId === turn.memberId}
@@ -716,6 +705,7 @@ export function BotGroupTranscript({
           key={post.id}
           post={post}
           groupId={group.id}
+          workspaceRoot={group.workspacePath}
           members={members}
           seats={seats}
           now={now}

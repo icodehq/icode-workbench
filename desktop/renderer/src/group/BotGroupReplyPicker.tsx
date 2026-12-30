@@ -100,9 +100,14 @@ export function BotGroupReplyPicker({ group, onChange }: BotGroupReplyPickerProp
               onSelect={() => { void choose({ kind: 'bot', botId: candidate.botId }) }}
             >
               <BotAvatar
+                sprite={candidate.avatarSprite}
+                accent={candidate.avatarAccent}
                 shape={candidate.avatarShape}
                 color={candidate.avatarColor}
+                name={candidate.name}
+                role={candidate.role}
                 seed={candidate.botId}
+                variant="compact"
                 className="size-5"
               />
               <span className="truncate" title={candidate.name}>{candidate.name}</span>

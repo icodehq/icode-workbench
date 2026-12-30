@@ -3,13 +3,15 @@ import { listHarnesses } from '@shared/client/api/harnesses'
 import { listProviders } from '@shared/client/api/providers'
 import { updateBot } from '@shared/client/api/bots'
 import { ApiError } from '@shared/client/api/client'
-import type { Bot, BotAvatarColor, BotAvatarShape, BotUpdateInput } from '@shared/client/types/bot'
+import type { Bot, BotUpdateInput } from '@shared/client/types/bot'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
 import type { Harness } from '@shared/client/types/harness'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
-import { BotAvatar, BotAvatarEditor } from '@shared/bot/BotAvatar'
-import { deriveBotStatus, findHomeChat } from '@shared/bot/bot-status'
+import { BotAvatar, BotAvatarPicker } from '@shared/bot/BotAvatar'
+import { legacyAvatarFor, resolveBotAvatar } from '@shared/bot/identity'
+import type { AccentId, SpriteId } from '@shared/bot/identity'
+import { findHomeChat } from '@shared/bot/bot-status'
 import { homeHarnessMismatch } from '@shared/bot/bot-harness'
 import { HarnessAvatar, harnessLabel } from '@shared/workbench/harness-avatar'
 import { permissionModeLabel } from '@shared/session/chat/composer/permission-modes'
@@ -117,8 +119,13 @@ export function BotSettingsPage({
   const [baseline, setBaseline] = useState(bot)
   const [name, setName] = useState(bot.name)
   const [role, setRole] = useState(bot.role)
-  const [shape, setShape] = useState<BotAvatarShape>(bot.avatarShape)
-  const [color, setColor] = useState<BotAvatarColor>(bot.avatarColor)
+  const initialAvatar = resolveBotAvatar({
+    id: bot.id, name: bot.name, role: bot.role,
+    sprite: bot.avatarSprite, accent: bot.avatarAccent,
+    shape: bot.avatarShape, color: bot.avatarColor,
+  })
+  const [sprite, setSprite] = useState<SpriteId>(initialAvatar.sprite)
+  const [accent, setAccent] = useState<AccentId>(initialAvatar.accent)
   const [harness, setHarness] = useState(bot.harness)
   const [permissionMode, setPermissionMode] = useState<ChatPermissionMode>(bot.permissionMode)
   const [model, setModel] = useState(bot.model)
@@ -192,10 +199,15 @@ export function BotSettingsPage({
   const pendingHarness = pendingInput?.harness ?? harness
   const pendingAgent = harnessLabel(pendingHarness)
 
+  const baselineAvatar = resolveBotAvatar({
+    id: baseline.id, name: baseline.name, role: baseline.role,
+    sprite: baseline.avatarSprite, accent: baseline.avatarAccent,
+    shape: baseline.avatarShape, color: baseline.avatarColor,
+  })
   const dirty = name !== baseline.name
     || role !== baseline.role
-    || shape !== baseline.avatarShape
-    || color !== baseline.avatarColor
+    || sprite !== baselineAvatar.sprite
+    || accent !== baselineAvatar.accent
     || harness !== baseline.harness
     || permissionMode !== baseline.permissionMode
     || model !== baseline.model
@@ -222,8 +234,13 @@ export function BotSettingsPage({
     setBaseline(next)
     setName(next.name)
     setRole(next.role)
-    setShape(next.avatarShape)
-    setColor(next.avatarColor)
+    const nextAvatar = resolveBotAvatar({
+      id: next.id, name: next.name, role: next.role,
+      sprite: next.avatarSprite, accent: next.avatarAccent,
+      shape: next.avatarShape, color: next.avatarColor,
+    })
+    setSprite(nextAvatar.sprite)
+    setAccent(nextAvatar.accent)
     setHarness(next.harness)
     setPermissionMode(next.permissionMode)
     setModel(next.model)
@@ -235,11 +252,14 @@ export function BotSettingsPage({
   }
 
   function buildUpdateInput(): BotUpdateInput {
+    const legacyAvatar = legacyAvatarFor(sprite, accent)
     return {
       name: name.trim(),
       role: role.trim(),
-      avatarShape: shape,
-      avatarColor: color,
+      avatarSprite: sprite,
+      avatarAccent: accent,
+      avatarShape: legacyAvatar.shape,
+      avatarColor: legacyAvatar.color,
       harness,
       permissionMode,
       model: model.trim(),
@@ -318,10 +338,14 @@ export function BotSettingsPage({
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel" aria-label={t('Bot settings')}>
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-5">
         <BotAvatar
-          shape={shape}
-          color={color}
-          state={deriveBotStatus(chats).avatarState}
+          sprite={sprite}
+          accent={accent}
+          shape={bot.avatarShape}
+          color={bot.avatarColor}
+          name={name}
+          role={role}
           seed={bot.id}
+          variant="full"
           className="h-11 w-11 shrink-0"
         />
         <div className="min-w-0 flex-1">
@@ -378,14 +402,14 @@ export function BotSettingsPage({
               >
                 <div className="space-y-3">
                   <Field label={t('Avatar')}>
-                    <BotAvatarEditor
+                    <BotAvatarPicker
                       compact
-                      shape={shape}
-                      color={color}
+                      sprite={sprite}
+                      accent={accent}
                       disabled={saving}
                       onChange={(next) => {
-                        setShape(next.shape)
-                        setColor(next.color)
+                        setSprite(next.sprite)
+                        setAccent(next.accent)
                       }}
                     />
                   </Field>

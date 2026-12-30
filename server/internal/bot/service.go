@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/icodehq/icode-workbench/server/internal/botavatar"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 )
@@ -59,6 +60,8 @@ type CreateInput struct {
 	Role                 string
 	AvatarShape          string
 	AvatarColor          string
+	AvatarSprite         string
+	AvatarAccent         string
 	Harness              string
 	ProviderID           string
 	PermissionMode       string
@@ -74,6 +77,8 @@ type UpdateInput struct {
 	Role                 *string
 	AvatarShape          *string
 	AvatarColor          *string
+	AvatarSprite         *string
+	AvatarAccent         *string
 	Harness              *string
 	ProviderID           *string
 	PermissionMode       *string
@@ -115,6 +120,9 @@ type Options struct {
 	Now           func() time.Time
 	// NewID is optional; tests can make IDs deterministic.
 	NewID func(prefix string) string
+	// AssignAvatar is optional; tests can inject the default avatar picked
+	// for a new Bot that did not choose one.
+	AssignAvatar func(name, role, id string) (sprite, accent string)
 	// ProviderHarness resolves an explicit provider ID to the harness it belongs
 	// to so updates and chat replacement reject stale providers before any
 	// change. Nil skips provider validation.
@@ -173,9 +181,17 @@ func (s *Service) ResolveBotWorkspace(ctx context.Context, botID string) (sessio
 	return session.BotWorkspaceTarget{Path: rec.WorkspacePath, Instructions: rec.Instructions}, nil
 }
 
-// List returns every Bot on this host.
+// List returns every Bot on this host with its resolved avatar identity.
 func (s *Service) List(ctx context.Context) ([]hostdata.Bot, error) {
-	return s.opts.Store.Bots().List(ctx)
+	bots, err := s.opts.Store.Bots().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hostdata.Bot, len(bots))
+	for index, rec := range bots {
+		out[index] = resolveBotAvatar(rec)
+	}
+	return out, nil
 }
 
 func (s *Service) Get(ctx context.Context, id string) (hostdata.Bot, error) {
@@ -183,7 +199,64 @@ func (s *Service) Get(ctx context.Context, id string) (hostdata.Bot, error) {
 	if errors.Is(err, hostdata.ErrNotFound) {
 		return hostdata.Bot{}, ErrNotFound
 	}
-	return rec, err
+	if err != nil {
+		return hostdata.Bot{}, err
+	}
+	return resolveBotAvatar(rec), nil
+}
+
+// resolveBotAvatar returns a copy whose AvatarSprite/AvatarAccent are always
+// valid. Bots created before Prompt Sprites store empty columns and resolve
+// deterministically from legacy shape/color, name and id.
+func resolveBotAvatar(rec hostdata.Bot) hostdata.Bot {
+	identity := botavatar.Resolve(rec.AvatarSprite, rec.AvatarAccent, rec.AvatarShape, rec.AvatarColor, rec.Name, rec.Role, rec.ID)
+	rec.AvatarSprite = identity.Sprite
+	rec.AvatarAccent = identity.Accent
+	return rec
+}
+
+// createAvatarIdentity validates explicit Prompt Sprite fields, maps legacy
+// shape/color deterministically, or picks the injected/default identity for a
+// new Bot. mirrorLegacy is true when legacy fields should be overwritten so
+// old clients still see a coherent shape/color.
+func (s *Service) createAvatarIdentity(rawSprite, rawAccent, shape, color, name, role, id string, legacyProvided bool) (botavatar.Identity, bool, error) {
+	sprite := strings.TrimSpace(rawSprite)
+	accent := strings.TrimSpace(rawAccent)
+	if sprite != "" && !botavatar.IsSprite(sprite) {
+		return botavatar.Identity{}, false, fmt.Errorf("%w: unknown avatar sprite", ErrInvalidRequest)
+	}
+	if accent != "" && !botavatar.IsAccent(accent) {
+		return botavatar.Identity{}, false, fmt.Errorf("%w: unknown avatar accent", ErrInvalidRequest)
+	}
+	if sprite != "" || accent != "" {
+		if sprite == "" {
+			sprite = s.injectedAvatar(name, role, id).Sprite
+		}
+		if accent == "" {
+			accent = botavatar.DefaultAccent(sprite)
+		}
+		return botavatar.Identity{Sprite: sprite, Accent: accent}, true, nil
+	}
+	if s.opts.AssignAvatar != nil {
+		if assigned := s.injectedAvatar(name, role, id); botavatar.IsSprite(assigned.Sprite) && botavatar.IsAccent(assigned.Accent) {
+			return assigned, true, nil
+		}
+	}
+	if legacyProvided {
+		// An old client chose legacy shape/color; derive one stable Prompt
+		// Sprite identity while keeping its legacy fields intact.
+		return botavatar.Resolve("", "", shape, color, name, role, id), false, nil
+	}
+	return botavatar.Default(name, role, id), true, nil
+}
+
+func (s *Service) injectedAvatar(name, role, id string) botavatar.Identity {
+	if s.opts.AssignAvatar != nil {
+		if sprite, accent := s.opts.AssignAvatar(name, role, id); botavatar.IsSprite(sprite) && botavatar.IsAccent(accent) {
+			return botavatar.Identity{Sprite: sprite, Accent: accent}
+		}
+	}
+	return botavatar.Default(name, role, id)
 }
 
 // Create validates inputs, prepares the workspace directory, and inserts the
@@ -233,12 +306,23 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (hostdata.Bot, 
 	if err != nil {
 		return hostdata.Bot{}, err
 	}
+	legacyProvided := strings.TrimSpace(input.AvatarShape) != "" || strings.TrimSpace(input.AvatarColor) != ""
+	identity, mirrorLegacy, err := s.createAvatarIdentity(
+		input.AvatarSprite, input.AvatarAccent, shape, color, name, role, botID, legacyProvided,
+	)
+	if err != nil {
+		return hostdata.Bot{}, err
+	}
+	if mirrorLegacy {
+		shape, color = botavatar.LegacyFor(identity.Sprite, identity.Accent)
+	}
 	workspacePath, managed, createdDir, err := s.prepareWorkspace(ctx, botID, input.WorkspacePath)
 	if err != nil {
 		return hostdata.Bot{}, err
 	}
 	rec := hostdata.Bot{
 		ID: botID, Name: name, Role: role, AvatarShape: shape, AvatarColor: color,
+		AvatarSprite: identity.Sprite, AvatarAccent: identity.Accent,
 		Harness: harness, ProviderID: strings.TrimSpace(input.ProviderID),
 		PermissionMode: mode, Model: model, Instructions: input.Instructions,
 		WorkspacePath: workspacePath, WorkspacePathKey: hostdata.PathKey(workspacePath),
@@ -287,12 +371,14 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Upd
 		}
 		rec.Role = role
 	}
+	legacyAvatarTouched := false
 	if input.AvatarShape != nil {
 		shape := strings.TrimSpace(*input.AvatarShape)
 		if !avatarShapes[shape] {
 			return UpdateResult{}, fmt.Errorf("%w: unknown avatar shape", ErrInvalidRequest)
 		}
 		rec.AvatarShape = shape
+		legacyAvatarTouched = true
 	}
 	if input.AvatarColor != nil {
 		color := strings.TrimSpace(*input.AvatarColor)
@@ -300,6 +386,33 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Upd
 			return UpdateResult{}, fmt.Errorf("%w: unknown avatar color", ErrInvalidRequest)
 		}
 		rec.AvatarColor = color
+		legacyAvatarTouched = true
+	}
+	if input.AvatarSprite != nil || input.AvatarAccent != nil {
+		current := botavatar.Resolve(rec.AvatarSprite, rec.AvatarAccent, rec.AvatarShape, rec.AvatarColor, rec.Name, rec.Role, rec.ID)
+		if input.AvatarSprite != nil {
+			sprite := strings.TrimSpace(*input.AvatarSprite)
+			if !botavatar.IsSprite(sprite) {
+				return UpdateResult{}, fmt.Errorf("%w: unknown avatar sprite", ErrInvalidRequest)
+			}
+			current.Sprite = sprite
+		}
+		if input.AvatarAccent != nil {
+			accent := strings.TrimSpace(*input.AvatarAccent)
+			if !botavatar.IsAccent(accent) {
+				return UpdateResult{}, fmt.Errorf("%w: unknown avatar accent", ErrInvalidRequest)
+			}
+			current.Accent = accent
+		}
+		rec.AvatarSprite = current.Sprite
+		rec.AvatarAccent = current.Accent
+		rec.AvatarShape, rec.AvatarColor = botavatar.LegacyFor(current.Sprite, current.Accent)
+	} else if legacyAvatarTouched {
+		// Old clients still send shape/color; derive and store one stable
+		// Prompt Sprite identity from the new legacy values.
+		resolved := botavatar.Resolve("", "", rec.AvatarShape, rec.AvatarColor, rec.Name, rec.Role, rec.ID)
+		rec.AvatarSprite = resolved.Sprite
+		rec.AvatarAccent = resolved.Accent
 	}
 	if input.Harness != nil {
 		harness := strings.TrimSpace(*input.Harness)
@@ -426,7 +539,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Upd
 			if workspaceChanged && oldManaged {
 				_ = os.Remove(oldPath)
 			}
-			return UpdateResult{Bot: rec, Session: &result.Session}, nil
+			return UpdateResult{Bot: resolveBotAvatar(rec), Session: &result.Session}, nil
 		}
 		if err := s.updateBotRecord(ctx, &rec); err != nil {
 			cleanupWorkspace()
@@ -435,7 +548,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Upd
 		if workspaceChanged && oldManaged {
 			_ = os.Remove(oldPath)
 		}
-		return UpdateResult{Bot: rec}, nil
+		return UpdateResult{Bot: resolveBotAvatar(rec)}, nil
 	}
 
 	if err := s.updateStored(ctx, &rec, input.PermissionMode); err != nil {
@@ -445,7 +558,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Upd
 	if workspaceChanged && oldManaged {
 		_ = os.Remove(oldPath)
 	}
-	return UpdateResult{Bot: rec}, nil
+	return UpdateResult{Bot: resolveBotAvatar(rec)}, nil
 }
 
 func (s *Service) updateBotRecord(ctx context.Context, rec *hostdata.Bot) error {

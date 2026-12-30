@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g>
+    <path d="M56 80L52 106M72 80L76 106" fill="none" stroke="#23262D" stroke-width="8.5" stroke-linecap="round"/>
+    <path d="M42 20H40C32 20 30 26 30 34V50C30 58 26 62 18 64C26 66 30 70 30 78V94C30 102 32 108 40 108H42" fill="none" stroke="#23262D" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42 20H40C32 20 30 26 30 34V50C30 58 26 62 18 64C26 66 30 70 30 78V94C30 102 32 108 40 108H42" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M86 20H88C96 20 98 26 98 34V50C98 58 102 62 110 64C102 66 98 70 98 78V94C98 102 96 108 88 108H86" fill="none" stroke="#23262D" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M86 20H88C96 20 98 26 98 34V50C98 58 102 62 110 64C102 66 98 70 98 78V94C98 102 96 108 88 108H86" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="46" y="38" width="36" height="42" rx="11" fill="#FFFFFF" stroke="#23262D" stroke-width="4.8"/>
+    <rect class="bot-sprite-eye" x="56" y="48" width="7" height="11" rx="3.5" fill="#23262D"/>
+    <rect class="bot-sprite-eye" x="65" y="48" width="7" height="11" rx="3.5" fill="#23262D"/>
+    <rect x="52" y="66" width="24" height="8" rx="3.5" fill="var(--sprite-accent, #4A5568)" stroke="#23262D" stroke-width="3.2"/>
+  </g>
+</svg>

@@ -25,6 +25,8 @@ interface MemberOption {
   role: string
   avatarShape: string
   avatarColor: string
+  avatarSprite?: string
+  avatarAccent?: string
   hostName: string
   hostOnline: boolean
   memberId?: string
@@ -79,6 +81,8 @@ export function BotGroupMembersDialog({
         role: entry.bot.role,
         avatarShape: entry.bot.avatarShape,
         avatarColor: entry.bot.avatarColor,
+        avatarSprite: entry.bot.avatarSprite,
+        avatarAccent: entry.bot.avatarAccent,
         hostName: entry.host.name,
         hostOnline: true,
       })
@@ -95,6 +99,8 @@ export function BotGroupMembersDialog({
         role: member.role,
         avatarShape: member.avatarShape,
         avatarColor: member.avatarColor,
+        avatarSprite: member.avatarSprite,
+        avatarAccent: member.avatarAccent,
         hostName: hostNames.get(member.botHostId) ?? member.hostName,
         hostOnline: member.hostOnline,
         memberId: member.id,
@@ -333,6 +339,9 @@ export function BotGroupMembersDialog({
                   id: option.key,
                   botId: option.botId,
                   name: option.name,
+                  role: option.role,
+                  avatarSprite: option.avatarSprite,
+                  avatarAccent: option.avatarAccent,
                   avatarShape: option.avatarShape,
                   avatarColor: option.avatarColor,
                 }))}
@@ -426,9 +435,14 @@ export function BotGroupMembersDialog({
                     >
                       <span className="flex items-center gap-2">
                         <BotAvatar
+                          sprite={option.avatarSprite}
+                          accent={option.avatarAccent}
                           shape={option.avatarShape}
                           color={option.avatarColor}
+                          name={option.name}
+                          role={option.role}
                           seed={option.botId}
+                          variant="compact"
                           className="h-5 w-5 shrink-0"
                         />
                         <span className="min-w-0 flex-1">

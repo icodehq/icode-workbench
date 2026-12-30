@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import {
-  memberAvatarState,
   memberPresenceLabelKey,
   memberPresenceTone,
 } from '@shared/bot/group-status'
@@ -180,10 +179,14 @@ export function BotGroupMembersPanel({
               }}
             >
               <BotAvatar
+                sprite={member.avatarSprite}
+                accent={member.avatarAccent}
                 shape={member.avatarShape}
                 color={member.avatarColor}
-                state={memberAvatarState(member.presence)}
+                name={member.name}
+                role={member.role}
                 seed={member.botId}
+                variant="compact"
               />
               <span className="group-member-main">
                 <span className="group-member-name-row">

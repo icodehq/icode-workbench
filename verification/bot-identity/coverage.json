@@ -1,0 +1,1562 @@
+{
+  "generatedAt": "2026-12-30T05:00:09.053Z",
+  "worktree": "/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_ddf128c8a462f44abc29ff12ebf93cb8",
+  "branch": "feature/brand-language-design",
+  "base": {
+    "checkpoint": "c9d055d feat(bot): add prompt sprite identity (checkpoint)",
+    "masterAtMerge1": "64cbb27 chore(release): v0.103.0",
+    "merge1": "fb1bb49 merge: sync master (v0.103.0) and reconcile bot identity with group chat",
+    "masterAtMerge2": "865d8ce chore(release): v0.103.1",
+    "finalMerge": "final merge commit on feature/brand-language-design (parents fb1bb49 + 865d8ce; amended with refreshed evidence; self-referential hash in delivery summary / git log -1)",
+    "originMasterAncestor": true,
+    "evidence": [
+      "raw/git-sync.txt",
+      "raw/git-merge.txt",
+      "raw/scope-audit.txt"
+    ]
+  },
+  "testTotals": {
+    "go": {
+      "command": "cd server && go test -count=1 ./...",
+      "result": "exit=0, 33 packages ok",
+      "raw": "raw/go-test.txt"
+    },
+    "tscRenderer": {
+      "command": "cd desktop/renderer && npx tsc --noEmit",
+      "result": "exit=0",
+      "raw": "raw/tsc.txt"
+    },
+    "tscMobile": {
+      "command": "cd mobile && npx tsc --noEmit",
+      "result": "exit=0",
+      "raw": "raw/mobile-tsc.txt"
+    },
+    "vitest": {
+      "command": "cd desktop/renderer && npx vitest run",
+      "result": "203 test files / 1259 tests passed, exit=0",
+      "raw": "raw/vitest.txt"
+    },
+    "boundaries": {
+      "command": "node scripts/check-ui-boundaries.mjs",
+      "result": "UI boundaries OK, exit=0",
+      "raw": "raw/ui-boundaries.txt"
+    },
+    "playwright": {
+      "command": "cd desktop/renderer && npx playwright test --reporter=list,json",
+      "result": "116 expected, 0 unexpected, 0 flaky (172s), exit=0",
+      "raw": "raw/playwright/results.json"
+    },
+    "electron": {
+      "command": "node verification/bot-identity/tools/electron-verify.mjs",
+      "result": "60/60 checks passed, EXIT=0",
+      "raw": "raw/electron/results.json"
+    },
+    "sprites": {
+      "command": "node verification/bot-identity/tools/check-sprites.mjs",
+      "result": "12 sprites, 24 SVG, 24 PNG, 0 problems, 0 old editor/state refs",
+      "raw": "raw/sprites-check.json"
+    }
+  },
+  "requirementMatrix": [
+    {
+      "id": "R01",
+      "area": "save & sync master",
+      "requirement": "保存当前 Bot Identity 工作为本地 checkpoint；merge（非 rebase）最新 origin/master；解决冲突时以 master 新架构为准并完整移植 Bot Identity；不丢 prototypes",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "raw",
+          "path": "raw/git-sync.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/git-merge.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/scope-audit.txt"
+        }
+      ],
+      "conclusion": "checkpoint c9d055d；合并 origin/master 64cbb27 (v0.103.0) → fb1bb49（10 个冲突解决）；任务中 master 前进到 865d8ce (v0.103.1) → 最终合并 commit（无冲突自动合并后重建/重跑/刷新证据并 amend）。origin/master 865d8ce 是 HEAD 祖先；prototypes/brand-exploration/ 保留未跟踪。"
+    },
+    {
+      "id": "R02",
+      "area": "merge conflicts / master retention",
+      "requirement": "保留并合并 master：Bot Harness Switch（updateSwitch、确认弹窗、Banner、provider 校验）、Group Chat（单一 Group=Chat、seat/frozen/actions/Items-Members-Files）、Chat 文件路径显示；不得回退或变相恢复旧 Group/旧 avatar 模型",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "test",
+          "path": "desktop/renderer/e2e/bot-harness.spec.ts",
+          "name": "master harness switch suite (all passed)"
+        },
+        {
+          "type": "test",
+          "path": "desktop/renderer/src/BotSettingsPage.test.tsx",
+          "name": "master harness switch settings tests"
+        },
+        {
+          "type": "test",
+          "path": "desktop/renderer/e2e/group-chat-concepts.spec.ts",
+          "name": "master Group Chat concepts suite (all passed)"
+        },
+        {
+          "type": "test",
+          "path": "desktop/renderer/e2e/chat-file-paths.spec.ts",
+          "name": "master chat file paths suite (all passed)"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/results.json",
+          "checks": [
+            "group-chat-ui-tabs",
+            "group-members-panel-24",
+            "settings-harness-fields",
+            "switch-room-before",
+            "harness-switch-dialog",
+            "harness-switch-identity"
+          ]
+        },
+        {
+          "type": "recording",
+          "scene": "场景 6",
+          "at": "01:04"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/03b-group-members-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/15-harness-switch-dialog-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/16-harness-switch-synced-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/14-narrow-1100.png",
+          "size": "1100x700"
+        }
+      ],
+      "checks": [
+        {
+          "check": "group-chat-ui-tabs",
+          "pass": true,
+          "description": "Group workspace keeps v0.103.0 Group Chat panels (Items / Members / Files) alongside bot identity"
+        },
+        {
+          "check": "group-members-panel-24",
+          "pass": true,
+          "description": "Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood"
+        },
+        {
+          "check": "settings-harness-fields",
+          "pass": true,
+          "description": "Bot Settings keeps v0.102.0 harness switch fields (Harness/Permission/Provider/Model/approvals) alongside the sprite picker"
+        },
+        {
+          "check": "switch-room-before",
+          "pass": true,
+          "description": "Switch Room renders Beacon face from its current identity before the switch"
+        },
+        {
+          "check": "harness-switch-dialog",
+          "pass": true,
+          "description": "switching Beacon from Pi to Codex with an active chat opens the v0.102.0 confirmation dialog"
+        },
+        {
+          "check": "harness-switch-identity",
+          "pass": true,
+          "description": "confirmed switch starts a new Codex Home chat, stores slash/slate, updates the 28px row, 44px settings header and the Switch Room member face"
+        }
+      ],
+      "note": "冲突：BotSettingsPage、DesktopWorkbench、BotGroupActivityPanel、BotGroupTranscript、api/bot_group_{service,store,types}.go、bot/service.go、host/bot_handlers{,_test}.go。语义修正：API 迁移 v12→v13 重编号、switch API 同步群身份、GroupWorkerStrip 新 BotAvatar、fixture switch 保留 avatar + 群同步、bot-harness.spec 竞态修复。详情见 report.md §1.2。"
+    },
+    {
+      "id": "R03",
+      "area": "schema & migration",
+      "requirement": "hostdata v16（master v15→v16 bots avatar 列）；API master v12 Group Chat 不动，Bot Identity 重编号 schemaVersion=13 / schemaV13；迁移链连续、旧行不重写、迁移测试覆盖",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "test-go",
+          "package": "server/internal/hostdata",
+          "names": [
+            "TestBotStoreStoresPromptSpriteIdentity",
+            "TestMigrateV16AddsAvatarIdentityColumnsWithoutRewritingLegacyRows"
+          ]
+        },
+        {
+          "type": "test-go",
+          "package": "server/internal/api",
+          "names": [
+            "TestSchemaV13AddsMemberAvatarIdentityWithoutRewritingRows",
+            "TestGroupMemberAndTurnAvatarIdentity",
+            "TestGroupMemberProfileSyncsWhenBotIdentityChanges"
+          ]
+        },
+        {
+          "type": "raw",
+          "path": "raw/go-test.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/legacy-cleared-db.json"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/after-db.json"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/restart-db.json"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/restart-check.json"
+        }
+      ],
+      "checks": [
+        {
+          "check": "migration-yancy-api",
+          "pass": true,
+          "description": "Yancy: server resolves empty sprite columns via deterministic legacy mapping -> chevron/cobalt"
+        },
+        {
+          "check": "migration-yancy-dom",
+          "pass": true,
+          "description": "Yancy: sidebar renders compact 28px sprite chevron/cobalt with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-nova-dom",
+          "pass": true,
+          "description": "Nova: sidebar renders compact 28px sprite glob/plum with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-verity-dom",
+          "pass": true,
+          "description": "Verity: sidebar renders compact 28px sprite cursor/rosewood with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-group-faces",
+          "pass": true,
+          "description": "group Launch Room with legacy member rows renders { braces } + 3 compact member sprites (17px art in 19px pills) after migration"
+        },
+        {
+          "check": "db-after",
+          "pass": true,
+          "description": "host.db stores Nova at/rosewood, Relay percent/slate and the switched Beacon slash/slate + codex; untouched legacy rows keep empty sprite columns"
+        },
+        {
+          "check": "restart-stable",
+          "pass": true,
+          "description": "after restart all bot sprites/accents and group faces are identical"
+        },
+        {
+          "check": "restart-no-rewrite",
+          "pass": true,
+          "description": "relaunch leaves legacy sprite columns empty (resolution happens on read)"
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "area": "sprite art",
+      "requirement": "≥12 精灵，稳定 id；full+compact 原创 SVG + 512/128 透明 PNG；6 哑光强调色；无文字/logo/水印；无 Orca/第三方素材",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "assets",
+          "path": "shared/bot/sprites/svg/*.svg",
+          "count": 24,
+          "problems": 0
+        },
+        {
+          "type": "assets",
+          "path": "shared/bot/sprites/png/*.png",
+          "count": 24
+        },
+        {
+          "type": "raw",
+          "path": "raw/sprites-check.json"
+        },
+        {
+          "type": "raw",
+          "path": "raw/sprites-check.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/usage-audit.txt"
+        },
+        {
+          "type": "test",
+          "path": "shared/bot/identity.test.ts",
+          "name": "prompt sprite catalog / cross-language parity fixture / legacy migration rules"
+        },
+        {
+          "type": "test",
+          "path": "shared/bot/BotAvatar.test.tsx",
+          "name": "ships 12 sprites × full/compact, each with two capsule eyes and no baked text"
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "area": "data model & compat",
+      "requirement": "sprite/accent 字段；legacy 确定性映射；新 Bot 默认（可注入）；server/protocol 校验；bot.update/updateSwitch 兼容；旧 host/旧 client 降级；群成员/回合/switch 同步",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "test-go",
+          "package": "server/internal/botavatar",
+          "names": [
+            "TestParityWithSharedIdentity",
+            "TestResolveValidStoredWins",
+            "TestResolveInvalidValuesNeverEmpty",
+            "TestLegacyBotsDoNotAllCollide",
+            "TestKnownCrewAndRoles",
+            "TestAccentHonoursLegacyColor"
+          ]
+        },
+        {
+          "type": "test-go",
+          "package": "server/internal/bot",
+          "names": [
+            "TestCreateAssignsDeterministicDefaultAvatar",
+            "TestCreateAcceptsExplicitAvatarAndValidates",
+            "TestCreateKeepsLegacyFieldsForOldClients",
+            "TestCreateInjectedAvatarHook",
+            "TestUpdateAvatarAndLegacyCompatibility",
+            "TestLegacyBotsResolveDeterministicallyAcrossRestart",
+            "TestHarnessSwitchPreservesAndUpdatesAvatar"
+          ]
+        },
+        {
+          "type": "test-go",
+          "package": "server/internal/host",
+          "names": [
+            "TestBotHandlersPromptSpriteAvatar",
+            "TestBotHandlersUpdateKeepsFlatResultAndSwitchReturnsResult"
+          ]
+        },
+        {
+          "type": "test",
+          "path": "shared/bot/identity.test.ts",
+          "name": "cross-language parity fixture / defaults / legacy"
+        },
+        {
+          "type": "raw",
+          "path": "raw/go-test.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/vitest.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/tsc.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/mobile-tsc.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/results.json",
+          "checks": [
+            "newbot-default",
+            "save-api-persisted",
+            "harness-switch-identity"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "migration-yancy-api",
+          "pass": true,
+          "description": "Yancy: server resolves empty sprite columns via deterministic legacy mapping -> chevron/cobalt"
+        },
+        {
+          "check": "migration-yancy-dom",
+          "pass": true,
+          "description": "Yancy: sidebar renders compact 28px sprite chevron/cobalt with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-scout-dom",
+          "pass": true,
+          "description": "Scout: sidebar renders compact 28px sprite query/teal with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-nova-dom",
+          "pass": true,
+          "description": "Nova: sidebar renders compact 28px sprite glob/plum with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-forge-dom",
+          "pass": true,
+          "description": "Forge: sidebar renders compact 28px sprite hash/terracotta with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-verity-dom",
+          "pass": true,
+          "description": "Verity: sidebar renders compact 28px sprite cursor/rosewood with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-kestrel-dom",
+          "pass": true,
+          "description": "Kestrel: sidebar renders compact 28px sprite brace/cobalt with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-cinder-dom",
+          "pass": true,
+          "description": "Cinder: sidebar renders compact 28px sprite percent/terracotta with two capsule eyes from legacy row"
+        },
+        {
+          "check": "migration-patch-dom",
+          "pass": true,
+          "description": "Patch: sidebar renders compact 28px sprite plus/teal with two capsule eyes from legacy row"
+        },
+        {
+          "check": "newbot-default",
+          "pass": true,
+          "description": "old-client create without avatar fields gets a deterministic default sprite/accent from the server"
+        },
+        {
+          "check": "save-api-persisted",
+          "pass": true,
+          "description": "API returns Nova persisted sprite at/rosewood with legacy mirror"
+        },
+        {
+          "check": "harness-switch-identity",
+          "pass": true,
+          "description": "confirmed switch starts a new Codex Home chat, stores slash/slate, updates the 28px row, 44px settings header and the Switch Room member face"
+        }
+      ]
+    },
+    {
+      "id": "R06",
+      "area": "UI call sites",
+      "requirement": "替换所有 Bot 头像使用点并基于 master 新 UI 结构（Settings 新布局、Group Chat 新界面）；无旧 Shape×Color 编辑器/旧状态耦合残留",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "raw",
+          "path": "raw/usage-audit.txt"
+        },
+        {
+          "type": "test",
+          "path": "desktop/renderer/e2e/bot.spec.ts",
+          "name": "renders prompt sprites, picks sprite + accent in the flat picker, and syncs rows, header and new bots"
+        },
+        {
+          "type": "test",
+          "path": "desktop/renderer/e2e/group.spec.ts",
+          "name": "edits a bot sprite in settings and syncs the sidebar row, group mark and reply head"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/09-needs-you-light.png",
+          "size": "2560x1440"
+        }
+      ],
+      "checks": [
+        {
+          "check": "save-sidebar-28",
+          "pass": true,
+          "description": "after Save changes Nova sidebar row shows 28px compact at/rosewood"
+        },
+        {
+          "check": "save-group-17",
+          "pass": true,
+          "description": "group row faces update to at/rosewood for Nova (17px art in 19px pill)"
+        },
+        {
+          "check": "save-reply-head-18",
+          "pass": true,
+          "description": "Nova reply head updates to 18px compact at/rosewood"
+        },
+        {
+          "check": "group-header-22",
+          "pass": true,
+          "description": "group workspace header renders large { } mark with 22px member art in 24px pills and updated Nova face"
+        },
+        {
+          "check": "workspace-header-24",
+          "pass": true,
+          "description": "Bot workspace header shows 24px compact Verity sprite (cursor/rosewood) next to the needs-you permission request"
+        },
+        {
+          "check": "group-members-panel-24",
+          "pass": true,
+          "description": "Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood"
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "area": "picker",
+      "requirement": "单一平面 Sprite Picker：112px 全尺寸预览、12 精灵、6 强调色、键盘可访问、保存同步；保留 master Settings 的 Harness/Permission/Provider/确认弹窗；i18n 无重复",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "test",
+          "path": "shared/bot/BotAvatar.test.tsx",
+          "name": "BotAvatarPicker flat single-layer / selection / arrow keys / disabled"
+        },
+        {
+          "type": "recording",
+          "scene": "场景 2",
+          "at": "00:04"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/02-picker-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/04-new-bot-picker-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/12-picker-dark.png",
+          "size": "2560x1440"
+        }
+      ],
+      "checks": [
+        {
+          "check": "picker-flat-single-layer",
+          "pass": true,
+          "description": "Bot settings picker is one flat layer: 112px full preview, 12 sprite radios, 6 accent radios, no nested dialog/listbox"
+        },
+        {
+          "check": "picker-keyboard",
+          "pass": true,
+          "description": "ArrowRight on the sprite radiogroup moves selection Glob -> Tilde and keeps focus on the radio"
+        },
+        {
+          "check": "picker-select",
+          "pass": true,
+          "description": "selecting At sign + Rosewood updates the 112px preview"
+        },
+        {
+          "check": "newbot-picker",
+          "pass": true,
+          "description": "New Bot dialog reuses the flat picker (12 radios, no nested dialog) and shows Percent/Slate after override"
+        },
+        {
+          "check": "picker-dark",
+          "pass": true,
+          "description": "settings picker renders in dark theme with the same flat single-layer controls"
+        },
+        {
+          "check": "settings-harness-fields",
+          "pass": true,
+          "description": "Bot Settings keeps v0.102.0 harness switch fields (Harness/Permission/Provider/Model/approvals) alongside the sprite picker"
+        }
+      ],
+      "note": "Picker 复用于 Bot Settings 与 New Bot；New Group 使用 BotAvatar compact 成员面（群组标记由成员派生）。i18n 合并后 1818 keys / 0 duplicates。"
+    },
+    {
+      "id": "R08",
+      "area": "group mark & group chat",
+      "requirement": "Group 图标 { } 最多 3 个 compact 精灵 + 等宽 +N；0/1/2/3/5+、28/22px、窄侧栏；适配 master v0.103 单一 Group=Chat（Items/Members/Files、frozen）",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "test",
+          "path": "shared/bot/BotAvatar.test.tsx",
+          "name": "BotGroupFaces 0/1/2/3/5 + large"
+        },
+        {
+          "type": "test",
+          "path": "desktop/renderer/e2e/group.spec.ts",
+          "name": "group mark + identity sync tests"
+        },
+        {
+          "type": "recording",
+          "scene": "场景 3b",
+          "at": "00:16"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/05-group-plus2-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/06-group-one-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/07-group-states-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/14-narrow-1100.png",
+          "size": "1100x700"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/narrow-check.json"
+        }
+      ],
+      "checks": [
+        {
+          "check": "migration-group-faces",
+          "pass": true,
+          "description": "group Launch Room with legacy member rows renders { braces } + 3 compact member sprites (17px art in 19px pills) after migration"
+        },
+        {
+          "check": "group-pair-2",
+          "pass": true,
+          "description": "New group via UI creates Pair Room with { } + 2 faces"
+        },
+        {
+          "check": "group-4-plus1",
+          "pass": true,
+          "description": "adding a 4th member shows 3 faces + mono +1"
+        },
+        {
+          "check": "group-5-plus2",
+          "pass": true,
+          "description": "adding a 5th member shows 3 faces + mono +2"
+        },
+        {
+          "check": "group-1",
+          "pass": true,
+          "description": "removing members down to 1 shows { } + one face, no +N"
+        },
+        {
+          "check": "group-3",
+          "pass": true,
+          "description": "restoring members to 3 shows 3 faces and no +N"
+        },
+        {
+          "check": "group-0",
+          "pass": true,
+          "description": "0-member room renders empty braces { } with is-empty class and no faces/+N"
+        },
+        {
+          "check": "group-5-api",
+          "pass": true,
+          "description": "5-member Crew Room renders 3 faces + +2"
+        },
+        {
+          "check": "group-1-api",
+          "pass": true,
+          "description": "1-member Solo Room renders { } + one face"
+        },
+        {
+          "check": "narrow-sidebar",
+          "pass": true,
+          "description": "at the app minimum 1100x700 group rows keep braces/faces/+N inside the sidebar without horizontal overflow"
+        },
+        {
+          "check": "group-chat-ui-tabs",
+          "pass": true,
+          "description": "Group workspace keeps v0.103.0 Group Chat panels (Items / Members / Files) alongside bot identity"
+        },
+        {
+          "check": "group-members-panel-24",
+          "pass": true,
+          "description": "Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood"
+        }
+      ]
+    },
+    {
+      "id": "R09",
+      "area": "status / motion",
+      "requirement": "状态解耦：无 is-stopped 灰化/状态类/眼睛变形；Stopped 100%；状态点+文案；细微眨眼尊重 html[data-motion=reduced]",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "test",
+          "path": "shared/bot/BotAvatar.test.tsx",
+          "name": "never fades or restyles by status"
+        },
+        {
+          "type": "test",
+          "path": "shared/bot/bot-status.test.ts",
+          "name": "deriveBotActivity / status labels"
+        },
+        {
+          "type": "recording",
+          "scene": "场景 4",
+          "at": "00:30"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/08-statuses-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/09-needs-you-light.png",
+          "size": "2560x1440"
+        }
+      ],
+      "checks": [
+        {
+          "check": "status-idle",
+          "pass": true,
+          "description": "Nova is Idle after a completed turn"
+        },
+        {
+          "check": "status-working",
+          "pass": true,
+          "description": "Scout is Working while the fake harness holds the turn"
+        },
+        {
+          "check": "status-needs",
+          "pass": true,
+          "description": "Verity is Needs you while a permission request is pending"
+        },
+        {
+          "check": "status-stopped",
+          "pass": true,
+          "description": "Forge is Stopped after stopping its home chat"
+        },
+        {
+          "check": "stopped-crisp",
+          "pass": true,
+          "description": "Stopped Forge sprite has opacity 1, no filter/transform, no is-stopped/state classes, two capsule eyes"
+        },
+        {
+          "check": "no-is-stopped",
+          "pass": true,
+          "description": "document contains no .is-stopped element"
+        },
+        {
+          "check": "status-yancy-idle",
+          "pass": true,
+          "description": "Yancy work turn completed back to Idle"
+        },
+        {
+          "check": "eyes-blink",
+          "pass": true,
+          "description": "capsule eyes use the subtle bot-sprite-blink animation (5.8s) and stop under reduced motion"
+        }
+      ]
+    },
+    {
+      "id": "R10",
+      "area": "visual hierarchy",
+      "requirement": "28px light/dark 下 Bot 精灵安静于 Claude/Codex/Antigravity harness 标记",
+      "status": "covered (self-assessed; independent review pending)",
+      "evidence": [
+        {
+          "type": "screenshot",
+          "path": "screenshots/10-harness-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/11-harness-dark.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/harness-comparison-light.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/harness-comparison-dark.png",
+          "size": "2560x1440"
+        },
+        {
+          "type": "recording",
+          "scene": "场景 5",
+          "at": "00:42"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/results.json",
+          "check": "harness-marks"
+        }
+      ],
+      "conclusion": "自评：Bot 精灵为墨线+纸白+单一哑光强调色、无光晕/无填色底；harness 标记为全彩品牌标记；两者同屏时 Bot 更安静。独立评审未做。"
+    },
+    {
+      "id": "R11",
+      "area": "required commands",
+      "requirement": "Go/tsc/vitest/boundaries/Playwright/移动端类型检查 在最终树全部重跑并记录真实结果",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "raw",
+          "path": "raw/go-test.txt",
+          "result": "exit=0, 33 packages ok"
+        },
+        {
+          "type": "raw",
+          "path": "raw/tsc.txt",
+          "result": "exit=0"
+        },
+        {
+          "type": "raw",
+          "path": "raw/mobile-tsc.txt",
+          "result": "exit=0"
+        },
+        {
+          "type": "raw",
+          "path": "raw/vitest.txt",
+          "result": "203 test files / 1259 tests passed, exit=0"
+        },
+        {
+          "type": "raw",
+          "path": "raw/ui-boundaries.txt",
+          "result": "UI boundaries OK, exit=0"
+        },
+        {
+          "type": "raw",
+          "path": "raw/playwright/results.json",
+          "result": "116 expected, 0 unexpected, 0 flaky (172s), exit=0"
+        },
+        {
+          "type": "raw",
+          "path": "raw/playwright/exit.txt"
+        }
+      ]
+    },
+    {
+      "id": "R12",
+      "area": "real Electron + recording",
+      "requirement": "最终树重建 dist/runtime 后运行真实 Electron 验证（隔离 profile、真实内嵌 API/host/bridge、fake harness）；录屏覆盖迁移/picker 同步/新建 Bot/Group {}/成员变化/状态解耦/light-dark/harness 并排/重启/窄窗口 + 合并后的 Group Chat 与 Harness Switch；刷新 2560×1440 截图",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "recording",
+          "file": "recording/bot-identity-electron.webm",
+          "duration": "01:11",
+          "resolution": "1280x720",
+          "fps": 10
+        },
+        {
+          "type": "captions",
+          "path": "recording/captions.md"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/results.json",
+          "summary": {
+            "total": 60,
+            "passed": 60,
+            "failed": 0
+          }
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/run-console.txt",
+          "result": "EXIT=0"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/script.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/main-launch1.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/main-launch2.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/main-launch3.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/electron/video-encode.txt"
+        },
+        {
+          "type": "screenshots",
+          "path": "screenshots/*.png (19: 18×2560x1440 + 1×1100x700)"
+        },
+        {
+          "type": "tool",
+          "path": "tools/electron-verify.mjs"
+        },
+        {
+          "type": "tool",
+          "path": "tools/check-sprites.mjs"
+        },
+        {
+          "type": "tool",
+          "path": "tools/fake-harness/* (verification-only; not product code)"
+        }
+      ],
+      "scenes": [
+        {
+          "scene": "场景 1",
+          "title": "升级迁移：旧 Bot 没有 sprite 字段，仍按确定性规则呈现 Prompt Sprite",
+          "detail": "Yancy→chevron · Scout→query · Nova→glob · Forge→hash · Verity→cursor · Kestrel→brace · Cinder→percent · Patch→plus；重启不变",
+          "atMs": 1,
+          "at": "00:00"
+        },
+        {
+          "scene": "场景 2",
+          "title": "编辑 Bot：单一平面 Sprite Picker（112px 全尺寸预览 + 12 精灵网格 + 6 强调色）",
+          "detail": "合并后保留 v0.102.0 Settings 字段（Harness/Permission/Provider）；方向键可选精灵；At sign + Rosewood 保存后同步侧栏 28px / 回复头 18px / 群组 17px",
+          "atMs": 3622,
+          "at": "00:04"
+        },
+        {
+          "scene": "场景 2 · 保存",
+          "title": "保存后同步：侧栏 28px、群组 17px 成员面、群组头部 22px、回复头 18px 全部更新",
+          "detail": "PATCH /bots 更新身份；API 同步群成员与历史回合；无需重开对话",
+          "atMs": 8319,
+          "at": "00:08"
+        },
+        {
+          "scene": "场景 3",
+          "title": "新建 Bot：输入名称后自动建议默认精灵，可手动覆盖为 Percent / Slate；创建后直接进入列表",
+          "detail": "同一 BotAvatarPicker 复用于 New Bot；提交写入 sprite/accent（并兼容旧 shape/color 镜像）",
+          "atMs": 12041,
+          "at": "00:12"
+        },
+        {
+          "scene": "场景 3b",
+          "title": "群组标识：{ } 花括号框住最多 3 个紧凑精灵 + 等宽 +N；支持 0 / 1 / 2 / 3 / 5+ 成员",
+          "detail": "基于 v0.103.0 单一 Group = 单一 Chat 结构；新建群组与 Manage members 增删成员后，侧栏行与头部（22px）实时同步",
+          "atMs": 16221,
+          "at": "00:16"
+        },
+        {
+          "scene": "场景 4",
+          "title": "状态与身份解耦：Working / Needs you / Idle / Stopped 只由状态点 + 文案表达",
+          "detail": "Stopped 头像保持 100% 不透明、不加灰；不再有 is-stopped / 眼睛变形 / 状态类；眼睛仅保留细微眨眼",
+          "atMs": 30238,
+          "at": "00:30"
+        },
+        {
+          "scene": "场景 5",
+          "title": "层级：Prompt Sprite（Bot）不抢过 Claude / Codex / Antigravity 的 harness 标记",
+          "detail": "哑光墨线 + 单一强调色 + 双胶囊眼、无光晕；在 light 与 dark 下均安静于全彩 harness 标记（同屏 24px/28px）",
+          "atMs": 41754,
+          "at": "00:42"
+        },
+        {
+          "scene": "场景 6",
+          "title": "Harness Switch（v0.102.0）与 Group Chat 合并：切换 Agent + 修改精灵 → 确认弹窗 → 新 Home Chat",
+          "detail": "保留 Provider 校验 / 确认弹窗 / Start fresh；确认后身份写入、44px 设置头、28px 侧栏行、群成员面同步更新",
+          "atMs": 64125,
+          "at": "01:04"
+        }
+      ],
+      "allChecks": [
+        {
+          "id": "migration-yancy-api",
+          "pass": true
+        },
+        {
+          "id": "migration-yancy-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-scout-api",
+          "pass": true
+        },
+        {
+          "id": "migration-scout-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-nova-api",
+          "pass": true
+        },
+        {
+          "id": "migration-nova-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-forge-api",
+          "pass": true
+        },
+        {
+          "id": "migration-forge-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-verity-api",
+          "pass": true
+        },
+        {
+          "id": "migration-verity-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-kestrel-api",
+          "pass": true
+        },
+        {
+          "id": "migration-kestrel-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-cinder-api",
+          "pass": true
+        },
+        {
+          "id": "migration-cinder-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-patch-api",
+          "pass": true
+        },
+        {
+          "id": "migration-patch-dom",
+          "pass": true
+        },
+        {
+          "id": "migration-group-faces",
+          "pass": true
+        },
+        {
+          "id": "reply-head-before-edit",
+          "pass": true
+        },
+        {
+          "id": "picker-flat-single-layer",
+          "pass": true
+        },
+        {
+          "id": "picker-keyboard",
+          "pass": true
+        },
+        {
+          "id": "picker-select",
+          "pass": true
+        },
+        {
+          "id": "save-sidebar-28",
+          "pass": true
+        },
+        {
+          "id": "save-group-17",
+          "pass": true
+        },
+        {
+          "id": "save-reply-head-18",
+          "pass": true
+        },
+        {
+          "id": "group-header-22",
+          "pass": true
+        },
+        {
+          "id": "save-api-persisted",
+          "pass": true
+        },
+        {
+          "id": "group-chat-ui-tabs",
+          "pass": true
+        },
+        {
+          "id": "group-members-panel-24",
+          "pass": true
+        },
+        {
+          "id": "newbot-picker",
+          "pass": true
+        },
+        {
+          "id": "newbot-created",
+          "pass": true
+        },
+        {
+          "id": "newbot-api",
+          "pass": true
+        },
+        {
+          "id": "newbot-default",
+          "pass": true
+        },
+        {
+          "id": "group-pair-2",
+          "pass": true
+        },
+        {
+          "id": "group-4-plus1",
+          "pass": true
+        },
+        {
+          "id": "group-5-plus2",
+          "pass": true
+        },
+        {
+          "id": "group-1",
+          "pass": true
+        },
+        {
+          "id": "group-3",
+          "pass": true
+        },
+        {
+          "id": "group-0",
+          "pass": true
+        },
+        {
+          "id": "group-5-api",
+          "pass": true
+        },
+        {
+          "id": "group-1-api",
+          "pass": true
+        },
+        {
+          "id": "status-idle",
+          "pass": true
+        },
+        {
+          "id": "status-working",
+          "pass": true
+        },
+        {
+          "id": "status-needs",
+          "pass": true
+        },
+        {
+          "id": "status-stopped",
+          "pass": true
+        },
+        {
+          "id": "stopped-crisp",
+          "pass": true
+        },
+        {
+          "id": "no-is-stopped",
+          "pass": true
+        },
+        {
+          "id": "status-yancy-idle",
+          "pass": true
+        },
+        {
+          "id": "workspace-header-24",
+          "pass": true
+        },
+        {
+          "id": "eyes-blink",
+          "pass": true
+        },
+        {
+          "id": "harness-marks",
+          "pass": true
+        },
+        {
+          "id": "picker-dark",
+          "pass": true
+        },
+        {
+          "id": "switch-room-before",
+          "pass": true
+        },
+        {
+          "id": "settings-harness-fields",
+          "pass": true
+        },
+        {
+          "id": "harness-switch-dialog",
+          "pass": true
+        },
+        {
+          "id": "harness-switch-identity",
+          "pass": true
+        },
+        {
+          "id": "recording-webm",
+          "pass": true
+        },
+        {
+          "id": "db-after",
+          "pass": true
+        },
+        {
+          "id": "restart-stable",
+          "pass": true
+        },
+        {
+          "id": "restart-no-rewrite",
+          "pass": true
+        },
+        {
+          "id": "narrow-sidebar",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "id": "R13",
+      "area": "scope & hygiene",
+      "requirement": "不 push/不合入 master/不发布/不改版本号或 CHANGELOG（除合并 master）；不删 prototypes；不顺手改无关代码；无依赖变更；不伪造独立评审；最终提交",
+      "status": "covered",
+      "evidence": [
+        {
+          "type": "raw",
+          "path": "raw/scope-audit.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/git-sync.txt"
+        },
+        {
+          "type": "raw",
+          "path": "raw/usage-audit.txt"
+        },
+        {
+          "type": "report",
+          "path": "report.md"
+        }
+      ],
+      "conclusion": "最终合并 commit 包含代码、测试、证据与报告；相对 origin/master (865d8ce) 的差异仅 Bot Identity + verification/bot-identity；无 package/lock/go.mod 变更，无版本/CHANGELOG 差异；0 push / 0 release；prototypes/brand-exploration/ 保留未跟踪。"
+    },
+    {
+      "id": "R14",
+      "area": "evidence & honesty",
+      "requirement": "report/raw/screenshots/recording/coverage 刷新；mp4 如无 ffmpeg 能力如实说明；不伪造独立评审",
+      "status": "covered (mp4 not produced — tool limitation)",
+      "evidence": [
+        {
+          "type": "report",
+          "path": "report.md"
+        },
+        {
+          "type": "coverage",
+          "path": "coverage.json"
+        },
+        {
+          "type": "recording",
+          "path": "recording/bot-identity-electron.webm"
+        },
+        {
+          "type": "raw",
+          "path": "raw/"
+        },
+        {
+          "type": "screenshots",
+          "path": "screenshots/"
+        }
+      ],
+      "note": "仅 VP9 WebM（Playwright ffmpeg 无 h264/mp4 编码器与 drawtext/overlay）；字幕由验证工具 DOM 叠加烧录；独立评审未进行。"
+    }
+  ],
+  "recording": {
+    "file": "recording/bot-identity-electron.webm",
+    "duration": "01:11",
+    "durationMs": 71103,
+    "fps": 10,
+    "resolution": "1280x720",
+    "scenes": [
+      {
+        "scene": "场景 1",
+        "title": "升级迁移：旧 Bot 没有 sprite 字段，仍按确定性规则呈现 Prompt Sprite",
+        "detail": "Yancy→chevron · Scout→query · Nova→glob · Forge→hash · Verity→cursor · Kestrel→brace · Cinder→percent · Patch→plus；重启不变",
+        "atMs": 1,
+        "at": "00:00"
+      },
+      {
+        "scene": "场景 2",
+        "title": "编辑 Bot：单一平面 Sprite Picker（112px 全尺寸预览 + 12 精灵网格 + 6 强调色）",
+        "detail": "合并后保留 v0.102.0 Settings 字段（Harness/Permission/Provider）；方向键可选精灵；At sign + Rosewood 保存后同步侧栏 28px / 回复头 18px / 群组 17px",
+        "atMs": 3622,
+        "at": "00:04"
+      },
+      {
+        "scene": "场景 2 · 保存",
+        "title": "保存后同步：侧栏 28px、群组 17px 成员面、群组头部 22px、回复头 18px 全部更新",
+        "detail": "PATCH /bots 更新身份；API 同步群成员与历史回合；无需重开对话",
+        "atMs": 8319,
+        "at": "00:08"
+      },
+      {
+        "scene": "场景 3",
+        "title": "新建 Bot：输入名称后自动建议默认精灵，可手动覆盖为 Percent / Slate；创建后直接进入列表",
+        "detail": "同一 BotAvatarPicker 复用于 New Bot；提交写入 sprite/accent（并兼容旧 shape/color 镜像）",
+        "atMs": 12041,
+        "at": "00:12"
+      },
+      {
+        "scene": "场景 3b",
+        "title": "群组标识：{ } 花括号框住最多 3 个紧凑精灵 + 等宽 +N；支持 0 / 1 / 2 / 3 / 5+ 成员",
+        "detail": "基于 v0.103.0 单一 Group = 单一 Chat 结构；新建群组与 Manage members 增删成员后，侧栏行与头部（22px）实时同步",
+        "atMs": 16221,
+        "at": "00:16"
+      },
+      {
+        "scene": "场景 4",
+        "title": "状态与身份解耦：Working / Needs you / Idle / Stopped 只由状态点 + 文案表达",
+        "detail": "Stopped 头像保持 100% 不透明、不加灰；不再有 is-stopped / 眼睛变形 / 状态类；眼睛仅保留细微眨眼",
+        "atMs": 30238,
+        "at": "00:30"
+      },
+      {
+        "scene": "场景 5",
+        "title": "层级：Prompt Sprite（Bot）不抢过 Claude / Codex / Antigravity 的 harness 标记",
+        "detail": "哑光墨线 + 单一强调色 + 双胶囊眼、无光晕；在 light 与 dark 下均安静于全彩 harness 标记（同屏 24px/28px）",
+        "atMs": 41754,
+        "at": "00:42"
+      },
+      {
+        "scene": "场景 6",
+        "title": "Harness Switch（v0.102.0）与 Group Chat 合并：切换 Agent + 修改精灵 → 确认弹窗 → 新 Home Chat",
+        "detail": "保留 Provider 校验 / 确认弹窗 / Start fresh；确认后身份写入、44px 设置头、28px 侧栏行、群成员面同步更新",
+        "atMs": 64125,
+        "at": "01:04"
+      }
+    ],
+    "captionsMarkdown": "recording/captions.md"
+  },
+  "screenshots": [
+    {
+      "name": "01-migration-bots-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 1047,
+      "at": "00:01"
+    },
+    {
+      "name": "02-picker-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 6090,
+      "at": "00:06"
+    },
+    {
+      "name": "03b-group-members-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 11122,
+      "at": "00:11"
+    },
+    {
+      "name": "03-saved-sync-group-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 12040,
+      "at": "00:12"
+    },
+    {
+      "name": "04-new-bot-picker-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 15901,
+      "at": "00:16"
+    },
+    {
+      "name": "05-group-plus2-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 22240,
+      "at": "00:22"
+    },
+    {
+      "name": "06-group-one-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 25336,
+      "at": "00:25"
+    },
+    {
+      "name": "07-group-states-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 29888,
+      "at": "00:30"
+    },
+    {
+      "name": "08-statuses-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 40090,
+      "at": "00:40"
+    },
+    {
+      "name": "09-needs-you-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 40762,
+      "at": "00:41"
+    },
+    {
+      "name": "10-harness-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 52041,
+      "at": "00:52"
+    },
+    {
+      "name": "11-harness-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 54861,
+      "at": "00:55"
+    },
+    {
+      "name": "12-picker-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 56591,
+      "at": "00:57"
+    },
+    {
+      "name": "15-harness-switch-dialog-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 69121,
+      "at": "01:09"
+    },
+    {
+      "name": "16-harness-switch-synced-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "atMs": 70102,
+      "at": "01:10"
+    },
+    {
+      "name": "13-restart-stable-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1
+    },
+    {
+      "name": "harness-comparison-light.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "note": "comparison sheet cropped from 10-harness-light.png"
+    },
+    {
+      "name": "harness-comparison-dark.png",
+      "width": 2560,
+      "height": 1440,
+      "dpr": 1,
+      "note": "comparison sheet cropped from 11-harness-dark.png"
+    },
+    {
+      "name": "14-narrow-1100.png",
+      "width": 1100,
+      "height": 700,
+      "dpr": 1
+    }
+  ],
+  "selfCheck": [
+    {
+      "item": "分支 feature/brand-language-design",
+      "pass": "PASS",
+      "evidence": "git rev-parse --abbrev-ref HEAD"
+    },
+    {
+      "item": "工作树干净，仅未跟踪 prototypes/brand-exploration/",
+      "pass": "PASS (after final commit)",
+      "evidence": "raw/scope-audit.txt"
+    },
+    {
+      "item": "origin/master (865d8ce) 是 HEAD 祖先",
+      "pass": "PASS",
+      "evidence": "raw/git-sync.txt"
+    },
+    {
+      "item": "Bot Harness Switch / Group Chat / Bot Identity 三者保留",
+      "pass": "PASS",
+      "evidence": "Playwright 116 + Electron 60/60 + report §1.2"
+    },
+    {
+      "item": "API schemaVersion=13、hostdata=16、迁移测试通过",
+      "pass": "PASS",
+      "evidence": "raw/go-test.txt"
+    },
+    {
+      "item": "命令真实结果已记录",
+      "pass": "PASS",
+      "evidence": "raw/*"
+    },
+    {
+      "item": "无 push / 无合入 master / 无发布 / 无手动改版本号或 CHANGELOG",
+      "pass": "PASS",
+      "evidence": "raw/scope-audit.txt"
+    },
+    {
+      "item": "prototypes/brand-exploration/ 保留",
+      "pass": "PASS",
+      "evidence": "git status"
+    },
+    {
+      "item": "不伪造独立评审",
+      "pass": "PASS (未评审)",
+      "evidence": "report.md §11"
+    }
+  ],
+  "partialOrUncovered": [
+    {
+      "id": "P1",
+      "item": "独立评审未进行",
+      "impact": "视觉“更安静”、合并冲突取舍与测试充分性留待独立 reviewer；本报告不替代评审"
+    },
+    {
+      "id": "P2",
+      "item": "mp4 录屏未生成",
+      "impact": "环境 ffmpeg 仅支持 VP9/WebM；提供带烧录字幕 WebM（00:01:10.5）+ captions.md"
+    },
+    {
+      "id": "P3",
+      "item": "真实 Electron 使用 fake harness CLI",
+      "impact": "驱动真实 API/host/bridge 与 adapter 协议，但未连真实模型 Provider；Antigravity 仅握手+标记显示"
+    },
+    {
+      "id": "P4",
+      "item": "master 在任务期间前进两次（64cbb27 → 865d8ce）",
+      "impact": "已合并最新 865d8ce 并全量重跑；若 master 再前进需重新同步"
+    },
+    {
+      "id": "P5",
+      "item": "API 层 bot.updateSwitch 群身份同步由 Electron 场景 6 + service/host 单测验证",
+      "impact": "未单独新增 Go API 级 switch 同步测试；reviewer 可要求补充"
+    },
+    {
+      "id": "P6",
+      "item": "master bot-harness.spec gotoWorkbench 竞态修复",
+      "impact": "仅测试等待改为 /^Nova,/；产品行为不变"
+    },
+    {
+      "id": "P7",
+      "item": "0 成员群组 UI 约束与 New Group 无 Sprite Picker",
+      "impact": "0 成员房间由真实 API 创建并在 Electron 展示；New group UI 仍要求 ≥2 成员；群组标识由成员派生"
+    },
+    {
+      "id": "P8",
+      "item": "Windows/macOS 未跑",
+      "impact": "Electron 验证在 WSLg Linux + Electron 45.8.1 完成"
+    }
+  ],
+  "independentReview": {
+    "status": "not_performed",
+    "note": "未进行独立评审，也未声称通过。全部材料（report.md、screenshots/、recording/、raw/、coverage.json）留待后续独立评审。"
+  }
+}

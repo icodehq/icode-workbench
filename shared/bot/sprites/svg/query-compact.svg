@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <g transform="translate(-3.3 -2.3)">
+    <path d="M14 28C14 16 22 10 31 10C42 10 49 17 49 26C49 34 42 38 36 42C33 44 31 46 31 50" fill="none" stroke="#23262D" stroke-width="13.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M14 28C14 16 22 10 31 10C42 10 49 17 49 26C49 34 42 38 36 42C33 44 31 46 31 50" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="50" cy="52" r="6.5" fill="var(--sprite-accent, #1F7F77)" stroke="#23262D" stroke-width="3"/>
+    <rect class="bot-sprite-eye" x="27" y="18" width="4.8" height="8.2" rx="2.4" fill="#23262D"/>
+    <rect class="bot-sprite-eye" x="35.4" y="18" width="4.8" height="8.2" rx="2.4" fill="#23262D"/>
+  </g>
+</svg>

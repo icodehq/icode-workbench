@@ -61,13 +61,19 @@ export function useGroupSeatRegistry(): GroupSeatRegistry {
 interface BridgeProps {
   member: BotGroupMember
   visible: boolean
+  workspaceRoot?: string
   report: (memberId: string, record: GroupSeatRecord | null) => void
 }
 
-function GroupSeatBridge({ member, visible, report }: BridgeProps) {
+function GroupSeatBridge({ member, visible, workspaceRoot, report }: BridgeProps) {
   const hostId = member.botHostId
   const sessionId = member.sessionId ?? ''
-  const controller = useChatController({ hostId, sessionId, visible })
+  const controller = useChatController({
+    hostId,
+    sessionId,
+    visible,
+    ...(workspaceRoot === undefined || workspaceRoot === '' ? {} : { workspaceRoot }),
+  })
   const { state, viewModel, session, harness, snapshotSession } = controller
   const subagentSignature = [
     controller.openAgentId ?? '',
@@ -121,10 +127,12 @@ function GroupSeatBridge({ member, visible, report }: BridgeProps) {
 export function GroupSeatBridges({
   members,
   visible,
+  workspaceRoot,
   report,
 }: {
   members: readonly BotGroupMember[]
   visible: boolean
+  workspaceRoot?: string
   report: GroupSeatRegistry['report']
 }) {
   const bridges = useMemo(
@@ -138,6 +146,7 @@ export function GroupSeatBridges({
           key={`${member.id}:${member.sessionId}`}
           member={member}
           visible={visible}
+          workspaceRoot={workspaceRoot}
           report={report}
         />
       ))}

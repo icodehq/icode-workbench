@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <g transform="translate(0 4)">
+    <path d="M50 86L46 110M78 86L82 110" fill="none" stroke="#23262D" stroke-width="8.5" stroke-linecap="round"/>
+    <path d="M56 14Q56 10 60 10H68Q72 10 72 14V38H96Q100 38 100 42V58Q100 62 96 62H72V86Q72 90 68 90H60Q56 90 56 86V62H32Q28 62 28 58V42Q28 38 32 38H56Z" fill="#FFFFFF" stroke="#23262D" stroke-width="4.8" stroke-linejoin="round"/>
+    <rect x="31.5" y="41.5" width="21" height="17" rx="4" fill="var(--sprite-accent, #3D63B8)" stroke="#23262D" stroke-width="3.4"/>
+    <rect class="bot-sprite-eye" x="53.5" y="44" width="7.5" height="11.5" rx="3.75" fill="#23262D"/>
+    <rect class="bot-sprite-eye" x="67" y="44" width="7.5" height="11.5" rx="3.75" fill="#23262D"/>
+  </g>
+</svg>

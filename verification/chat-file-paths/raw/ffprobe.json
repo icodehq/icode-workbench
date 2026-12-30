@@ -1,0 +1,40 @@
+{
+  "raw": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "vp9",
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "25/1"
+      }
+    ],
+    "format": {
+      "duration": "35.800000"
+    }
+  },
+  "output": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": "25/1",
+        "avg_frame_rate": "25/1"
+      }
+    ],
+    "format": {
+      "duration": "24.480000",
+      "size": "582308",
+      "bit_rate": "190296"
+    }
+  },
+  "trimStartSeconds": 11.285,
+  "rawDurationSeconds": 35.8
+}

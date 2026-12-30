@@ -26,11 +26,29 @@ test.beforeEach(async ({ request }) => {
 
 test('opens a room, groups replies under mentions, and browses shared and member files', async ({ page }) => {
   await gotoGroupWorkbench(page)
+
+  // Sidebar group mark: `{` 3 member sprites `}` + mono +N for the rest.
+  const releaseRow = page.getByRole('button', { name: 'Release room, Idle' })
+  const groupMark = releaseRow.locator('.group-faces')
+  await expect(groupMark.locator('.group-faces-brace')).toHaveCount(2)
+  await expect(groupMark.locator('.group-faces-avatar')).toHaveCount(3)
+  await expect(groupMark.locator('.group-faces-more')).toHaveText('+1')
+  await expect(groupMark.locator('.group-faces-avatar').first()).toHaveAttribute('data-variant', 'compact')
+
   const workspace = await openReleaseRoom(page)
+  const headerMark = workspace.locator('.group-faces-lg').first()
+  await expect(headerMark.locator('.group-faces-brace')).toHaveCount(2)
+  await expect(headerMark.locator('.group-faces-avatar')).toHaveCount(3)
+  await expect(headerMark.locator('.group-faces-avatar').first()).toHaveAttribute('data-variant', 'compact')
 
   // Seeded owner post renders mention chips, grouped replies, and hand-off attribution.
   const transcript = workspace.locator('.group-transcript')
   await expect(transcript.locator('.chat-user-text .group-mention')).toHaveText(['@Nova'])
+  // Reply head sprite is the 18px compact art, at full opacity.
+  const replyAvatar = transcript.getByRole('article', { name: 'Reply from Nova' }).locator('.group-reply-head .bot-avatar')
+  await expect(replyAvatar).toHaveAttribute('data-variant', 'compact')
+  expect(await replyAvatar.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(18)
+  expect(await replyAvatar.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
   await expect(transcript.getByRole('article', { name: 'Reply from Nova' })).toContainText('I drafted notes/plan.md')
   await expect(transcript.getByRole('article', { name: 'Reply from Patch' })).toContainText('Hand-off from Nova')
   await expect(workspace.locator('textarea')).toHaveAttribute(
@@ -625,4 +643,32 @@ test('chooses a coordinator, switches Replies, shows unasked posts, and falls ba
   await menu.getByRole('menuitem', { name: 'Make coordinator' }).click()
   await expect(replies).toHaveAttribute('aria-label', 'Replies: Nova')
   await expect(sidebar.locator('[data-group-member="Nova"]')).toHaveAttribute('data-group-coordinator', '')
+})
+
+
+test('edits a bot sprite in settings and syncs the sidebar row, group mark and reply head', async ({ page }) => {
+  await gotoGroupWorkbench(page)
+  const releaseRow = page.getByRole('button', { name: 'Release room, Idle' })
+  await expect(releaseRow.locator('.group-faces-avatar').first()).toHaveAttribute('data-sprite', 'glob')
+
+  await page.getByRole('button', { name: 'Nova, Idle' }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Bot settings' }).click()
+  const picker = page.locator('.bot-avatar-picker')
+  await picker.getByRole('radio', { name: 'At sign' }).click()
+  await picker.getByRole('radio', { name: 'Rosewood' }).click()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to chat' }).click()
+
+  const workspace = await openReleaseRoom(page)
+  const novaRowAvatar = page.getByRole('button', { name: 'Nova, Idle' }).locator('.bot-avatar')
+  await expect(novaRowAvatar).toHaveAttribute('data-sprite', 'at')
+  await expect(novaRowAvatar).toHaveAttribute('data-accent', 'rosewood')
+  // The group mark (17px member face) and the 18px reply-head sprite follow.
+  await expect(releaseRow.locator('.group-faces-avatar').first()).toHaveAttribute('data-sprite', 'at')
+  const replyAvatar = workspace.locator('.group-transcript')
+    .getByRole('article', { name: 'Reply from Nova' })
+    .locator('.group-reply-head .bot-avatar')
+  await expect(replyAvatar).toHaveAttribute('data-sprite', 'at')
+  await expect(replyAvatar).toHaveAttribute('data-accent', 'rosewood')
 })

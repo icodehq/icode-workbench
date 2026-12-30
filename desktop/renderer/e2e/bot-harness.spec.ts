@@ -64,7 +64,10 @@ async function gotoWorkbench(page: Page): Promise<void> {
     localStorage.setItem('icode.desktop.theme', 'light')
   })
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  // Wait for the sidebar row itself: the bot's status label may be Idle
+  // (chats still loading) or Working (the fixture's starting home chat), and
+  // asserting the transient label made this helper race the two-phase load.
+  await expect(page.getByRole('button', { name: /^Nova,/ })).toBeVisible()
 }
 
 async function e2eState(request: APIRequestContext) {

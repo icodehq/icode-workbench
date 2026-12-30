@@ -1,0 +1,4 @@
+## node: v24.21.0
+## command: node scripts/check-ui-boundaries.mjs
+UI boundaries OK
+BOUNDARIES_EXIT=0

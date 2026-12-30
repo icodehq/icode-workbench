@@ -973,6 +973,7 @@ export function BotGroupWorkspace({
       <GroupSeatBridges
         members={group.members}
         visible={activeTab === null}
+        {...(group.workspacePath === '' ? {} : { workspaceRoot: group.workspacePath })}
         report={seatRegistry.report}
       />
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
@@ -1208,6 +1209,7 @@ export function BotGroupWorkspace({
                     state={subagentSeat.controller.state}
                     visible={activeTab === null}
                     sessionState={subagentSeat.session?.state}
+                    {...(group.workspacePath === '' ? {} : { workspaceRoot: group.workspacePath })}
                     attachmentPreviewPath={(attachmentId) =>
                       chatAttachmentPreviewPath(subagentSeat.hostId, subagentSeat.sessionId, attachmentId)}
                     onLoadHistory={subagentSeat.controller.loadSubagentHistory}

@@ -1,0 +1,8 @@
+ffmpeg=/home/olive/.cache/ms-playwright/ffmpeg-1013/ffmpeg-linux
+output=/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_ddf128c8a462f44abc29ff12ebf93cb8/verification/bot-identity/recording/bot-identity-electron.webm
+screencastFrames=907
+emittedFrames=705
+durationMs=71103
+ffmpegExit=0
+ffmpegStderr:
+

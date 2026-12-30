@@ -315,6 +315,7 @@ export function WorkspaceSurface({
                       visible={paneVisible}
                       isAdmin={isAdmin}
                       sessionState={tab.state}
+                      {...(tab.worktreePath === undefined ? {} : { workspaceRoot: tab.worktreePath })}
                       pendingAction={pendingSessionId === tab.sessionId ? pendingAction : null}
                       labels={sessionLabels}
                       translate={t}

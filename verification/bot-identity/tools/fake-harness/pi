@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// Fake Pi RPC harness for the isolated Electron verification profile only.
+// Never shipped and never added to product code or dependencies.
+const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('pi 1.1.0'); process.exit(0) }
+if (!args.includes('--mode') || !args.includes('rpc')) { console.log('fake pi'); process.exit(0) }
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
+let turn = 0
+const settle = (text) => {
+  send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop' } })
+  send({ type: 'agent_settled' })
+}
+process.stdin.setEncoding('utf8')
+let buf = ''
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let idx
+  while ((idx = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, idx); buf = buf.slice(idx + 1)
+    if (!line.trim()) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    handle(msg)
+  }
+})
+function handle(msg) {
+  if (msg.type === 'get_state') {
+    send({ type: 'response', command: 'get_state', success: true, data: { sessionId: 'fake-pi-' + process.pid, sessionFile: '/tmp/fake-pi-session-' + process.pid + '.jsonl' } })
+    return
+  }
+  if (msg.type === 'prompt') {
+    turn += 1
+    send({ type: 'response', command: 'prompt', success: true })
+    const text = String(msg.message ?? '')
+    if (text.includes('[[needs]]')) {
+      send({ type: 'extension_ui_request', id: 'perm_' + turn, method: 'confirm', title: 'Run the checkout tests?', messageText: 'Allow the fake harness to run the checkout tests?' })
+      return
+    }
+    if (text.includes('[[hold]]')) {
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Working on the release notes…' } })
+      return
+    }
+    if (text.includes('[[work]]')) {
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Working on the release notes…' } })
+      setTimeout(() => settle('Finished the release notes check.'), 6000)
+      return
+    }
+    if (text.includes('iCode group room')) {
+      const room = /group room "([^"]+)"/.exec(text)?.[1] ?? 'the room'
+      setTimeout(() => settle(`Checked the notes for ${room}. Everything looks ready; no decisions needed.`), 700 + turn * 250)
+      return
+    }
+    setTimeout(() => settle('Done.'), 150)
+    return
+  }
+  if (msg.type === 'extension_ui_response') {
+    setTimeout(() => settle('Approved and finished.'), 300)
+    return
+  }
+  if (msg.type === 'abort') { send({ type: 'response', command: 'abort', success: true }); return }
+  if (typeof msg.type === 'string') send({ type: 'response', command: msg.type, success: true })
+}
+process.stdout.on('error', () => process.exit(0))
+setInterval(() => {}, 1 << 30)

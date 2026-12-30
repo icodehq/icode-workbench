@@ -83,6 +83,8 @@ export function useRoomChatComposer({
     botId: member.botId,
     avatarShape: member.avatarShape,
     avatarColor: member.avatarColor,
+    avatarSprite: member.avatarSprite,
+    avatarAccent: member.avatarAccent,
     hostName: member.hostName,
     hostOnline: member.hostOnline,
     presence: member.presence,

@@ -1,0 +1,91 @@
+# Scope audit (generated for the final merge commit; staged content vs origin/master 865d8ce)
+$ git rev-parse --abbrev-ref HEAD
+feature/brand-language-design
+$ git rev-parse --short HEAD^1 HEAD^2  # merge parents before final amend
+fb1bb49
+865d8ce
+$ git merge-base --is-ancestor origin/master HEAD
+true (origin/master 865d8ce is ancestor of merge HEAD)
+$ git status --short (staged for final merge commit; prototypes left untracked)
+M  verification/bot-identity/coverage.json
+M  verification/bot-identity/raw/electron/after-db.json
+M  verification/bot-identity/raw/electron/captions.json
+M  verification/bot-identity/raw/electron/final-identities.json
+M  verification/bot-identity/raw/electron/legacy-cleared-db.json
+A  verification/bot-identity/raw/electron/main-launch1.txt
+A  verification/bot-identity/raw/electron/main-launch2.txt
+A  verification/bot-identity/raw/electron/main-launch3.txt
+M  verification/bot-identity/raw/electron/restart-check.json
+M  verification/bot-identity/raw/electron/restart-db.json
+M  verification/bot-identity/raw/electron/results.json
+A  verification/bot-identity/raw/electron/run-console.txt
+A  verification/bot-identity/raw/electron/script.txt
+M  verification/bot-identity/raw/electron/seed-legacy.json
+A  verification/bot-identity/raw/electron/video-encode.txt
+A  verification/bot-identity/raw/git-merge.txt
+A  verification/bot-identity/raw/git-sync.txt
+A  verification/bot-identity/raw/go-test.txt
+A  verification/bot-identity/raw/mobile-tsc.txt
+A  verification/bot-identity/raw/playwright/exit.txt
+A  verification/bot-identity/raw/playwright/list.txt
+M  verification/bot-identity/raw/playwright/results.json
+A  verification/bot-identity/raw/playwright/stderr.txt
+AM verification/bot-identity/raw/scope-audit.txt
+A  verification/bot-identity/raw/sprites-check.txt
+A  verification/bot-identity/raw/tsc.txt
+A  verification/bot-identity/raw/ui-boundaries.txt
+A  verification/bot-identity/raw/usage-audit.txt
+A  verification/bot-identity/raw/vitest.txt
+M  verification/bot-identity/recording/bot-identity-electron.webm
+M  verification/bot-identity/recording/captions.md
+M  verification/bot-identity/report.md
+M  verification/bot-identity/screenshots/01-migration-bots-light.png
+M  verification/bot-identity/screenshots/02-picker-light.png
+M  verification/bot-identity/screenshots/03-saved-sync-group-light.png
+M  verification/bot-identity/screenshots/03b-group-members-light.png
+M  verification/bot-identity/screenshots/04-new-bot-picker-light.png
+M  verification/bot-identity/screenshots/05-group-plus2-light.png
+M  verification/bot-identity/screenshots/06-group-one-light.png
+M  verification/bot-identity/screenshots/07-group-states-light.png
+M  verification/bot-identity/screenshots/08-statuses-light.png
+M  verification/bot-identity/screenshots/09-needs-you-light.png
+M  verification/bot-identity/screenshots/10-harness-light.png
+M  verification/bot-identity/screenshots/11-harness-dark.png
+M  verification/bot-identity/screenshots/12-picker-dark.png
+M  verification/bot-identity/screenshots/13-restart-stable-light.png
+M  verification/bot-identity/screenshots/14-narrow-1100.png
+M  verification/bot-identity/screenshots/15-harness-switch-dialog-light.png
+M  verification/bot-identity/screenshots/16-harness-switch-synced-light.png
+M  verification/bot-identity/screenshots/harness-comparison-dark.png
+M  verification/bot-identity/screenshots/harness-comparison-light.png
+M  verification/bot-identity/tools/check-sprites.mjs
+M  verification/bot-identity/tools/electron-verify.mjs
+?? prototypes/
+
+## dependency manifest changes vs origin/master (expect none)
+none
+
+## version/CHANGELOG/README changes vs origin/master (expect none)
+(no unexpected lines above = matches master)
+
+## files changed vs origin/master by top-level area
+     19 desktop
+     19 server
+     67 shared
+verification/bot-identity files: 62
+
+## sprite assets: third-party / orca / text references (expect none)
+none
+
+## old avatar editor / state coupling references in product source (expect none)
+none
+
+## commits pushed / merged to master / released
+none (local branch only; no push, no merge into master, no release performed)
+
+## final commit
+merge commit on feature/brand-language-design; parents fb1bb49 (bot identity line) + 865d8ce (origin/master v0.103.1); hash in final reply / git log -1
+
+## prototypes/brand-exploration
+?? prototypes/
+(untracked, kept in place)

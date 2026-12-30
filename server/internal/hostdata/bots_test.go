@@ -321,3 +321,93 @@ func TestMigrateV13ArchivesSideChatsAndKeepsData(t *testing.T) {
 		t.Fatalf("create replacement home: %v", err)
 	}
 }
+
+func TestBotStoreStoresPromptSpriteIdentity(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	bot := testBot("bot_atlas")
+	bot.AvatarSprite = "at"
+	bot.AvatarAccent = "teal"
+	if err := store.Bots().Insert(ctx, bot); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Bots().Get(ctx, "bot_atlas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AvatarSprite != "at" || got.AvatarAccent != "teal" {
+		t.Fatalf("avatar identity = %q/%q", got.AvatarSprite, got.AvatarAccent)
+	}
+	if got.AvatarShape != bot.AvatarShape || got.AvatarColor != bot.AvatarColor {
+		t.Fatalf("legacy fields changed: %+v", got)
+	}
+	got.AvatarSprite = "brace"
+	got.AvatarAccent = "slate"
+	if err := store.Bots().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Bots().Get(ctx, "bot_atlas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.AvatarSprite != "brace" || after.AvatarAccent != "slate" {
+		t.Fatalf("updated avatar identity = %q/%q", after.AvatarSprite, after.AvatarAccent)
+	}
+}
+
+func TestMigrateV16AddsAvatarIdentityColumnsWithoutRewritingLegacyRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO bots (id, name, role, avatar_shape, avatar_color, harness, workspace_path, workspace_path_key, created_at, updated_at)
+		 VALUES ('bot_nova', 'Nova', 'Chief of Staff', 'hex', 'cobalt', 'claude', '/bots/bot_nova', '/bots/bot_nova', 1, 1)`,
+		"PRAGMA user_version = 15",
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("seed v15: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var version int
+	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+	ctx := context.Background()
+	legacy, err := store.Bots().Get(ctx, "bot_nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Name != "Nova" || legacy.Role != "Chief of Staff" || legacy.AvatarShape != "hex" || legacy.AvatarColor != "cobalt" {
+		t.Fatalf("legacy row rewritten: %+v", legacy)
+	}
+	if legacy.AvatarSprite != "" || legacy.AvatarAccent != "" {
+		t.Fatalf("migration should leave new columns empty for legacy rows: %+v", legacy)
+	}
+	fresh := testBot("bot_fresh")
+	fresh.AvatarSprite = "glob"
+	fresh.AvatarAccent = "plum"
+	if err := store.Bots().Insert(ctx, fresh); err != nil {
+		t.Fatalf("insert after migration: %v", err)
+	}
+}

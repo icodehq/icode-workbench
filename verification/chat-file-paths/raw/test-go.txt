@@ -1,0 +1,37 @@
+## go: go version go1.26.3 linux/amd64
+## command: go test -count=1 ./...
+?   	github.com/icodehq/icode-workbench/server/cmd/icode-api	[no test files]
+?   	github.com/icodehq/icode-workbench/server/cmd/icodectl	[no test files]
+ok  	github.com/icodehq/icode-workbench/server/cmd/icodelet	0.010s
+ok  	github.com/icodehq/icode-workbench/server/internal/activity	0.634s
+ok  	github.com/icodehq/icode-workbench/server/internal/agentbridge	0.026s
+ok  	github.com/icodehq/icode-workbench/server/internal/api	10.976s
+ok  	github.com/icodehq/icode-workbench/server/internal/approval	0.017s
+ok  	github.com/icodehq/icode-workbench/server/internal/bot	0.804s
+ok  	github.com/icodehq/icode-workbench/server/internal/botcli	0.056s
+ok  	github.com/icodehq/icode-workbench/server/internal/bridgewire	0.192s
+ok  	github.com/icodehq/icode-workbench/server/internal/cloneauth	0.456s
+ok  	github.com/icodehq/icode-workbench/server/internal/execx	3.784s
+ok  	github.com/icodehq/icode-workbench/server/internal/fsx	3.281s
+ok  	github.com/icodehq/icode-workbench/server/internal/gitx	5.600s
+ok  	github.com/icodehq/icode-workbench/server/internal/globx	0.018s
+ok  	github.com/icodehq/icode-workbench/server/internal/harness	0.423s
+ok  	github.com/icodehq/icode-workbench/server/internal/harness/trust	0.025s
+ok  	github.com/icodehq/icode-workbench/server/internal/host	2.762s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostdata	1.335s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostfs	0.065s
+ok  	github.com/icodehq/icode-workbench/server/internal/imagex	0.071s
+ok  	github.com/icodehq/icode-workbench/server/internal/legacy	0.262s
+ok  	github.com/icodehq/icode-workbench/server/internal/localcert	0.026s
+ok  	github.com/icodehq/icode-workbench/server/internal/lockfile	0.021s
+ok  	github.com/icodehq/icode-workbench/server/internal/mediax	0.012s
+ok  	github.com/icodehq/icode-workbench/server/internal/netproxy	0.033s
+ok  	github.com/icodehq/icode-workbench/server/internal/protocol	0.640s
+ok  	github.com/icodehq/icode-workbench/server/internal/provider	0.203s
+ok  	github.com/icodehq/icode-workbench/server/internal/ptyx	1.939s
+ok  	github.com/icodehq/icode-workbench/server/internal/session	3.721s
+ok  	github.com/icodehq/icode-workbench/server/internal/storage	0.650s
+ok  	github.com/icodehq/icode-workbench/server/internal/trashx	0.023s
+ok  	github.com/icodehq/icode-workbench/server/internal/workspace	17.967s
+ok  	github.com/icodehq/icode-workbench/server/internal/wslbridge	0.031s
+GO_EXIT=0

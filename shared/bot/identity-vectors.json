@@ -1,0 +1,467 @@
+{
+  "note": "Cross-language parity fixture for shared/bot/identity.ts and server/internal/botavatar. Generated from the TS implementation; Go tests must match.",
+  "resolve": [
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Yancy",
+        "role": "Chief of Staff",
+        "id": "bot_yancy"
+      },
+      "expected": {
+        "sprite": "chevron",
+        "accent": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Scout",
+        "role": "",
+        "id": "bot_scout"
+      },
+      "expected": {
+        "sprite": "query",
+        "accent": "teal"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Nova Bot",
+        "role": "",
+        "id": "bot_nova"
+      },
+      "expected": {
+        "sprite": "glob",
+        "accent": "plum"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "hex",
+        "color": "amber",
+        "name": "Forge",
+        "role": "Builder",
+        "id": "bot_forge"
+      },
+      "expected": {
+        "sprite": "hash",
+        "accent": "terracotta"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "bloom",
+        "color": "rose",
+        "name": "Verity",
+        "role": "Reviewer",
+        "id": "bot_verity"
+      },
+      "expected": {
+        "sprite": "cursor",
+        "accent": "rosewood"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Atlas",
+        "role": "Release coordinator",
+        "id": "bot_atlas"
+      },
+      "expected": {
+        "sprite": "chevron",
+        "accent": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "cloud",
+        "color": "teal",
+        "name": "Patch",
+        "role": "Maintainer",
+        "id": "bot_patch"
+      },
+      "expected": {
+        "sprite": "plus",
+        "accent": "teal"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Relay",
+        "role": "",
+        "id": "bot_relay"
+      },
+      "expected": {
+        "sprite": "bang",
+        "accent": "slate"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "squircle",
+        "color": "cobalt",
+        "name": "Kestrel",
+        "role": "",
+        "id": "bot_kestrel"
+      },
+      "expected": {
+        "sprite": "brace",
+        "accent": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "drop",
+        "color": "moss",
+        "name": "Lumen",
+        "role": "Researcher",
+        "id": "bot_lumen"
+      },
+      "expected": {
+        "sprite": "query",
+        "accent": "teal"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "capsule",
+        "color": "plum",
+        "name": "Quill",
+        "role": "",
+        "id": "bot_quill"
+      },
+      "expected": {
+        "sprite": "glob",
+        "accent": "plum"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "",
+        "role": "",
+        "id": "bot_1"
+      },
+      "expected": {
+        "sprite": "glob",
+        "accent": "terracotta"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "",
+        "role": "",
+        "id": "bot_2"
+      },
+      "expected": {
+        "sprite": "plus",
+        "accent": "plum"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "",
+        "role": "",
+        "id": "bot_3"
+      },
+      "expected": {
+        "sprite": "query",
+        "accent": "teal"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "graphite",
+        "name": "Mira",
+        "role": "Design lead",
+        "id": "bot_mira"
+      },
+      "expected": {
+        "sprite": "chevron",
+        "accent": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "",
+        "storedAccent": "",
+        "shape": "ghost",
+        "color": "clay",
+        "name": "Cinder",
+        "role": "",
+        "id": "bot_cinder"
+      },
+      "expected": {
+        "sprite": "percent",
+        "accent": "terracotta"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "tilde",
+        "storedAccent": "rosewood",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Any",
+        "role": "",
+        "id": "bot_any"
+      },
+      "expected": {
+        "sprite": "tilde",
+        "accent": "rosewood"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "plus",
+        "storedAccent": "",
+        "shape": "orb",
+        "color": "ink",
+        "name": "Half",
+        "role": "",
+        "id": "bot_half"
+      },
+      "expected": {
+        "sprite": "plus",
+        "accent": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "not-a-sprite",
+        "storedAccent": "not-an-accent",
+        "shape": "cloud",
+        "color": "slate",
+        "name": "Bogus",
+        "role": "",
+        "id": "bot_bogus"
+      },
+      "expected": {
+        "sprite": "bang",
+        "accent": "slate"
+      }
+    },
+    {
+      "input": {
+        "storedSprite": "at",
+        "storedAccent": "invalid",
+        "shape": "orb",
+        "color": "cobalt",
+        "name": "Yancy",
+        "role": "",
+        "id": "bot_yancy2"
+      },
+      "expected": {
+        "sprite": "at",
+        "accent": "teal"
+      }
+    }
+  ],
+  "default": [
+    {
+      "input": {
+        "name": "Yancy",
+        "role": "Chief of Staff",
+        "id": "bot_yancy"
+      },
+      "expected": {
+        "sprite": "chevron",
+        "accent": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "name": "Relay",
+        "role": "",
+        "id": "bot_relay"
+      },
+      "expected": {
+        "sprite": "brace",
+        "accent": "plum"
+      }
+    },
+    {
+      "input": {
+        "name": "Patch",
+        "role": "Maintainer",
+        "id": "bot_patch"
+      },
+      "expected": {
+        "sprite": "bang",
+        "accent": "slate"
+      }
+    },
+    {
+      "input": {
+        "name": "Kestrel",
+        "role": "QA",
+        "id": "bot_kestrel"
+      },
+      "expected": {
+        "sprite": "cursor",
+        "accent": "rosewood"
+      }
+    },
+    {
+      "input": {
+        "name": "Cinder",
+        "role": "Ideas",
+        "id": "bot_cinder"
+      },
+      "expected": {
+        "sprite": "glob",
+        "accent": "plum"
+      }
+    },
+    {
+      "input": {
+        "name": "Mira",
+        "role": "Engineer",
+        "id": "bot_mira"
+      },
+      "expected": {
+        "sprite": "hash",
+        "accent": "terracotta"
+      }
+    },
+    {
+      "input": {
+        "name": "",
+        "role": "",
+        "id": "bot_anon"
+      },
+      "expected": {
+        "sprite": "bang",
+        "accent": "teal"
+      }
+    },
+    {
+      "input": {
+        "name": "Solo",
+        "role": "",
+        "id": ""
+      },
+      "expected": {
+        "sprite": "at",
+        "accent": "rosewood"
+      }
+    }
+  ],
+  "legacy": [
+    {
+      "input": {
+        "sprite": "chevron",
+        "accent": "cobalt"
+      },
+      "expected": {
+        "shape": "hex",
+        "color": "cobalt"
+      }
+    },
+    {
+      "input": {
+        "sprite": "query",
+        "accent": "teal"
+      },
+      "expected": {
+        "shape": "drop",
+        "color": "teal"
+      }
+    },
+    {
+      "input": {
+        "sprite": "glob",
+        "accent": "plum"
+      },
+      "expected": {
+        "shape": "bloom",
+        "color": "plum"
+      }
+    },
+    {
+      "input": {
+        "sprite": "hash",
+        "accent": "terracotta"
+      },
+      "expected": {
+        "shape": "squircle",
+        "color": "clay"
+      }
+    },
+    {
+      "input": {
+        "sprite": "cursor",
+        "accent": "rosewood"
+      },
+      "expected": {
+        "shape": "capsule",
+        "color": "rose"
+      }
+    },
+    {
+      "input": {
+        "sprite": "brace",
+        "accent": "slate"
+      },
+      "expected": {
+        "shape": "hex",
+        "color": "slate"
+      }
+    },
+    {
+      "input": {
+        "sprite": "bogus",
+        "accent": "bogus"
+      },
+      "expected": {
+        "shape": "hex",
+        "color": "cobalt"
+      }
+    }
+  ]
+}

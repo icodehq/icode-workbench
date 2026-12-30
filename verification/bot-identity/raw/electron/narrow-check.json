@@ -1,0 +1,72 @@
+{
+  "innerWidth": 1100,
+  "innerHeight": 700,
+  "rows": [
+    {
+      "label": "Launch Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 83,
+      "facesLeft": 24,
+      "facesCount": 3,
+      "more": null
+    },
+    {
+      "label": "Pair Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 70,
+      "facesLeft": 24,
+      "facesCount": 2,
+      "more": null
+    },
+    {
+      "label": "Empty Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 52,
+      "facesLeft": 24,
+      "facesCount": 0,
+      "more": null
+    },
+    {
+      "label": "Crew Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 97,
+      "facesLeft": 24,
+      "facesCount": 3,
+      "more": "+2"
+    },
+    {
+      "label": "Solo Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 57,
+      "facesLeft": 24,
+      "facesCount": 1,
+      "more": null
+    },
+    {
+      "label": "Switch Room, Idle",
+      "scrollWidth": 256,
+      "clientWidth": 256,
+      "rowRight": 272,
+      "sectionRight": 276,
+      "facesRight": 57,
+      "facesLeft": 24,
+      "facesCount": 1,
+      "more": null
+    }
+  ]
+}

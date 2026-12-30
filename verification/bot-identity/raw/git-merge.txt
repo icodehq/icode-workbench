@@ -1,0 +1,64 @@
+# origin/master sync & merge record — feature/brand-language-design
+
+## Step 1 (task start)
+$ git fetch origin
+$ git rev-parse --abbrev-ref HEAD
+feature/brand-language-design
+$ git status --short   # Bot Identity implementation/tests/verification/bot-identity present; prototypes/brand-exploration untracked
+$ git rev-parse --short HEAD
+c9cec3d
+$ git log --oneline -3 origin/master
+64cbb27 chore(release): v0.103.0
+a6fede0 merge: sync master and refresh group chat verification
+09faf9e merge: sync origin/master into feature/refactor-group-chat
+$ git rev-parse --short origin/master
+64cbb27
+
+## Checkpoint before merging
+$ git add -A -- . ':(exclude)prototypes' && git commit
+c9d055d feat(bot): add prompt sprite identity (checkpoint)
+- 143 files: Bot Identity implementation, tests, shared/bot/sprites, verification/bot-identity evidence.
+- prototypes/brand-exploration/ left untracked in place (5.9 MB, unchanged).
+
+## Merge 1 — origin/master 64cbb27 (v0.103.0: Bot Harness Switch + Group Chat single Group = single Chat)
+$ git merge origin/master
+Auto-merging ... Conflict (content) in 10 files:
+  desktop/renderer/src/BotSettingsPage.tsx
+  desktop/renderer/src/DesktopWorkbench.tsx
+  desktop/renderer/src/group/BotGroupActivityPanel.tsx
+  desktop/renderer/src/group/BotGroupTranscript.tsx
+  server/internal/api/bot_group_service.go
+  server/internal/api/bot_group_store.go
+  server/internal/api/bot_group_types.go
+  server/internal/bot/service.go
+  server/internal/host/bot_handlers.go
+  server/internal/host/bot_handlers_test.go
+Resolved (master architecture first, Bot Identity ported); commit:
+fb1bb49 merge: sync master (v0.103.0) and reconcile bot identity with group chat
+
+## origin/master advanced again while the task ran
+$ git fetch origin
+$ git log --oneline 64cbb27..origin/master
+865d8ce chore(release): v0.103.1
+a81228f merge: sync master and refresh chat file path verification
+adcce5a Merge remote-tracking branch 'origin/master' into feature/diff-banner-shorten
+18ec4d7 fix(chat): format file paths with preserved raw paths and verification
+d250bb4 Merge remote-tracking branch 'origin/master' into feature/diff-banner-shorten
+74fa1a7 fix(chat): shorten transcript file paths
+
+## Merge 2 — origin/master 865d8ce (v0.103.1)
+$ git merge origin/master
+Auto-merged cleanly (no conflict markers). v0.103.1 adds shared/chat/file-path.ts,
+ChatFilePath rows, chat-file-paths e2e/verification; identity changes in
+BotGroupTranscript / BotWorkspace / BotGroupWorkspace / catalog were preserved.
+Rebuilt renderer dist and Go runtime binaries, reran all verification, refreshed
+verification/bot-identity/ evidence, and amended the merge commit with the refreshed evidence.
+Final merge commit hash: recorded in the delivery summary / `git log -1` (self-referential).
+Parents: fb1bb49 (Bot Identity merge line) and 865d8ce (origin/master v0.103.1).
+
+## Final state checks
+- Branch: feature/brand-language-design
+- origin/master (865d8ce) is an ancestor of HEAD
+- Working tree clean except untracked prototypes/brand-exploration/
+- No push, no merge into master, no release, no version/CHANGELOG edits of our own
+  (0.103.1 metadata comes from merged origin/master)

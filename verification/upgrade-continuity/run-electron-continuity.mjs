@@ -224,11 +224,11 @@ async function main() {
     const info = await page.evaluate(() => window.icodeShell?.runtime?.info?.())
     const status = await page.evaluate(() => window.icodeShell?.runtime?.status?.())
     if (!info?.embedded) throw new Error('renderer did not detect embedded runtime')
-    if (status?.current?.supervisorVersion !== '0.103.0') throw new Error(`unexpected current version ${JSON.stringify(status?.current)}`)
+    if (status?.current?.supervisorVersion !== '0.104.0') throw new Error(`unexpected current version ${JSON.stringify(status?.current)}`)
     await waitHostOnline()
     const endpoint = readEndpoint(profileDir)
     if (!fs.existsSync(path.join(profileDir, 'runtime-endpoint.json'))) throw new Error('missing endpoint')
-    if (!fs.existsSync(path.join(runtimeRoot, 'versions', '0.103.0', 'icode-sessiond'))) throw new Error('runtime payload not staged')
+    if (!fs.existsSync(path.join(runtimeRoot, 'versions', '0.104.0', 'icode-sessiond'))) throw new Error('runtime payload not staged')
     return { apiUrl: endpoint.apiUrl, hostId: endpoint.hostId, runtimeRoot }
   })
 
@@ -274,7 +274,7 @@ async function main() {
     const after = readProcessRecords(runtimeRoot)
     if (after.api === before.api) throw new Error('API PID did not change')
     if (after.host !== before.host) throw new Error('host restarted during API restart')
-    if (readSlots(profileDir)['0.103.0'] !== slotsBefore['0.103.0']) throw new Error('daemon slot changed during API restart')
+    if (readSlots(profileDir)['0.104.0'] !== slotsBefore['0.104.0']) throw new Error('daemon slot changed during API restart')
     await waitHostOnline()
     await waitFor(async () => {
       const term = await openTerminal(client, terminalSessionId)
@@ -290,7 +290,7 @@ async function main() {
     await screenshot('04-terminal-after-api-restart')
     const bodyText = await page.locator('body').innerText()
     if (bodyText.includes('The host is offline.')) throw new Error('renderer terminal remained in host-offline error state')
-    return { apiBefore: before.api, apiAfter: after.api, host: after.host, slot: slotsBefore['0.103.0'] }
+    return { apiBefore: before.api, apiAfter: after.api, host: after.host, slot: slotsBefore['0.104.0'] }
   })
 
   await step('host handover keeps shell and variable state', async () => {
@@ -300,7 +300,7 @@ async function main() {
     const after = readProcessRecords(runtimeRoot)
     if (after.host === before.host) throw new Error('host PID did not change on handover')
     if (after.api !== before.api) throw new Error('API restarted during host handover')
-    if (readSlots(profileDir)['0.103.0'] !== slotsBefore['0.103.0']) throw new Error('daemon slot changed during host handover')
+    if (readSlots(profileDir)['0.104.0'] !== slotsBefore['0.104.0']) throw new Error('daemon slot changed during host handover')
     await waitHostOnline()
     const term = await openTerminal(client, terminalSessionId)
     term.sendInput('echo HANDOVER_VAR=$ICODE_CONT\n')
@@ -308,7 +308,7 @@ async function main() {
     term.close()
     await page.waitForTimeout(2000)
     await screenshot('05-terminal-after-host-handover')
-    return { hostBefore: before.host, hostAfter: after.host, slot: slotsBefore['0.103.0'] }
+    return { hostBefore: before.host, hostAfter: after.host, slot: slotsBefore['0.104.0'] }
   })
 
   let newTerminalSessionId
@@ -321,7 +321,7 @@ async function main() {
     runtimeCLI(runtimeRoot, profileDir, ['apply', '--target', '0.105.0'])
     const after = readProcessRecords(runtimeRoot)
     if (after.api === before.api || after.host === before.host) throw new Error('apply did not restart API/host')
-    if (readSlots(profileDir)['0.103.0'] !== slotsBefore['0.103.0']) throw new Error('old daemon slot stopped by apply')
+    if (readSlots(profileDir)['0.104.0'] !== slotsBefore['0.104.0']) throw new Error('old daemon slot stopped by apply')
     await waitHostOnline()
     const term = await openTerminal(client, terminalSessionId)
     term.sendInput('echo APPLY_VAR=$ICODE_CONT\n')
@@ -476,7 +476,7 @@ async function main() {
     }, 30000, 'group question completion', 300)
     await waitFor(async () => {
       const slots = readSlots(profileDir)
-      return Object.keys(slots).length >= 2 && slots['0.103.0'] === slotsBefore['0.103.0']
+      return Object.keys(slots).length >= 2 && slots['0.104.0'] === slotsBefore['0.104.0']
     }, 10000, 'group daemon slot continuity')
     await reloadWorkbench()
     const room = page.getByText('Continuity Room', { exact: false }).first()

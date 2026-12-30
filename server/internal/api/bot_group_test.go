@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/icodehq/icode-workbench/server/internal/botavatar"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
@@ -991,5 +992,120 @@ func TestGroupStoreMigrationAndSummaries(t *testing.T) {
 	// Snapshot still loads while offline.
 	if offline := env.getGroup(t, snap.ID); offline.HostOnline {
 		t.Fatalf("offline snapshot = %+v", offline)
+	}
+}
+
+func TestGroupMemberAndTurnAvatarIdentity(t *testing.T) {
+	env := newGroupTestEnv(t)
+	oldBot := testGroupBot("bot_oldie", "Oldie", "Generalist")
+	newBot := testGroupBot("bot_atlas", "Atlas", "Lead")
+	newBot.AvatarSprite = "at"
+	newBot.AvatarAccent = "teal"
+	newBot.AvatarColor = "teal"
+	roomHost := env.enrollHost(t, "room-host", oldBot, newBot)
+	snap := env.createRoom(t, roomHost.hostID, "Avatar room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_oldie"},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_atlas"},
+	)
+	// A member from an old host (no sprite fields) resolves deterministically and
+	// keeps its legacy shape/color.
+	oldMember := findMember(snap, "bot_oldie")
+	wantOld := botavatar.Resolve("", "", "orb", "ink", "Oldie", "Generalist", "bot_oldie")
+	if oldMember == nil || oldMember.AvatarSprite != wantOld.Sprite || oldMember.AvatarAccent != wantOld.Accent {
+		t.Fatalf("old member avatar = %+v, want %+v", oldMember, wantOld)
+	}
+	if oldMember.AvatarShape != "orb" || oldMember.AvatarColor != "ink" {
+		t.Fatalf("old member legacy fields changed: %+v", oldMember)
+	}
+	// A member from a new host keeps the sprite/accent the host advertised.
+	newMember := findMember(snap, "bot_atlas")
+	if newMember == nil || newMember.AvatarSprite != "at" || newMember.AvatarAccent != "teal" {
+		t.Fatalf("new member avatar = %+v", newMember)
+	}
+	// Room summaries carry the same resolved identity.
+	status, body := groupHTTP(t, env, http.MethodGet, "/v1/hosts/"+roomHost.hostID+"/groups", nil)
+	if status != http.StatusOK {
+		t.Fatalf("list groups: %d %s", status, body)
+	}
+	summaries := decodeGroups(t, body)
+	if len(summaries) != 1 || len(summaries[0].Members) != 2 {
+		t.Fatalf("summaries = %+v", summaries)
+	}
+	for _, member := range summaries[0].Members {
+		if member.AvatarSprite == "" || member.AvatarAccent == "" {
+			t.Fatalf("summary member missing sprite identity: %+v", member)
+		}
+	}
+	// Turn snapshots (group transcript rows) carry the same identity.
+	posted := env.post(t, snap.ID, "@Atlas check the release")
+	if len(posted.Posts) != 1 || len(posted.Posts[0].Turns) != 1 {
+		t.Fatalf("posted = %+v", posted.Posts)
+	}
+	turn := posted.Posts[0].Turns[0]
+	if turn.AvatarSprite != "at" || turn.AvatarAccent != "teal" {
+		t.Fatalf("turn avatar = %+v", turn)
+	}
+	// Adding a member later also resolves the identity.
+	extra := testGroupBot("bot_extra", "Extra", "Helper")
+	extra.AvatarSprite = "plus"
+	extra.AvatarAccent = "cobalt"
+	roomHost.mu.Lock()
+	roomHost.bots[extra.ID] = extra
+	roomHost.mu.Unlock()
+	status, body = groupHTTP(t, env, http.MethodPost, "/v1/groups/"+snap.ID+"/members", map[string]any{
+		"hostId": roomHost.hostID, "botId": "bot_extra",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("add member: %d %s", status, body)
+	}
+	added := decodeGroup(t, body)
+	extraMember := findMember(added, "bot_extra")
+	if extraMember == nil || extraMember.AvatarSprite != "plus" || extraMember.AvatarAccent != "cobalt" {
+		t.Fatalf("added member avatar = %+v", extraMember)
+	}
+}
+
+func TestGroupMemberProfileSyncsWhenBotIdentityChanges(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host",
+		testGroupBot("bot_nova", "Nova", "Coordinator"),
+		testGroupBot("bot_patch", "Patch", "Maintainer"),
+	)
+	snap := env.createRoom(t, roomHost.hostID, "Sync room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_patch"},
+	)
+	groupID := snap.ID
+	posted := env.post(t, groupID, "@Nova report the status")
+	if len(posted.Posts) != 1 || len(posted.Posts[0].Turns) != 1 {
+		t.Fatalf("posted = %+v", posted.Posts)
+	}
+	updatedBot := protocol.BotSnapshot{
+		ID: "bot_nova", Name: "Nova Prime", Role: "Chief of Staff",
+		AvatarShape: "hex", AvatarColor: "clay",
+		AvatarSprite: "at", AvatarAccent: "rosewood",
+		Harness: "claude", PermissionMode: "ask", WorkspacePath: "/data/bots/bot_nova",
+	}
+	env.app.groups.syncBotProfile(context.Background(), roomHost.hostID, updatedBot)
+
+	after := env.getGroup(t, groupID)
+	member := findMember(after, "bot_nova")
+	if member == nil || member.Name != "Nova Prime" || member.Role != "Chief of Staff" ||
+		member.AvatarSprite != "at" || member.AvatarAccent != "rosewood" ||
+		member.AvatarShape != "hex" || member.AvatarColor != "clay" {
+		t.Fatalf("member after sync = %+v", member)
+	}
+	// Turn/reply snapshots resolve from the same member row.
+	if len(after.Posts) != 1 || len(after.Posts[0].Turns) != 1 {
+		t.Fatalf("posts after sync = %+v", after.Posts)
+	}
+	turn := after.Posts[0].Turns[0]
+	if turn.AvatarSprite != "at" || turn.AvatarAccent != "rosewood" || turn.MemberName != "Nova Prime" {
+		t.Fatalf("turn after sync = %+v", turn)
+	}
+	// Unrelated member is untouched.
+	patch := findMember(after, "bot_patch")
+	if patch == nil || patch.AvatarSprite != botavatar.Resolve("", "", "orb", "ink", "Patch", "Maintainer", "bot_patch").Sprite {
+		t.Fatalf("patch member changed = %+v", patch)
 	}
 }

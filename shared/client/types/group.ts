@@ -51,6 +51,8 @@ export interface BotGroupMember {
   role: string
   avatarShape: BotAvatarShape | string
   avatarColor: BotAvatarColor | string
+  avatarSprite?: string
+  avatarAccent?: string
   sessionId?: string
   /** Per-member Stop cutoff; queued turns at or below it stay paused. */
   stoppedThroughSequence?: number
@@ -95,6 +97,8 @@ export interface BotGroupTurn {
   memberRole: string
   avatarShape: BotAvatarShape | string
   avatarColor: BotAvatarColor | string
+  avatarSprite?: string
+  avatarAccent?: string
   parentTurnId?: string
   parentMemberName?: string
   handoff?: boolean

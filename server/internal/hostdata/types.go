@@ -157,6 +157,8 @@ type Bot struct {
 	Role                 string
 	AvatarShape          string
 	AvatarColor          string
+	AvatarSprite         string
+	AvatarAccent         string
 	Harness              string
 	ProviderID           string
 	PermissionMode       string

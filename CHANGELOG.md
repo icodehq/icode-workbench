@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-30
+
+### Added
+
+- **Prompt Sprite Bot identity (Direction A).** Every Bot is drawn as one of
+  12 original vector characters derived from terminal glyphs — chevron `>`,
+  plus `+`, query `?`, at `@`, glob `*`, tilde `~`, hash `#`, slash `/`,
+  cursor `▮`, brace `{ }`, bang `!`, and percent `%` — each with a complete
+  full character for 40px+ surfaces and the 112px picker preview and a
+  dedicated compact drawing for 18–28px rows, plus six matte accents
+  (Cobalt, Teal, Plum, Terracotta, Rosewood, Slate), two capsule eyes with a
+  subtle blink that respects reduced motion, and original SVG plus
+  transparent PNG assets.
+- **Deterministic identity resolution across TypeScript and Go.** Shared
+  identity rules and the host `botavatar` package resolve a stored
+  sprite/accent, known crew names and role hints, or a stable FNV-1a hash of
+  the legacy shape/color and id; new Bots get a deterministic default
+  (injectable in tests); `legacyAvatarFor` mirrors the identity back to
+  legacy shape/color. A cross-language fixture locks TS ↔ Go parity.
+- **Flat Sprite Picker.** Bot Settings and New Bot replace the old
+  Shape × Color editor with a single-layer picker: 112px full preview, a
+  12-sprite radio grid and six accent swatches, keyboard navigation, and
+  save-to-everywhere sync. New Bot suggests a deterministic sprite from the
+  name/role until the person picks one.
+- **Group `{ }` mark and group member sync.** Group rooms frame up to three
+  compact member sprites between braces with a mono `+N` (0/1/2/3/5+
+  members) in sidebar rows and the larger header mark. Editing a Bot's
+  identity updates its sidebar row, reply heads, member panel and group
+  marks without reopening chats; `bot.update` and confirmed harness switches
+  keep the same identity fields.
+- **Prompt Sprite persistence and compatibility.** Host schema v16 adds
+  `bots.avatar_sprite`/`avatar_accent`; API schema v13 adds
+  `bot_group_members.avatar_sprite`/`avatar_accent` on top of the v12 Group
+  Chat contract. Migrations are additive and leave legacy rows untouched —
+  old Bots resolve deterministically on read — while protocol fields
+  (`avatarSprite`/`avatarAccent`) are optional and old clients keep working
+  with legacy shape/color. Invalid sprite/accent values are rejected.
+- **Verification.** Unit, Go, Playwright and real Electron verification
+  cover 12-sprite asset checks, legacy migration and restart stability,
+  picker and save sync, group marks and member changes, decoupled
+  Working/Needs you/Idle/Stopped states, light/dark harness comparison, and
+  harness switch with identity preserved.
+
+### Changed
+
+- **Bot avatars and status are decoupled.** Bot rows, reply heads, member
+  rows, pickers, workspace headers and empty states all use Prompt Sprites;
+  the old Shape × Color editor and status-driven avatar styling (opacity
+  fade for Stopped, eye reshaping for Working/Needs you) are removed.
+  Status is shown only by the status dot and label; Stopped sprites stay at
+  full opacity and only the capsule eyes blink.
+
+## [0.103.1] - 2026-12-30
+
+### Fixed
+
+- **Readable chat file paths in edit, tool, and turn-diff rows.** Chat
+  transcripts now display workspace-relative file paths with a muted directory
+  and a primary file name, shortening only the middle of long directories so
+  the file name, `+N −N` stats, and disclosure chevron stay visible. The full
+  absolute path is preserved in tooltips, accessible labels, and raw row data,
+  and duplicate absolute/relative file events collapse to one row. Renames
+  format both sides the same way, workspace-outside paths fall back to
+  `~/...` or a shortened tail with an outside marker, and missing workspace
+  roots use a readable tail instead of a full absolute path. Path-like tool
+  targets (such as Read and Write) use the same display while command, URL,
+  query, and pattern targets stay unchanged; unified Group Chat member turns
+  and mobile chat rows share the same display rules.
+
 ## [0.103.0] - 2026-12-30
 
 ### Added

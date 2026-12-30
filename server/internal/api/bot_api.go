@@ -139,6 +139,11 @@ func (s *Server) handleBotUpdate(w http.ResponseWriter, r *http.Request) {
 			writeMappedError(w, r, err)
 			return
 		}
+		// A confirmed harness switch can also carry identity edits; keep room
+		// member snapshots and historical turn avatars in sync.
+		if s.groups != nil {
+			s.groups.syncBotProfile(r.Context(), r.PathValue("hostId"), result.Bot)
+		}
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
@@ -163,6 +168,9 @@ func (s *Server) handleBotUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := s.callHost(r.Context(), conn, protocol.MethodBotUpdate, params, &result, 30*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
+	}
+	if s.groups != nil {
+		s.groups.syncBotProfile(r.Context(), r.PathValue("hostId"), result)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"bot": result})
 }

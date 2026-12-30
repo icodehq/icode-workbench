@@ -1,0 +1,66 @@
+[2026-12-30T04:57:09.780Z] shell starting {"app":"iCode","version":"0.103.1","electron":"45.8.1","chrome":"156.0.8078.157","node":"24.24.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","hostBin":null,"logDir":"/tmp/icode-electron-verify/logs"}
+[2026-12-30T04:57:09.843Z] [runtime:api:err] time=2026-12-30T12:57:09.842+08:00 level=INFO msg="icode-api listening" addr=127.0.0.1:36089 contextPath="" adminToken=/tmp/icode-electron-verify/admin.token
+[2026-12-30T04:57:10.138Z] [runtime:host:err] time=2026-12-30T12:57:10.138+08:00 level=INFO msg="host connected" hostId=hst_9dff1eaf48754c65d7e22a0f6f3bdcf2 connectionId=0b68ad2992b51c8d
+[2026-12-30T04:57:10.256Z] [runtime:host:err] time=2026-12-30T12:57:10.255+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.255Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[2026-12-30T04:57:10.256Z] [runtime:host:err] time=2026-12-30T12:57:10.256+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.256Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[2026-12-30T04:57:10.257Z] [runtime:host:err] time=2026-12-30T12:57:10.256+08:00 level=INFO msg="bridge initialized" adapters=5
+[2026-12-30T04:57:10.371Z] embedded runtime ready {"api":"https://127.0.0.1:36089","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-electron-verify","hostData":"/tmp/icode-electron-verify"}
+[2026-12-30T04:57:10.386Z] loading icode://app/
+[2026-12-30T04:57:10.387Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[2026-12-30T04:57:10.555Z] [runtime:host:err] time=2026-12-30T12:57:10.555+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.555Z info session created ses_40b141fa67b639554fc96a36a9b86a0e (pi)"
+[2026-12-30T04:57:10.617Z] did-finish-load icode://app/
+[2026-12-30T04:57:10.629Z] [runtime:host:err] time=2026-12-30T12:57:10.619+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.619Z info session created ses_ad720280c9f4fb56c50a2e9785f3f780 (pi)"
+[2026-12-30T04:57:10.706Z] [runtime:host:err] time=2026-12-30T12:57:10.704+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.704Z info session created ses_39e5a71c147e7993d5b056555a90b70b (pi)"
+[2026-12-30T04:57:10.722Z] embedded host stopping
+[2026-12-30T04:57:10.722Z] embedded api stopping
+[2026-12-30T04:57:10.733Z] runtime:api exited {"code":0,"signal":null}
+[2026-12-30T04:57:10.733Z] runtime:host exited {"code":0,"signal":null}
+[2026-12-30T04:57:12.372Z] shell starting {"app":"iCode","version":"0.103.1","electron":"45.8.1","chrome":"156.0.8078.157","node":"24.24.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","hostBin":null,"logDir":"/tmp/icode-electron-verify/logs"}
+[2026-12-30T04:57:12.422Z] [runtime:api:err] time=2026-12-30T12:57:12.420+08:00 level=INFO msg="icode-api listening" addr=127.0.0.1:32845 contextPath="" adminToken=/tmp/icode-electron-verify/admin.token
+[2026-12-30T04:57:12.698Z] [runtime:host:err] time=2026-12-30T12:57:12.697+08:00 level=INFO msg="host connected" hostId=hst_9dff1eaf48754c65d7e22a0f6f3bdcf2 connectionId=9a74db8c081ddb50
+[2026-12-30T04:57:12.835Z] [runtime:host:err] time=2026-12-30T12:57:12.835+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:12.835Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[2026-12-30T04:57:12.836Z] [runtime:host:err] time=2026-12-30T12:57:12.836+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:12.836Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[2026-12-30T04:57:12.836Z] [runtime:host:err] time=2026-12-30T12:57:12.836+08:00 level=INFO msg="bridge initialized" adapters=5
+[2026-12-30T04:57:12.937Z] embedded runtime ready {"api":"https://127.0.0.1:32845","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-electron-verify","hostData":"/tmp/icode-electron-verify"}
+[2026-12-30T04:57:12.953Z] loading icode://app/
+[2026-12-30T04:57:12.955Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[2026-12-30T04:57:13.243Z] did-finish-load icode://app/
+[2026-12-30T04:57:16.987Z] [runtime:host:err] time=2026-12-30T12:57:16.987+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:16.987Z info session resumed ses_40b141fa67b639554fc96a36a9b86a0e (pi)"
+[2026-12-30T04:57:17.055Z] [runtime:host:err] time=2026-12-30T12:57:17.055+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:17.055Z info session resumed ses_39e5a71c147e7993d5b056555a90b70b (pi)"
+[2026-12-30T04:57:17.122Z] [runtime:host:err] time=2026-12-30T12:57:17.122+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:17.122Z info session resumed ses_ad720280c9f4fb56c50a2e9785f3f780 (pi)"
+[2026-12-30T04:57:32.000Z] [runtime:host:err] time=2026-12-30T12:57:32.000+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:32.000Z info session created ses_97ae9c561828c4135beb7270924aaadd (pi)"
+[2026-12-30T04:57:34.115Z] [runtime:host:err] time=2026-12-30T12:57:34.115+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:34.115Z info session created ses_18a6b49a440d5734c81df155e4ebc538 (pi)"
+[2026-12-30T04:57:34.177Z] [runtime:host:err] time=2026-12-30T12:57:34.177+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:34.177Z info session created ses_0b962c988ea2a20545957503a714acc7 (pi)"
+[2026-12-30T04:57:35.732Z] [runtime:host:err] time=2026-12-30T12:57:35.731+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:35.731Z info session created ses_b15920e879254d97018a0425b84ea872 (pi)"
+[2026-12-30T04:57:37.212Z] [runtime:host:err] time=2026-12-30T12:57:37.211+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:37.211Z info session created ses_b7ecf1f76fa431f3fb18052946f82312 (pi)"
+[2026-12-30T04:57:40.253Z] [runtime:host:err] time=2026-12-30T12:57:40.253+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.253Z info session closed ses_39e5a71c147e7993d5b056555a90b70b"
+[2026-12-30T04:57:40.309Z] [runtime:host:err] time=2026-12-30T12:57:40.309+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.309Z info session closed ses_ad720280c9f4fb56c50a2e9785f3f780"
+[2026-12-30T04:57:40.317Z] [runtime:host:err] time=2026-12-30T12:57:40.317+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.317Z info session closed ses_b15920e879254d97018a0425b84ea872"
+[2026-12-30T04:57:40.325Z] [runtime:host:err] time=2026-12-30T12:57:40.325+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.325Z info session closed ses_b7ecf1f76fa431f3fb18052946f82312"
+[2026-12-30T04:57:42.801Z] [runtime:host:err] time=2026-12-30T12:57:42.801+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:42.801Z info session created ses_a2c06d190397157723168af85e56e77c (pi)"
+[2026-12-30T04:57:42.879Z] [runtime:host:err] time=2026-12-30T12:57:42.879+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:42.879Z info session created ses_eed442f4f91c5439e60db43f69b1d2e5 (pi)"
+[2026-12-30T04:57:43.408Z] [runtime:host:err] time=2026-12-30T12:57:43.407+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.407Z info session created ses_b631783a9d5e8d265c69bf8385d9604f (pi)"
+[2026-12-30T04:57:43.474Z] [runtime:host:err] time=2026-12-30T12:57:43.474+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.474Z info session created ses_c1e1cb691a44d7c9cdbb528a41b74680 (pi)"
+[2026-12-30T04:57:43.545Z] [runtime:host:err] time=2026-12-30T12:57:43.545+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.545Z info session created ses_4a0689932706d0e3ed34d431047ae731 (pi)"
+[2026-12-30T04:57:43.618Z] [runtime:host:err] time=2026-12-30T12:57:43.617+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.617Z info session created ses_131418828d84237c95422f6fbda90e2a (pi)"
+[2026-12-30T04:57:43.691Z] [runtime:host:err] time=2026-12-30T12:57:43.691+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.691Z info session created ses_378841e970f4f9a59169c604811a4c4d (codex)"
+[2026-12-30T04:57:44.058Z] [runtime:host:err] time=2026-12-30T12:57:44.058+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:44.058Z info session created ses_56606504e24e5f86d1bec514f7bce673 (pi)"
+[2026-12-30T04:57:46.615Z] [runtime:host:err] time=2026-12-30T12:57:46.615+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.615Z info session created ses_74769f1571f06d21c3f7b54eec7a043a (pi)"
+[2026-12-30T04:57:46.696Z] [runtime:host:err] time=2026-12-30T12:57:46.696+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.696Z info session created ses_43c1b70134f0a8f54fb8d082c724d9b9 (pi)"
+[2026-12-30T04:57:46.782Z] [runtime:host:err] time=2026-12-30T12:57:46.782+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.782Z info session created ses_f56393c76f6a6863e68e76af38cd1952 (codex)"
+[2026-12-30T04:57:46.868Z] [runtime:host:err] time=2026-12-30T12:57:46.868+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.868Z info session created ses_8ec16c5f313149e0576c5e08e54f62b1 (pi)"
+[2026-12-30T04:57:46.949Z] [runtime:host:err] time=2026-12-30T12:57:46.949+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.948Z info session created ses_7ef1e11188618fe569d35b3b9a7c27a8 (pi)"
+[2026-12-30T04:57:46.955Z] [runtime:host:err] time=2026-12-30T12:57:46.955+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.955Z info session closed ses_7ef1e11188618fe569d35b3b9a7c27a8"
+[2026-12-30T04:57:58.119Z] [runtime:host:err] time=2026-12-30T12:57:58.118+08:00 level=WARN msg="icode-bridge stderr" line="(node:1286952) [CLAUDE_SDK_CAN_USE_TOOL_SHADOWED] Warning: canUseTool will not be invoked: permissionMode 'bypassPermissions' auto-approves every tool call (except explicit deny rules) before the callback is consulted. To gate every tool call, use a PreToolUse hook instead."
+time=2026-12-30T12:57:58.118+08:00 level=WARN msg="icode-bridge stderr" line="(Use `electron --trace-warnings ...` to show where the warning was created)"
+[2026-12-30T04:58:03.132Z] [runtime:host:err] time=2026-12-30T12:58:03.132+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:03.132Z info session created ses_8ca0c4dfb21bc2fb91da0fc8d33fa33d (claude)"
+[2026-12-30T04:58:03.207Z] [runtime:host:err] time=2026-12-30T12:58:03.207+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:03.206Z info session created ses_ed79ddabef358e5057d438d25f1238f5 (codex)"
+[2026-12-30T04:58:03.285Z] [runtime:host:err] time=2026-12-30T12:58:03.284+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:03.284Z info session created ses_688b5ed849cd346d09709c7096d69698 (antigravity)"
+[2026-12-30T04:58:14.512Z] [runtime:host:err] time=2026-12-30T12:58:14.512+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:14.512Z info session created ses_28812e7409dd440842bd942669320061 (pi)"
+[2026-12-30T04:58:19.421Z] [runtime:host:err] time=2026-12-30T12:58:19.421+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:19.421Z info session created ses_99e967f70f0f740b8816da2de62639db (pi)"
+[2026-12-30T04:58:25.227Z] [runtime:host:err] time=2026-12-30T12:58:25.227+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:25.227Z info session closed ses_99e967f70f0f740b8816da2de62639db"
+[2026-12-30T04:58:25.308Z] [runtime:host:err] time=2026-12-30T12:58:25.308+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:25.308Z info session created ses_39a6ed0c93cd454b76cdbcfd8adadcf0 (codex)"
+[2026-12-30T04:58:26.919Z] embedded host stopping
+[2026-12-30T04:58:26.920Z] embedded api stopping
+[2026-12-30T04:58:26.929Z] runtime:api exited {"code":0,"signal":null}
+[2026-12-30T04:58:26.944Z] runtime:host exited {"code":0,"signal":null}

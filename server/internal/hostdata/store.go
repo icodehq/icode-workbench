@@ -257,7 +257,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 16 {
-		return s.migrateV16()
+		if err := s.migrateV16(); err != nil {
+			return err
+		}
+	}
+	if version < 17 {
+		return s.migrateV17()
 	}
 	return nil
 }
@@ -307,6 +312,22 @@ func (s *Store) migrateV14() error {
 		return mapSQLError(err)
 	}
 	if _, err := tx.Exec("PRAGMA user_version = 14"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateV16 adds the Prompt Sprite identity columns to Bots.
+func (s *Store) migrateV16() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV16); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 16"); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -419,17 +440,63 @@ func errorMessage(value *SessionError) any {
 	return value.Message
 }
 
-// migrateV16 adds the session owner routing and ack cursor table.
-func (s *Store) migrateV16() error {
+// ensureHostdataColumn adds a column if it is missing. v17 uses it so a
+// pre-release feature-branch v16 profile (which had the owner table but not
+// the master v0.104 Bot identity columns) still converges to the merged schema
+// without skipping either feature.
+func ensureHostdataColumn(tx *sql.Tx, table, column, definition string) error {
+	rows, err := tx.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, kind       string
+			defaultValue     sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = tx.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
+	return mapSQLError(err)
+}
+
+// migrateV17 adds the session owner routing and ack cursor table on top of the
+// merged v16 Bot identity schema. It also ensures the Bot identity columns
+// exist so an unreleased feature-branch v16 profile converges to both sides.
+func (s *Store) migrateV17() error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(schemaV16); err != nil {
+	if err := ensureHostdataColumn(tx, "bots", "avatar_sprite", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := ensureHostdataColumn(tx, "bots", "avatar_accent", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(schemaV17); err != nil {
 		return mapSQLError(err)
 	}
-	if _, err := tx.Exec("PRAGMA user_version = 16"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version = 17"); err != nil {
 		return err
 	}
 	return tx.Commit()
