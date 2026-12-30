@@ -11,7 +11,6 @@
 const { app, BrowserWindow, clipboard, dialog, Menu, ipcMain, nativeTheme, protocol, session, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const net = require('node:net');
 const crypto = require('node:crypto');
 const https = require('node:https');
 const { Readable } = require('node:stream');
@@ -45,8 +44,6 @@ const { createWSLManager, emptySnapshot: emptyWSLSnapshot } = require('./wsl-man
 const APP_NAME = 'iCode';
 const IS_MAC = process.platform === 'darwin';
 const WEB_URL = process.env.ICODE_WEB_URL || 'http://127.0.0.1:5175';
-const HOST_BIN = process.env.ICODE_HOST_BIN || '';
-const HOST_ARGS = parseArgs(process.env.ICODE_HOST_ARGS);
 const OPEN_DEVTOOLS = process.env.ICODE_DEVTOOLS === '1';
 const THEME = process.env.ICODE_THEME;
 const SMOKE = process.env.ICODE_SMOKE === '1';
@@ -59,6 +56,11 @@ const MOBILE_LISTEN = process.env.ICODE_MOBILE_LISTEN ?? '0.0.0.0:6768';
 // feed. Only the HTTP(S) form is accepted, same as the public override.
 const UPDATE_FEED_OVERRIDE = process.env.ICODE_UPDATE_FEED_BASE_URL || '';
 const SCREENSHOT = process.env.ICODE_SCREENSHOT || path.join(os.tmpdir(), 'icode-shell.png');
+const WINDOW_SIZE = (() => {
+  const match = /^(\d+)x(\d+)$/.exec(process.env.ICODE_WINDOW_SIZE || '');
+  if (!match) return { width: 1440, height: 900 };
+  return { width: Number(match[1]), height: Number(match[2]) };
+})();
 
 const RUNTIME_DIR = app.isPackaged
   ? path.join(process.resourcesPath, 'runtime', 'bin')
@@ -66,14 +68,16 @@ const RUNTIME_DIR = app.isPackaged
 const RUNTIME_API = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icode-api.exe' : 'icode-api');
 const RUNTIME_HOST = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icodelet.exe' : 'icodelet');
 const RUNTIME_BRIDGE = path.join(RUNTIME_DIR, 'icode-bridge.mjs');
+const RUNTIME_RUNTIME = process.env.ICODE_RUNTIME_BIN || path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icode-runtime.exe' : 'icode-runtime');
+const RUNTIME_SESSIOND = path.join(RUNTIME_DIR, process.platform === 'win32' ? 'icode-sessiond.exe' : 'icode-sessiond');
+const RUNTIME_MANIFEST = path.join(RUNTIME_DIR, 'manifest.json');
+const APP_VERSION = require('./package.json').version;
 const RENDERER_DIR = path.join(__dirname, 'renderer', 'dist');
-const EMBEDDED_PORT_OVERRIDE = Number(process.env.ICODE_EMBEDDED_PORT || 0);
 const EMBEDDED =
   process.env.ICODE_EMBEDDED === '1' ||
   (process.env.ICODE_EMBEDDED !== '0' &&
     !process.env.ICODE_WEB_URL &&
-    fs.existsSync(RUNTIME_API) &&
-    fs.existsSync(RUNTIME_HOST) &&
+    (fs.existsSync(RUNTIME_RUNTIME) || (fs.existsSync(RUNTIME_API) && fs.existsSync(RUNTIME_HOST))) &&
     fs.existsSync(path.join(RENDERER_DIR, 'index.html')));
 const APP_ORIGIN = 'icode://app';
 const LOAD_URL = EMBEDDED ? `${APP_ORIGIN}/` : WEB_URL;
@@ -130,7 +134,6 @@ function readHostDataDir() {
 const WSL_SCOPE = crypto.createHash('sha256').update(path.resolve(PROFILE_DIR)).digest('hex').slice(0, 12);
 
 let win = null;
-let host = null;
 let previewSession = null;
 let previewProtocolRegistered = false;
 const previewOrigins = new Map();
@@ -146,13 +149,18 @@ let updateIntervalTimer = null;
 let updateState = { status: 'disabled', checkedAt: null };
 const UPDATE_PREFS_FILE = path.join(PROFILE_DIR, 'desktop-updates.json');
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const embeddedRuntime = { api: null, host: null, adminToken: '', port: 0, caPath: '', caPem: null, certFingerprint: '', localHostId: '' };
+const embeddedRuntime = {
+  adminToken: '',
+  port: 0,
+  apiUrl: '',
+  caPath: '',
+  caPem: null,
+  certFingerprint: '',
+  localHostId: '',
+  runtimeRoot: '',
+};
 let wslManager = null;
 let wslBroadcastSeq = 0;
-let hostBridgeEnv = process.env;
-let hostStopping = false;
-let hostRestartAttempt = 0;
-let hostRestartTimer = null;
 let appQuitting = false;
 const HOST_RESTART_DELAYS = [2000, 5000, 10000];
 const HOST_STABLE_RESET_MS = 60_000;
@@ -181,166 +189,8 @@ function log(...parts) {
   }
 }
 
-function startHost() {
-  if (!HOST_BIN) {
-    log('host not configured (ICODE_HOST_BIN unset); expecting', WEB_URL);
-    return;
-  }
-
-  log('host starting', { bin: HOST_BIN, args: HOST_ARGS });
-  host = spawn(HOST_BIN, HOST_ARGS, {
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-
-  host.stdout.on('data', (chunk) => log('[host]', chunk.toString().trim()));
-  host.stderr.on('data', (chunk) => log('[host:err]', chunk.toString().trim()));
-  host.on('error', (error) => log('host error', error.message));
-  host.on('exit', (code, signal) => {
-    log('host exited', { code, signal });
-    host = null;
-  });
-}
-
-function stopHost() {
-  if (!host) return;
-  log('host stopping');
-  try {
-    host.kill('SIGTERM');
-  } catch (error) {
-    log('host stop failed', error.message);
-  }
-  host = null;
-}
-
-function spawnRuntime(name, binary, args, env = process.env) {
-  const child = spawn(binary, args, {
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  child.stdout.on('data', (chunk) => log(`[${name}]`, chunk.toString().trim()));
-  child.stderr.on('data', (chunk) => log(`[${name}:err]`, chunk.toString().trim()));
-  child.on('error', (error) => log(`${name} error`, error.message));
-  child.on('exit', (code, signal) => log(`${name} exited`, { code, signal }));
-  return child;
-}
-
-function hostRunArgs() {
-  return [
-    'run',
-    '--data-dir',
-    readHostDataDir(),
-    '--location-file',
-    HOST_LOCATION_FILE,
-    '--api-ca',
-    embeddedRuntime.caPath,
-  ];
-}
-
-function startEmbeddedHost() {
-  if (hostStopping || appQuitting || !embeddedRuntime.api) return;
-  if (hostRestartTimer !== null) {
-    clearTimeout(hostRestartTimer);
-    hostRestartTimer = null;
-  }
-  if (fs.existsSync(PENDING_MOVE_FILE)) {
-    runPendingStorageMove();
-    return;
-  }
-  const child = spawnRuntime('runtime:host', RUNTIME_HOST, hostRunArgs(), hostBridgeEnv);
-  embeddedRuntime.host = child;
-  const stableTimer = setTimeout(() => {
-    if (embeddedRuntime.host === child) hostRestartAttempt = 0;
-  }, HOST_STABLE_RESET_MS);
-  child.on('exit', (code, signal) => {
-    clearTimeout(stableTimer);
-    if (embeddedRuntime.host === child) embeddedRuntime.host = null;
-    if (hostStopping || appQuitting) return;
-    if (fs.existsSync(PENDING_MOVE_FILE)) {
-      runPendingStorageMove();
-      return;
-    }
-    if (hostRestartAttempt >= HOST_RESTART_DELAYS.length) {
-      log('embedded host restart limit reached', { code, signal });
-      return;
-    }
-    const delay = HOST_RESTART_DELAYS[hostRestartAttempt];
-    hostRestartAttempt += 1;
-    log('embedded host will restart', { delay, attempt: hostRestartAttempt });
-    hostRestartTimer = setTimeout(() => {
-      hostRestartTimer = null;
-      startEmbeddedHost();
-    }, delay);
-  });
-}
-
-function runPendingStorageMove() {
-  if (hostStopping || appQuitting) return;
-  if (hostRestartTimer !== null) {
-    clearTimeout(hostRestartTimer);
-    hostRestartTimer = null;
-  }
-  log('storage move pending; running migration');
-  let settled = false;
-  const finish = (failed, reason) => {
-    if (settled) return;
-    settled = true;
-    if (failed) {
-      log('storage move failed', reason);
-      try {
-        fs.unlinkSync(PENDING_MOVE_FILE);
-      } catch {
-        // Already gone.
-      }
-    }
-    hostRestartAttempt = 0;
-    startEmbeddedHost();
-  };
-  const child = spawn(RUNTIME_HOST, ['storage-move', '--pending-file', PENDING_MOVE_FILE], {
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  child.stdout.on('data', (chunk) => log('[storage-move]', chunk.toString().trim()));
-  child.stderr.on('data', (chunk) => log('[storage-move:err]', chunk.toString().trim()));
-  child.on('error', (error) => finish(true, error.message));
-  child.on('exit', (code, signal) => finish(code !== 0, { code, signal }));
-}
-
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = address && typeof address === 'object' ? address.port : 0;
-      server.close(() => {
-        if (port > 0) resolve(port);
-        else reject(new Error('could not allocate a local port'));
-      });
-    });
-  });
-}
-
-async function embeddedPort() {
-  if (Number.isInteger(EMBEDDED_PORT_OVERRIDE) && EMBEDDED_PORT_OVERRIDE > 0 && EMBEDDED_PORT_OVERRIDE < 65536) {
-    return EMBEDDED_PORT_OVERRIDE;
-  }
-  return findFreePort();
-}
-
-function updateHostApiUrl(hostData, port) {
-  const file = path.join(hostData, 'host.json');
-  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-  config.apiUrl = `https://127.0.0.1:${port}`;
-  fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
 }
 
 function readLocalHostId(hostData) {
@@ -416,17 +266,6 @@ async function waitForHost() {
     await sleep(250);
   }
   log('embedded host did not report online before timeout');
-}
-
-function mintEnrollmentToken(apiData) {
-  const result = spawnSync(RUNTIME_API, ['enrollment-token', '--data-dir', apiData], {
-    encoding: 'utf8',
-    timeout: 30000,
-  });
-  if (result.status !== 0) throw new Error('failed to mint the local enrollment token');
-  const token = (result.stdout || '').trim().split(/\s+/).pop();
-  if (!token) throw new Error('local enrollment token was empty');
-  return token;
 }
 
 async function mintRuntimeEnrollmentToken(label, ttlSeconds = 300) {
@@ -506,142 +345,195 @@ function startWSLManager() {
   void wslManager.start().catch((error) => log('wsl manager failed to start', error.message));
 }
 
-function migrateLocalHost(hostData) {
-  const legacyDB = path.join(PROFILE_DIR, 'icode.sqlite');
-  if (!fs.existsSync(legacyDB)) return;
-  const result = spawnSync(
-    RUNTIME_HOST,
-    ['migrate', '--legacy-db', legacyDB, '--data-dir', hostData, '--host-kind', 'local'],
-    { encoding: 'utf8', timeout: 120000 },
-  );
-  if (result.status !== 0) {
-    log('legacy local host migration skipped', (result.stderr || '').trim() || `exit ${result.status}`);
-    return;
+function resolveRuntimeRoot() {
+  if (process.env.ICODE_RUNTIME_DIR) return path.resolve(process.env.ICODE_RUNTIME_DIR);
+  switch (process.platform) {
+    case 'win32': {
+      const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      return path.join(local, 'iCode', 'runtime');
+    }
+    case 'darwin':
+      return path.join(os.homedir(), 'Library', 'Application Support', 'iCode', 'runtime');
+    default: {
+      const data = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+      return path.join(data, 'iCode', 'runtime');
+    }
   }
-  const summary = (result.stdout || '').trim();
-  if (summary) log('legacy local host migration', summary);
+}
+
+function runtimeCommonArgs() {
+  return ['--profile-dir', PROFILE_DIR, '--runtime-root', embeddedRuntime.runtimeRoot];
+}
+
+function stableLauncherPath() {
+  const name = process.platform === 'win32' ? 'icode-runtime-launcher.exe' : 'icode-runtime-launcher';
+  return path.join(embeddedRuntime.runtimeRoot, 'bin', name);
+}
+
+function ensureStableLauncher() {
+  if (!embeddedRuntime.runtimeRoot) return '';
+  const launcher = stableLauncherPath();
+  try {
+    fs.mkdirSync(path.dirname(launcher), { recursive: true, mode: 0o700 });
+    if (fs.existsSync(RUNTIME_RUNTIME) && path.resolve(RUNTIME_RUNTIME) !== path.resolve(launcher)) {
+      const source = fs.readFileSync(RUNTIME_RUNTIME);
+      let current = null;
+      try { current = fs.readFileSync(launcher); } catch { current = null; }
+      if (current === null || !source.equals(current)) {
+        const tmp = `${launcher}.new-${process.pid}`;
+        fs.writeFileSync(tmp, source, { mode: 0o755 });
+        fs.chmodSync(tmp, 0o755);
+        try {
+          fs.renameSync(tmp, launcher);
+        } catch (error) {
+          // A running old launcher can lock the file on Windows; keep using it.
+          try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+          log('stable launcher update deferred', error.message);
+        }
+      }
+    }
+  } catch (error) {
+    log('stable launcher install failed', error.message);
+  }
+  return fs.existsSync(launcher) ? launcher : RUNTIME_RUNTIME;
+}
+
+function runRuntimeCLI(command, args = [], timeout = 120000) {
+  const launcher = embeddedRuntime.runtimeRoot ? stableLauncherPath() : '';
+  const binary = launcher && fs.existsSync(launcher)
+    ? launcher
+    : fs.existsSync(RUNTIME_RUNTIME) ? RUNTIME_RUNTIME : process.env.ICODE_RUNTIME_BIN || RUNTIME_RUNTIME;
+  if (!binary || !fs.existsSync(binary)) {
+    throw new Error('runtime manager binary is missing from this build');
+  }
+  const fullArgs = [command, ...runtimeCommonArgs(), ...args];
+  log('runtime cli', [command, ...args].join(' '));
+  const result = spawnSync(binary, fullArgs, {
+    encoding: 'utf8',
+    timeout,
+    env: process.env,
+    windowsHide: true,
+  });
+  if (result.error) throw new Error(`icode-runtime ${command} failed: ${result.error.message}`);
+  if (result.status !== 0) {
+    const detail = (result.stderr || result.stdout || '').trim();
+    throw new Error(`icode-runtime ${command} failed (exit ${result.status}): ${detail}`);
+  }
+  return (result.stdout || '').trim();
+}
+
+function readRuntimeEndpoint() {
+  const file = path.join(PROFILE_DIR, 'runtime-endpoint.json');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function refreshRuntimeEndpoint() {
+  const endpoint = readRuntimeEndpoint();
+  const parsed = new URL(endpoint.apiUrl);
+  embeddedRuntime.apiUrl = endpoint.apiUrl;
+  embeddedRuntime.port = Number(parsed.port);
+  embeddedRuntime.caPath = endpoint.caPath;
+  embeddedRuntime.caPem = fs.readFileSync(endpoint.caPath);
+  embeddedRuntime.adminToken = fs.readFileSync(
+    endpoint.adminTokenPath || path.join(PROFILE_DIR, 'admin.token'),
+    'utf8',
+  ).trim();
+  try {
+    const serverPem = fs.readFileSync(path.join(PROFILE_DIR, 'tls', 'server.pem'), 'utf8');
+    embeddedRuntime.certFingerprint = new crypto.X509Certificate(serverPem).fingerprint256;
+  } catch {
+    embeddedRuntime.certFingerprint = endpoint.certFingerprint || '';
+  }
+  embeddedRuntime.localHostId = endpoint.hostId || readLocalHostId(readHostDataDir());
+  return endpoint;
+}
+
+function stagePackagedRuntime() {
+  if (!fs.existsSync(RUNTIME_MANIFEST)) return '';
+  const manifest = JSON.parse(fs.readFileSync(RUNTIME_MANIFEST, 'utf8'));
+  const version = typeof manifest.version === 'string' && manifest.version ? manifest.version : APP_VERSION;
+  runRuntimeCLI('stage', ['--payload-dir', RUNTIME_DIR, '--version', version]);
+  ensureStableLauncher();
+  return version;
+}
+
+function currentRuntimeVersion() {
+  try {
+    const current = JSON.parse(fs.readFileSync(path.join(embeddedRuntime.runtimeRoot, 'current.json'), 'utf8'));
+    return typeof current.supervisorVersion === 'string' ? current.supervisorVersion : '';
+  } catch {
+    return '';
+  }
 }
 
 async function startEmbeddedRuntime() {
-  hostStopping = false;
-  const root = PROFILE_DIR;
-  const apiData = root;
-  const hostData = readHostDataDir();
-  fs.mkdirSync(apiData, { recursive: true, mode: 0o700 });
-  fs.mkdirSync(hostData, { recursive: true, mode: 0o700 });
-  migrateLocalHost(hostData);
+  fs.mkdirSync(PROFILE_DIR, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(readHostDataDir(), { recursive: true, mode: 0o700 });
+  embeddedRuntime.runtimeRoot = resolveRuntimeRoot();
+  fs.mkdirSync(embeddedRuntime.runtimeRoot, { recursive: true, mode: 0o700 });
 
-  const enrolled = fs.existsSync(path.join(hostData, 'host.json'));
-  const tlsDir = path.join(root, 'tls');
-  const certificates = spawnSync(RUNTIME_API, ['local-cert', '--dir', tlsDir], {
-    encoding: 'utf8',
-    timeout: 30000,
-  });
-  if (certificates.status !== 0) throw new Error('local TLS certificates could not be created');
-  embeddedRuntime.caPath = path.join(tlsDir, 'ca.pem');
-  embeddedRuntime.caPem = fs.readFileSync(embeddedRuntime.caPath);
-  const serverPem = fs.readFileSync(path.join(tlsDir, 'server.pem'), 'utf8');
-  embeddedRuntime.certFingerprint = new crypto.X509Certificate(serverPem).fingerprint256;
-  let enrollmentToken = enrolled ? '' : mintEnrollmentToken(apiData);
-  const port = await embeddedPort();
-  embeddedRuntime.port = port;
-
-  embeddedRuntime.api = spawnRuntime('runtime:api', RUNTIME_API, [
-    'run',
-    '--listen',
-    `127.0.0.1:${port}`,
-    '--tls-cert',
-    path.join(tlsDir, 'server.pem'),
-    '--tls-key',
-    path.join(tlsDir, 'server-key.pem'),
-    '--data-dir',
-    apiData,
-    '--mobile-listen',
-    MOBILE_LISTEN,
-  ]);
-  await waitForApi();
-  embeddedRuntime.adminToken = fs.readFileSync(path.join(apiData, 'admin.token'), 'utf8').trim();
-  if (enrolled) updateHostApiUrl(hostData, port);
-
-  if (!enrolled) {
-    const result = spawnSync(
-      RUNTIME_HOST,
-      [
-        'enroll',
-        '--api',
-        `https://127.0.0.1:${port}`,
-        '--api-ca',
-        embeddedRuntime.caPath,
-        '--token',
-        enrollmentToken,
-        '--name',
-        os.hostname() || 'local',
-        '--data-dir',
-        hostData,
-      ],
-      { encoding: 'utf8', timeout: 60000 },
-    );
-    enrollmentToken = '';
-    if (result.status !== 0) throw new Error('local host enrollment failed');
-  }
-
-  // The packaged bridge runs on Electron's bundled Node so users do not need
-  // a system Node install. ELECTRON_RUN_AS_NODE only affects that child.
-  const bridgeEnv = fs.existsSync(RUNTIME_BRIDGE)
-    ? {
-        ...process.env,
-        ICODE_BRIDGE_NODE: process.execPath,
-        ICODE_BRIDGE_SCRIPT: RUNTIME_BRIDGE,
-        ICODE_BRIDGE_ENV: JSON.stringify({ ELECTRON_RUN_AS_NODE: '1' }),
+  ensureStableLauncher();
+  const stagedVersion = stagePackagedRuntime();
+  if (stagedVersion) {
+    if (currentRuntimeVersion() !== stagedVersion) {
+      runRuntimeCLI('apply', [
+        '--target', stagedVersion,
+        '--version', APP_VERSION,
+        '--mobile-listen', MOBILE_LISTEN,
+      ], 180000);
+    } else {
+      runRuntimeCLI('launch', [
+        '--version', APP_VERSION,
+        '--mobile-listen', MOBILE_LISTEN,
+      ]);
+    }
+  } else {
+    const args = ['--version', APP_VERSION, '--mobile-listen', MOBILE_LISTEN];
+    if (fs.existsSync(RUNTIME_API)) args.push('--api-bin', RUNTIME_API);
+    if (fs.existsSync(RUNTIME_HOST)) args.push('--host-bin', RUNTIME_HOST);
+    if (fs.existsSync(RUNTIME_SESSIOND)) args.push('--sessiond-bin', RUNTIME_SESSIOND);
+    if (fs.existsSync(RUNTIME_BRIDGE)) {
+      const nodeBin = fs.existsSync(path.join(RUNTIME_DIR, process.platform === 'win32' ? 'node.exe' : 'node'))
+        ? path.join(RUNTIME_DIR, process.platform === 'win32' ? 'node.exe' : 'node')
+        : process.execPath;
+      args.push('--bridge-node', nodeBin, '--bridge-script', RUNTIME_BRIDGE);
+      if (nodeBin === process.execPath) {
+        args.push('--bridge-env', JSON.stringify({ ELECTRON_RUN_AS_NODE: '1' }));
       }
-    : process.env;
-  hostBridgeEnv = bridgeEnv;
-  embeddedRuntime.localHostId = readLocalHostId(hostData);
-  startEmbeddedHost();
+    }
+    runRuntimeCLI('launch', args);
+  }
+  refreshRuntimeEndpoint();
+  await waitForApi();
   await waitForHost();
   log('embedded runtime ready', {
-    api: `https://127.0.0.1:${port}`,
+    api: embeddedRuntime.apiUrl,
     host: os.hostname() || 'local',
-    dataRoot: root,
-    hostData,
+    profile: PROFILE_DIR,
+    runtimeRoot: embeddedRuntime.runtimeRoot,
   });
   startWSLManager();
 }
 
+// Ordinary Quit leaves the detached runtime, API, host and session daemon
+// slots running; the manager exits on its idle timeout once no sessions remain.
+// Use Stop & Quit (runtime.stopAndQuit) to end sessions explicitly.
 function stopEmbeddedRuntime() {
-  hostStopping = true;
-  if (hostRestartTimer !== null) {
-    clearTimeout(hostRestartTimer);
-    hostRestartTimer = null;
-  }
   if (wslManager) {
     try {
       wslManager.dispose();
     } catch (error) {
-      log('wsl manager stop failed', error.message);
-    }
-    wslManager = null;
-  }
-  for (const [name, child] of [
-    ['host', embeddedRuntime.host],
-    ['api', embeddedRuntime.api],
-  ]) {
-    if (!child) continue;
-    try {
-      log(`embedded ${name} stopping`);
-      child.kill('SIGTERM');
-    } catch (error) {
-      log(`embedded ${name} stop failed`, error.message);
+      log('wsl manager dispose failed', error.message);
     }
   }
-  embeddedRuntime.host = null;
-  embeddedRuntime.api = null;
-  embeddedRuntime.adminToken = '';
-  embeddedRuntime.port = 0;
-  embeddedRuntime.caPath = '';
-  embeddedRuntime.caPem = null;
-  embeddedRuntime.certFingerprint = '';
-  embeddedRuntime.localHostId = '';
+}
+
+function parseRuntimeCLIJSON(output) {
+  try {
+    return JSON.parse(output);
+  } catch {
+    return null;
+  }
 }
 
 const MIME_TYPES = {
@@ -1449,6 +1341,56 @@ ipcMain.on('app:legacy-locale', (event) => {
   }
   event.returnValue = locale;
 });
+ipcMain.handle('runtime:status', async (event) => {
+  if (!isShellSender(event)) return null;
+  try {
+    return parseRuntimeCLIJSON(runRuntimeCLI('status', [], 20000));
+  } catch (error) {
+    log('runtime status failed', error.message);
+    return null;
+  }
+});
+ipcMain.handle('runtime:login-start', async (event, enabled) => {
+  if (!isShellSender(event)) return null;
+  try {
+    const args = enabled ? ['enable'] : ['disable'];
+    runRuntimeCLI('login-start', args, 30000);
+    return parseRuntimeCLIJSON(runRuntimeCLI('login-start', ['status'], 30000));
+  } catch (error) {
+    log('runtime login-start failed', error.message);
+    return { loginStart: false, error: error.message };
+  }
+});
+ipcMain.handle('runtime:handover-host', async (event) => {
+  if (!isShellSender(event)) return null;
+  try {
+    return parseRuntimeCLIJSON(runRuntimeCLI('handover-host', [], 60000));
+  } catch (error) {
+    log('runtime host handover failed', error.message);
+    throw error;
+  }
+});
+ipcMain.handle('runtime:stop-all', async (event) => {
+  if (!isShellSender(event)) return false;
+  try {
+    runRuntimeCLI('stop-all', [], 60000);
+    return true;
+  } catch (error) {
+    log('runtime stop-all failed', error.message);
+    return false;
+  }
+});
+ipcMain.handle('runtime:stop-and-quit', async (event) => {
+  if (!isShellSender(event)) return false;
+  try {
+    runRuntimeCLI('stop-all', [], 60000);
+  } catch (error) {
+    log('runtime stop-and-quit failed', error.message);
+  }
+  appQuitting = true;
+  app.quit();
+  return true;
+});
 ipcMain.handle('runtime:info', (event) => {
   if (!isShellSender(event)) return null;
   const ready = EMBEDDED && embeddedRuntime.port > 0 && embeddedRuntime.adminToken.length > 0;
@@ -1457,6 +1399,7 @@ ipcMain.handle('runtime:info', (event) => {
     apiOrigin: ready ? `https://127.0.0.1:${embeddedRuntime.port}` : null,
     wsOrigin: ready ? `wss://127.0.0.1:${embeddedRuntime.port}` : null,
     localHostId: embeddedRuntime.localHostId || null,
+    runtimeRoot: embeddedRuntime.runtimeRoot || null,
   };
 });
 ipcMain.handle('wsl:snapshot', async (event) => {
@@ -1786,8 +1729,8 @@ ipcMain.handle('dialog:pick-directory', async (event, options = {}) => {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: WINDOW_SIZE.width,
+    height: WINDOW_SIZE.height,
     minWidth: 1100,
     minHeight: 700,
     show: false,
@@ -1954,8 +1897,16 @@ if (!hasLock) {
   app.on('before-quit', () => {
     appQuitting = true;
     cleanupDownloadTempDirs();
-    stopHost();
-    stopEmbeddedRuntime();
+    if (wslManager) {
+      // The desktop WSL manager still owns per-distro wsl-bridge children;
+      // the detached guest host and daemon sessions stay alive and a later
+      // launch reconnects through the guest registry.
+      try {
+        wslManager.dispose();
+      } catch {
+        // best effort
+      }
+    }
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
@@ -1972,7 +1923,6 @@ if (!hasLock) {
       embedded: EMBEDDED,
       webURL: WEB_URL,
       theme: THEME || nativeTheme.themeSource,
-      hostBin: HOST_BIN || null,
       logDir: app.getPath('logs'),
     });
     if (THEME === 'dark' || THEME === 'light') nativeTheme.themeSource = THEME;
@@ -2003,7 +1953,7 @@ if (!hasLock) {
         log('embedded runtime failed', error.message);
       }
     } else {
-      startHost();
+      log('external web mode; API/host runtime is not spawned by the shell', { webURL: WEB_URL });
     }
     createWindow();
     if (UPDATE_E2E && UPDATE_E2E_TARGET && app.getVersion() === UPDATE_E2E_TARGET) {

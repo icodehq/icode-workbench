@@ -37,6 +37,32 @@ export type UpdateStatus =
   | 'downloaded'
   | 'error'
 
+export interface RuntimeStatus {
+  version?: string
+  managerPid?: number
+  apiHealthy?: boolean
+  hostOnline?: boolean
+  runningSessions?: number
+  loginStart?: boolean
+  desiredStopped?: boolean
+  current?: {
+    apiVersion?: string
+    hostVersion?: string
+    daemonVersion?: string
+    supervisorVersion?: string
+  } | null
+  endpoint?: { apiUrl?: string } | null
+  update?: {
+    targetVersion?: string
+    mandatory?: boolean
+    deadline?: string
+    restricted?: boolean
+    blockNewSessions?: boolean
+    blockNewTurns?: boolean
+    reason?: string
+  } | null
+}
+
 export interface UpdateState {
   status: UpdateStatus
   autoCheck: boolean
@@ -73,7 +99,13 @@ declare global {
           apiOrigin: string | null
           wsOrigin: string | null
           localHostId?: string | null
+          runtimeRoot?: string | null
         } | null>
+        status: () => Promise<RuntimeStatus | null>
+        loginStart: (enabled: boolean) => Promise<{ loginStart: boolean; error?: string } | null>
+        handoverHost: () => Promise<RuntimeStatus | null>
+        stopAll: () => Promise<boolean>
+        stopAndQuit: () => Promise<boolean>
       }
       wsl: {
         snapshot: () => Promise<WslSnapshot | null>

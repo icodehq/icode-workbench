@@ -39,6 +39,7 @@ import { invalidateFileIndex } from '@shared/files/quick-open'
 import { FilesWatchController, type FilesWatchBatch } from '@shared/workbench/files/files-watch-controller'
 import type { FileTreeSync } from '@shared/workbench/files/file-tree-sync'
 import { getWorktreeStatusStore } from '@shared/workbench/worktree-status-store'
+import { getMeta, type UpdatePolicyView } from '@shared/client/api/meta'
 import { FileImportController } from '@shared/workbench/files/file-import-controller'
 import { parentPathOf } from '@shared/workbench/files/file-paths'
 import { useT } from './i18n'
@@ -56,6 +57,13 @@ import { SettingsPage } from './SettingsPage'
 import { CommandPalette, type CommandAction } from './CommandPalette'
 import { useUpdates } from './use-updates'
 import { useRuntimeInfo } from './useRuntimeInfo'
+import { FirstBootSummaryDialog } from './FirstBootSummaryDialog'
+import {
+  acknowledgeContinuity,
+  getContinuity,
+  markContinuitySummaryShown,
+  type ContinuityState,
+} from '@shared/client/api/continuity'
 import { BotSidebar } from './BotSidebar'
 import { BotWorkspace } from './BotWorkspace'
 import { BotSettingsPage } from './BotSettingsPage'
@@ -113,6 +121,10 @@ export function DesktopWorkbench() {
   const [providerHostId, setProviderHostId] = useState<string | null>(null)
   const [wslAddNonce, setWslAddNonce] = useState(0)
   const [activeSelection, setActiveSelection] = useState<WorkbenchSelection | null>(null)
+  const [firstBootState, setFirstBootState] = useState<ContinuityState | null>(null)
+  const [requiredUpdate, setRequiredUpdate] = useState<UpdatePolicyView | null>(null)
+  const [firstBootBusy, setFirstBootBusy] = useState(false)
+  const [firstBootError, setFirstBootError] = useState<string | null>(null)
   const [providers, setProviders] = useState<Provider[]>([])
   const [railOpen, setRailOpen] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(() => {
@@ -143,6 +155,39 @@ export function DesktopWorkbench() {
   const importControllerRef = useRef<FileImportController | null>(null)
   if (importControllerRef.current === null) importControllerRef.current = new FileImportController()
   const importController = importControllerRef.current
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      getMeta()
+        .then((meta) => {
+          if (!cancelled) setRequiredUpdate(meta.update?.restricted === true ? meta.update : null)
+        })
+        .catch(() => undefined)
+    }
+    load()
+    const timer = window.setInterval(load, 15000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    getContinuity()
+      .then((result) => {
+        if (cancelled) return
+        if (result.needsSummary && result.continuity !== null) {
+          setFirstBootState(result.continuity)
+          void markContinuitySummaryShown().catch(() => undefined)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   useEffect(() => () => { importController.dispose() }, [importController])
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
   const attentionActionsRef = useRef<AttentionActions | null>(null)
@@ -1475,6 +1520,27 @@ export function DesktopWorkbench() {
           ) : (
             <>
               <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-panel">
+                {requiredUpdate !== null ? (
+                  <div className="flex shrink-0 items-center gap-2 border-b border-warning/40 bg-warning/5 px-3 py-1.5 text-[11px] text-warning">
+                    <span className="min-w-0 flex-1 truncate">
+                      {t('This update is required. New sessions and turns are paused until it is installed; running sessions keep running.')}
+                      {requiredUpdate.targetVersion ? ` (${requiredUpdate.targetVersion})` : ''}
+                    </span>
+                    {updates.state?.status === 'downloaded' ? (
+                      <Button size="sm" variant="primary" onClick={updates.install}>
+                        {t('Restart & install')}
+                      </Button>
+                    ) : updates.state?.status === 'available' ? (
+                      <Button size="sm" variant="primary" onClick={updates.download}>
+                        {t('Download')}
+                      </Button>
+                    ) : updates.state?.supported === true ? (
+                      <Button size="sm" variant="ghost" onClick={updates.check}>
+                        {t('Check for updates')}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {updates.state !== null && (
                   updates.state.status === 'available'
                   || updates.state.status === 'downloading'
@@ -1751,6 +1817,23 @@ export function DesktopWorkbench() {
           </p>
         )}
       </Dialog>
+      <FirstBootSummaryDialog
+        state={firstBootState}
+        busy={firstBootBusy}
+        error={firstBootError}
+        onAcknowledge={() => {
+          setFirstBootBusy(true)
+          setFirstBootError(null)
+          acknowledgeContinuity()
+            .then(() => {
+              setFirstBootState(null)
+            })
+            .catch((error: unknown) => {
+              setFirstBootError(error instanceof Error ? error.message : String(error))
+            })
+            .finally(() => setFirstBootBusy(false))
+        }}
+      />
       <QuickOpenDialog
         open={quickOpen}
         hostId={watchHostId}

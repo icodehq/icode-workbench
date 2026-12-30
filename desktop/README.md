@@ -1,8 +1,9 @@
 # iCode desktop shell (spike)
 
-Thin Electron shell for the rewrite. It owns the window, menu, Go-host
-supervision, navigation policy and logging. It does **not** own product UI or
-business logic.
+Thin Electron shell for the rewrite. It owns the window, menu, navigation
+policy, logging and invoking the stable `icode-runtime` launcher for the
+detached runtime manager. It does **not** spawn `icode-api`/`icodelet`, own
+sessions, or contain product UI/business logic.
 
 `desktop/renderer/` is the only UI composition: local-first projects, sessions,
 and review. It uses `shared/` for tokens, primitives and the API client. The
@@ -21,33 +22,42 @@ explicit developer/test override.
 
 ## Run (embedded)
 
-The shell can bootstrap the whole local stack. When these exist, it is the
-default:
+The shell bootstraps the local stack through the detached `icode-runtime`
+manager. When the packaged runtime payload and renderer exist, embedded mode is
+the default:
 
-- `desktop/runtime/bin/icode-api`
-- `desktop/runtime/bin/icodelet`
+- `desktop/runtime/bin/` with `manifest.json`, `icode-runtime`,
+  `icode-api`, `icodelet`, `icode-sessiond`, `icodectl`, a real `node` binary
+  and `icode-bridge.mjs` (use `node desktop/scripts/package.cjs`, which builds
+  and hashes all of them)
 - `desktop/renderer/dist/index.html`
 
 ```sh
-# Build the runtime once (Linux/macOS names shown; add .exe on Windows)
-cd server
-go build -o ../desktop/runtime/bin/icode-api ./cmd/icode-api
-go build -o ../desktop/runtime/bin/icodelet ./cmd/icodelet
-
-# Build the desktop renderer
-cd ../desktop/renderer && pnpm install --ignore-workspace && pnpm build
-
-# Run the shell from the repo root
-pnpm exec electron desktop
+# Build the complete runtime payload + renderer + unpacked app
+node desktop/scripts/package.cjs --platform linux --arch x64
+# Run the unpacked build
+desktop/release/linux-unpacked/icode --no-sandbox
 ```
 
-On first run the shell imports the legacy host rows, mints an enrollment token,
-starts `icode-api`, enrolls a local `icodelet` host, starts the host, and waits
-for it to connect. State lives directly in the iCode profile root
-(`~/.config/iCode` on Linux, `%APPDATA%\iCode` on Windows, `~/Library/Application Support/iCode` on macOS):
+On first launch the shell stages the packaged payload into the per-user runtime
+root (`ICODE_RUNTIME_DIR` or `~/.local/share/iCode/runtime` on Linux,
+`%LOCALAPPDATA%\iCode\runtime` on Windows,
+`~/Library/Application Support/iCode/runtime` on macOS), applies it through
+`icode-runtime`, and waits for `runtime-endpoint.json`. The manager owns
+`icode-api`, `icodelet`, and versioned `icode-sessiond` slots as detached
+processes; ordinary Quit leaves them running and the manager exits after its
+idle timeout (`30m` by default, or stays alive in host mode). Stop & Quit asks
+the host to finalize live sessions and stops the API, host and daemon slots.
+Login start is off by default and only installed when enabled in Settings.
+
+State lives in the iCode profile root (`~/.config/iCode` on Linux,
+`%APPDATA%\iCode` on Windows, `~/Library/Application Support/iCode` on macOS):
 `api.db`/`admin.token`/`master.key` for the API, `host.db`/`host.json` for the
-local host, `tls/` for the loopback certificate, and `worktrees/` for local
-managed worktrees. Later runs reuse the enrollment.
+local host, `tls/` for the loopback certificate, `worktrees/` for local managed
+worktrees, and `runtime-endpoint.json` for discovery. Runtime version slots,
+process records, pins, logs and continuity markers live under the runtime root.
+First continuity boot writes a pre-continuity backup and `continuity.json`, and
+shows the first-boot summary once.
 
 The same import is available manually and is what the shell and WSL bridge
 run before starting a host:
@@ -68,14 +78,13 @@ from `desktop/renderer/dist` and proxies `/v1` to the embedded API over HTTPS,
 adding `Authorization: Bearer <admin token>` in the main process. The admin
 token is never exposed to the renderer, and no external dev server is needed.
 
-The embedded API listens on an ephemeral loopback port with TLS. On first run
-the shell calls `icode-api local-cert` to create a loopback-only CA and server
-certificate under `<profile>/tls`. Each launch rewrites `apiUrl` in the
-host's `host.json` before starting `icodelet`, passes the CA via `--api-ca`, so
-the enrolled host follows the new port and trusts the certificate. The renderer
-accepts exactly this leaf certificate (fingerprint match, loopback hostname) for
-its ticket WebSockets; everything else uses the default verifier. Set
-`ICODE_EMBEDDED_PORT` to pin a port.
+The embedded API listens on a loopback port with TLS. The runtime manager
+creates a loopback-only CA and server certificate under `<profile>/tls`, reuses
+the persisted port across restarts when available, and publishes
+`runtime-endpoint.json`. The host is handed over (quiesce → stop → start →
+adopt) on host upgrades and reconnects through the endpoint file; the renderer
+accepts exactly the leaf certificate fingerprint (loopback hostname) for its
+ticket WebSockets and auto-reconnects terminal streams after API restarts.
 
 ## Run (renderer dev against an external API)
 
@@ -150,11 +159,18 @@ workspace, and a Files/Search/Changes/History/Context inspector.
   bridge, and removing a host stops it and revokes the API host. A single
   non-utility distro is added automatically on first run, and existing enrolled
   identities are adopted. The guest reuses the legacy scope exactly:
-  `~/.icode/host/<scope>/` holds the guest binary and host database, and
-  `~/.icode/worktrees/<scope>/` is the managed worktree root. The bridge
-  snapshots the Windows `icode.sqlite` and imports matching WSL repositories,
-  worktrees and sessions before the guest starts. WSL provider/harness
-  onboarding is still pending.
+  `~/.icode/host/<scope>/` holds the detached guest host (`icodelet wsl-host`),
+  registry/secret and database, and `~/.icode/worktrees/<scope>/` is the
+  managed worktree root. Guest runtime versions (`icodelet`, `icode-sessiond`,
+  bridge) are staged under `~/.icode/runtime/versions/<ver>/`; the guest host
+  survives bridge/API/Electron restarts, serves reconnects, and uses
+  daemon-owned slots. A stable per-distro Bot API proxy port is persisted and
+  follows API endpoint changes; the bridge snapshots the Windows `icode.sqlite`
+  and imports matching WSL repositories, worktrees and sessions before the
+  guest starts. Distro bridge processes are still launched by the desktop WSL
+  manager (the guest host is detached); moving bridge supervision into
+  `icode-runtime` host mode is pending validation on a real Windows host. WSL
+  provider/harness onboarding is still pending.
 - Session split panes and the old sleep state are not ported. Stop frees the
   PTY and Resume still works from the stored resume token.
 - Settings is a full page: appearance/theme, language, agents & harnesses,
@@ -286,13 +302,19 @@ runs electron-builder. Outputs:
 - `desktop/release/iCode-<version>-mac-<arch>.dmg`, `.zip`, `.zip.blockmap`,
   `latest-mac.yml`
 - `resources/app.asar` with `main.cjs`, `preload.cjs` and `renderer/dist`
-- `resources/runtime/bin/{icode-api,icodelet}` outside the asar so they remain
-  executable
-- Windows targets also include `resources/runtime/bin/wsl/icodelet-linux-{amd64,arm64}`;
-  the shell lists distros with `icodelet wsl-list` and runs one
-  `icodelet wsl-bridge --distro <name>` per WSL host. A single non-utility distro
-  is added automatically on first run; Settings → WSL hosts adds, removes and
-  retries more. Set `ICODE_WSL=0` to disable WSL management for diagnostics.
+- `resources/runtime/bin/` outside the asar with `icode-runtime`, `icode-api`,
+  `icodelet`, `icode-sessiond`, `icodectl`, real `node`, `icode-bridge.mjs`
+  and a SHA256 `manifest.json`; the shell stages this payload into the per-user
+  runtime root so app updates never overwrite running binaries
+- Windows targets also include `resources/runtime/bin/wsl/icodelet-linux-{amd64,arm64}`,
+  `icode-sessiond-linux-{amd64,arm64}` and `icode-bridge.mjs`; the shell lists
+  distros with `icodelet wsl-list` and runs one `icodelet wsl-bridge --distro
+  <name>` per WSL host, which stages guest versions and launches the detached
+  guest host. Cross-target Node binaries require `ICODE_NODE_BINARY_<GOOS>_<GOARCH>`
+  (or `ICODE_NODE_BINARY`). Set `ICODE_WSL=0` to disable WSL management for
+  diagnostics. Optional signing uses `ICODE_MAC_SIGN_IDENTITY`/`CSC_NAME`
+  (macOS, identifier `dev.icode.runtime`) and `ICODE_WIN_SIGN_CERT`/`ICODE_WIN_SIGNTOOL`
+  (Windows Authenticode).
 - `resources/app-update.yml` with the same GitHub feed as the installed app.
 
 Run the unpacked Linux build with:
@@ -390,11 +412,11 @@ frameless rounding, so it falls back to square there.
 | --- | --- | --- |
 | `ICODE_WEB_URL` | unset | External URL to load (e.g. `http://127.0.0.1:5175`). Setting it disables embedded mode. |
 | `ICODE_EMBEDDED` | auto | `1` forces embedded mode; `0` leaves detection on `ICODE_WEB_URL` and runtime files. |
-| `ICODE_EMBEDDED_PORT` | ephemeral | Pins the embedded API port instead of allocating one. |
 | `ICODE_PROFILE_DIR` | platform iCode profile | Overrides the profile/data root for development and tests. The default is the legacy `iCode` profile in `app.getPath('appData')`. |
+| `ICODE_RUNTIME_DIR` | platform iCode runtime root | Overrides the per-user runtime version/state root. |
+| `ICODE_FROM_VERSION` | `0.103.0` | Version recorded as the source of the first continuity upgrade. |
+| `ICODE_WINDOW_SIZE` | `1440x900` | Window size override (for example `2564x1444` with CDP overrides for 2560×1440 screenshots). |
 | `ICODE_UPDATE_URL` | unset | Packaged builds only: generic update feed override (http/https). Build-time feed is `ICODE_UPDATE_FEED`; see Packaging. |
-| `ICODE_HOST_BIN` | unset | Optional external host binary the shell spawns in non-embedded mode. |
-| `ICODE_HOST_ARGS` | `[]` | JSON array of external host arguments. |
 | `ICODE_DEVTOOLS` | unset | `1` opens DevTools detached. |
 | `ICODE_THEME` | system | `dark` or `light` forces the renderer's `prefers-color-scheme`. |
 | `ICODE_SMOKE` | unset | `1` captures the window and quits after load. |
@@ -409,9 +431,11 @@ real error page instead of leaving it white.
 ## Deliberately out of scope
 
 - Business logic, tray, deep links and a broader IPC surface.
-- Auto-restarting the Go host. The spike logs host exit and stays alive.
-- Remote/multi-user auth. The embedded runtime is loopback-only TLS; there is no
-  remote listener story yet.
+- Spawning `icode-api`/`icodelet`/`icode-sessiond` from Electron; the runtime
+  manager owns their lifecycle (non-embedded web mode expects an external stack).
+- Remote/multi-user auth for the desktop shell. The embedded runtime is
+  loopback-only TLS; remote hosts use `icode-runtime --host-mode` with their own
+  enrollment and optional `allowRemoteUpgrade` opt-in.
 - Provisioning signing certificates, notarization credentials and a hosted
   update feed. Packaging supports them; the repository publishes neither.
 - TypeScript/build step for the shell. `main.cjs`/`preload.cjs` are plain

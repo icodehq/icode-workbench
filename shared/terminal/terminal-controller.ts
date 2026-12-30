@@ -56,6 +56,14 @@ export interface TerminalControllerOptions {
   socketOrigin?: string
   /** Replaces the built-in English fallback used when no reason is known. */
   unableToConnectMessage?: string
+  /**
+   * Reconnect automatically with a fresh ticket after a socket/API/host
+   * interruption. Defaults to true; the terminal output buffer is reset via
+   * onReset before the replayed snapshot is written.
+   */
+  autoReconnect?: boolean
+  /** Clear the terminal buffer before replaying a reconnect snapshot. */
+  onReset?: () => void
 }
 
 const INITIAL_STATUS: TerminalStatus = {
@@ -160,10 +168,15 @@ export class TerminalController {
   private terminalAttach = false
   private failed = false
   private leaseTimeout: ReturnType<typeof setTimeout> | null = null
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private reconnectAttempt = 0
+  private reconnectResetPending = false
+  private readonly autoReconnect: boolean
   private pending: Uint8Array[] = []
 
   constructor(options: TerminalControllerOptions) {
     this.options = options
+    this.autoReconnect = options.autoReconnect ?? true
     this.requestTicket = options.requestTicket
       ?? ((signal) => createTerminalTicket(options.hostId, options.sessionId, signal))
     this.createSocket = options.createSocket
@@ -176,16 +189,23 @@ export class TerminalController {
     if (this.started || this.disposed) return
     this.started = true
     this.emit()
+    void this.openTicketAndConnect(false)
+  }
 
-    void this.requestTicket(this.abort.signal)
-      .then((ticket) => {
-        if (this.disposed) return
-        this.connect(ticket)
-      })
-      .catch((cause: unknown) => {
-        if (this.disposed || this.abort.signal.aborted) return
-        this.fail(errorMessage(cause, this.unableToConnectMessage), errorCode(cause))
-      })
+  private async openTicketAndConnect(isReconnect: boolean): Promise<void> {
+    try {
+      const ticket = await this.requestTicket(this.abort.signal)
+      if (this.disposed || this.abort.signal.aborted) return
+      this.connect(ticket)
+    } catch (cause: unknown) {
+      if (this.disposed || this.abort.signal.aborted) return
+      const code = errorCode(cause)
+      if (isReconnect && this.autoReconnect && code !== 'unauthorized' && code !== 'forbidden') {
+        this.scheduleReconnect()
+        return
+      }
+      this.fail(errorMessage(cause, this.unableToConnectMessage), code)
+    }
   }
 
   /**
@@ -251,6 +271,7 @@ export class TerminalController {
     if (this.disposed) return
     this.disposed = true
     this.clearLeaseTimeout()
+    this.clearReconnectTimer()
     this.abort.abort()
     this.pending = []
     const socket = this.socket
@@ -265,6 +286,16 @@ export class TerminalController {
   }
 
   private connect(ticket: TerminalTicket): void {
+    if (this.disposed) return
+    this.clearReconnectTimer()
+    const hadAttached = this.gotAttached
+    if (hadAttached) {
+      this.reconnectResetPending = true
+    }
+    this.gotAttached = false
+    this.snapshotDone = false
+    this.terminalAttach = false
+    this.pending = []
     const path = terminalSocketPath(
       this.options.hostId,
       this.options.sessionId,
@@ -281,12 +312,12 @@ export class TerminalController {
     this.socket = socket
     socket.onopen = null
     socket.onmessage = (event) => {
-      if (this.disposed) return
+      if (this.disposed || this.socket !== socket) return
       this.receive(event.data)
     }
     socket.onerror = null
     socket.onclose = () => {
-      if (this.disposed) return
+      if (this.disposed || this.socket !== socket) return
       this.handleClose()
     }
   }
@@ -336,6 +367,11 @@ export class TerminalController {
 
   private handleAttached(frame: Record<string, unknown>): void {
     this.gotAttached = true
+    this.reconnectAttempt = 0
+    if (this.reconnectResetPending) {
+      this.reconnectResetPending = false
+      this.options.onReset?.()
+    }
     const sessionState = asSessionState(frame.state)
     const truncated = frame.truncated === true
     const droppedBytes = asNumber(frame.droppedBytes) ?? 0
@@ -436,6 +472,7 @@ export class TerminalController {
   }
 
   private handleExit(frame: Record<string, unknown>): void {
+    this.clearReconnectTimer()
     this.terminalAttach = true
     this.status = {
       ...this.status,
@@ -469,6 +506,28 @@ export class TerminalController {
         : this.unableToConnectMessage,
     }
     this.emit()
+    if (this.autoReconnect) {
+      this.scheduleReconnect()
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.disposed || this.failed || this.terminalAttach || this.status.phase === 'ended') return
+    if (this.reconnectTimer !== null) return
+    const delay = Math.min(3000, 250 * 2 ** Math.min(this.reconnectAttempt, 4))
+    this.reconnectAttempt += 1
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      if (this.disposed || this.failed || this.terminalAttach) return
+      void this.openTicketAndConnect(true)
+    }, delay)
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
   }
 
   private sendFrame(frame: Record<string, unknown>): boolean {
@@ -498,6 +557,7 @@ export class TerminalController {
     if (this.disposed || this.failed) return
     this.failed = true
     this.clearLeaseTimeout()
+    this.clearReconnectTimer()
     this.pending = []
     this.status = {
       ...this.status,

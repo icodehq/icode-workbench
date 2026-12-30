@@ -82,6 +82,11 @@ contextBridge.exposeInMainWorld(
     }),
     runtime: Object.freeze({
       info: () => ipcRenderer.invoke('runtime:info'),
+      status: () => ipcRenderer.invoke('runtime:status'),
+      loginStart: (enabled) => ipcRenderer.invoke('runtime:login-start', Boolean(enabled)),
+      handoverHost: () => ipcRenderer.invoke('runtime:handover-host'),
+      stopAll: () => ipcRenderer.invoke('runtime:stop-all'),
+      stopAndQuit: () => ipcRenderer.invoke('runtime:stop-and-quit'),
     }),
     wsl: Object.freeze({
       snapshot: () => invokeWsl('wsl:snapshot'),

@@ -470,6 +470,7 @@ export function TerminalPane({
     let media: MediaQueryList | null = null
     let mediaCleanup: (() => void) | null = null
     let snapshotScrolled = false
+    let lastPhase: TerminalStatus['phase'] | null = null
     let attachedDims: { cols: number; rows: number } | null = null
     let controlHeld = false
     let attachSeen = false
@@ -717,6 +718,10 @@ export function TerminalPane({
       onData: (bytes) => {
         if (!disposed) term.write(bytes)
       },
+      onReset: () => {
+        if (disposed) return
+        term.reset()
+      },
       onStatus: (next) => {
         if (disposed) return
         const held = next.input === 'held'
@@ -766,7 +771,10 @@ export function TerminalPane({
           snapshotScrolled = true
           term.scrollToBottom()
         }
-        if (next.phase === 'attached' && !attachSeen) {
+        if (
+          next.phase === 'attached'
+          && (lastPhase !== 'attached' || !attachSeen)
+        ) {
           attachSeen = true
           if (
             next.input === 'none'
@@ -778,6 +786,7 @@ export function TerminalPane({
             controller?.requestControl(false)
           }
         }
+        lastPhase = next.phase
       },
     })
     controllerRef.current = controller

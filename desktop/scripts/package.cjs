@@ -8,6 +8,7 @@
  */
 
 const { spawnSync } = require('node:child_process')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -80,33 +81,137 @@ run(pnpm, ['--ignore-workspace', 'build'], renderer)
 run(pnpm, ['install', '--frozen-lockfile'], bridge)
 run(pnpm, ['--ignore-workspace', 'build'], bridge)
 fs.copyFileSync(path.join(bridge, 'dist', 'icode-bridge.mjs'), path.join(runtime, 'icode-bridge.mjs'))
-run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icode-api${extension}`), './cmd/icode-api'], server, {
-  ...process.env,
-  GOOS: goos,
-  GOARCH: goarch,
-})
-run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icodelet${extension}`), './cmd/icodelet'], server, {
-  ...process.env,
-  GOOS: goos,
-  GOARCH: goarch,
-})
-run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `icodectl${extension}`), './cmd/icodectl'], server, {
-  ...process.env,
-  GOOS: goos,
-  GOARCH: goarch,
-})
+
+// Independent Node runtime for the bridge and runtime helpers. Release builds
+// must supply a Node binary for cross-target packaging; host builds reuse the
+// Node running this script.
+function resolveNodeBinary() {
+  const key = `ICODE_NODE_BINARY_${goos.toUpperCase()}_${goarch.toUpperCase()}`
+  const candidates = [process.env[key], process.env.ICODE_NODE_BINARY].filter(Boolean)
+  if (hostTarget) candidates.push(process.execPath)
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) return candidate
+  }
+  throw new Error(
+    `[package] Node runtime for ${goos}/${goarch} is missing; set ${key} or ICODE_NODE_BINARY to a Node 24 executable`,
+  )
+}
+const nodeBinary = resolveNodeBinary()
+const nodeName = goos === 'windows' ? 'node.exe' : 'node'
+fs.copyFileSync(nodeBinary, path.join(runtime, nodeName))
+fs.chmodSync(path.join(runtime, nodeName), 0o755)
+
+const goBuilds = [
+  ['icode-api', 'api'],
+  ['icodelet', 'host'],
+  ['icode-sessiond', 'sessiond'],
+  ['icode-runtime', 'runtime'],
+  ['icodectl', 'cli'],
+]
+for (const [binary] of goBuilds) {
+  run('go', ['build', '-p', '2', ...versionLDFlags, '-o', path.join(runtime, `${binary}${extension}`), `./cmd/${binary}`], server, {
+    ...process.env,
+    GOOS: goos,
+    GOARCH: goarch,
+  })
+}
+
+// Native signing runs before manifest hashing so the manifest verifies the
+// exact signed bytes that will execute from the user runtime root.
+function signMacRuntime() {
+  if (goos !== 'darwin') return
+  const identity = process.env.ICODE_MAC_SIGN_IDENTITY || process.env.CSC_NAME || ''
+  if (!identity) {
+    if (process.env.ICODE_RELEASE === '1') {
+      throw new Error('[package] signing the runtime requires ICODE_MAC_SIGN_IDENTITY or CSC_NAME')
+    }
+    console.warn('[package] WARNING: macOS runtime signing skipped (dev build); set ICODE_MAC_SIGN_IDENTITY')
+    return
+  }
+  const entitlements = path.join(root, 'resources', 'build', 'entitlements.mac.plist')
+  for (const binary of ['icode-sessiond', 'icode-runtime', 'icode-api', 'icodelet', 'icodectl']) {
+    const target = path.join(runtime, binary)
+    run('codesign', [
+      '--force', '--options', 'runtime', '--timestamp',
+      '--identifier', 'dev.icode.runtime',
+      '--entitlements', entitlements, target,
+    ], desktop, process.env)
+  }
+}
+function signWindowsRuntime() {
+  if (goos !== 'windows') return
+  const signtool = process.env.ICODE_WIN_SIGNTOOL || 'signtool.exe'
+  const cert = process.env.ICODE_WIN_SIGN_CERT || ''
+  const password = process.env.ICODE_WIN_SIGN_PASSWORD || ''
+  if (!cert) {
+    if (process.env.ICODE_RELEASE === '1') {
+      throw new Error('[package] Authenticode signing requires ICODE_WIN_SIGN_CERT')
+    }
+    console.warn('[package] WARNING: Windows runtime Authenticode signing skipped (dev build); set ICODE_WIN_SIGN_CERT')
+    return
+  }
+  for (const binary of ['icode-sessiond', 'icode-runtime', 'icode-api', 'icodelet', 'icodectl']) {
+    const target = path.join(runtime, `${binary}.exe`)
+    const args = ['sign', '/fd', 'SHA256', '/tr', process.env.ICODE_WIN_TIMESTAMP_URL || 'http://timestamp.digicert.com']
+    if (/\.(pfx|p12)$/i.test(cert)) {
+      args.push('/f', cert)
+      if (password) args.push('/p', password)
+    } else {
+      args.push('/sha1', cert)
+    }
+    args.push(target)
+    run(signtool, args, desktop, process.env)
+  }
+}
+signMacRuntime()
+signWindowsRuntime()
+
+function sha256File(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+}
+
+function writeRuntimeManifest() {
+  const components = {}
+  const names = {
+    'icode-api': `icode-api${extension}`,
+    icodelet: `icodelet${extension}`,
+    'icode-sessiond': `icode-sessiond${extension}`,
+    'icode-runtime': `icode-runtime${extension}`,
+    icodectl: `icodectl${extension}`,
+    node: nodeName,
+    'icode-bridge.mjs': 'icode-bridge.mjs',
+  }
+  for (const [component, file] of Object.entries(names)) {
+    components[component] = { path: file, sha256: sha256File(path.join(runtime, file)) }
+  }
+  const manifest = {
+    version: productVersion,
+    apiVersion: productVersion,
+    hostVersion: productVersion,
+    daemonVersion: productVersion,
+    apiProtocol: { min: 2, max: 3 },
+    hostProtocol: { min: 2, max: 3 },
+    daemonProtocol: { min: 1, max: 1 },
+    components,
+    createdAt: new Date().toISOString(),
+  }
+  fs.writeFileSync(path.join(runtime, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
+}
+writeRuntimeManifest()
 
 if (goos === 'windows') {
   const wslRuntime = path.join(runtime, 'wsl')
   fs.mkdirSync(wslRuntime, { recursive: true })
   fs.copyFileSync(path.join(bridge, 'dist', 'icode-bridge.mjs'), path.join(wslRuntime, 'icode-bridge.mjs'))
   for (const guestArch of ['amd64', 'arm64']) {
-    run(
-      'go',
-      ['build', '-p', '2', ...versionLDFlags, '-o', path.join(wslRuntime, `icodelet-linux-${guestArch}`), './cmd/icodelet'],
-      server,
-      { ...process.env, GOOS: 'linux', GOARCH: guestArch },
-    )
+    for (const binary of ['icodelet', 'icode-sessiond']) {
+      run(
+        'go',
+        ['build', '-p', '2', ...versionLDFlags, '-o', path.join(wslRuntime, `${binary}-linux-${guestArch}`), `./cmd/${binary}`],
+        server,
+        { ...process.env, GOOS: 'linux', GOARCH: guestArch },
+      )
+    }
   }
 }
 

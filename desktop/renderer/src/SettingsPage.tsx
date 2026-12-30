@@ -13,7 +13,7 @@ import { GearIcon } from './components/GearIcon'
 import { WslHostsCard } from './WslHostsCard'
 import { MobileCard } from './MobileCard'
 import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
-import type { UpdateState } from './shell'
+import type { RuntimeStatus, UpdateState } from './shell'
 import { useUpdates } from './use-updates'
 import {
   readThemePreference,
@@ -154,6 +154,10 @@ export function SettingsPage({
   const [harnessesError, setHarnessesError] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState('')
   const [runtime, setRuntime] = useState<{ embedded: boolean; apiOrigin: string | null } | null>(null)
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
+  const [runtimeBusy, setRuntimeBusy] = useState(false)
+  const [runtimeMessage, setRuntimeMessage] = useState<string | null>(null)
+  const [runtimeConfirmStop, setRuntimeConfirmStop] = useState(false)
   const [blame, setBlame] = useState(readBlamePreference)
   const [refreshKey, setRefreshKey] = useState(0)
   const [hostsRefresh, setHostsRefresh] = useState(0)
@@ -177,6 +181,40 @@ export function SettingsPage({
   const shellPlatform = typeof window === 'undefined' ? undefined : window.icodeShell?.platform
   const isLocalStorageHost = activeHost !== null
     && (shellPlatform === 'win32' ? activeHost.platform === 'windows' : shellPlatform === activeHost.platform)
+
+  const refreshRuntimeStatus = () => {
+    window.icodeShell?.runtime.status()
+      .then((value) => { if (value !== null) setRuntimeStatus(value) })
+      .catch(() => undefined)
+  }
+
+  const toggleLoginStart = (enabled: boolean) => {
+    setRuntimeBusy(true)
+    setRuntimeMessage(null)
+    window.icodeShell?.runtime.loginStart(enabled)
+      .then((result) => {
+        setRuntimeStatus((current) => ({ ...(current ?? {}), loginStart: result?.loginStart === true }))
+        if (result?.error) setRuntimeMessage(result.error)
+      })
+      .catch((error: unknown) => {
+        setRuntimeMessage(error instanceof Error ? error.message : String(error))
+      })
+      .finally(() => setRuntimeBusy(false))
+  }
+
+  const handoverHost = () => {
+    setRuntimeBusy(true)
+    setRuntimeMessage(t('Handing over the host… Sessions keep running.'))
+    window.icodeShell?.runtime.handoverHost()
+      .then((value) => { if (value !== null) setRuntimeStatus(value); setRuntimeMessage(t('Host restarted. Sessions were not interrupted.')) })
+      .catch((error: unknown) => setRuntimeMessage(error instanceof Error ? error.message : String(error)))
+      .finally(() => setRuntimeBusy(false))
+  }
+
+  const stopAndQuit = () => {
+    setRuntimeBusy(true)
+    void window.icodeShell?.runtime.stopAndQuit()
+  }
 
   useEffect(() => {
     if (activeHost === null) {
@@ -312,6 +350,11 @@ export function SettingsPage({
         if (!cancelled && info !== null) {
           setRuntime({ embedded: info.embedded, apiOrigin: info.apiOrigin })
         }
+      })
+      .catch(() => undefined)
+    window.icodeShell?.runtime.status()
+      .then((value) => {
+        if (!cancelled && value !== null) setRuntimeStatus(value)
       })
       .catch(() => undefined)
     return () => {
@@ -673,8 +716,55 @@ export function SettingsPage({
                   <Row label={t('Agent version')}>{activeHost.version || '—'}</Row>
                   <Row label={t('Status')}>{activeHost.online ? t('Online') : t('Offline')}</Row>
                   <Row label={t('Runtime')}>
-                    {runtime === null ? '—' : runtime.embedded ? t('Embedded local API') : t('External API')}
+                    {runtime === null ? '—' : runtime.embedded ? t('Managed local runtime') : t('External API')}
                   </Row>
+                  {runtime?.embedded && runtimeStatus?.current !== undefined && runtimeStatus.current !== null ? (
+                    <Row label={t('Runtime version')}>
+                      {runtimeStatus.current.supervisorVersion
+                        ?? runtimeStatus.current.apiVersion
+                        ?? '—'}
+                    </Row>
+                  ) : null}
+                  {runtime?.embedded && runtimeStatus?.runningSessions !== undefined ? (
+                    <Row label={t('Live sessions')}>{runtimeStatus.runningSessions}</Row>
+                  ) : null}
+                  {runtime?.embedded ? (
+                    <div className="mt-2 space-y-2 border-t border-line/60 pt-2.5">
+                      <Checkbox
+                        checked={runtimeStatus?.loginStart === true}
+                        disabled={runtimeBusy}
+                        onChange={(event) => toggleLoginStart(event.target.checked)}
+                      >
+                        {t('Start the runtime at login')}
+                      </Checkbox>
+                      <p className="text-[10.5px] leading-relaxed text-muted">
+                        {t('Off by default. The runtime starts on demand when you open iCode; enabling this keeps sessions available right after you sign in.')}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="ghost" disabled={runtimeBusy} onClick={handoverHost}>
+                          {t('Restart host')}
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={runtimeBusy} onClick={refreshRuntimeStatus}>
+                          {t('Refresh')}
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={runtimeBusy} onClick={() => setRuntimeConfirmStop(true)}>
+                          {t('Stop iCode and sessions…')}
+                        </Button>
+                      </div>
+                      {runtimeMessage !== null ? <p className="text-[10.5px] text-muted">{runtimeMessage}</p> : null}
+                      {runtimeConfirmStop ? (
+                        <div className="rounded-[7px] border border-warning/40 bg-warning/5 px-2.5 py-2">
+                          <p className="text-[10.5px] leading-relaxed text-warning">
+                            {t('Stop all running sessions and quit iCode? Terminal and chat sessions will stop. This is the only action that ends sessions during a runtime update.')}
+                          </p>
+                          <div className="mt-2 flex justify-end gap-2">
+                            <Button size="sm" variant="ghost" onClick={() => setRuntimeConfirmStop(false)}>{t('Cancel')}</Button>
+                            <Button size="sm" variant="primary" onClick={stopAndQuit}>{t('Stop & Quit')}</Button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               )}
             </Card>
@@ -783,6 +873,11 @@ export function SettingsPage({
                 <Row label={t('Current version')}>{appVersion || '—'}</Row>
                 <Row label={t('Status')}>{updateStatusText(updates.state, t)}</Row>
               </div>
+              {runtimeStatus?.update?.restricted === true ? (
+                <p className="mb-2 rounded-[7px] border border-warning/40 bg-warning/5 px-2.5 py-2 text-[10.5px] leading-relaxed text-warning">
+                  {t('This update is required. New sessions and turns are paused until it is installed; running sessions keep running.')}
+                </p>
+              ) : null}
               {updates.state?.supported === true ? (
                 <>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3">

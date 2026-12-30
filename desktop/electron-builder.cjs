@@ -101,11 +101,8 @@ module.exports = {
     gatekeeperAssess: false,
     minimumSystemVersion: '12.0',
     notarize: true,
-    binaries: [
-      'Contents/Resources/runtime/bin/icode-api',
-      'Contents/Resources/runtime/bin/icodelet',
-      'Contents/Resources/runtime/bin/icodectl',
-    ],
+    // Runtime helpers are signed before manifest hashing with the frozen
+    // helper identifier (dev.icode.runtime) by scripts/package.cjs.
     artifactName: '${productName}-${version}-mac-${arch}.${ext}',
   },
 }
