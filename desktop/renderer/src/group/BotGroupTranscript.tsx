@@ -575,6 +575,7 @@ function GroupHandoffLine({ turn }: { turn: BotGroupTurn }) {
 function GroupPostBlock({
   post,
   groupId,
+  workspaceRoot,
   members,
   seats,
   now,
@@ -592,6 +593,7 @@ function GroupPostBlock({
 }: {
   post: BotGroupPost
   groupId: string
+  workspaceRoot: string
   members: readonly GroupMentionMember[]
   seats?: GroupSeatCollection
   now: number
@@ -639,7 +641,7 @@ function GroupPostBlock({
               <GroupTurnCard
                 turn={turn}
                 seat={seatViewFor(seats, turn.memberId)}
-                projection={projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now)}
+                projection={projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now, workspaceRoot)}
                 now={now}
                 retrying={retryingTurnId === turn.id}
                 stopping={stoppingTurnId === turn.memberId}
@@ -703,6 +705,7 @@ export function BotGroupTranscript({
           key={post.id}
           post={post}
           groupId={group.id}
+          workspaceRoot={group.workspacePath}
           members={members}
           seats={seats}
           now={now}

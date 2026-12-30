@@ -1,0 +1,85 @@
+[WebServer] 12:54:34 PM [vite] (client) [console.error] In HTML, <form> cannot be a descendant of <form>.
+[WebServer] This will cause a hydration error.
+[WebServer] 
+[WebServer]   <div className="app-frame ...">
+[WebServer]     <DesktopWorkbench>
+[WebServer]       <div className="desktop-wo...">
+[WebServer]         <TitleBar>
+[WebServer]         <HotExitKeeper>
+[WebServer]         <div>
+[WebServer]         <ProvidersDialog>
+[WebServer]         <NewBotDialog open={true} hosts={[...]} entries={[...]} workspaceRootByHost={{hst_e2e:"/..."}} localHostId={null} ...>
+[WebServer]           <Dialog open={true} size="lg" title="New bot" description="A global i..." onClose={function close} ...>
+[WebServer]             <div className="dialog-bac..." style={undefined} onPointerDown={function onPointerDown}>
+[WebServer]               <div ref={{...}} role="dialog" aria-modal="true" aria-labelledby="_r_6_" aria-describedby="_r_7_" ...>
+[WebServer]                 <header>
+[WebServer]                 <div className="min-h-0 fl...">
+[WebServer] >                 <form id="_r_5_" className="space-y-3" onSubmit={function onSubmit}>
+[WebServer]                     <Field>
+[WebServer]                     <div className="grid grid-...">
+[WebServer]                       <Field>
+[WebServer]                       <Field>
+[WebServer]                       <Field>
+[WebServer]                       <Field>
+[WebServer]                       <Field label="Workspace" hint="Leave blan..." className="sm:col-span-2">
+[WebServer]                         <div className="space-y-1....">
+[WebServer]                           <div>
+[WebServer]                           <FolderPicker hostId="hst_e2e" hostName="E2E Desktop" initialPath="" ...>
+[WebServer]                             <div className="space-y-2">
+[WebServer] >                             <form className="flex items-center gap-1.5" onSubmit={function onSubmit}>
+[WebServer]                               ...
+[WebServer]                           ...
+[WebServer]                       ...
+[WebServer]                     ...
+[WebServer]                 ...
+[WebServer]         ...
+[WebServer] 
+[WebServer] 12:54:34 PM [vite] (client) [console.error] <form> cannot contain a nested <form>.
+[WebServer] See this log for the ancestor stack trace.
+[WebServer] 12:54:37 PM [vite] ws proxy error:
+[WebServer] Error: socket hang up
+[WebServer]     at Socket.socketOnEnd (node:_http_client:617:25)
+[WebServer]     at Socket.emit (node:events:521:24)
+[WebServer]     at endReadableNT (node:internal/streams/readable:1729:12)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[WebServer] 12:54:39 PM [vite] ws proxy error:
+[WebServer] Error: socket hang up
+[WebServer]     at Socket.socketOnEnd (node:_http_client:617:25)
+[WebServer]     at Socket.emit (node:events:521:24)
+[WebServer]     at endReadableNT (node:internal/streams/readable:1729:12)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[WebServer] 12:54:43 PM [vite] ws proxy error:
+[WebServer] Error: socket hang up
+[WebServer]     at Socket.socketOnEnd (node:_http_client:617:25)
+[WebServer]     at Socket.emit (node:events:521:24)
+[WebServer]     at endReadableNT (node:internal/streams/readable:1729:12)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[WebServer] 12:55:18 PM [vite] ws proxy error:
+[WebServer] Error: socket hang up
+[WebServer]     at Socket.socketOnEnd (node:_http_client:617:25)
+[WebServer]     at Socket.emit (node:events:521:24)
+[WebServer]     at endReadableNT (node:internal/streams/readable:1729:12)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[WebServer] 12:55:22 PM [vite] ws proxy error:
+[WebServer] Error: socket hang up
+[WebServer]     at Socket.socketOnEnd (node:_http_client:617:25)
+[WebServer]     at Socket.emit (node:events:521:24)
+[WebServer]     at endReadableNT (node:internal/streams/readable:1729:12)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[WebServer] 12:55:22 PM [vite] ws proxy error:
+[WebServer] Error: This socket has been ended by the other party
+[WebServer]     at genericNodeError (node:internal/errors:985:15)
+[WebServer]     at wrappedFn (node:internal/errors:539:14)
+[WebServer]     at Socket.writeAfterFIN [as write] (node:net:581:14)
+[WebServer]     at Socket.ondata (node:internal/streams/readable:1012:24)
+[WebServer]     at Socket.emit (node:events:509:28)
+[WebServer]     at addChunk (node:internal/streams/readable:563:12)
+[WebServer]     at readableAddChunkPushByteMode (node:internal/streams/readable:514:3)
+[WebServer]     at Readable.push (node:internal/streams/readable:394:5)
+[WebServer]     at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+[WebServer] 12:55:25 PM [vite] ws proxy error:
+[WebServer] Error: socket hang up
+[WebServer]     at Socket.socketOnEnd (node:_http_client:617:25)
+[WebServer]     at Socket.emit (node:events:521:24)
+[WebServer]     at endReadableNT (node:internal/streams/readable:1729:12)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)

@@ -14,6 +14,7 @@ import 'katex/dist/katex.min.css'
 const params = new URLSearchParams(window.location.search)
 const hostId = params.get('hostId') ?? 'hst_e2e'
 const sessionId = params.get('sessionId') ?? 'ses_e2e'
+const workspaceRoot = params.get('workspaceRoot') ?? undefined
 applyMotionPreference()
 const theme = params.get('theme')
 if (theme === 'light' || theme === 'dark') {
@@ -80,6 +81,7 @@ function Harness() {
           title="E2E chat"
           visible={visible}
           isAdmin
+          {...(workspaceRoot === undefined ? {} : { workspaceRoot })}
           labels={labels}
           translate={translate}
           onSessionSnapshot={() => undefined}

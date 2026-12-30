@@ -1,0 +1,26 @@
+Trimmed 11.29s of setup; output 24.51s -> /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d2024620ab1812765ae428f92b2e5c87/verification/chat-file-paths/chat-file-paths.mp4
+{
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1920,
+            "height": 1080,
+            "pix_fmt": "yuv420p",
+            "r_frame_rate": "25/1",
+            "avg_frame_rate": "25/1"
+        }
+    ],
+    "format": {
+        "duration": "24.480000",
+        "size": "582308",
+        "bit_rate": "190296"
+    }
+}

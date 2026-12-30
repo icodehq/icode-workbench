@@ -52,7 +52,7 @@ function log(message) {
   logLines.push(line)
   console.log(line)
   try {
-    writeFileSync(join(RAW, 'script.log'), `${logLines.join('\n')}\n`)
+    writeFileSync(join(RAW, 'script.txt'), `${logLines.join('\n')}\n`)
   } catch {}
 }
 
@@ -171,7 +171,7 @@ async function quitApp(app, label) {
   try {
     const mainLog = join(PROFILE, 'logs/main.log')
     if (existsSync(mainLog)) {
-      writeFileSync(join(RAW, `main-${label}.log`), readFileSync(mainLog))
+      writeFileSync(join(RAW, `main-${label}.txt`), readFileSync(mainLog))
     }
   } catch {}
   activeApp = null
@@ -606,7 +606,7 @@ async function stopRecording(page) {
     `ffmpegExit=${state.ffmpeg.exitCode}`,
     `ffmpegStderr:\n${state.encodeLog}`,
   ].join('\n')
-  writeFileSync(join(RAW, 'video-encode.log'), `${encodeLog}\n`)
+  writeFileSync(join(RAW, 'video-encode.txt'), `${encodeLog}\n`)
   log(`recording stopped: ${state.frames} captured frames, ${state.emitted} emitted, ${Math.round(state.durationMs / 100) / 10}s, ffmpeg exit=${state.ffmpeg.exitCode}`)
   rec = null
   return state

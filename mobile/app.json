@@ -2,7 +2,7 @@
   "expo": {
     "name": "iCode",
     "slug": "icode-mobile",
-    "version": "0.103.0",
+    "version": "0.103.1",
     "scheme": "icode",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",

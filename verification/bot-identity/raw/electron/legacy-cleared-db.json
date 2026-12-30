@@ -80,8 +80,19 @@
     "userVersion": 13,
     "rows": [
       {
-        "id": "gmem_d03c3cfdde3c70cf21530e0c",
-        "group_id": "grp_560aacfa585dc44175c3c331",
+        "id": "gmem_2b7ae676772ef4e09fcb4db6",
+        "group_id": "grp_67d14ad34861922142a205f3",
+        "bot_id": "bot_nova",
+        "name": "Nova",
+        "role": "Design lead",
+        "avatar_shape": "drop",
+        "avatar_color": "plum",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "gmem_6f8b6f7c0e730af53a996857",
+        "group_id": "grp_67d14ad34861922142a205f3",
         "bot_id": "bot_forge",
         "name": "Forge",
         "role": "Builder",
@@ -91,24 +102,13 @@
         "avatar_accent": ""
       },
       {
-        "id": "gmem_d257a164f99e12db1c4e2d12",
-        "group_id": "grp_560aacfa585dc44175c3c331",
+        "id": "gmem_c49a5e9d301546dc45f5f30a",
+        "group_id": "grp_67d14ad34861922142a205f3",
         "bot_id": "bot_scout",
         "name": "Scout",
         "role": "Researcher",
         "avatar_shape": "squircle",
         "avatar_color": "teal",
-        "avatar_sprite": "",
-        "avatar_accent": ""
-      },
-      {
-        "id": "gmem_eac42b578389a2d3ccd0bb69",
-        "group_id": "grp_560aacfa585dc44175c3c331",
-        "bot_id": "bot_nova",
-        "name": "Nova",
-        "role": "Design lead",
-        "avatar_shape": "drop",
-        "avatar_color": "plum",
         "avatar_sprite": "",
         "avatar_accent": ""
       }

@@ -1,0 +1,190 @@
+[2026-12-30T04:57:09.645Z] worktree=/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_ddf128c8a462f44abc29ff12ebf93cb8
+[2026-12-30T04:57:09.646Z] profile=/tmp/icode-electron-verify repo=/tmp/icode-verify-repo branch=master harness=/home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_ddf128c8a462f44abc29ff12ebf93cb8/verification/bot-identity/tools/fake-harness
+[2026-12-30T04:57:09.652Z] ffmpeg=/home/olive/.cache/ms-playwright/ffmpeg-1013/ffmpeg-linux
+[2026-12-30T04:57:09.652Z] === Launch 1: seed legacy (old-client) rows ===
+[2026-12-30T04:57:10.444Z] seeded legacy bot Yancy id=bot_yancy shape=orb color=ink -> api sprite=chevron/cobalt
+[2026-12-30T04:57:10.449Z] seeded legacy bot Scout id=bot_scout shape=squircle color=teal -> api sprite=query/teal
+[2026-12-30T04:57:10.453Z] seeded legacy bot Nova id=bot_nova shape=drop color=plum -> api sprite=glob/plum
+[2026-12-30T04:57:10.459Z] seeded legacy bot Forge id=bot_forge shape=hex color=clay -> api sprite=hash/terracotta
+[2026-12-30T04:57:10.465Z] seeded legacy bot Verity id=bot_verity shape=capsule color=rose -> api sprite=cursor/rosewood
+[2026-12-30T04:57:10.470Z] seeded legacy bot Kestrel id=bot_kestrel shape=squircle color=cobalt -> api sprite=brace/cobalt
+[2026-12-30T04:57:10.476Z] seeded legacy bot Cinder id=bot_cinder shape=ghost color=clay -> api sprite=percent/terracotta
+[2026-12-30T04:57:10.481Z] seeded legacy bot Patch id=bot_patch shape=cloud color=teal -> api sprite=plus/teal
+[2026-12-30T04:57:10.556Z] [launch1][stdout] [2026-12-30T04:57:10.555Z] [runtime:host:err] time=2026-12-30T12:57:10.555+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.555Z info session created ses_40b141fa67b639554fc96a36a9b86a0e (pi)"
+[2026-12-30T04:57:10.617Z] [launch1][stdout] [2026-12-30T04:57:10.617Z] did-finish-load icode://app/
+[2026-12-30T04:57:10.629Z] [launch1][stdout] [2026-12-30T04:57:10.629Z] [runtime:host:err] time=2026-12-30T12:57:10.619+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.619Z info session created ses_ad720280c9f4fb56c50a2e9785f3f780 (pi)"
+[2026-12-30T04:57:10.707Z] [launch1][stdout] [2026-12-30T04:57:10.706Z] [runtime:host:err] time=2026-12-30T12:57:10.704+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:10.704Z info session created ses_39e5a71c147e7993d5b056555a90b70b (pi)"
+[2026-12-30T04:57:10.717Z] seeded group Launch Room id=grp_67d14ad34861922142a205f3 members=3
+[2026-12-30T04:57:10.723Z] [launch1][stdout] [2026-12-30T04:57:10.722Z] embedded host stopping
+[2026-12-30T04:57:10.722Z] embedded api stopping
+[2026-12-30T04:57:10.733Z] [launch1][stdout] [2026-12-30T04:57:10.733Z] runtime:api exited {"code":0,"signal":null}
+[2026-12-30T04:57:10.734Z] [launch1][stdout] [2026-12-30T04:57:10.733Z] runtime:host exited {"code":0,"signal":null}
+[2026-12-30T04:57:10.738Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.741Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.743Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.744Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.745Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.746Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.747Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.748Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.748Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.750Z] [launch1][renderer-error] Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+[2026-12-30T04:57:10.755Z] [launch1][stderr] Waiting for the debugger to disconnect...
+[2026-12-30T04:57:12.213Z] cleared sprite columns for simulation: host.user_version=16, api.user_version=13, bot rows=8, member rows=3
+[2026-12-30T04:57:12.213Z] === Launch 2: migration, picker, groups, statuses, harness, light/dark ===
+[2026-12-30T04:57:13.244Z] [launch2][stdout] [2026-12-30T04:57:13.243Z] did-finish-load icode://app/
+[2026-12-30T04:57:15.799Z] recording started (bot-identity-electron.webm)
+[2026-12-30T04:57:16.302Z] caption [场景 1] 升级迁移：旧 Bot 没有 sprite 字段，仍按确定性规则呈现 Prompt Sprite
+[2026-12-30T04:57:16.340Z] PASS migration-yancy-api — Yancy: server resolves empty sprite columns via deterministic legacy mapping -> chevron/cobalt
+[2026-12-30T04:57:16.341Z] PASS migration-yancy-dom — Yancy: sidebar renders compact 28px sprite chevron/cobalt with two capsule eyes from legacy row
+[2026-12-30T04:57:16.350Z] PASS migration-scout-api — Scout: server resolves empty sprite columns via deterministic legacy mapping -> query/teal
+[2026-12-30T04:57:16.350Z] PASS migration-scout-dom — Scout: sidebar renders compact 28px sprite query/teal with two capsule eyes from legacy row
+[2026-12-30T04:57:16.359Z] PASS migration-nova-api — Nova: server resolves empty sprite columns via deterministic legacy mapping -> glob/plum
+[2026-12-30T04:57:16.360Z] PASS migration-nova-dom — Nova: sidebar renders compact 28px sprite glob/plum with two capsule eyes from legacy row
+[2026-12-30T04:57:16.371Z] PASS migration-forge-api — Forge: server resolves empty sprite columns via deterministic legacy mapping -> hash/terracotta
+[2026-12-30T04:57:16.372Z] PASS migration-forge-dom — Forge: sidebar renders compact 28px sprite hash/terracotta with two capsule eyes from legacy row
+[2026-12-30T04:57:16.382Z] PASS migration-verity-api — Verity: server resolves empty sprite columns via deterministic legacy mapping -> cursor/rosewood
+[2026-12-30T04:57:16.383Z] PASS migration-verity-dom — Verity: sidebar renders compact 28px sprite cursor/rosewood with two capsule eyes from legacy row
+[2026-12-30T04:57:16.392Z] PASS migration-kestrel-api — Kestrel: server resolves empty sprite columns via deterministic legacy mapping -> brace/cobalt
+[2026-12-30T04:57:16.392Z] PASS migration-kestrel-dom — Kestrel: sidebar renders compact 28px sprite brace/cobalt with two capsule eyes from legacy row
+[2026-12-30T04:57:16.402Z] PASS migration-cinder-api — Cinder: server resolves empty sprite columns via deterministic legacy mapping -> percent/terracotta
+[2026-12-30T04:57:16.402Z] PASS migration-cinder-dom — Cinder: sidebar renders compact 28px sprite percent/terracotta with two capsule eyes from legacy row
+[2026-12-30T04:57:16.413Z] PASS migration-patch-api — Patch: server resolves empty sprite columns via deterministic legacy mapping -> plus/teal
+[2026-12-30T04:57:16.413Z] PASS migration-patch-dom — Patch: sidebar renders compact 28px sprite plus/teal with two capsule eyes from legacy row
+[2026-12-30T04:57:16.423Z] PASS migration-group-faces — group Launch Room with legacy member rows renders { braces } + 3 compact member sprites (17px art in 19px pills) after migration
+[2026-12-30T04:57:16.846Z] screenshot 01-migration-bots-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:16.988Z] [launch2][stdout] [2026-12-30T04:57:16.987Z] [runtime:host:err] time=2026-12-30T12:57:16.987+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:16.987Z info session resumed ses_40b141fa67b639554fc96a36a9b86a0e (pi)"
+[2026-12-30T04:57:17.055Z] [launch2][stdout] [2026-12-30T04:57:17.055Z] [runtime:host:err] time=2026-12-30T12:57:17.055+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:17.055Z info session resumed ses_39e5a71c147e7993d5b056555a90b70b (pi)"
+[2026-12-30T04:57:17.123Z] [launch2][stdout] [2026-12-30T04:57:17.122Z] [runtime:host:err] time=2026-12-30T12:57:17.122+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:17.122Z info session resumed ses_ad720280c9f4fb56c50a2e9785f3f780 (pi)"
+[2026-12-30T04:57:19.130Z] group replies completed: Nova:completed:Checked the notes for Launch Room. Every… | Forge:completed:Checked the notes for Launch Room. Every… | Scout:completed:Checked the notes for Launch Room. Every…
+[2026-12-30T04:57:19.421Z] PASS reply-head-before-edit — Nova reply head renders 18px compact glob/plum sprite before edit
+[2026-12-30T04:57:19.924Z] caption [场景 2] 编辑 Bot：单一平面 Sprite Picker（112px 全尺寸预览 + 12 精灵网格 + 6 强调色）
+[2026-12-30T04:57:21.204Z] PASS picker-flat-single-layer — Bot settings picker is one flat layer: 112px full preview, 12 sprite radios, 6 accent radios, no nested dialog/listbox
+[2026-12-30T04:57:21.889Z] screenshot 02-picker-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:22.569Z] PASS picker-keyboard — ArrowRight on the sprite radiogroup moves selection Glob -> Tilde and keeps focus on the radio
+[2026-12-30T04:57:24.118Z] PASS picker-select — selecting At sign + Rosewood updates the 112px preview
+[2026-12-30T04:57:24.620Z] caption [场景 2 · 保存] 保存后同步：侧栏 28px、群组 17px 成员面、群组头部 22px、回复头 18px 全部更新
+[2026-12-30T04:57:25.226Z] PASS save-sidebar-28 — after Save changes Nova sidebar row shows 28px compact at/rosewood
+[2026-12-30T04:57:25.246Z] PASS save-group-17 — group row faces update to at/rosewood for Nova (17px art in 19px pill)
+[2026-12-30T04:57:26.363Z] PASS save-reply-head-18 — Nova reply head updates to 18px compact at/rosewood
+[2026-12-30T04:57:26.365Z] PASS group-header-22 — group workspace header renders large { } mark with 22px member art in 24px pills and updated Nova face
+[2026-12-30T04:57:26.378Z] PASS save-api-persisted — API returns Nova persisted sprite at/rosewood with legacy mirror
+[2026-12-30T04:57:26.380Z] PASS group-chat-ui-tabs — Group workspace keeps v0.103.0 Group Chat panels (Items / Members / Files) alongside bot identity
+[2026-12-30T04:57:26.447Z] PASS group-members-panel-24 — Group Chat Members panel keeps 24px compact member sprites and shows Nova updated to at/rosewood
+[2026-12-30T04:57:26.921Z] screenshot 03b-group-members-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:27.840Z] screenshot 03-saved-sync-group-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:28.345Z] caption [场景 3] 新建 Bot：输入名称后自动建议默认精灵，可手动覆盖为 Percent / Slate；创建后直接进入列表
+[2026-12-30T04:57:28.952Z] new bot auto-suggested sprite=hash/terracotta
+[2026-12-30T04:57:30.253Z] PASS newbot-picker — New Bot dialog reuses the flat picker (12 radios, no nested dialog) and shows Percent/Slate after override
+[2026-12-30T04:57:31.700Z] screenshot 04-new-bot-picker-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:31.944Z] PASS newbot-created — Relay appears in sidebar as 28px compact percent/slate
+[2026-12-30T04:57:31.950Z] PASS newbot-api — API stores Relay avatarSprite=percent/avatarAccent=slate
+[2026-12-30T04:57:32.001Z] [launch2][stdout] [2026-12-30T04:57:32.000Z] [runtime:host:err] time=2026-12-30T12:57:32.000+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:32.000Z info session created ses_97ae9c561828c4135beb7270924aaadd (pi)"
+[2026-12-30T04:57:32.019Z] new bot default via API: Beacon id=bot_beacon sprite=cursor/rosewood
+[2026-12-30T04:57:32.020Z] PASS newbot-default — old-client create without avatar fields gets a deterministic default sprite/accent from the server
+[2026-12-30T04:57:32.526Z] caption [场景 3b] 群组标识：{ } 花括号框住最多 3 个紧凑精灵 + 等宽 +N；支持 0 / 1 / 2 / 3 / 5+ 成员
+[2026-12-30T04:57:34.116Z] [launch2][stdout] [2026-12-30T04:57:34.115Z] [runtime:host:err] time=2026-12-30T12:57:34.115+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:34.115Z info session created ses_18a6b49a440d5734c81df155e4ebc538 (pi)"
+[2026-12-30T04:57:34.177Z] [launch2][stdout] [2026-12-30T04:57:34.177Z] [runtime:host:err] time=2026-12-30T12:57:34.177+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:34.177Z info session created ses_0b962c988ea2a20545957503a714acc7 (pi)"
+[2026-12-30T04:57:34.269Z] PASS group-pair-2 — New group via UI creates Pair Room with { } + 2 faces
+[2026-12-30T04:57:35.732Z] [launch2][stdout] [2026-12-30T04:57:35.732Z] [runtime:host:err] time=2026-12-30T12:57:35.731+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:35.731Z info session created ses_b15920e879254d97018a0425b84ea872 (pi)"
+[2026-12-30T04:57:36.164Z] PASS group-4-plus1 — adding a 4th member shows 3 faces + mono +1
+[2026-12-30T04:57:37.212Z] [launch2][stdout] [2026-12-30T04:57:37.212Z] [runtime:host:err] time=2026-12-30T12:57:37.211+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:37.211Z info session created ses_b7ecf1f76fa431f3fb18052946f82312 (pi)"
+[2026-12-30T04:57:37.646Z] PASS group-5-plus2 — adding a 5th member shows 3 faces + mono +2
+[2026-12-30T04:57:38.039Z] screenshot 05-group-plus2-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:40.254Z] [launch2][stdout] [2026-12-30T04:57:40.253Z] [runtime:host:err] time=2026-12-30T12:57:40.253+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.253Z info session closed ses_39e5a71c147e7993d5b056555a90b70b"
+[2026-12-30T04:57:40.309Z] [launch2][stdout] [2026-12-30T04:57:40.309Z] [runtime:host:err] time=2026-12-30T12:57:40.309+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.309Z info session closed ses_ad720280c9f4fb56c50a2e9785f3f780"
+[2026-12-30T04:57:40.318Z] [launch2][stdout] [2026-12-30T04:57:40.317Z] [runtime:host:err] time=2026-12-30T12:57:40.317+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.317Z info session closed ses_b15920e879254d97018a0425b84ea872"
+[2026-12-30T04:57:40.326Z] [launch2][stdout] [2026-12-30T04:57:40.325Z] [runtime:host:err] time=2026-12-30T12:57:40.325+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:40.325Z info session closed ses_b7ecf1f76fa431f3fb18052946f82312"
+[2026-12-30T04:57:40.749Z] PASS group-1 — removing members down to 1 shows { } + one face, no +N
+[2026-12-30T04:57:41.135Z] screenshot 06-group-one-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:42.802Z] [launch2][stdout] [2026-12-30T04:57:42.801Z] [runtime:host:err] time=2026-12-30T12:57:42.801+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:42.801Z info session created ses_a2c06d190397157723168af85e56e77c (pi)"
+[2026-12-30T04:57:42.880Z] [launch2][stdout] [2026-12-30T04:57:42.879Z] [runtime:host:err] time=2026-12-30T12:57:42.879+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:42.879Z info session created ses_eed442f4f91c5439e60db43f69b1d2e5 (pi)"
+[2026-12-30T04:57:43.335Z] PASS group-3 — restoring members to 3 shows 3 faces and no +N
+[2026-12-30T04:57:43.408Z] [launch2][stdout] [2026-12-30T04:57:43.408Z] [runtime:host:err] time=2026-12-30T12:57:43.407+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.407Z info session created ses_b631783a9d5e8d265c69bf8385d9604f (pi)"
+[2026-12-30T04:57:43.474Z] [launch2][stdout] [2026-12-30T04:57:43.474Z] [runtime:host:err] time=2026-12-30T12:57:43.474+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.474Z info session created ses_c1e1cb691a44d7c9cdbb528a41b74680 (pi)"
+[2026-12-30T04:57:43.545Z] [launch2][stdout] [2026-12-30T04:57:43.545Z] [runtime:host:err] time=2026-12-30T12:57:43.545+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.545Z info session created ses_4a0689932706d0e3ed34d431047ae731 (pi)"
+[2026-12-30T04:57:43.618Z] [launch2][stdout] [2026-12-30T04:57:43.618Z] [runtime:host:err] time=2026-12-30T12:57:43.617+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.617Z info session created ses_131418828d84237c95422f6fbda90e2a (pi)"
+[2026-12-30T04:57:43.692Z] [launch2][stdout] [2026-12-30T04:57:43.691Z] [runtime:host:err] time=2026-12-30T12:57:43.691+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:43.691Z info session created ses_378841e970f4f9a59169c604811a4c4d (codex)"
+[2026-12-30T04:57:43.696Z] created Empty Room=grp_afee5f9636108184bb0fa79c and Crew Room=grp_f8c118a0d0a2c11ce731cd4b
+[2026-12-30T04:57:43.959Z] PASS group-0 — 0-member room renders empty braces { } with is-empty class and no faces/+N
+[2026-12-30T04:57:43.978Z] PASS group-5-api — 5-member Crew Room renders 3 faces + +2
+[2026-12-30T04:57:44.059Z] [launch2][stdout] [2026-12-30T04:57:44.058Z] [runtime:host:err] time=2026-12-30T12:57:44.058+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:44.058Z info session created ses_56606504e24e5f86d1bec514f7bce673 (pi)"
+[2026-12-30T04:57:44.062Z] created Solo Room=grp_ba995a65718a761add80a20c
+[2026-12-30T04:57:44.585Z] PASS group-1-api — 1-member Solo Room renders { } + one face
+[2026-12-30T04:57:45.687Z] screenshot 07-group-states-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:46.540Z] caption [场景 4] 状态与身份解耦：Working / Needs you / Idle / Stopped 只由状态点 + 文案表达
+[2026-12-30T04:57:46.616Z] [launch2][stdout] [2026-12-30T04:57:46.615Z] [runtime:host:err] time=2026-12-30T12:57:46.615+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.615Z info session created ses_74769f1571f06d21c3f7b54eec7a043a (pi)"
+[2026-12-30T04:57:46.697Z] [launch2][stdout] [2026-12-30T04:57:46.696Z] [runtime:host:err] time=2026-12-30T12:57:46.696+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.696Z info session created ses_43c1b70134f0a8f54fb8d082c724d9b9 (pi)"
+[2026-12-30T04:57:46.783Z] [launch2][stdout] [2026-12-30T04:57:46.782Z] [runtime:host:err] time=2026-12-30T12:57:46.782+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.782Z info session created ses_f56393c76f6a6863e68e76af38cd1952 (codex)"
+[2026-12-30T04:57:46.869Z] [launch2][stdout] [2026-12-30T04:57:46.868Z] [runtime:host:err] time=2026-12-30T12:57:46.868+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.868Z info session created ses_8ec16c5f313149e0576c5e08e54f62b1 (pi)"
+[2026-12-30T04:57:46.949Z] [launch2][stdout] [2026-12-30T04:57:46.949Z] [runtime:host:err] time=2026-12-30T12:57:46.949+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.948Z info session created ses_7ef1e11188618fe569d35b3b9a7c27a8 (pi)"
+[2026-12-30T04:57:46.952Z] home chats: Nova=ses_74769f1571f06d21c3f7b54eec7a043a Scout=ses_43c1b70134f0a8f54fb8d082c724d9b9 Verity=ses_f56393c76f6a6863e68e76af38cd1952 Yancy=ses_8ec16c5f313149e0576c5e08e54f62b1 Forge=ses_7ef1e11188618fe569d35b3b9a7c27a8
+[2026-12-30T04:57:46.956Z] [launch2][stdout] [2026-12-30T04:57:46.955Z] [runtime:host:err] time=2026-12-30T12:57:46.955+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:57:46.955Z info session closed ses_7ef1e11188618fe569d35b3b9a7c27a8"
+[2026-12-30T04:57:55.436Z] PASS status-idle — Nova is Idle after a completed turn
+[2026-12-30T04:57:55.437Z] PASS status-working — Scout is Working while the fake harness holds the turn
+[2026-12-30T04:57:55.441Z] PASS status-needs — Verity is Needs you while a permission request is pending
+[2026-12-30T04:57:55.441Z] PASS status-stopped — Forge is Stopped after stopping its home chat
+[2026-12-30T04:57:55.441Z] PASS stopped-crisp — Stopped Forge sprite has opacity 1, no filter/transform, no is-stopped/state classes, two capsule eyes
+[2026-12-30T04:57:55.445Z] PASS no-is-stopped — document contains no .is-stopped element
+[2026-12-30T04:57:55.446Z] PASS status-yancy-idle — Yancy work turn completed back to Idle
+[2026-12-30T04:57:55.889Z] screenshot 08-statuses-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:56.043Z] PASS workspace-header-24 — Bot workspace header shows 24px compact Verity sprite (cursor/rosewood) next to the needs-you permission request
+[2026-12-30T04:57:56.561Z] screenshot 09-needs-you-light.png 2560x1440 dpr=1
+[2026-12-30T04:57:57.553Z] PASS eyes-blink — capsule eyes use the subtle bot-sprite-blink animation (5.8s) and stop under reduced motion
+[2026-12-30T04:57:58.054Z] caption [场景 5] 层级：Prompt Sprite（Bot）不抢过 Claude / Codex / Antigravity 的 harness 标记
+[2026-12-30T04:57:58.119Z] [launch2][stdout] [2026-12-30T04:57:58.119Z] [runtime:host:err] time=2026-12-30T12:57:58.118+08:00 level=WARN msg="icode-bridge stderr" line="(node:1286952) [CLAUDE_SDK_CAN_USE_TOOL_SHADOWED] Warning: canUseTool will not be invoked: permissionMode 'bypassPermissions' auto-approves every tool call (except explicit deny rules) before the callback is consulted. To gate every tool call, use a PreToolUse hook instead."
+time=2026-12-30T12:57:58.118+08:00 level=WARN msg="icode-bridge stderr" line="(Use `electron --trace-warnings ...` to show where the warning was created)"
+[2026-12-30T04:58:03.132Z] [launch2][stdout] [2026-12-30T04:58:03.132Z] [runtime:host:err] time=2026-12-30T12:58:03.132+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:03.132Z info session created ses_8ca0c4dfb21bc2fb91da0fc8d33fa33d (claude)"
+[2026-12-30T04:58:03.135Z] harness session claude: id=ses_8ca0c4dfb21bc2fb91da0fc8d33fa33d state=live
+[2026-12-30T04:58:03.207Z] [launch2][stdout] [2026-12-30T04:58:03.207Z] [runtime:host:err] time=2026-12-30T12:58:03.207+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:03.206Z info session created ses_ed79ddabef358e5057d438d25f1238f5 (codex)"
+[2026-12-30T04:58:03.211Z] harness session codex: id=ses_ed79ddabef358e5057d438d25f1238f5 state=live
+[2026-12-30T04:58:03.285Z] [launch2][stdout] [2026-12-30T04:58:03.285Z] [runtime:host:err] time=2026-12-30T12:58:03.284+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:03.284Z info session created ses_688b5ed849cd346d09709c7096d69698 (antigravity)"
+[2026-12-30T04:58:03.287Z] harness session antigravity: id=ses_688b5ed849cd346d09709c7096d69698 state=live
+[2026-12-30T04:58:05.402Z] PASS harness-marks — real Electron tree shows Claude, Codex and Antigravity 24px harness mark tiles next to the Bot list
+[2026-12-30T04:58:07.448Z] crops: sidebar={"x":8,"y":52,"w":280,"h":763.15625} bots=5 harness=3
+[2026-12-30T04:58:07.840Z] screenshot 10-harness-light.png 2560x1440 dpr=1
+[2026-12-30T04:58:10.660Z] screenshot 11-harness-dark.png 2560x1440 dpr=1
+[2026-12-30T04:58:12.390Z] screenshot 12-picker-dark.png 2560x1440 dpr=1
+[2026-12-30T04:58:12.412Z] PASS picker-dark — settings picker renders in dark theme with the same flat single-layer controls
+[2026-12-30T04:58:14.513Z] [launch2][stdout] [2026-12-30T04:58:14.512Z] [runtime:host:err] time=2026-12-30T12:58:14.512+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:14.512Z info session created ses_28812e7409dd440842bd942669320061 (pi)"
+[2026-12-30T04:58:19.349Z] PASS switch-room-before — Switch Room renders Beacon face from its current identity before the switch
+[2026-12-30T04:58:19.422Z] [launch2][stdout] [2026-12-30T04:58:19.421Z] [runtime:host:err] time=2026-12-30T12:58:19.421+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:19.421Z info session created ses_99e967f70f0f740b8816da2de62639db (pi)"
+[2026-12-30T04:58:20.427Z] caption [场景 6] Harness Switch（v0.102.0）与 Group Chat 合并：切换 Agent + 修改精灵 → 确认弹窗 → 新 Home Chat
+[2026-12-30T04:58:21.577Z] PASS settings-harness-fields — Bot Settings keeps v0.102.0 harness switch fields (Harness/Permission/Provider/Model/approvals) alongside the sprite picker
+[2026-12-30T04:58:23.304Z] [launch2][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:23.372Z] PASS harness-switch-dialog — switching Beacon from Pi to Codex with an active chat opens the v0.102.0 confirmation dialog
+[2026-12-30T04:58:24.920Z] screenshot 15-harness-switch-dialog-light.png 2560x1440 dpr=1
+[2026-12-30T04:58:25.228Z] [launch2][stdout] [2026-12-30T04:58:25.227Z] [runtime:host:err] time=2026-12-30T12:58:25.227+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:25.227Z info session closed ses_99e967f70f0f740b8816da2de62639db"
+[2026-12-30T04:58:25.309Z] [launch2][stdout] [2026-12-30T04:58:25.308Z] [runtime:host:err] time=2026-12-30T12:58:25.308+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T04:58:25.308Z info session created ses_39a6ed0c93cd454b76cdbcfd8adadcf0 (codex)"
+[2026-12-30T04:58:25.395Z] PASS harness-switch-identity — confirmed switch starts a new Codex Home chat, stores slash/slate, updates the 28px row, 44px settings header and the Switch Room member face
+[2026-12-30T04:58:25.901Z] screenshot 16-harness-switch-synced-light.png 2560x1440 dpr=1
+[2026-12-30T04:58:26.902Z] recording stopped: 907 captured frames, 705 emitted, 71.1s, ffmpeg exit=0
+[2026-12-30T04:58:26.903Z] PASS recording-webm — captioned VP9 WebM recording written
+[2026-12-30T04:58:26.920Z] [launch2][stdout] [2026-12-30T04:58:26.919Z] embedded host stopping
+[2026-12-30T04:58:26.921Z] [launch2][stdout] [2026-12-30T04:58:26.920Z] embedded api stopping
+[2026-12-30T04:58:26.930Z] [launch2][stdout] [2026-12-30T04:58:26.929Z] runtime:api exited {"code":0,"signal":null}
+[2026-12-30T04:58:26.944Z] [launch2][stdout] [2026-12-30T04:58:26.944Z] runtime:host exited {"code":0,"signal":null}
+[2026-12-30T04:58:26.945Z] [launch2][stderr] Waiting for the debugger to disconnect...
+[2026-12-30T04:58:28.418Z] PASS db-after — host.db stores Nova at/rosewood, Relay percent/slate and the switched Beacon slash/slate + codex; untouched legacy rows keep empty sprite columns
+[2026-12-30T04:58:28.419Z] === Launch 3: restart stability, DB no-rewrite, narrow sidebar, comparison sheets ===
+[2026-12-30T04:58:29.364Z] [launch3][stdout] [2026-12-30T04:58:29.364Z] did-finish-load icode://app/
+[2026-12-30T04:58:30.901Z] PASS restart-stable — after restart all bot sprites/accents and group faces are identical
+[2026-12-30T04:58:30.903Z] PASS restart-no-rewrite — relaunch leaves legacy sprite columns empty (resolution happens on read)
+[2026-12-30T04:58:31.333Z] screenshot 13-restart-stable-light.png 2560x1440 dpr=1
+[2026-12-30T04:58:31.927Z] screenshot harness-comparison-light.png 2560x1440
+[2026-12-30T04:58:32.550Z] screenshot harness-comparison-dark.png 2560x1440
+[2026-12-30T04:58:34.525Z] [launch3][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:34.527Z] [launch3][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:34.531Z] [launch3][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:34.532Z] [launch3][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:34.534Z] [launch3][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:34.534Z] [launch3][renderer-error] Failed to load resource: the server responded with a status of 409 (Conflict)
+[2026-12-30T04:58:36.003Z] PASS narrow-sidebar — at the app minimum 1100x700 group rows keep braces/faces/+N inside the sidebar without horizontal overflow
+[2026-12-30T04:58:36.305Z] screenshot 14-narrow-1100.png 1100x700 dpr=1
+[2026-12-30T04:58:36.307Z] [launch3][stdout] [2026-12-30T04:58:36.306Z] embedded host stopping
+[2026-12-30T04:58:36.310Z] [launch3][stdout] [2026-12-30T04:58:36.307Z] embedded api stopping
+[2026-12-30T04:58:36.316Z] [launch3][stdout] [2026-12-30T04:58:36.315Z] runtime:api exited {"code":0,"signal":null}
+[2026-12-30T04:58:36.318Z] [launch3][stdout] [2026-12-30T04:58:36.317Z] runtime:host exited {"code":0,"signal":null}
+[2026-12-30T04:58:36.318Z] [launch3][stderr] Waiting for the debugger to disconnect...
+[2026-12-30T04:58:37.789Z] DONE checks=60 passed=60 failed=0
+EXIT=0

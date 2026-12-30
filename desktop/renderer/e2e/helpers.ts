@@ -30,8 +30,13 @@ export async function resetFixture(
   }
 }
 
-export async function gotoChat(page: Page, theme: 'light' | 'dark' = 'light'): Promise<void> {
-  await page.goto(`/e2e/chat-fixture.html?hostId=${HOST_ID}&sessionId=${SESSION_ID}&theme=${theme}`)
+export async function gotoChat(
+  page: Page,
+  theme: 'light' | 'dark' = 'light',
+  workspaceRoot?: string,
+): Promise<void> {
+  const root = workspaceRoot === undefined ? '' : `&workspaceRoot=${encodeURIComponent(workspaceRoot)}`
+  await page.goto(`/e2e/chat-fixture.html?hostId=${HOST_ID}&sessionId=${SESSION_ID}&theme=${theme}${root}`)
   await expect(page.locator('.chat-pane')).toBeVisible()
   await expect(page.locator('.chat-pane')).not.toContainText('Loading chat…')
 }

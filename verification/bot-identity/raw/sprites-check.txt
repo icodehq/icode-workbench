@@ -1,0 +1,10 @@
+Prompt Sprite asset check
+ids (12): chevron, plus, query, at, glob, tilde, hash, slash, cursor, brace, bang, percent
+svg files: 24 (12 full, 12 compact)
+png files: 24 (full 512x512, compact 128x128, RGBA transparent)
+generated.tsx: 12 full + 12 compact components
+README lists all ids: true
+old avatar editor references: 0
+legacy avatar state/coupling references: 0
+legacy shape/color type references (compat only): 9
+problems: 0

@@ -99,6 +99,8 @@ export interface BuildChatViewModelInput {
   state: ChatTranscriptState
   session: Session | null
   harness: Harness | null
+  /** Absolute workspace root used to shorten file paths in the transcript. */
+  workspaceRoot?: string
   /** Tests and deterministic screenshots can pin the clock. */
   now?: number
 }
@@ -442,8 +444,9 @@ export function buildChatViewModel({
   state,
   session,
   harness,
+  workspaceRoot,
 }: BuildChatViewModelInput): ChatSessionViewModel {
-  const transcript = projectChat(state)
+  const transcript = projectChat(state, workspaceRoot === undefined ? {} : { workspaceRoot })
   const turns = summarizeTurns(state.turns)
   const activeTurn = activeChatTurn(state.turns)
   const activeTurnSummary = activeTurn === null

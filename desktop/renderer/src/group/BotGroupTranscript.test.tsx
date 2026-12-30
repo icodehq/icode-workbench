@@ -165,6 +165,41 @@ describe('BotGroupTranscript', () => {
     expect(handoff?.getAttribute('data-group-handoff-to')).toBe('Patch')
   })
 
+  it('uses the room workspace root for shared file path rows', async () => {
+    const root = '/home/u/.icode/host/hst_1/bots/group-release-room'
+    const raw = `${root}/notes/plan.md`
+    const seatState = {
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready' as const,
+      turns: [{
+        turnId: 'trn_1', state: 'completed' as const, prompt: '',
+        startedAt: '2026-12-01T10:00:01.000Z', endedAt: '2026-12-01T10:00:13.000Z',
+      }],
+      items: [{
+        id: 'file:f1', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: { toolCallId: 'f1', path: raw, diff: '-a\n+b', additions: 1, deletions: 0 },
+        createdAt: 1, updatedAt: 1,
+      }],
+    }
+    const host = await renderTranscript({
+      group: group({
+        posts: [{
+          id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova prepare the notes',
+          handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+          turns: [turn({ operationId: 'trn_1', hostTurnId: 'trn_1' })], receipts: [],
+        }],
+      }),
+      seats: new Map([['gmem_nova', {
+        memberId: 'gmem_nova', state: seatState, viewModel: null, session: null, harness: null,
+      }]]),
+    })
+    const row = host.querySelector<HTMLElement>('.chat-turn-diff-file')
+    expect(row?.getAttribute('data-turn-diff-path')).toBe(raw)
+    expect(row?.querySelector('.chat-path-dir')?.textContent).toBe('notes/')
+    expect(row?.querySelector('.chat-path-name')?.textContent).toBe('plan.md')
+    expect(row?.querySelector('.file-path')?.getAttribute('title')).toBe(`notes/plan.md\n${raw}`)
+  })
+
   it('shows linked workers as cards with open and stop actions', async () => {
     const onOpenWorker = vi.fn()
     const onStopWorker = vi.fn()

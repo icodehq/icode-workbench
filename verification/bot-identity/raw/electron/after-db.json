@@ -1,6 +1,6 @@
 {
   "label": "after",
-  "at": "2026-12-30T04:47:55.902Z",
+  "at": "2026-12-30T04:58:28.418Z",
   "bots": [
     {
       "id": "bot_beacon",
@@ -95,18 +95,38 @@
   ],
   "members": [
     {
-      "id": "gmem_0d9e49630084fe23e1ac7aa2",
-      "group_id": "grp_ffd9909fdc62d2204ad03e5a",
-      "bot_id": "bot_yancy",
-      "name": "Yancy",
+      "id": "gmem_2b7ae676772ef4e09fcb4db6",
+      "group_id": "grp_67d14ad34861922142a205f3",
+      "bot_id": "bot_nova",
+      "name": "Nova",
       "avatar_shape": "orb",
-      "avatar_color": "ink",
-      "avatar_sprite": "chevron",
+      "avatar_color": "rose",
+      "avatar_sprite": "at",
+      "avatar_accent": "rosewood"
+    },
+    {
+      "id": "gmem_2bf4572d39b20e006eff4699",
+      "group_id": "grp_539c3ac929a6a57c878a1bf6",
+      "bot_id": "bot_kestrel",
+      "name": "Kestrel",
+      "avatar_shape": "squircle",
+      "avatar_color": "cobalt",
+      "avatar_sprite": "brace",
       "avatar_accent": "cobalt"
     },
     {
-      "id": "gmem_22b30fa9f7045aa3453800cc",
-      "group_id": "grp_ffd9909fdc62d2204ad03e5a",
+      "id": "gmem_408be2e76a5ca1d81db3cb2a",
+      "group_id": "grp_67d14ad34861922142a205f3",
+      "bot_id": "bot_cinder",
+      "name": "Cinder",
+      "avatar_shape": "ghost",
+      "avatar_color": "clay",
+      "avatar_sprite": "percent",
+      "avatar_accent": "terracotta"
+    },
+    {
+      "id": "gmem_46247b2692703eb95b114e54",
+      "group_id": "grp_f8c118a0d0a2c11ce731cd4b",
       "bot_id": "bot_forge",
       "name": "Forge",
       "avatar_shape": "hex",
@@ -115,8 +135,18 @@
       "avatar_accent": "terracotta"
     },
     {
-      "id": "gmem_326d4b67f576d4fc63026963",
-      "group_id": "grp_ffd9909fdc62d2204ad03e5a",
+      "id": "gmem_4a4945db4934525c61fd5b23",
+      "group_id": "grp_f8c118a0d0a2c11ce731cd4b",
+      "bot_id": "bot_yancy",
+      "name": "Yancy",
+      "avatar_shape": "orb",
+      "avatar_color": "ink",
+      "avatar_sprite": "chevron",
+      "avatar_accent": "cobalt"
+    },
+    {
+      "id": "gmem_51c22f8a8304733921a866c2",
+      "group_id": "grp_f8c118a0d0a2c11ce731cd4b",
       "bot_id": "bot_verity",
       "name": "Verity",
       "avatar_shape": "capsule",
@@ -125,8 +155,8 @@
       "avatar_accent": "rosewood"
     },
     {
-      "id": "gmem_33449c40ecad540fa2867168",
-      "group_id": "grp_560aacfa585dc44175c3c331",
+      "id": "gmem_6b0f574f9c3b2a5c1efcfcf2",
+      "group_id": "grp_67d14ad34861922142a205f3",
       "bot_id": "bot_kestrel",
       "name": "Kestrel",
       "avatar_shape": "squircle",
@@ -135,48 +165,18 @@
       "avatar_accent": "cobalt"
     },
     {
-      "id": "gmem_33c61b16cefd5e31ef81de72",
-      "group_id": "grp_560aacfa585dc44175c3c331",
-      "bot_id": "bot_scout",
-      "name": "Scout",
-      "avatar_shape": "squircle",
-      "avatar_color": "teal",
-      "avatar_sprite": "query",
-      "avatar_accent": "teal"
-    },
-    {
-      "id": "gmem_516eeed20a61717dfdf05c91",
-      "group_id": "grp_f5f9431d59082bb9056b3017",
-      "bot_id": "bot_cinder",
-      "name": "Cinder",
-      "avatar_shape": "ghost",
+      "id": "gmem_6f8b6f7c0e730af53a996857",
+      "group_id": "grp_67d14ad34861922142a205f3",
+      "bot_id": "bot_forge",
+      "name": "Forge",
+      "avatar_shape": "hex",
       "avatar_color": "clay",
-      "avatar_sprite": "percent",
-      "avatar_accent": "terracotta"
+      "avatar_sprite": "",
+      "avatar_accent": ""
     },
     {
-      "id": "gmem_6ab296018138ef956725cdd5",
-      "group_id": "grp_560aacfa585dc44175c3c331",
-      "bot_id": "bot_cinder",
-      "name": "Cinder",
-      "avatar_shape": "ghost",
-      "avatar_color": "clay",
-      "avatar_sprite": "percent",
-      "avatar_accent": "terracotta"
-    },
-    {
-      "id": "gmem_79c3b5d2e3c096805891ba46",
-      "group_id": "grp_ffd9909fdc62d2204ad03e5a",
-      "bot_id": "bot_scout",
-      "name": "Scout",
-      "avatar_shape": "squircle",
-      "avatar_color": "teal",
-      "avatar_sprite": "query",
-      "avatar_accent": "teal"
-    },
-    {
-      "id": "gmem_87ebf80383992f583b63b814",
-      "group_id": "grp_c0dbdc54e4138acda9eb0dfa",
+      "id": "gmem_860dd174cf849022f38a3713",
+      "group_id": "grp_ba995a65718a761add80a20c",
       "bot_id": "bot_yancy",
       "name": "Yancy",
       "avatar_shape": "orb",
@@ -185,28 +185,18 @@
       "avatar_accent": "cobalt"
     },
     {
-      "id": "gmem_88b93a337c4fa3c1f5d25448",
-      "group_id": "grp_f5f9431d59082bb9056b3017",
-      "bot_id": "bot_kestrel",
-      "name": "Kestrel",
+      "id": "gmem_b1e3ea37f66899af3aaf8881",
+      "group_id": "grp_f8c118a0d0a2c11ce731cd4b",
+      "bot_id": "bot_scout",
+      "name": "Scout",
       "avatar_shape": "squircle",
-      "avatar_color": "cobalt",
-      "avatar_sprite": "brace",
-      "avatar_accent": "cobalt"
+      "avatar_color": "teal",
+      "avatar_sprite": "query",
+      "avatar_accent": "teal"
     },
     {
-      "id": "gmem_93dbae31005aa0be90b0688b",
-      "group_id": "grp_ffd9909fdc62d2204ad03e5a",
-      "bot_id": "bot_nova",
-      "name": "Nova",
-      "avatar_shape": "orb",
-      "avatar_color": "rose",
-      "avatar_sprite": "at",
-      "avatar_accent": "rosewood"
-    },
-    {
-      "id": "gmem_aae490f1b9086e5078ef2a6d",
-      "group_id": "grp_362421e81c9a89c7d0d99f73",
+      "id": "gmem_be3561d9049da43a680b8ebb",
+      "group_id": "grp_ffcc7508d5c80ca04b31e095",
       "bot_id": "bot_beacon",
       "name": "Beacon",
       "avatar_shape": "drop",
@@ -215,28 +205,8 @@
       "avatar_accent": "slate"
     },
     {
-      "id": "gmem_d03c3cfdde3c70cf21530e0c",
-      "group_id": "grp_560aacfa585dc44175c3c331",
-      "bot_id": "bot_forge",
-      "name": "Forge",
-      "avatar_shape": "hex",
-      "avatar_color": "clay",
-      "avatar_sprite": "",
-      "avatar_accent": ""
-    },
-    {
-      "id": "gmem_d257a164f99e12db1c4e2d12",
-      "group_id": "grp_560aacfa585dc44175c3c331",
-      "bot_id": "bot_scout",
-      "name": "Scout",
-      "avatar_shape": "squircle",
-      "avatar_color": "teal",
-      "avatar_sprite": "",
-      "avatar_accent": ""
-    },
-    {
-      "id": "gmem_e2a786ed45ee586e04935bb4",
-      "group_id": "grp_560aacfa585dc44175c3c331",
+      "id": "gmem_bf461f35156a9961a06bafcd",
+      "group_id": "grp_67d14ad34861922142a205f3",
       "bot_id": "bot_forge",
       "name": "Forge",
       "avatar_shape": "hex",
@@ -245,14 +215,44 @@
       "avatar_accent": "terracotta"
     },
     {
-      "id": "gmem_eac42b578389a2d3ccd0bb69",
-      "group_id": "grp_560aacfa585dc44175c3c331",
+      "id": "gmem_c49a5e9d301546dc45f5f30a",
+      "group_id": "grp_67d14ad34861922142a205f3",
+      "bot_id": "bot_scout",
+      "name": "Scout",
+      "avatar_shape": "squircle",
+      "avatar_color": "teal",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "gmem_c4deb706cbe6b6730a8b998a",
+      "group_id": "grp_f8c118a0d0a2c11ce731cd4b",
       "bot_id": "bot_nova",
       "name": "Nova",
       "avatar_shape": "orb",
       "avatar_color": "rose",
       "avatar_sprite": "at",
       "avatar_accent": "rosewood"
+    },
+    {
+      "id": "gmem_d4365f1802e64a5c8fe07c86",
+      "group_id": "grp_539c3ac929a6a57c878a1bf6",
+      "bot_id": "bot_cinder",
+      "name": "Cinder",
+      "avatar_shape": "ghost",
+      "avatar_color": "clay",
+      "avatar_sprite": "percent",
+      "avatar_accent": "terracotta"
+    },
+    {
+      "id": "gmem_e0f1db5da4bb7f6b6ca93a66",
+      "group_id": "grp_67d14ad34861922142a205f3",
+      "bot_id": "bot_scout",
+      "name": "Scout",
+      "avatar_shape": "squircle",
+      "avatar_color": "teal",
+      "avatar_sprite": "query",
+      "avatar_accent": "teal"
     }
   ],
   "turns": 3

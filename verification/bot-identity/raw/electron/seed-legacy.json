@@ -1,5 +1,5 @@
 {
-  "hostId": "hst_78e42a552cdd2ccf9aec040a8ed2d5aa",
+  "hostId": "hst_9dff1eaf48754c65d7e22a0f6f3bdcf2",
   "bots": {
     "Yancy": {
       "id": "bot_yancy",
@@ -67,9 +67,15 @@
     }
   },
   "group": {
-    "id": "grp_560aacfa585dc44175c3c331",
+    "id": "grp_67d14ad34861922142a205f3",
     "name": "Launch Room",
     "members": [
+      {
+        "name": "Nova",
+        "botId": "bot_nova",
+        "avatarSprite": "glob",
+        "avatarAccent": "plum"
+      },
       {
         "name": "Forge",
         "botId": "bot_forge",
@@ -81,12 +87,6 @@
         "botId": "bot_scout",
         "avatarSprite": "query",
         "avatarAccent": "teal"
-      },
-      {
-        "name": "Nova",
-        "botId": "bot_nova",
-        "avatarSprite": "glob",
-        "avatarAccent": "plum"
       }
     ]
   }

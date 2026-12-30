@@ -262,6 +262,212 @@ describe('projectChat', () => {
     }])
   })
 
+  it('preserves raw paths and adds display paths for workspace and outside files', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_abs', name: 'Edit',
+            input: { file_path: `${root}/src/a.ts`, old_string: 'one', new_string: 'two' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_abs', isError: false, result: 'updated' },
+          updatedAt: 0,
+        },
+        {
+          id: 'file:outside', ordinal: 3, turnId: 'trn_1', kind: 'file.changed',
+          payload: { path: '/tmp/notes.md', diff: '-a\n+b', additions: 1, deletions: 1 },
+          updatedAt: 0,
+        },
+      ],
+    }, { workspaceRoot: root })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([
+      {
+        path: `${root}/src/a.ts`,
+        displayPath: 'src/a.ts',
+        absolutePath: `${root}/src/a.ts`,
+        additions: 1,
+        deletions: 1,
+      },
+      {
+        path: '/tmp/notes.md',
+        displayPath: '…/tmp/notes.md',
+        outsideWorkspace: true,
+        absolutePath: '/tmp/notes.md',
+        additions: 1,
+        deletions: 1,
+      },
+    ])
+  })
+
+  it('formats rename both sides while keeping raw old and new paths', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [{
+        id: 'file:rename', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: {
+          path: `${root}/src/new.ts`,
+          oldPath: `${root}/src/old.ts`,
+          changeKind: 'renamed',
+          diff: '-old\n+new',
+          additions: 1,
+          deletions: 1,
+        },
+        updatedAt: 0,
+      }],
+    }, { workspaceRoot: root })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
+      path: `${root}/src/new.ts`,
+      oldPath: `${root}/src/old.ts`,
+      displayPath: 'src/new.ts',
+      displayOldPath: 'src/old.ts',
+      absolutePath: `${root}/src/new.ts`,
+      absoluteOldPath: `${root}/src/old.ts`,
+    }])
+  })
+
+  it('keeps a shortened display fallback when no workspace root is known', () => {
+    const raw = '/home/olive/.icode/worktrees/f0914a6e/repo/wt/shared/session/rows/ChatFileRow.tsx'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [{
+        id: 'file:no-root', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: { path: raw, diff: '-a\n+b', additions: 1, deletions: 1 },
+        updatedAt: 0,
+      }],
+    })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
+      path: raw,
+      displayPath: '…/session/rows/ChatFileRow.tsx',
+      absolutePath: raw,
+    }])
+    const file = rollup?.kind === 'turn-diff' ? rollup.files[0] : undefined
+    expect(file?.outsideWorkspace).not.toBe(true)
+  })
+
+  it('shows home-relative display paths for outside files under the user home', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [{
+        id: 'file:home', ordinal: 1, turnId: 'trn_1', kind: 'file.changed',
+        payload: { path: '/home/olive/Desktop/notes.md', diff: '-a\n+b', additions: 1, deletions: 1 },
+        updatedAt: 0,
+      }],
+    }, { workspaceRoot: root })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
+      path: '/home/olive/Desktop/notes.md',
+      displayPath: '~/Desktop/notes.md',
+      outsideWorkspace: true,
+      absolutePath: '/home/olive/Desktop/notes.md',
+    }])
+  })
+
+  it('formats path-like tool targets and leaves commands, URLs, and queries alone', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [{ ...turn, state: 'streaming', endedAt: null }],
+      items: [
+        {
+          id: 'tool:read', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'read_1', name: 'Read', input: { file_path: `${root}/shared/session/rows/ChatFileRow.tsx` } },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:bash', ordinal: 2, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'bash_1', name: 'Bash', input: { command: `cat ${root}/src/a.ts` } },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:web', ordinal: 3, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'web_1', name: 'WebFetch', input: { url: 'https://example.com/src/a.ts' } },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:grep', ordinal: 4, turnId: 'trn_1', kind: 'tool.started',
+          payload: { toolCallId: 'grep_1', name: 'Grep', input: { pattern: 'src/a.ts' } },
+          updatedAt: 0,
+        },
+      ],
+    }, { workspaceRoot: root })
+    const tools = projection.rows.flatMap((row) => {
+      if (row.kind === 'tools') return row.items
+      if (row.kind === 'work') {
+        return row.entries.flatMap((entry) => entry.kind === 'tool' ? [entry.tool] : [])
+      }
+      return []
+    })
+    expect(tools).toHaveLength(4)
+    expect(tools[0]).toMatchObject({
+      name: 'Read',
+      title: `${root}/shared/session/rows/ChatFileRow.tsx`,
+      path: `${root}/shared/session/rows/ChatFileRow.tsx`,
+      displayPath: 'shared/session/rows/ChatFileRow.tsx',
+      absolutePath: `${root}/shared/session/rows/ChatFileRow.tsx`,
+    })
+    expect(tools[1]).toMatchObject({ name: 'Bash', title: `cat ${root}/src/a.ts` })
+    expect(tools[1]?.displayPath).toBeUndefined()
+    expect(tools[2]).toMatchObject({ name: 'WebFetch', title: 'https://example.com/src/a.ts' })
+    expect(tools[2]?.displayPath).toBeUndefined()
+    expect(tools[3]).toMatchObject({ name: 'Grep', title: 'src/a.ts' })
+    expect(tools[3]?.displayPath).toBeUndefined()
+  })
+
+  it('suppresses a path-only file.changed event across absolute and relative paths', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_oc', name: 'edit',
+            input: { filePath: 'src/a.ts', oldString: 'old', newString: 'new' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_oc', isError: false, result: 'ok' },
+          updatedAt: 0,
+        },
+        {
+          id: 'file:oc_1', ordinal: 3, turnId: 'trn_1', kind: 'file.changed',
+          payload: { path: `${root}/src/a.ts` },
+          updatedAt: 0,
+        },
+      ],
+    }, { workspaceRoot: root })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
+      id: 'file:edit_oc',
+      path: 'src/a.ts',
+    }])
+  })
+
   it('expands a multi-file file.changed event into one row per file', () => {
     const projection = projectChat({
       ...EMPTY_CHAT_STATE,

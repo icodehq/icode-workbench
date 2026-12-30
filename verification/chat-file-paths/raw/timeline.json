@@ -1,0 +1,35 @@
+{
+  "startedAt": 1798605574861,
+  "closeWall": 1798605612305,
+  "timing": {
+    "createStartWall": 1798605574919,
+    "launchStartWall": 1798605574919,
+    "launchedWall": 1798605575224,
+    "firstWindowWall": 1798605575833,
+    "closeStartWall": 1798605612305,
+    "closedWall": 1798605612405
+  },
+  "rawVideo": "raw/recording.webm",
+  "entries": [
+    {
+      "wall": 1798605587204,
+      "caption": "长 worktree 绝对路径编辑记录显示为工作区相对路径：目录 muted、文件名 primary；长目录中间省略，文件名始终完整可见。"
+    },
+    {
+      "wall": 1798605590604,
+      "caption": "重命名 old-name.ts → new-name.ts 两边按同一规则显示；工作区外路径显示 ~/ 并带 outside 标记，完整绝对路径保留在 tooltip 与 aria-label。"
+    },
+    {
+      "wall": 1798605594984,
+      "caption": "点击行展开 / 收起 diff 保持正常；+N −N 统计与展开 chevron 固定在右侧，不被长路径挤走。"
+    },
+    {
+      "wall": 1798605605877,
+      "caption": "ChatToolRow 的 path-like target（Read）同样格式化为相对路径；command / URL / pattern 等非路径目标保持原样。"
+    },
+    {
+      "wall": 1798605609479,
+      "caption": "真实 Electron + 内嵌 API/host/bridge + 真实 Claude Code CLI：Chat 文件路径显示修复验证结束。"
+    }
+  ]
+}

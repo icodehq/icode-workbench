@@ -1,11 +1,13 @@
 import { useState } from 'react'
 
+import { chatPathAccessibleLabel } from '@shared/chat/file-path'
 import { fileChangeLabel } from '@shared/chat/edit-diff'
 import type { ChatFileDiff, ChatTurnDiffRowData } from '@shared/chat/projection'
 import { useT } from '@shared/i18n'
 
 import { ChatDisclosure } from '../../ChatDisclosure'
 import { useChatDisclosure } from '../../chat-disclosure-store'
+import { ChatFilePath } from '../ChatFilePath'
 import { DiffBlock } from '../tools/DiffBlock'
 
 const VISIBLE_FILE_LIMIT = 5
@@ -21,6 +23,14 @@ function DiffStats({ additions, deletions }: { additions: number; deletions: num
 function TurnDiffFileRow({ rowId, file }: { rowId: string; file: ChatFileDiff }) {
   const translate = useT()
   const [open, setOpen] = useChatDisclosure(`turn-diff:${rowId}:${file.id}`)
+  const oldDisplayPath = file.displayOldPath ?? file.oldPath
+  const accessiblePath = chatPathAccessibleLabel(file.displayPath, file.absolutePath)
+  const accessibleOldPath = oldDisplayPath === undefined
+    ? null
+    : chatPathAccessibleLabel(oldDisplayPath, file.absoluteOldPath)
+  const accessibleLabel = accessibleOldPath === null
+    ? accessiblePath
+    : `${accessibleOldPath} → ${accessiblePath}`
   return (
     <div className="chat-turn-diff-file" data-turn-diff-path={file.path}>
       <ChatDisclosure
@@ -29,17 +39,30 @@ function TurnDiffFileRow({ rowId, file }: { rowId: string; file: ChatFileDiff })
         className="chat-turn-diff-file-disclosure"
         summaryClassName="chat-turn-diff-row"
         chevron="end"
-        summaryAriaLabel={translate('Show diff: {path}', { path: file.path })}
+        summaryAriaLabel={translate('Show diff: {path}', { path: accessibleLabel })}
         summary={(
           <>
             <span className="file-verb">{fileChangeLabel(file.changeKind)}</span>
-            {file.oldPath !== undefined && file.oldPath !== '' ? (
+            {file.oldPath !== undefined && file.oldPath !== '' && oldDisplayPath !== undefined ? (
               <>
-                <span className="chat-file-old" title={file.oldPath}>{file.oldPath}</span>
+                <ChatFilePath
+                  className="chat-file-old"
+                  displayPath={oldDisplayPath}
+                  rawPath={file.oldPath}
+                  absolutePath={file.absoluteOldPath}
+                  outsideWorkspace={file.oldPathOutsideWorkspace === true}
+                  old
+                />
                 <span className="chat-file-arrow" aria-hidden="true">→</span>
               </>
             ) : null}
-            <span className="file-path" title={file.path}>{file.path}</span>
+            <ChatFilePath
+              className="file-path"
+              displayPath={file.displayPath}
+              rawPath={file.path}
+              absolutePath={file.absolutePath}
+              outsideWorkspace={file.outsideWorkspace === true}
+            />
             <DiffStats additions={file.additions} deletions={file.deletions} />
           </>
         )}

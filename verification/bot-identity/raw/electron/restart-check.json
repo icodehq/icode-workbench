@@ -87,12 +87,12 @@
       "braces": 2,
       "faces": [
         {
-          "sprite": "percent",
-          "accent": "terracotta"
-        },
-        {
           "sprite": "brace",
           "accent": "cobalt"
+        },
+        {
+          "sprite": "percent",
+          "accent": "terracotta"
         }
       ],
       "more": null,
@@ -108,12 +108,12 @@
       "braces": 2,
       "faces": [
         {
-          "sprite": "chevron",
-          "accent": "cobalt"
-        },
-        {
           "sprite": "hash",
           "accent": "terracotta"
+        },
+        {
+          "sprite": "chevron",
+          "accent": "cobalt"
         },
         {
           "sprite": "cursor",

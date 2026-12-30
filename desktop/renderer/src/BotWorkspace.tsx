@@ -629,6 +629,7 @@ export function BotWorkspace({
                       visible={fileTabs.active === null}
                       isAdmin={false}
                       sessionState={session.state}
+                      workspaceRoot={bot.workspacePath}
                       pendingAction={pending}
                       allowRestart={false}
                       allowRemove={false}
