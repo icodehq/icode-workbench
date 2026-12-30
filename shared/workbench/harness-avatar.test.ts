@@ -38,10 +38,12 @@ describe('HarnessAvatar', () => {
     expect(html).toContain('>Z<')
   })
 
-  it('labels Antigravity while keeping the letter tile fallback', () => {
+  it('renders the Antigravity mark on its light tile', () => {
     const html = render({ harness: 'antigravity' })
     expect(html).toContain('aria-label="Antigravity"')
-    expect(html).toContain('>A<')
+    expect(html).toContain('harness-antigravity-')
+    expect(html).toContain('linearGradient')
+    expect(html).not.toContain('>A<')
   })
 
   it('uses the requested size', () => {
