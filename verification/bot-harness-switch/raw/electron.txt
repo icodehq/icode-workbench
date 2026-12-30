@@ -1,0 +1,157 @@
+
+=== Scenario A: Settings harness switch ===
+[harness] fake provider listening {"port":42931}
+[electron] [2026-12-30T02:01:25.904Z] [runtime:host:err] time=2026-12-30T10:01:25.904+08:00 level=INFO msg="host connected" hostId=hst_87eb4e09e59197486bc50178fdde7ae6 connectionId=a55a38794ed6020d
+[electron] [2026-12-30T02:01:26.044Z] [runtime:host:err] time=2026-12-30T10:01:26.044+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:26.043Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[electron] [2026-12-30T02:01:26.045Z] [runtime:host:err] time=2026-12-30T10:01:26.045+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:26.045Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[electron] [2026-12-30T02:01:26.045Z] [runtime:host:err] time=2026-12-30T10:01:26.045+08:00 level=INFO msg="bridge initialized" adapters=5
+[electron] [2026-12-30T02:01:26.135Z] embedded runtime ready {"api":"https://127.0.0.1:38051","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-bot-harness-r2q5qq/profile","hostData":"/tmp/icode-bot-harness-r2q5qq/profile"}
+[electron] [2026-12-30T02:01:26.153Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[electron] [2026-12-30T02:01:31.886Z] [runtime:host:err] time=2026-12-30T10:01:31.886+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:31.886Z info session created ses_4246978c349e444e7f4ddb86514cb19e (claude)"
+[harness] provider.request {"marker":"","results":[],"lastUser":"<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution","lastRole":"user"}
+[A] seeded Claude home {
+  botId: 'bot_nova',
+  sessionId: 'ses_4246978c349e444e7f4ddb86514cb19e',
+  turns: 1
+}
+[shot] 01-bot-chat-claude.png
+[shot] 02-settings-harness-selected.png
+[shot] 03-settings-confirm-dialog.png
+[electron] [2026-12-30T02:01:40.014Z] [runtime:host:err] time=2026-12-30T10:01:40.014+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:40.013Z info session closed ses_4246978c349e444e7f4ddb86514cb19e"
+[electron] [2026-12-30T02:01:40.059Z] [runtime:host:err] time=2026-12-30T10:01:40.059+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:40.058Z info session created ses_258a1a6f0d8e8b3a6ee395642f20cc42 (antigravity)"
+[A] switched {
+  newHomeId: 'ses_258a1a6f0d8e8b3a6ee395642f20cc42',
+  oldArchived: true,
+  oldHarness: 'claude'
+}
+[shot] 04-settings-after-switch.png
+[shot] 05-bot-chat-antigravity.png
+[video] /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_170d4f95e38aff225e402b7149032e82/verification/bot-harness-switch/bot-harness-switch.webm
+
+=== Scenario B: Legacy harness mismatch repair ===
+[harness] fake provider listening {"port":33541}
+[electron] [2026-12-30T02:01:45.478Z] [runtime:host:err] time=2026-12-30T10:01:45.478+08:00 level=INFO msg="host connected" hostId=hst_f8fbb4a333dee9b5c2e153d728bed28e connectionId=b08411d1144382d4
+[electron] [2026-12-30T02:01:45.610Z] [runtime:host:err] time=2026-12-30T10:01:45.610+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:45.609Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[electron] [2026-12-30T02:01:45.611Z] [runtime:host:err] time=2026-12-30T10:01:45.610+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:45.610Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[electron] [2026-12-30T02:01:45.611Z] [runtime:host:err] time=2026-12-30T10:01:45.611+08:00 level=INFO msg="bridge initialized" adapters=5
+[electron] [2026-12-30T02:01:45.707Z] embedded runtime ready {"api":"https://127.0.0.1:34557","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-bot-harness-iFeJsv/profile","hostData":"/tmp/icode-bot-harness-iFeJsv/profile"}
+[electron] [2026-12-30T02:01:45.724Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[electron] [2026-12-30T02:01:51.364Z] [runtime:host:err] time=2026-12-30T10:01:51.364+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:51.363Z info session created ses_afaebd2811fe2c97f3ef2c909e450e4f (claude)"
+[harness] provider.request {"marker":"","results":[],"lastUser":"<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution","lastRole":"user"}
+[electron] [2026-12-30T02:01:51.532Z] runtime:api exited {"code":0,"signal":null}
+[electron] [2026-12-30T02:01:51.533Z] runtime:host exited {"code":0,"signal":null}
+[B] seeded inconsistent bot in real host.db {
+  db: '/tmp/icode-bot-harness-iFeJsv/profile/host.db',
+  botId: 'bot_nova'
+}
+[electron] [2026-12-30T02:01:52.547Z] [runtime:host:err] time=2026-12-30T10:01:52.547+08:00 level=INFO msg="host connected" hostId=hst_f8fbb4a333dee9b5c2e153d728bed28e connectionId=32a302ba1c528cb1
+[electron] [2026-12-30T02:01:52.680Z] [runtime:host:err] time=2026-12-30T10:01:52.680+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:52.679Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[electron] [2026-12-30T02:01:52.681Z] [runtime:host:err] time=2026-12-30T10:01:52.681+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:52.681Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[electron] [2026-12-30T02:01:52.681Z] [runtime:host:err] time=2026-12-30T10:01:52.681+08:00 level=INFO msg="bridge initialized" adapters=5
+[electron] [2026-12-30T02:01:52.787Z] embedded runtime ready {"api":"https://127.0.0.1:38985","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-bot-harness-iFeJsv/profile","hostData":"/tmp/icode-bot-harness-iFeJsv/profile"}
+[electron] [2026-12-30T02:01:52.803Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[shot] 06-mismatch-before.png
+[electron] [2026-12-30T02:01:54.325Z] [runtime:host:err] time=2026-12-30T10:01:54.325+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:54.325Z info session created ses_d013e0daf41019b5f50eefdaf8b8917d (antigravity)"
+[shot] 07-mismatch-repaired.png
+[electron] [2026-12-30T02:01:54.521Z] runtime:api exited {"code":0,"signal":null}
+[electron] [2026-12-30T02:01:54.521Z] runtime:host exited {"code":0,"signal":null}
+
+=== Scenario C: Stale provider repair guidance ===
+[harness] fake provider listening {"port":42621}
+[electron] [2026-12-30T02:01:55.113Z] [runtime:host:err] time=2026-12-30T10:01:55.113+08:00 level=INFO msg="host connected" hostId=hst_da9d8ccc7a5fd0a5dc45819c9285fd2d connectionId=3813657a19a31c13
+[electron] [2026-12-30T02:01:55.249Z] [runtime:host:err] time=2026-12-30T10:01:55.249+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:55.248Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[electron] [2026-12-30T02:01:55.250Z] [runtime:host:err] time=2026-12-30T10:01:55.250+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:01:55.250Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[electron] [2026-12-30T02:01:55.250Z] [runtime:host:err] time=2026-12-30T10:01:55.250+08:00 level=INFO msg="bridge initialized" adapters=5
+[electron] [2026-12-30T02:01:55.347Z] embedded runtime ready {"api":"https://127.0.0.1:44337","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-bot-harness-4Fut5H/profile","hostData":"/tmp/icode-bot-harness-4Fut5H/profile"}
+[electron] [2026-12-30T02:01:55.365Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[electron] [2026-12-30T02:02:01.008Z] [runtime:host:err] time=2026-12-30T10:02:01.007+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:02:01.007Z info session created ses_68b33408104e46ad1b7715145845a67b (claude)"
+[harness] provider.request {"marker":"","results":[],"lastUser":"<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution","lastRole":"user"}
+[electron] [2026-12-30T02:02:01.175Z] runtime:api exited {"code":0,"signal":null}
+[electron] [2026-12-30T02:02:01.175Z] runtime:host exited {"code":0,"signal":null}
+[C] seeded inconsistent bot (harness=antigravity, provider=claude) in real host.db
+[electron] [2026-12-30T02:02:02.205Z] [runtime:host:err] time=2026-12-30T10:02:02.205+08:00 level=INFO msg="host connected" hostId=hst_da9d8ccc7a5fd0a5dc45819c9285fd2d connectionId=aa6e57d851b5aa7a
+[electron] [2026-12-30T02:02:02.324Z] [runtime:host:err] time=2026-12-30T10:02:02.324+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:02:02.323Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+[electron] [2026-12-30T02:02:02.325Z] [runtime:host:err] time=2026-12-30T10:02:02.325+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:02:02.325Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+[electron] [2026-12-30T02:02:02.325Z] [runtime:host:err] time=2026-12-30T10:02:02.325+08:00 level=INFO msg="bridge initialized" adapters=5
+[electron] [2026-12-30T02:02:02.445Z] embedded runtime ready {"api":"https://127.0.0.1:38481","host":"DESKTOP-B6B61NN","dataRoot":"/tmp/icode-bot-harness-4Fut5H/profile","hostData":"/tmp/icode-bot-harness-4Fut5H/profile"}
+[electron] [2026-12-30T02:02:02.461Z] updater disabled {"packaged":false,"runtimeFeed":false,"packagedFeed":false}
+[shot] 08-stale-provider-error.png
+[shot] 09-stale-provider-settings.png
+[electron] [2026-12-30T02:02:05.975Z] [runtime:host:err] time=2026-12-30T10:02:05.975+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T02:02:05.975Z info session created ses_b297da267ccac353c119950438a40f56 (antigravity)"
+[shot] 10-stale-provider-repaired.png
+[electron] [2026-12-30T02:02:06.246Z] runtime:api exited {"code":0,"signal":null}
+[electron] [2026-12-30T02:02:06.247Z] runtime:host exited {"code":0,"signal":null}
+
+ALL REAL-ELECTRON SCENARIOS PASSED
+{
+  "startedAt": "2026-12-30T02:01:25.401Z",
+  "scenarios": {
+    "settingsSwitch": {
+      "botId": "bot_nova",
+      "oldSession": {
+        "id": "ses_4246978c349e444e7f4ddb86514cb19e",
+        "harness": "claude",
+        "archived": true,
+        "state": "exited",
+        "turns": 1
+      },
+      "newSession": {
+        "id": "ses_258a1a6f0d8e8b3a6ee395642f20cc42",
+        "harness": "antigravity",
+        "state": "live",
+        "turns": 1
+      },
+      "canceledState": {
+        "botHarness": "claude",
+        "oldChatArchived": false
+      },
+      "antigravityReplySeen": true
+    },
+    "legacyMismatch": {
+      "botId": "bot_nova",
+      "oldSession": {
+        "id": "ses_afaebd2811fe2c97f3ef2c909e450e4f",
+        "harness": "claude",
+        "archived": true,
+        "state": "unavailable",
+        "turns": 1
+      },
+      "newSession": {
+        "id": "ses_d013e0daf41019b5f50eefdaf8b8917d",
+        "harness": "antigravity",
+        "state": "live"
+      }
+    },
+    "staleProvider": {
+      "botId": "bot_nova",
+      "errorShown": true,
+      "settingsGuidanceShown": true,
+      "oldSession": {
+        "id": "ses_68b33408104e46ad1b7715145845a67b",
+        "archived": true,
+        "state": "unavailable",
+        "harness": "claude"
+      },
+      "newSession": {
+        "id": "ses_b297da267ccac353c119950438a40f56",
+        "harness": "antigravity",
+        "state": "live"
+      }
+    }
+  },
+  "screenshots": [
+    "01-bot-chat-claude.png",
+    "02-settings-harness-selected.png",
+    "03-settings-confirm-dialog.png",
+    "04-settings-after-switch.png",
+    "05-bot-chat-antigravity.png",
+    "06-mismatch-before.png",
+    "07-mismatch-repaired.png",
+    "08-stale-provider-error.png",
+    "09-stale-provider-settings.png",
+    "10-stale-provider-repaired.png"
+  ],
+  "video": "bot-harness-switch.webm",
+  "finishedAt": "2026-12-30T02:02:06.302Z",
+  "ok": true
+}

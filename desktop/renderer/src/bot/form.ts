@@ -58,6 +58,29 @@ export function modelOptionsFor(
   return models
 }
 
+/** Keep the current model only when a provider on the target harness offers it. */
+export function resetModelForHarness(
+  providers: readonly Provider[],
+  harness: string,
+  current: string,
+): string {
+  const trimmed = current.trim()
+  if (trimmed === '') return ''
+  return providers.some((entry) => entry.harness === harness && entry.model.trim() === trimmed)
+    ? current
+    : ''
+}
+
+/** An empty provider means the machine's own CLI configuration. */
+export function providerMatchesHarness(
+  providers: readonly Provider[],
+  harness: string,
+  providerId: string,
+): boolean {
+  if (providerId.trim() === '') return true
+  return providers.some((entry) => entry.id === providerId && entry.harness === harness)
+}
+
 /** Reuse the same remembered provider choice new worktree chats make. */
 export function defaultBotProviderId(providers: readonly Provider[], harness: string): string {
   const remembered = readProviderPreference(harness)
@@ -108,6 +131,22 @@ export function joinWorkspacePath(root: string, leaf: string): string {
 export function describeBotError(cause: unknown, fallback: string, t: Translator): string {
   if (cause instanceof ApiError) {
     switch (cause.code) {
+      case 'bot_harness_switch_required':
+        return cause.message !== ''
+          ? cause.message
+          : t('This bot has an active chat. Confirm switching agents to archive it and start a new chat.')
+      case 'session_starting':
+        return cause.message !== ''
+          ? cause.message
+          : t('A chat is still starting. Wait for it to finish or stop it, then try again.')
+      case 'provider_invalid':
+        return cause.message !== ''
+          ? cause.message
+          : t('The provider does not match this bot’s agent. Choose a matching provider in Bot settings.')
+      case 'unsupported_permission_mode':
+        return cause.message !== ''
+          ? cause.message
+          : t('This agent does not support the selected permission mode.')
       case 'bot_conflict':
         return cause.message !== ''
           ? cause.message
@@ -121,7 +160,9 @@ export function describeBotError(cause: unknown, fallback: string, t: Translator
       case 'host_timeout':
         return t('The host request timed out.')
       case 'host_unsupported':
-        return t('Update the host to browse Bot files.')
+        return cause.message !== ''
+          ? cause.message
+          : t('Update the host to browse Bot files.')
       case 'path_not_found':
         return t('This file or folder no longer exists.')
       case 'file_too_large':

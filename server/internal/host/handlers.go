@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/bot"
@@ -343,6 +344,8 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 		return a.handleBotCreate(ctx, params)
 	case protocol.MethodBotUpdate:
 		return a.handleBotUpdate(ctx, params)
+	case protocol.MethodBotUpdateSwitch:
+		return a.handleBotUpdateSwitch(ctx, params)
 	case protocol.MethodBotDelete:
 		return a.handleBotDelete(ctx, params)
 	case protocol.MethodBotChats:
@@ -1854,6 +1857,16 @@ func hostRPCError(err error) error {
 		return nil
 	case errors.Is(err, bot.ErrNotFound), errors.Is(err, session.ErrBotNotFound):
 		return protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+	case errors.Is(err, bot.ErrHarnessSwitchConfirmation):
+		return protocol.Errorf(protocol.ErrBotHarnessConfirmRequired, "this bot has an active chat; confirm switching the agent to archive it and start a new chat")
+	case errors.Is(err, bot.ErrChatStarting):
+		return protocol.Errorf(protocol.ErrSessionStarting, "a chat is still starting; wait for it to finish or stop it, then try again")
+	case errors.Is(err, bot.ErrProviderInvalid):
+		message := strings.TrimPrefix(err.Error(), bot.ErrProviderInvalid.Error()+": ")
+		if message == "" {
+			message = err.Error()
+		}
+		return protocol.Errorf(protocol.ErrProviderInvalid, message)
 	case errors.Is(err, bot.ErrWorkspaceChange):
 		return protocol.Errorf(protocol.ErrBotConflict, "the workspace path cannot change after chats exist")
 	case errors.Is(err, bot.ErrWorkspaceInUse), errors.Is(err, bot.ErrConflict):

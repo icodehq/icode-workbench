@@ -15,6 +15,7 @@ const (
 	ErrInvalidRequest                = "invalid_request"
 	ErrBotNotFound                   = "bot_not_found"
 	ErrBotConflict                   = "bot_conflict"
+	ErrBotHarnessConfirmRequired     = "bot_harness_switch_required"
 	ErrWorkerLimit                   = "worker_limit"
 	ErrGroupNotFound                 = "group_not_found"
 	ErrGroupConflict                 = "group_conflict"

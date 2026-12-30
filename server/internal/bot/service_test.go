@@ -31,6 +31,8 @@ type fakeSessions struct {
 	unarchived        []string
 	permissionUpdates []permissionUpdate
 	archiveErr        error
+	archiveFailOn     string
+	resumeErr         error
 	createErr         error
 	failLaunch        error
 }
@@ -44,7 +46,7 @@ func (f *fakeSessions) Create(_ context.Context, req session.CreateRequest) (ses
 	f.created = append(f.created, req)
 	id := fmt.Sprintf("ses_test_%d", len(f.created))
 	snap := session.Snapshot{
-		ID: id, BotID: req.BotID, BotHome: req.BotHome, Title: req.Title,
+		ID: id, BotID: req.BotID, GroupID: req.GroupID, BotHome: req.BotHome, Title: req.Title,
 		Kind: req.Kind, Harness: req.Harness, ProviderID: req.ProviderID,
 		PermissionMode: req.PermissionMode, State: session.StateLive,
 		CreatedAt: botTestNow, UpdatedAt: botTestNow,
@@ -71,7 +73,7 @@ func (f *fakeSessions) listByBot(botID string, includeArchived bool) ([]session.
 	defer f.mu.Unlock()
 	var out []session.Snapshot
 	for _, chat := range f.chats {
-		if chat.BotID == botID && (includeArchived || !chat.Archived) {
+		if chat.BotID == botID && (includeArchived || (!chat.Archived && chat.GroupID == "")) {
 			out = append(out, chat)
 		}
 	}
@@ -83,6 +85,9 @@ func (f *fakeSessions) Archive(_ context.Context, id string) (session.Snapshot, 
 	defer f.mu.Unlock()
 	if f.archiveErr != nil {
 		return session.Snapshot{}, f.archiveErr
+	}
+	if f.archiveFailOn != "" && id == f.archiveFailOn {
+		return session.Snapshot{}, errors.New("archive failed")
 	}
 	for index, chat := range f.chats {
 		if chat.ID != id {
@@ -116,6 +121,9 @@ func (f *fakeSessions) Unarchive(_ context.Context, id string) (session.Snapshot
 func (f *fakeSessions) Resume(_ context.Context, id string) (session.LaunchResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.resumeErr != nil {
+		return session.LaunchResult{}, f.resumeErr
+	}
 	f.resumed = append(f.resumed, id)
 	for index, chat := range f.chats {
 		if chat.ID == id {
@@ -312,8 +320,8 @@ func TestUpdatePreservesWorkspaceRulesAndUpdatesLivePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Name != name || updated.Role != role || updated.Model != model ||
-		updated.Instructions != instructions || updated.AvatarShape != shape || updated.AvatarColor != color {
+	if updated.Bot.Name != name || updated.Bot.Role != role || updated.Bot.Model != model ||
+		updated.Bot.Instructions != instructions || updated.Bot.AvatarShape != shape || updated.Bot.AvatarColor != color {
 		t.Fatalf("updated = %+v", updated)
 	}
 
@@ -322,7 +330,7 @@ func TestUpdatePreservesWorkspaceRulesAndUpdatesLivePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.WorkspacePath != custom || updated.WorkspaceManaged {
+	if updated.Bot.WorkspacePath != custom || updated.Bot.WorkspaceManaged {
 		t.Fatalf("custom update = %+v", updated)
 	}
 	defaultPath := filepath.Join(dataDir, "bots", bot.ID)
@@ -330,7 +338,7 @@ func TestUpdatePreservesWorkspaceRulesAndUpdatesLivePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !updated.WorkspaceManaged || updated.WorkspacePath != defaultPath {
+	if !updated.Bot.WorkspaceManaged || updated.Bot.WorkspacePath != defaultPath {
 		t.Fatalf("default update = %+v", updated)
 	}
 	if _, err := os.Stat(custom); err != nil {
@@ -359,8 +367,8 @@ func TestUpdatePreservesWorkspaceRulesAndUpdatesLivePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.PermissionMode != auto {
-		t.Fatalf("permission = %q", updated.PermissionMode)
+	if updated.Bot.PermissionMode != auto {
+		t.Fatalf("permission = %q", updated.Bot.PermissionMode)
 	}
 	if len(sessions.permissionUpdates) != 2 {
 		t.Fatalf("permission updates = %+v", sessions.permissionUpdates)
@@ -653,5 +661,590 @@ func TestResolveBotWorkspace(t *testing.T) {
 	}
 	if _, err := service.ResolveBotWorkspace(ctx, "bot_missing"); !errors.Is(err, session.ErrBotNotFound) {
 		t.Fatalf("missing error = %v", err)
+	}
+}
+
+func TestEnsureHomeChatUsesNewHarness(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{
+		Name: "Ant", Harness: "antigravity", PermissionMode: "ask",
+		Model: "gemini-3-pro", Instructions: "Be brief.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home.Harness != "antigravity" || home.ID == "" {
+		t.Fatalf("home = %+v", home)
+	}
+	if len(sessions.created) != 1 {
+		t.Fatalf("created = %+v", sessions.created)
+	}
+	created := sessions.created[0]
+	if created.Harness != "antigravity" || created.Model != "gemini-3-pro" || created.ProviderID != "" ||
+		created.PermissionMode != session.ChatPermissionAsk {
+		t.Fatalf("create request = %+v", created)
+	}
+}
+
+func TestUpdateHarnessWithoutChatsOnlyUpdatesBot(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{
+		Name: "Quiet", Harness: "claude", PermissionMode: "ask", Model: "claude-sonnet-4-5",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := "antigravity"
+	mode := "full-access"
+	model := "gemini-3-pro"
+	provider := ""
+	result, err := service.Update(ctx, bot.ID, UpdateInput{
+		Harness: &harness, PermissionMode: &mode, Model: &model, ProviderID: &provider,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Session != nil || result.Bot.Harness != harness || result.Bot.PermissionMode != mode || result.Bot.Model != model {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(sessions.created) != 0 || len(sessions.stopped) != 0 {
+		t.Fatalf("created=%+v stopped=%+v", sessions.created, sessions.stopped)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != harness {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+}
+
+func TestUpdateHarnessWithActiveChatRequiresConfirmation(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Guard", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := "antigravity"
+	_, err = service.Update(ctx, bot.ID, UpdateInput{Harness: &harness})
+	if !errors.Is(err, ErrHarnessSwitchConfirmation) {
+		t.Fatalf("unconfirmed switch error = %v", err)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived || chats[0].State != session.StateLive {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	if len(sessions.stopped) != 0 || len(sessions.created) != 1 {
+		t.Fatalf("stopped=%+v created=%d", sessions.stopped, len(sessions.created))
+	}
+}
+
+func TestUpdateHarnessConfirmedReplacesHomeChat(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{
+		Name: "Switch", Harness: "claude", PermissionMode: "accept-edits", Model: "claude-sonnet-4-5",
+		Instructions: "Old instructions.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.opts.ProviderHarness = func(_ context.Context, id string) (string, error) {
+		switch id {
+		case "prov_claude":
+			return "claude", nil
+		case "prov_ant":
+			return "antigravity", nil
+		default:
+			return "", fmt.Errorf("unknown provider %s", id)
+		}
+	}
+	oldProvider := "prov_claude"
+	if _, err := service.Update(ctx, bot.ID, UpdateInput{ProviderID: &oldProvider}); err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := "antigravity"
+	mode := "full-access"
+	model := "gemini-3-pro"
+	provider := "prov_ant"
+	instructions := "New instructions."
+	result, err := service.Update(ctx, bot.ID, UpdateInput{
+		Harness: &harness, PermissionMode: &mode, Model: &model, ProviderID: &provider,
+		Instructions: &instructions, ConfirmHarnessSwitch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Session == nil || result.Session.ID == home.ID || result.Session.Harness != "antigravity" ||
+		result.Session.BotHome != true || result.Session.State != session.StateLive {
+		t.Fatalf("result = %+v", result)
+	}
+	if result.Bot.Harness != harness || result.Bot.ProviderID != provider || result.Bot.Model != model ||
+		result.Bot.PermissionMode != mode || result.Bot.Instructions != instructions {
+		t.Fatalf("bot = %+v", result.Bot)
+	}
+	last := sessions.created[len(sessions.created)-1]
+	if last.Harness != "antigravity" || last.ProviderID != "prov_ant" || last.Model != "gemini-3-pro" ||
+		last.PermissionMode != session.ChatPermissionFullAccess || !last.BotHome {
+		t.Fatalf("create request = %+v", last)
+	}
+	all, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	var oldChat, newChat *session.Snapshot
+	for index := range all {
+		switch all[index].ID {
+		case home.ID:
+			oldChat = &all[index]
+		case result.Session.ID:
+			newChat = &all[index]
+		}
+	}
+	if oldChat == nil || !oldChat.Archived || oldChat.State != session.StateExited || oldChat.Harness != "claude" {
+		t.Fatalf("old chat = %+v", oldChat)
+	}
+	if newChat == nil || newChat.Archived || newChat.Harness != "antigravity" || !newChat.BotHome {
+		t.Fatalf("new chat = %+v", newChat)
+	}
+	if len(sessions.stopped) != 1 || sessions.stopped[0] != home.ID {
+		t.Fatalf("stopped = %+v", sessions.stopped)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "antigravity" || stored.ProviderID != "prov_ant" || stored.Model != "gemini-3-pro" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != result.Session.ID {
+		t.Fatalf("active chats = %+v, %v", chats, err)
+	}
+}
+
+func TestUpdateHarnessRollbackOnCreateFailure(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{
+		Name: "Rollback", Harness: "claude", PermissionMode: "ask", Model: "claude-sonnet-4-5",
+		Instructions: "Keep me.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.createErr = errors.New("launch failed")
+	harness := "antigravity"
+	model := "gemini-3-pro"
+	instructions := "Changed."
+	_, err = service.Update(ctx, bot.ID, UpdateInput{
+		Harness: &harness, Model: &model, Instructions: &instructions, ConfirmHarnessSwitch: true,
+	})
+	if err == nil {
+		t.Fatal("switch succeeded")
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Harness != before.Harness || stored.Model != before.Model ||
+		stored.Instructions != before.Instructions || stored.PermissionMode != before.PermissionMode ||
+		!stored.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("bot after rollback = %+v, before = %+v", stored, before)
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived || chats[0].State != session.StateLive {
+		t.Fatalf("chats after rollback = %+v, %v", chats, err)
+	}
+	if len(sessions.unarchived) != 1 || sessions.unarchived[0] != home.ID {
+		t.Fatalf("unarchived = %+v", sessions.unarchived)
+	}
+	if len(sessions.resumed) != 1 || sessions.resumed[0] != home.ID {
+		t.Fatalf("resumed = %+v", sessions.resumed)
+	}
+}
+
+func TestUpdateHarnessRollbackRemovesFailedReplacement(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Spawn", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.failLaunch = errors.New("bridge failed")
+	harness := "antigravity"
+	if _, err := service.Update(ctx, bot.ID, UpdateInput{Harness: &harness, ConfirmHarnessSwitch: true}); err == nil {
+		t.Fatal("switch succeeded")
+	}
+	sessions.failLaunch = nil
+	all, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(all) != 1 || all[0].ID != home.ID || all[0].Archived || all[0].State != session.StateLive {
+		t.Fatalf("all chats = %+v, %v", all, err)
+	}
+	if len(sessions.removed) != 1 {
+		t.Fatalf("removed = %+v", sessions.removed)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+}
+
+func TestUpdateHarnessBlockedWhenChatStarting(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Booting", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	starting := session.Snapshot{
+		ID: "ses_starting", BotID: bot.ID, BotHome: true, Title: "Booting",
+		Kind: session.KindChat, Harness: "claude", State: session.StateStarting,
+		CreatedAt: botTestNow, UpdatedAt: botTestNow,
+	}
+	sessions.addChat(starting)
+	harness := "antigravity"
+	_, err = service.Update(ctx, bot.ID, UpdateInput{Harness: &harness, ConfirmHarnessSwitch: true})
+	if !errors.Is(err, ErrChatStarting) {
+		t.Fatalf("starting switch error = %v", err)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	if len(sessions.stopped) != 0 || len(sessions.created) != 0 {
+		t.Fatalf("stopped=%+v created=%+v", sessions.stopped, sessions.created)
+	}
+	chats, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != starting.ID || chats[0].Archived || chats[0].State != session.StateStarting {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+}
+
+func TestUpdateHarnessLeavesGroupSeatsUntouched(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Roomie", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seat := session.Snapshot{
+		ID: "ses_seat", BotID: bot.ID, GroupID: "grp_room", BotHome: false, Title: "Room",
+		Kind: session.KindChat, Harness: "claude", State: session.StateLive,
+		CreatedAt: botTestNow, UpdatedAt: botTestNow,
+	}
+	sessions.addChat(seat)
+	harness := "antigravity"
+	result, err := service.Update(ctx, bot.ID, UpdateInput{Harness: &harness})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Session != nil || result.Bot.Harness != "antigravity" {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(sessions.stopped) != 0 || len(sessions.created) != 0 {
+		t.Fatalf("group seat touched: stopped=%+v created=%+v", sessions.stopped, sessions.created)
+	}
+	all, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(all) != 1 || all[0].ID != seat.ID || all[0].Archived || all[0].State != session.StateLive {
+		t.Fatalf("seat after update = %+v, %v", all, err)
+	}
+
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness = "codex"
+	result, err = service.Update(ctx, bot.ID, UpdateInput{Harness: &harness, ConfirmHarnessSwitch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Session == nil || result.Session.Harness != "codex" {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(sessions.stopped) != 1 || sessions.stopped[0] != home.ID {
+		t.Fatalf("stopped = %+v", sessions.stopped)
+	}
+	all, err = sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, chat := range all {
+		if chat.ID == seat.ID && (chat.Archived || chat.State != session.StateLive) {
+			t.Fatalf("group seat changed: %+v", chat)
+		}
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "codex" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+}
+
+func TestUpdateHarnessValidatesProviderBeforeChanging(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	service.opts.ProviderHarness = func(_ context.Context, id string) (string, error) {
+		switch id {
+		case "prov_claude":
+			return "claude", nil
+		case "prov_ant":
+			return "antigravity", nil
+		default:
+			return "", fmt.Errorf("unknown provider %s", id)
+		}
+	}
+	bot, err := service.Create(ctx, CreateInput{
+		Name: "Stale", Harness: "claude", ProviderID: "prov_claude", PermissionMode: "ask",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := "antigravity"
+	_, err = service.Update(ctx, bot.ID, UpdateInput{Harness: &harness, ConfirmHarnessSwitch: true})
+	if !errors.Is(err, ErrProviderInvalid) {
+		t.Fatalf("stale provider switch error = %v", err)
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" || stored.ProviderID != "prov_claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived || chats[0].State != session.StateLive {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	if len(sessions.stopped) != 0 || len(sessions.created) != 1 {
+		t.Fatalf("stopped=%+v created=%d", sessions.stopped, len(sessions.created))
+	}
+
+	// Legacy inconsistent Bot: harness already changed, provider and chat are stale.
+	stale, err := service.Create(ctx, CreateInput{
+		Name: "Legacy", Harness: "antigravity", ProviderID: "prov_claude", PermissionMode: "ask",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleHome := session.Snapshot{
+		ID: "ses_legacy_home", BotID: stale.ID, BotHome: true, Title: "Legacy",
+		Kind: session.KindChat, Harness: "claude", State: session.StateLive,
+		CreatedAt: botTestNow, UpdatedAt: botTestNow,
+	}
+	sessions.addChat(staleHome)
+	stoppedBefore := len(sessions.stopped)
+	createdBefore := len(sessions.created)
+	_, err = service.StartFresh(ctx, stale.ID)
+	if !errors.Is(err, ErrProviderInvalid) {
+		t.Fatalf("legacy repair error = %v", err)
+	}
+	if len(sessions.stopped) != stoppedBefore || len(sessions.created) != createdBefore {
+		t.Fatalf("repair touched chats: stopped=%+v created=%+v", sessions.stopped, sessions.created)
+	}
+	legacyChats, err := sessions.ListAllByBot(ctx, stale.ID)
+	if err != nil || len(legacyChats) != 1 || legacyChats[0].ID != staleHome.ID ||
+		legacyChats[0].Archived || legacyChats[0].State != session.StateLive {
+		t.Fatalf("legacy chats = %+v, %v", legacyChats, err)
+	}
+
+	// Fixing the provider lets the same repair succeed.
+	provider := "prov_ant"
+	if _, err := service.Update(ctx, stale.ID, UpdateInput{ProviderID: &provider}); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := service.StartFresh(ctx, stale.ID)
+	if err != nil || fresh.Session.Harness != "antigravity" {
+		t.Fatalf("fresh = %+v, %v", fresh, err)
+	}
+}
+
+func TestUpdateHarnessRejectsInvalidFieldsWithoutChanges(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Check", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := " "
+	badMode := "yolo"
+	longModel := make([]byte, 121)
+	for index := range longModel {
+		longModel[index] = 'm'
+	}
+	longInstructions := string(make([]byte, maxInstructionsBytes+1))
+	for _, tc := range []struct {
+		name  string
+		input UpdateInput
+	}{
+		{"empty harness", UpdateInput{Harness: &empty, ConfirmHarnessSwitch: true}},
+		{"bad permission", UpdateInput{Harness: stringPtrTest("antigravity"), PermissionMode: &badMode, ConfirmHarnessSwitch: true}},
+		{"long model", UpdateInput{Harness: stringPtrTest("antigravity"), Model: stringPtrTest(string(longModel)), ConfirmHarnessSwitch: true}},
+		{"long instructions", UpdateInput{Harness: stringPtrTest("antigravity"), Instructions: &longInstructions, ConfirmHarnessSwitch: true}},
+	} {
+		if _, err := service.Update(ctx, bot.ID, tc.input); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("%s error = %v", tc.name, err)
+		}
+	}
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	if len(sessions.stopped) != 0 || len(sessions.created) != 1 {
+		t.Fatalf("stopped=%+v created=%d", sessions.stopped, len(sessions.created))
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+}
+
+func TestUpdateHarnessArchiveFailureKeepsEverything(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Stuck", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := service.EnsureHomeChat(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.archiveErr = errors.New("archive failed")
+	harness := "antigravity"
+	if _, err := service.Update(ctx, bot.ID, UpdateInput{Harness: &harness, ConfirmHarnessSwitch: true}); err == nil {
+		t.Fatal("switch succeeded")
+	}
+	sessions.archiveErr = nil
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	chats, err := service.Chats(ctx, bot.ID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived || chats[0].State != session.StateLive {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	if len(sessions.created) != 1 {
+		t.Fatalf("created = %+v", sessions.created)
+	}
+}
+
+func stringPtrTest(value string) *string { return &value }
+
+func TestUpdateHarnessPartialArchiveFailureRestoresEarlierChats(t *testing.T) {
+	service, sessions, store, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Partial", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := session.Snapshot{
+		ID: "ses_home_a", BotID: bot.ID, BotHome: true, Title: "Home",
+		Kind: session.KindChat, Harness: "claude", State: session.StateLive,
+		CreatedAt: botTestNow, UpdatedAt: botTestNow,
+	}
+	side := session.Snapshot{
+		ID: "ses_home_b", BotID: bot.ID, BotHome: false, Title: "Side",
+		Kind: session.KindChat, Harness: "claude", State: session.StateLive,
+		CreatedAt: botTestNow, UpdatedAt: botTestNow,
+	}
+	sessions.addChat(home)
+	sessions.addChat(side)
+	sessions.archiveFailOn = side.ID
+	harness := "antigravity"
+	if _, err := service.Update(ctx, bot.ID, UpdateInput{Harness: &harness, ConfirmHarnessSwitch: true}); err == nil {
+		t.Fatal("switch succeeded despite archive failure")
+	}
+	sessions.archiveFailOn = ""
+	stored, err := store.Bots().Get(ctx, bot.ID)
+	if err != nil || stored.Harness != "claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	if len(sessions.created) != 0 {
+		t.Fatalf("created = %+v", sessions.created)
+	}
+	if len(sessions.unarchived) != 1 || sessions.unarchived[0] != home.ID {
+		t.Fatalf("unarchived = %+v", sessions.unarchived)
+	}
+	if len(sessions.resumed) != 1 || sessions.resumed[0] != home.ID {
+		t.Fatalf("resumed = %+v", sessions.resumed)
+	}
+	all, err := sessions.ListAllByBot(ctx, bot.ID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	for _, chat := range all {
+		if chat.Archived || chat.State != session.StateLive {
+			t.Fatalf("chat not restored: %+v", chat)
+		}
+	}
+}
+
+func TestRebuiltGroupSeatUsesNewHarnessAfterSwitch(t *testing.T) {
+	service, sessions, _, _ := newBotTestService(t)
+	ctx := context.Background()
+	bot, err := service.Create(ctx, CreateInput{Name: "Groupie", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seat := session.Snapshot{
+		ID: "ses_seat_old", BotID: bot.ID, GroupID: "grp_room", BotHome: false,
+		Title: "Room", Kind: session.KindChat, Harness: "claude", State: session.StateExited,
+		CreatedAt: botTestNow, UpdatedAt: botTestNow,
+	}
+	sessions.addChat(seat)
+	harness := "antigravity"
+	if _, err := service.Update(ctx, bot.ID, UpdateInput{Harness: &harness}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions.stopped) != 0 || len(sessions.created) != 0 {
+		t.Fatalf("switch touched group seat: stopped=%+v created=%+v", sessions.stopped, sessions.created)
+	}
+	sessions.resumeErr = errors.New("resume failed")
+	rebuilt, err := service.EnsureGroupSeatSession(ctx, "grp_room", bot.ID, "Room", "Room", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt.Harness != "antigravity" || rebuilt.GroupID != "grp_room" {
+		t.Fatalf("rebuilt seat = %+v", rebuilt)
+	}
+	if len(sessions.created) != 1 {
+		t.Fatalf("created = %+v", sessions.created)
+	}
+	req := sessions.created[0]
+	if req.Harness != "antigravity" || req.GroupID != "grp_room" {
+		t.Fatalf("seat create request = %+v", req)
+	}
+	if len(sessions.removed) != 1 || sessions.removed[0] != seat.ID {
+		t.Fatalf("removed = %+v", sessions.removed)
 	}
 }

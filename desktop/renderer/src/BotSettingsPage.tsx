@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listProviders } from '@shared/client/api/providers'
 import { updateBot } from '@shared/client/api/bots'
+import { ApiError } from '@shared/client/api/client'
 import type { Bot, BotAvatarColor, BotAvatarShape, BotUpdateInput } from '@shared/client/types/bot'
 import type { ChatPermissionMode, Session } from '@shared/client/types/session'
 import type { Harness } from '@shared/client/types/harness'
@@ -9,9 +10,11 @@ import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import { BotAvatar, BotAvatarEditor } from '@shared/bot/BotAvatar'
 import { deriveBotStatus, findHomeChat } from '@shared/bot/bot-status'
+import { homeHarnessMismatch } from '@shared/bot/bot-harness'
+import { HarnessAvatar, harnessLabel } from '@shared/workbench/harness-avatar'
 import { permissionModeLabel } from '@shared/session/chat/composer/permission-modes'
 import { FolderPicker } from '@shared/workbench/actions/FolderPicker'
-import { Alert, Button, Field, Input, Select, Textarea } from '@shared/ui'
+import { Alert, Button, Dialog, Field, Input, Select, Textarea } from '@shared/ui'
 import {
   ALL_PERMISSION_MODES,
   defaultBotProviderId,
@@ -20,8 +23,11 @@ import {
   joinWorkspacePath,
   modelOptionsFor,
   permissionModesFor,
+  providerMatchesHarness,
+  resetModelForHarness,
   supportsInstructions,
 } from './bot/form'
+import { BotHarnessMismatchNotice } from './bot/BotHarnessMismatchNotice'
 import { useT } from './i18n'
 
 export interface BotSettingsPageProps {
@@ -31,7 +37,8 @@ export interface BotSettingsPageProps {
   workspaceRoot: string | undefined
   localHostId: string | null
   onOpenChat: () => void
-  onUpdated: (bot: Bot) => void
+  onUpdated: (bot: Bot, session?: Session) => void
+  onChatsChanged: (hostId: string, botId: string, chats: Session[]) => void
   onRequestDelete: () => void
 }
 
@@ -103,6 +110,7 @@ export function BotSettingsPage({
   localHostId,
   onOpenChat,
   onUpdated,
+  onChatsChanged,
   onRequestDelete,
 }: BotSettingsPageProps) {
   const t = useT()
@@ -121,19 +129,25 @@ export function BotSettingsPage({
   const [coordinatorApprovals, setCoordinatorApprovals] = useState(bot.coordinatorApprovals === true)
   const [harnesses, setHarnesses] = useState<Harness[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
+  const [providersLoaded, setProvidersLoaded] = useState(false)
   const [metaError, setMetaError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [confirmSwitchOpen, setConfirmSwitchOpen] = useState(false)
+  const [pendingInput, setPendingInput] = useState<BotUpdateInput | null>(null)
+  const [switchError, setSwitchError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
     setMetaError(null)
+    setProvidersLoaded(false)
     Promise.all([listHarnesses(host.id), listProviders()])
       .then(([harnessResult, providerResult]) => {
         if (cancelled) return
         setHarnesses(harnessResult.harnesses)
         setProviders(providerResult.providers)
+        setProvidersLoaded(true)
       })
       .catch((cause: unknown) => {
         if (cancelled) return
@@ -157,6 +171,26 @@ export function BotSettingsPage({
   const nameValid = name.trim() !== '' && name.trim().length <= 80
   const home = findHomeChat(chats)
   const lifecycle = lifecycleMeta(home, t)
+  const homeAgent = home !== undefined ? harnessLabel(home.harness) : null
+  const mismatch = homeHarnessMismatch(baseline.harness, home)
+  const matchingProviders = providers.filter((entry) => entry.harness === harness)
+  const providerOk = !providersLoaded || providerMatchesHarness(providers, harness, providerId)
+  const selectedProvider = providers.find((entry) => entry.id === providerId)
+  const providerDisplay = selectedProvider?.name ?? providerId
+  const harnessChanged = harness !== baseline.harness
+  const chatHarnessHint = harnessChanged
+    ? chats.length > 0
+      ? home !== undefined
+        ? t('The current chat uses {currentAgent}. Saving will stop and archive it and start a new chat with {newAgent}. Existing group chat seats keep their current agent.', {
+            currentAgent: harnessLabel(home.harness), newAgent: harnessLabel(harness),
+          })
+        : t('Saving will stop and archive the current bot chats and start a new chat with {newAgent}. Existing group chat seats keep their current agent.', {
+            newAgent: harnessLabel(harness),
+          })
+      : t('New chats will use {newAgent}.', { newAgent: harnessLabel(harness) })
+    : null
+  const pendingHarness = pendingInput?.harness ?? harness
+  const pendingAgent = harnessLabel(pendingHarness)
 
   const dirty = name !== baseline.name
     || role !== baseline.role
@@ -169,17 +203,19 @@ export function BotSettingsPage({
     || (workspaceEditable && workspacePath !== baseline.workspacePath)
     || providerId !== baseline.providerId
     || coordinatorApprovals !== (baseline.coordinatorApprovals === true)
-  const canSave = dirty && !saving && nameValid && instructionsOk
+  const canSave = dirty && !saving && nameValid && instructionsOk && providerOk
 
   function chooseHarness(next: string): void {
     setHarness(next)
     setNotice(null)
     setError(null)
     const entry = harnesses.find((item) => item.id === next)
-    if (entry === undefined) return
-    const modes = permissionModesFor(entry)
-    if (!modes.includes(permissionMode)) setPermissionMode(defaultPermissionMode(entry))
+    if (entry !== undefined) {
+      const modes = permissionModesFor(entry)
+      if (!modes.includes(permissionMode)) setPermissionMode(defaultPermissionMode(entry))
+    }
     setProviderId(defaultBotProviderId(providers, next))
+    setModel((current) => resetModelForHarness(providers, next, current))
   }
 
   function applyBot(next: Bot): void {
@@ -198,12 +234,8 @@ export function BotSettingsPage({
     setCoordinatorApprovals(next.coordinatorApprovals === true)
   }
 
-  async function save(): Promise<void> {
-    if (!canSave) return
-    setSaving(true)
-    setError(null)
-    setNotice(null)
-    const input: BotUpdateInput = {
+  function buildUpdateInput(): BotUpdateInput {
+    return {
       name: name.trim(),
       role: role.trim(),
       avatarShape: shape,
@@ -216,16 +248,62 @@ export function BotSettingsPage({
       ...(workspaceEditable ? { workspacePath: workspacePath.trim() } : {}),
       coordinatorApprovals,
     }
+  }
+
+  async function submitSave(input: BotUpdateInput, confirmed: boolean): Promise<void> {
+    setSaving(true)
+    setError(null)
+    setNotice(null)
+    if (confirmed) setSwitchError(null)
     try {
-      const result = await updateBot(host.id, bot.id, input)
+      const result = await updateBot(
+        host.id, bot.id,
+        confirmed ? { ...input, confirmHarnessSwitch: true } : input,
+      )
       applyBot(result.bot)
-      setNotice(t('Saved.'))
-      onUpdated(result.bot)
+      if (result.session !== undefined) {
+        onChatsChanged(host.id, bot.id, [result.session])
+      }
+      setConfirmSwitchOpen(false)
+      setPendingInput(null)
+      setSwitchError(null)
+      setNotice(result.session !== undefined
+        ? t('Saved. A new chat was started with {agent}.', { agent: harnessLabel(result.bot.harness) })
+        : t('Saved.'))
+      onUpdated(result.bot, result.session)
     } catch (cause) {
-      setError(describeBotError(cause, t('The bot could not be saved.'), t))
+      const message = describeBotError(cause, t('The bot could not be saved.'), t)
+      if (confirmed) {
+        setSwitchError(message)
+      } else if (cause instanceof ApiError && cause.code === 'bot_harness_switch_required') {
+        setPendingInput(input)
+        setSwitchError(null)
+        setConfirmSwitchOpen(true)
+      } else {
+        setError(message)
+      }
     } finally {
       setSaving(false)
     }
+  }
+
+  function save(): void {
+    if (!canSave) return
+    const input = buildUpdateInput()
+    if (harnessChanged && chats.length > 0) {
+      setPendingInput(input)
+      setSwitchError(null)
+      setConfirmSwitchOpen(true)
+      return
+    }
+    void submitSave(input, false)
+  }
+
+  function cancelSwitch(): void {
+    if (saving) return
+    setConfirmSwitchOpen(false)
+    setPendingInput(null)
+    setSwitchError(null)
   }
 
   const workspaceHint = workspaceEditable
@@ -277,6 +355,19 @@ export function BotSettingsPage({
           {metaError !== null ? (
             <div className="mb-4">
               <Alert type="warning" showIcon message={metaError} />
+            </div>
+          ) : null}
+          {mismatch !== null && home !== undefined ? (
+            <div className="mb-4">
+              <BotHarnessMismatchNotice
+                hostId={host.id}
+                bot={baseline}
+                chat={home}
+                onRepaired={(session) => {
+                  onChatsChanged(host.id, bot.id, [session])
+                  setNotice(t('A new chat was started with {agent}.', { agent: harnessLabel(session.harness) }))
+                }}
+              />
             </div>
           ) : null}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -332,7 +423,7 @@ export function BotSettingsPage({
                         ))}
                       </Select>
                     </Field>
-                    <Field label={t('Permission mode')}>
+                    <Field label={t('Permission mode')} hint={t('Changes apply immediately to the active chat.')}>
                       <Select
                         size="small"
                         value={permissionMode}
@@ -359,7 +450,7 @@ export function BotSettingsPage({
                         <span className="min-w-0 truncate">{hostLabel}</span>
                       </div>
                     </Field>
-                    <Field label={t('Model')} hint={t('Harness default follows the selected agent and provider.')}>
+                    <Field label={t('Model')} hint={t('Harness default follows the selected agent and provider. Changes apply to new chats.')}>
                       <Select
                         size="small"
                         value={model}
@@ -372,13 +463,43 @@ export function BotSettingsPage({
                         ))}
                       </Select>
                     </Field>
+                    <Field
+                      label={t('Provider')}
+                      hint={providerOk
+                        ? t('Uses the machine’s own CLI configuration when empty. Changes apply to new chats.')
+                        : t('The current provider does not match {agent}. Choose Machine default or a matching provider.', { agent: harnessLabel(harness) })}
+                    >
+                      <Select
+                        size="small"
+                        value={providerId}
+                        onChange={(event) => {
+                          setProviderId(event.target.value)
+                          setNotice(null)
+                          setError(null)
+                        }}
+                        disabled={saving || !providersLoaded}
+                      >
+                        <option value="">{t('Machine default')}</option>
+                        {matchingProviders.map((entry) => (
+                          <option key={entry.id} value={entry.id}>{entry.name}</option>
+                        ))}
+                        {!providerOk ? (
+                          <option value={providerId}>{providerDisplay}</option>
+                        ) : null}
+                      </Select>
+                    </Field>
                   </div>
+                  {chatHarnessHint !== null ? (
+                    <div className="mt-3">
+                      <Alert type="info" showIcon message={chatHarnessHint} />
+                    </div>
+                  ) : null}
                 </div>
               </Card>
 
               <Card
                 title={t('Instructions')}
-                description={t('Applies to every chat this bot starts.')}
+                description={t('Applies to every chat this bot starts. Changes apply to new chats.')}
               >
                 <Field
                   label={t('Operating instructions')}
@@ -485,6 +606,12 @@ export function BotSettingsPage({
                   <div className="min-w-0 flex-1">
                     <div className="text-[12px] font-medium text-ink">{lifecycle.title}</div>
                     <div className="mt-0.5 text-[10.5px] leading-snug text-muted">{lifecycle.meta}</div>
+                    {home !== undefined ? (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-muted">
+                        <HarnessAvatar harness={home.harness} size={14} />
+                        <span>{t('Current chat agent: {agent}', { agent: homeAgent ?? home.harness })}</span>
+                      </div>
+                    ) : null}
                   </div>
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${lifecycle.dot}`} aria-hidden="true" />
                 </div>
@@ -498,6 +625,33 @@ export function BotSettingsPage({
           </div>
         </div>
       </div>
+      <Dialog
+        open={confirmSwitchOpen}
+        title={t('Switch agent to {agent}?', { agent: pendingAgent })}
+        onClose={cancelSwitch}
+        footer={(
+          <>
+            <Button variant="ghost" disabled={saving} onClick={cancelSwitch}>{t('Cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={saving}
+              onClick={() => { if (pendingInput !== null) void submitSave(pendingInput, true) }}
+            >
+              {t('Switch and start new chat')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-[11.5px] leading-relaxed text-muted">
+            {t('Switching to {newAgent} stops and archives the current chat and starts a new chat with {newAgent}. The new chat does not inherit the old conversation context.', { newAgent: pendingAgent })}
+          </p>
+          <div className="rounded-md border border-line bg-canvas px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+            {t('Archived chats keep their transcripts but are hidden from this bot. Existing group chat seats keep their current agent.')}
+          </div>
+          {switchError !== null ? <Alert type="error" showIcon message={switchError} /> : null}
+        </div>
+      </Dialog>
     </section>
   )
 }

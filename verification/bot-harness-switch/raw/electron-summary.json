@@ -1,0 +1,72 @@
+{
+  "startedAt": "2026-12-30T02:01:25.401Z",
+  "scenarios": {
+    "settingsSwitch": {
+      "botId": "bot_nova",
+      "oldSession": {
+        "id": "ses_4246978c349e444e7f4ddb86514cb19e",
+        "harness": "claude",
+        "archived": true,
+        "state": "exited",
+        "turns": 1
+      },
+      "newSession": {
+        "id": "ses_258a1a6f0d8e8b3a6ee395642f20cc42",
+        "harness": "antigravity",
+        "state": "live",
+        "turns": 1
+      },
+      "canceledState": {
+        "botHarness": "claude",
+        "oldChatArchived": false
+      },
+      "antigravityReplySeen": true
+    },
+    "legacyMismatch": {
+      "botId": "bot_nova",
+      "oldSession": {
+        "id": "ses_afaebd2811fe2c97f3ef2c909e450e4f",
+        "harness": "claude",
+        "archived": true,
+        "state": "unavailable",
+        "turns": 1
+      },
+      "newSession": {
+        "id": "ses_d013e0daf41019b5f50eefdaf8b8917d",
+        "harness": "antigravity",
+        "state": "live"
+      }
+    },
+    "staleProvider": {
+      "botId": "bot_nova",
+      "errorShown": true,
+      "settingsGuidanceShown": true,
+      "oldSession": {
+        "id": "ses_68b33408104e46ad1b7715145845a67b",
+        "archived": true,
+        "state": "unavailable",
+        "harness": "claude"
+      },
+      "newSession": {
+        "id": "ses_b297da267ccac353c119950438a40f56",
+        "harness": "antigravity",
+        "state": "live"
+      }
+    }
+  },
+  "screenshots": [
+    "01-bot-chat-claude.png",
+    "02-settings-harness-selected.png",
+    "03-settings-confirm-dialog.png",
+    "04-settings-after-switch.png",
+    "05-bot-chat-antigravity.png",
+    "06-mismatch-before.png",
+    "07-mismatch-repaired.png",
+    "08-stale-provider-error.png",
+    "09-stale-provider-settings.png",
+    "10-stale-provider-repaired.png"
+  ],
+  "video": "bot-harness-switch.webm",
+  "finishedAt": "2026-12-30T02:02:06.302Z",
+  "ok": true
+}

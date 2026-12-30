@@ -35,7 +35,7 @@ export interface HarnessAvatarProps {
   className?: string
 }
 
-function harnessLabel(harness: string): string {
+export function harnessLabel(harness: string): string {
   return HARNESS_LABELS[harness] ?? (harness || 'Unknown')
 }
 
