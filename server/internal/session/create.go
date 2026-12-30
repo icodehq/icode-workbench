@@ -78,6 +78,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 	}
 	target := WorktreeTarget{}
 	var instructions string
+	manageBots := false
 	if req.BotID != "" {
 		var botTarget BotWorkspaceTarget
 		if req.GroupID != "" {
@@ -103,6 +104,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		}
 		target = WorktreeTarget{ID: req.BotID, Path: botTarget.Path}
 		instructions = botTarget.Instructions
+		manageBots = botTarget.ManageBots
 	} else {
 		target, err = s.opts.Worktrees.ResolveForSession(ctx, req.WorktreeID)
 		if err != nil {
@@ -210,7 +212,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (LaunchResult, 
 		if model == "" && req.ProviderID != "" {
 			model = providerCfg.Model
 		}
-		return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, model, permissionMode, "", instructions, cols, rows)
+		return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, model, permissionMode, "", instructions, manageBots, cols, rows)
 	}
 	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, createArgs, cols, rows)
 }

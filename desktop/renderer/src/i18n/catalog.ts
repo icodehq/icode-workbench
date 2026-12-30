@@ -1919,4 +1919,22 @@ export const zhCN: Record<string, string> = {
   'No bots or group chats': '没有 Bot 或群聊',
   'Folders can hold bots and group chats. Layout stays on this computer.': '文件夹可以存放 Bot 和群聊。布局仅保存在这台电脑上。',
   "Only the folder is removed. Its bots and group chats stay and return to the root at this folder's position.": '只会移除文件夹。其中的 Bot 和群聊会保留，并按原顺序回到文件夹所在的根层位置。',
+
+  // Bot management (supervisor capability, lineage, audit, bot-authored posts)
+  'Bot management': 'Bot 管理',
+  'Only supervisor bots with this permission can manage bots and rooms. Recruited bots do not inherit it. Sensitive actions such as deleting bots or changing permissions need owner approval in a later stage.': '只有拥有此权限的主管 Bot 才能管理 Bot 和群聊房间。招募来的 Bot 不会继承该权限。删除 Bot 或更改权限等敏感操作将在后续阶段需要所有者审批。',
+  'Can manage bots': '可管理 Bot',
+  'Allow {name} to recruit bots, create rooms, and coordinate them.': '允许 {name} 招募 Bot、创建房间并协调它们。',
+  'Max sub-bots': '最大子 Bot 数',
+  'Maximum number of bots this supervisor can create (0–20).': '该主管最多可创建的 Bot 数量（0–20）。',
+  'Max depth': '最大深度',
+  'How many levels of supervisors can recruit (0–1).': '允许主管招募的层级深度（0–1）。',
+  'Use a whole number from 0–20 for Max sub-bots and 0–1 for Max depth.': '最大子 Bot 数请填 0–20 的整数，最大深度请填 0–1 的整数。',
+  'Created by {name}': '由 {name} 创建',
+  'Recent operations': '最近操作',
+  'Bot management actions by supervisors, newest first.': '主管执行的 Bot 管理操作，最新的在前。',
+  'No operations yet': '暂无操作',
+  'Recent operations could not be loaded.': '无法加载最近操作。',
+  'Post from {name}': '来自 {name} 的帖子',
+  'Bot': 'Bot',
 }

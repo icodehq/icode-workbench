@@ -229,13 +229,23 @@ type BotGroupAttachmentSnapshot struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// BotGroupPostSnapshot is one owner post with its turns and receipts.
+// BotGroupPostAuthorSnapshot identifies a Bot that authored a room post.
+// Owner posts omit it.
+type BotGroupPostAuthorSnapshot struct {
+	Kind   string `json:"kind"`
+	HostID string `json:"hostId"`
+	BotID  string `json:"botId"`
+	Name   string `json:"name"`
+}
+
+// BotGroupPostSnapshot is one room post with its turns and receipts.
 type BotGroupPostSnapshot struct {
-	ID                  string `json:"id"`
-	GroupID             string `json:"groupId"`
-	Seq                 int64  `json:"seq"`
-	Text                string `json:"text"`
-	HandoffLimitReached bool   `json:"handoffLimitReached"`
+	ID                  string                      `json:"id"`
+	GroupID             string                      `json:"groupId"`
+	Seq                 int64                       `json:"seq"`
+	Text                string                      `json:"text"`
+	HandoffLimitReached bool                        `json:"handoffLimitReached"`
+	Author              *BotGroupPostAuthorSnapshot `json:"author,omitempty"`
 	// Unasked is true when the post reached no bot (for example an
 	// unaddressed post in "only when mentioned" mode). Always sent so the UI
 	// can tell an intentionally quiet post from missing turn data.

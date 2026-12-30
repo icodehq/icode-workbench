@@ -311,6 +311,18 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 	} else {
 		fmt.Fprintf(&b, "You are %s in the iCode group room %q.\n\n", member.Name, group.Name)
 	}
+	authorLabel := "the owner"
+	if post.AuthorKind == "bot" {
+		name := strings.TrimSpace(post.AuthorName)
+		if name == "" {
+			name = "a room bot"
+		}
+		authorLabel = name + " (bot)"
+	}
+	postRef := "the owner's post"
+	if post.AuthorKind == "bot" {
+		postRef = authorLabel + "'s post"
+	}
 	switch {
 	case turn.TriggerKind == "handoff" && turn.ParentTurnID != "":
 		parentName := "another member"
@@ -321,21 +333,21 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 		}
 		fmt.Fprintf(&b, "You were woken by a hand-off from %s (depth %d).\n", parentName, turn.Depth)
 	case turn.TriggerKind == "retry":
-		b.WriteString("You were woken to retry your reply to the owner's post.\n")
+		fmt.Fprintf(&b, "You were woken to retry your reply to %s.\n", postRef)
 	case turn.TriggerKind == groupTriggerWorkerReport:
 		b.WriteString("You were woken because a repository worker you started from this room reported back.\n")
 	case turn.TriggerKind == groupTriggerDefaultReplier:
-		b.WriteString("You were woken as this room's default replier because the owner's post did not mention any member.\n")
+		fmt.Fprintf(&b, "You were woken as this room's default replier because %s did not mention any member.\n", postRef)
 	case turn.TriggerKind == groupTriggerAll:
 		b.WriteString("You were woken because this room sends posts that mention no one to all bots.\n")
 	case turn.TriggerKind == groupTriggerEveryone:
-		b.WriteString("You were woken by @everyone in the owner's post in this room.\n")
+		fmt.Fprintf(&b, "You were woken by @everyone in %s in this room.\n", postRef)
 	case turn.TriggerKind == groupTriggerMention:
-		b.WriteString("You were woken by an explicit mention in the owner's post in this room.\n")
+		fmt.Fprintf(&b, "You were woken by an explicit mention in %s in this room.\n", postRef)
 	default:
-		b.WriteString("You were woken by the owner's post in this room.\n")
+		fmt.Fprintf(&b, "You were woken by %s in this room.\n", postRef)
 	}
-	b.WriteString("\nPost from the owner:\n")
+	fmt.Fprintf(&b, "\nPost from %s:\n", authorLabel)
 	ownerText := strings.TrimSpace(post.Text)
 	if strings.TrimSpace(turn.QueueText) != "" {
 		ownerText = strings.TrimSpace(turn.QueueText)
@@ -346,7 +358,7 @@ func (g *botGroupService) buildGroupTurnPromptLocked(
 	b.WriteString(ownerText)
 	b.WriteString("\n")
 	if len(promptAttachments) > 0 {
-		b.WriteString("\nImages attached to the owner's post:\n")
+		fmt.Fprintf(&b, "\nImages attached to %s:\n", postRef)
 		for _, attachment := range promptAttachments {
 			fmt.Fprintf(&b, "- %s (%s, %s, %d bytes)\n",
 				attachment.Path, attachment.Name, attachment.Mime, attachment.Size)

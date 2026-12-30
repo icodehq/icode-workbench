@@ -29,6 +29,30 @@ export type BotAvatarSprite = string
 /** Matte accent id (cobalt/teal/plum/terracotta/rosewood/slate). */
 export type BotAvatarAccent = string
 
+export interface BotManageBots {
+  enabled: boolean
+  maxSubBots: number
+  maxDepth: number
+}
+
+export interface BotLineage {
+  hostId: string
+  botId: string
+}
+
+export interface BotAuditEntry {
+  id: string
+  actorHostId: string
+  actorBotId: string
+  actorChatId: string
+  action: string
+  targetHostId: string
+  targetBotId: string
+  targetGroupId: string
+  detail?: Record<string, unknown>
+  createdAt: string
+}
+
 export interface Bot {
   id: string
   name: string
@@ -46,6 +70,10 @@ export interface Bot {
   workspacePath: string
   workspaceManaged: boolean
   coordinatorApprovals?: boolean
+  /** Owner-granted capability for a supervisor Bot to recruit and coordinate Bots. */
+  manageBots?: BotManageBots
+  /** Present for a Bot recruited by a supervisor Bot. */
+  createdBy?: BotLineage
   createdAt: string
   updatedAt: string
 }
@@ -74,6 +102,8 @@ export interface BotCreateInput {
 
 export type BotUpdateInput = Partial<Omit<BotCreateInput, 'name'>> & {
   name?: string
+  /** Owner-only capability and quotas for supervisor Bots. */
+  manageBots?: BotManageBots
   /** Acknowledges archiving active chats and starting a new Home chat on a harness switch. */
   confirmHarnessSwitch?: boolean
 }

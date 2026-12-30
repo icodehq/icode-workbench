@@ -1248,3 +1248,88 @@ func TestRebuiltGroupSeatUsesNewHarnessAfterSwitch(t *testing.T) {
 		t.Fatalf("removed = %+v", sessions.removed)
 	}
 }
+
+func TestManageBotsCapabilityDefaultsValidationAndLineage(t *testing.T) {
+	service, _, store, _ := newBotTestService(t)
+	ctx := context.Background()
+
+	regular, err := service.Create(ctx, CreateInput{Name: "Nova", Harness: "claude", PermissionMode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regular.ManageBotsEnabled || regular.ManageBotsMaxSubBots != DefaultManageBotsMaxSubBots ||
+		regular.ManageBotsMaxDepth != DefaultManageBotsMaxDepth {
+		t.Fatalf("default manageBots = %+v", regular)
+	}
+	if regular.CreatedByHostID != "" || regular.CreatedByBotID != "" {
+		t.Fatalf("owner-created bot has lineage: %+v", regular)
+	}
+
+	supervisor, err := service.Create(ctx, CreateInput{
+		Name: "Yancy", Harness: "claude", PermissionMode: "accept-edits",
+		ManageBots: &ManageBotsInput{Enabled: true, MaxSubBots: 5, MaxDepth: 1},
+	})
+	if err != nil || !supervisor.ManageBotsEnabled || supervisor.ManageBotsMaxSubBots != 5 {
+		t.Fatalf("supervisor create = %+v, %v", supervisor, err)
+	}
+
+	child, err := service.Create(ctx, CreateInput{
+		Name: "Scout 8Q2K", Harness: "claude", PermissionMode: "ask",
+		CreatedBy: &LineageInput{HostID: "hst_1", BotID: supervisor.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child.CreatedByHostID != "hst_1" || child.CreatedByBotID != supervisor.ID || child.ManageBotsEnabled {
+		t.Fatalf("child lineage = %+v", child)
+	}
+
+	if _, err := service.Create(ctx, CreateInput{
+		Name: "Bad", Harness: "claude", PermissionMode: "ask",
+		ManageBots: &ManageBotsInput{Enabled: true, MaxSubBots: 5, MaxDepth: 1},
+		CreatedBy:  &LineageInput{HostID: "hst_1", BotID: supervisor.ID},
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("child with manageBots enabled = %v", err)
+	}
+	if _, err := service.Create(ctx, CreateInput{
+		Name: "Bad", Harness: "claude", PermissionMode: "ask",
+		ManageBots: &ManageBotsInput{MaxSubBots: 21, MaxDepth: 1},
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("maxSubBots 21 = %v", err)
+	}
+	if _, err := service.Create(ctx, CreateInput{
+		Name: "Bad", Harness: "claude", PermissionMode: "ask",
+		ManageBots: &ManageBotsInput{MaxSubBots: 5, MaxDepth: 2},
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("maxDepth 2 = %v", err)
+	}
+	if _, err := service.Create(ctx, CreateInput{
+		Name: "Bad", Harness: "claude", PermissionMode: "ask",
+		CreatedBy: &LineageInput{HostID: "hst_1"},
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("partial lineage = %v", err)
+	}
+
+	updated, err := service.Update(ctx, supervisor.ID, UpdateInput{
+		ManageBots: &ManageBotsInput{Enabled: true, MaxSubBots: 2, MaxDepth: 0},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Bot.ManageBotsEnabled || updated.Bot.ManageBotsMaxSubBots != 2 || updated.Bot.ManageBotsMaxDepth != 0 {
+		t.Fatalf("updated manageBots = %+v", updated.Bot)
+	}
+	stored, err := store.Bots().Get(ctx, supervisor.ID)
+	if err != nil || stored.ManageBotsMaxSubBots != 2 || stored.ManageBotsMaxDepth != 0 {
+		t.Fatalf("stored manageBots = %+v, %v", stored, err)
+	}
+	if _, err := service.Update(ctx, supervisor.ID, UpdateInput{
+		ManageBots: &ManageBotsInput{Enabled: true, MaxSubBots: 21, MaxDepth: 1},
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("update maxSubBots 21 = %v", err)
+	}
+	afterInvalid, err := store.Bots().Get(ctx, supervisor.ID)
+	if err != nil || afterInvalid.ManageBotsMaxSubBots != 2 {
+		t.Fatalf("invalid update changed row: %+v, %v", afterInvalid, err)
+	}
+}

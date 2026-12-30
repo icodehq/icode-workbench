@@ -18,7 +18,8 @@ func (s BotStore) List(ctx context.Context) ([]Bot, error) {
 SELECT id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness,
        COALESCE(provider_id, '') AS provider_id, permission_mode, model, instructions,
        workspace_path, workspace_path_key, workspace_managed, coordinator_approvals,
-       created_at, updated_at
+       manage_bots_enabled, manage_bots_max_sub_bots, manage_bots_max_depth,
+       created_by_host_id, created_by_bot_id, created_at, updated_at
 FROM bots ORDER BY created_at, id`)
 	if err != nil {
 		return nil, mapSQLError(err)
@@ -41,7 +42,8 @@ func (s BotStore) Get(ctx context.Context, id string) (Bot, error) {
 SELECT id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness,
        COALESCE(provider_id, '') AS provider_id, permission_mode, model, instructions,
        workspace_path, workspace_path_key, workspace_managed, coordinator_approvals,
-       created_at, updated_at
+       manage_bots_enabled, manage_bots_max_sub_bots, manage_bots_max_depth,
+       created_by_host_id, created_by_bot_id, created_at, updated_at
 FROM bots WHERE id = ?`, id)
 	bot, err := scanBot(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -56,12 +58,15 @@ func (s BotStore) Insert(ctx context.Context, bot Bot) error {
 INSERT INTO bots (
   id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness, provider_id,
   permission_mode, model, instructions, workspace_path, workspace_path_key,
-  workspace_managed, coordinator_approvals, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  workspace_managed, coordinator_approvals, manage_bots_enabled, manage_bots_max_sub_bots,
+  manage_bots_max_depth, created_by_host_id, created_by_bot_id, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		bot.ID, bot.Name, bot.Role, bot.AvatarShape, bot.AvatarColor, bot.AvatarSprite, bot.AvatarAccent, bot.Harness,
 		nullString(bot.ProviderID), bot.PermissionMode, bot.Model, bot.Instructions,
 		bot.WorkspacePath, bot.WorkspacePathKey, boolInt(bot.WorkspaceManaged),
-		boolInt(bot.CoordinatorApprovals), epochMillis(bot.CreatedAt), epochMillis(bot.UpdatedAt))
+		boolInt(bot.CoordinatorApprovals), boolInt(bot.ManageBotsEnabled), bot.ManageBotsMaxSubBots,
+		bot.ManageBotsMaxDepth, bot.CreatedByHostID, bot.CreatedByBotID,
+		epochMillis(bot.CreatedAt), epochMillis(bot.UpdatedAt))
 	return mapSQLError(err)
 }
 
@@ -72,12 +77,15 @@ UPDATE bots SET
   name = ?, role = ?, avatar_shape = ?, avatar_color = ?, avatar_sprite = ?, avatar_accent = ?, harness = ?,
   provider_id = ?, permission_mode = ?, model = ?, instructions = ?,
   workspace_path = ?, workspace_path_key = ?, workspace_managed = ?,
-  coordinator_approvals = ?, updated_at = ?
+  coordinator_approvals = ?, manage_bots_enabled = ?, manage_bots_max_sub_bots = ?,
+  manage_bots_max_depth = ?, created_by_host_id = ?, created_by_bot_id = ?, updated_at = ?
 WHERE id = ?`,
 		bot.Name, bot.Role, bot.AvatarShape, bot.AvatarColor, bot.AvatarSprite, bot.AvatarAccent, bot.Harness,
 		nullString(bot.ProviderID), bot.PermissionMode, bot.Model, bot.Instructions,
 		bot.WorkspacePath, bot.WorkspacePathKey, boolInt(bot.WorkspaceManaged),
-		boolInt(bot.CoordinatorApprovals), epochMillis(bot.UpdatedAt), bot.ID))
+		boolInt(bot.CoordinatorApprovals), boolInt(bot.ManageBotsEnabled), bot.ManageBotsMaxSubBots,
+		bot.ManageBotsMaxDepth, bot.CreatedByHostID, bot.CreatedByBotID,
+		epochMillis(bot.UpdatedAt), bot.ID))
 	if err != nil {
 		return mapSQLError(err)
 	}
@@ -113,21 +121,25 @@ func (s BotStore) Touch(ctx context.Context, id string, now time.Time) error {
 
 func scanBot(row rowScanner) (Bot, error) {
 	var (
-		bot       Bot
-		managed   int
-		approvals int
-		createdAt int64
-		updatedAt int64
+		bot           Bot
+		managed       int
+		approvals     int
+		manageEnabled int
+		createdAt     int64
+		updatedAt     int64
 	)
 	if err := row.Scan(
 		&bot.ID, &bot.Name, &bot.Role, &bot.AvatarShape, &bot.AvatarColor, &bot.AvatarSprite, &bot.AvatarAccent, &bot.Harness,
 		&bot.ProviderID, &bot.PermissionMode, &bot.Model, &bot.Instructions,
-		&bot.WorkspacePath, &bot.WorkspacePathKey, &managed, &approvals, &createdAt, &updatedAt,
+		&bot.WorkspacePath, &bot.WorkspacePathKey, &managed, &approvals,
+		&manageEnabled, &bot.ManageBotsMaxSubBots, &bot.ManageBotsMaxDepth,
+		&bot.CreatedByHostID, &bot.CreatedByBotID, &createdAt, &updatedAt,
 	); err != nil {
 		return Bot{}, err
 	}
 	bot.WorkspaceManaged = managed != 0
 	bot.CoordinatorApprovals = approvals != 0
+	bot.ManageBotsEnabled = manageEnabled != 0
 	bot.CreatedAt = timeFromMillis(createdAt)
 	bot.UpdatedAt = timeFromMillis(updatedAt)
 	return bot, nil

@@ -799,10 +799,16 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 				Size: attachment.Size, Path: attachment.Path, CreatedAt: attachment.CreatedAt,
 			})
 		}
+		var postAuthor *BotGroupPostAuthorSnapshot
+		if post.AuthorKind == "bot" && post.AuthorHostID != "" && post.AuthorBotID != "" {
+			postAuthor = &BotGroupPostAuthorSnapshot{
+				Kind: "bot", HostID: post.AuthorHostID, BotID: post.AuthorBotID, Name: post.AuthorName,
+			}
+		}
 		postsOut = append(postsOut, BotGroupPostSnapshot{
 			ID: post.ID, GroupID: post.GroupID, Seq: post.Seq, Text: post.Text,
-			HandoffLimitReached: post.HandoffLimitReached, Unasked: len(postTurns) == 0,
-			Command:   post.Command,
+			HandoffLimitReached: post.HandoffLimitReached, Author: postAuthor,
+			Unasked: len(postTurns) == 0, Command: post.Command,
 			CreatedAt: post.CreatedAt, Attachments: postAttachments,
 			Turns: postTurns, Receipts: postReceipts,
 		})
@@ -1439,23 +1445,79 @@ func (g *botGroupService) addMember(ctx context.Context, groupID, hostID, botID 
 	return snap, nil
 }
 
+type groupMemberRemoveGuard struct {
+	HostID string
+}
+
 func (g *botGroupService) removeMember(ctx context.Context, groupID, memberID string) (BotGroupSnapshot, error) {
+	snap, _, err := g.removeMemberChecked(ctx, groupID, memberID, nil)
+	return snap, err
+}
+
+func (g *botGroupService) removeMemberForBot(
+	ctx context.Context, groupID, memberID, hostID string,
+) (BotGroupSnapshot, BotGroupMember, error) {
+	return g.removeMemberChecked(ctx, groupID, memberID, &groupMemberRemoveGuard{HostID: hostID})
+}
+
+func (g *botGroupService) memberHasActiveWorkLocked(ctx context.Context, groupID string, member BotGroupMember) (bool, error) {
+	turns, err := g.s.store.listBotGroupTurnsForGroup(ctx, groupID)
+	if err != nil {
+		return false, err
+	}
+	for _, turn := range turns {
+		if turn.MemberID != member.ID {
+			continue
+		}
+		switch turn.Status {
+		case groupTurnQueued, groupTurnWaitingHost, groupTurnDelivering, groupTurnRunning, groupTurnWaiting:
+			return true, nil
+		}
+	}
+	dispatches, err := g.s.store.listActiveBotDispatches(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, dispatch := range dispatches {
+		if dispatch.BotHostID == member.BotHostID && dispatch.BotID == member.BotID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (g *botGroupService) removeMemberChecked(
+	ctx context.Context, groupID, memberID string, guard *groupMemberRemoveGuard,
+) (BotGroupSnapshot, BotGroupMember, error) {
 	g.opMu.Lock()
 	defer g.opMu.Unlock()
 	group, err := g.requireGroup(ctx, groupID)
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
+	}
+	if guard != nil && group.HostID != guard.HostID {
+		return BotGroupSnapshot{}, BotGroupMember{}, protocol.Errorf(protocol.ErrForbidden, "permission denied: this room belongs to another host")
 	}
 	member, err := g.s.store.getBotGroupMember(ctx, memberID)
 	if errors.Is(err, ErrNotFound) || (err == nil && (member.GroupID != group.ID || member.RemovedAt != nil)) {
-		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrNotFound, "member not found")
+		return BotGroupSnapshot{}, BotGroupMember{}, protocol.Errorf(protocol.ErrNotFound, "member not found")
 	}
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
+	}
+	if guard != nil {
+		active, activeErr := g.memberHasActiveWorkLocked(ctx, group.ID, member)
+		if activeErr != nil {
+			return BotGroupSnapshot{}, BotGroupMember{}, activeErr
+		}
+		if active {
+			return BotGroupSnapshot{}, BotGroupMember{}, protocol.Errorf(protocol.ErrConflict,
+				"member has active work; owner approval flow comes in stage 2")
+		}
 	}
 	active, err := g.s.store.listBotGroupMembers(ctx, group.ID, false)
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
 	}
 	if member.BotHostID == group.HostID {
 		local := 0
@@ -1465,7 +1527,7 @@ func (g *botGroupService) removeMember(ctx context.Context, groupID, memberID st
 			}
 		}
 		if local <= 1 {
-			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrGroupLastLocalMember,
+			return BotGroupSnapshot{}, BotGroupMember{}, protocol.Errorf(protocol.ErrGroupLastLocalMember,
 				"A group needs at least one bot on this computer")
 		}
 	}
@@ -1480,38 +1542,38 @@ func (g *botGroupService) removeMember(ctx context.Context, groupID, memberID st
 			code := rpcErrorCode(closeErr)
 			if code == protocol.ErrHostOffline {
 				if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, true); err != nil {
-					return BotGroupSnapshot{}, err
+					return BotGroupSnapshot{}, BotGroupMember{}, err
 				}
 			} else {
-				return BotGroupSnapshot{}, closeErr
+				return BotGroupSnapshot{}, BotGroupMember{}, closeErr
 			}
 		}
 	} else if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, true); err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
 	}
 	if err := g.s.store.markBotGroupMemberRemoved(ctx, member.ID, now); err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
 	}
 	if group.ReplyMode.Kind == groupReplyModeBot && group.ReplyMode.BotID == member.BotID {
 		fallback := BotGroupReplyMode{Kind: groupReplyModeMentions}
 		if err := g.s.store.updateBotGroupReplyMode(ctx, group.ID, fallback, now); err != nil {
-			return BotGroupSnapshot{}, err
+			return BotGroupSnapshot{}, BotGroupMember{}, err
 		}
 		group.ReplyMode = fallback
 	}
 	if _, err := g.s.store.bumpBotGroupRevision(ctx, group.ID, now); err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
 	}
 	if refreshed, reloadErr := g.s.store.getBotGroup(ctx, group.ID); reloadErr == nil {
 		group = refreshed
 	}
 	snap, err := g.snapshotLocked(ctx, group, hosts)
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, BotGroupMember{}, err
 	}
 	g.hub.markAll()
 	g.hub.markGroup(group.ID)
-	return snap, nil
+	return snap, member, nil
 }
 
 func (g *botGroupService) cancelMemberTurnsLocked(
@@ -1592,7 +1654,23 @@ func (g *botGroupService) cleanupHost(ctx context.Context, hostID string) {
 	}
 }
 
+type groupPostAuthorInput struct {
+	HostID string
+	BotID  string
+	Name   string
+}
+
 func (g *botGroupService) createPost(ctx context.Context, groupID, rawText string, rawAttachmentIDs []string) (BotGroupSnapshot, error) {
+	snap, _, err := g.createPostAuthored(ctx, groupID, rawText, rawAttachmentIDs, nil)
+	return snap, err
+}
+
+func (g *botGroupService) createPostAuthored(
+	ctx context.Context,
+	groupID, rawText string,
+	rawAttachmentIDs []string,
+	author *groupPostAuthorInput,
+) (BotGroupSnapshot, string, error) {
 	g.opMu.Lock()
 	defer g.opMu.Unlock()
 	text := strings.TrimSpace(rawText)
@@ -1601,27 +1679,43 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 		attachmentIDs = append(attachmentIDs, strings.TrimSpace(attachmentID))
 	}
 	if text == "" && len(attachmentIDs) == 0 {
-		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "post text is required")
+		return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrInvalidRequest, "post text is required")
 	}
 	if len(text) > groupMaxPostBytes {
-		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "post is too large")
+		return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrInvalidRequest, "post is too large")
 	}
 	group, err := g.requireGroup(ctx, groupID)
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, "", err
+	}
+	if author != nil && group.HostID != author.HostID {
+		return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrForbidden, "permission denied: this room belongs to another host")
+	}
+	members, err := g.s.store.listBotGroupMembers(ctx, group.ID, false)
+	if err != nil {
+		return BotGroupSnapshot{}, "", err
+	}
+	if author != nil {
+		found := false
+		for _, member := range members {
+			if member.BotHostID == author.HostID && member.BotID == author.BotID {
+				author.Name = member.Name
+				found = true
+				break
+			}
+		}
+		if !found {
+			return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrForbidden, "permission denied: only room members can post to this room")
+		}
 	}
 	now := g.now().UTC()
 	g.cleanupExpiredGroupAttachmentsLocked(ctx, group, now)
 	if err := g.validatePostAttachments(ctx, group.ID, attachmentIDs, now); err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, "", err
 	}
 	hosts := g.hostMap(ctx)
 	if !hostOnlineOf(hosts, group.HostID) {
-		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrHostOffline, "room host is offline")
-	}
-	members, err := g.s.store.listBotGroupMembers(ctx, group.ID, false)
-	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrHostOffline, "room host is offline")
 	}
 	hasLocal := false
 	for _, member := range members {
@@ -1631,12 +1725,12 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 		}
 	}
 	if !hasLocal {
-		return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrGroupLastLocalMember,
+		return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrGroupLastLocalMember,
 			"A group needs at least one bot on this computer")
 	}
 	if group.Stopped {
 		if err := g.s.store.setBotGroupStopped(ctx, group.ID, false, now); err != nil {
-			return BotGroupSnapshot{}, err
+			return BotGroupSnapshot{}, "", err
 		}
 		group.Stopped = false
 		group.StoppedAt = nil
@@ -1652,7 +1746,7 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	if compact != nil {
 		targets = resolveGroupCompactAudience(compact, members, group.ReplyMode)
 		if len(targets) == 0 {
-			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest,
+			return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrInvalidRequest,
 				"Mention a bot to compact, or change Replies.")
 		}
 		command = &compact.Command
@@ -1671,17 +1765,23 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	}
 	seq, err := g.s.store.maxBotGroupPostSeq(ctx, group.ID)
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, "", err
 	}
 	post := BotGroupPost{
 		ID: "gpost_" + randomHex(12), GroupID: group.ID, Seq: seq + 1,
 		Text: text, Command: command, CreatedAt: now,
 	}
+	if author != nil {
+		post.AuthorKind = "bot"
+		post.AuthorHostID = author.HostID
+		post.AuthorBotID = author.BotID
+		post.AuthorName = strings.TrimSpace(author.Name)
+	}
 	if err := g.s.store.insertBotGroupPostWithAttachments(ctx, post, attachmentIDs); err != nil {
 		if errors.Is(err, errGroupAttachmentUnavailable) {
-			return BotGroupSnapshot{}, protocol.Errorf(protocol.ErrInvalidRequest, "attachment is not available")
+			return BotGroupSnapshot{}, "", protocol.Errorf(protocol.ErrInvalidRequest, "attachment is not available")
 		}
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, "", err
 	}
 	truncated := false
 	if len(targets) > groupMaxTurnsPerPost {
@@ -1697,7 +1797,7 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 			Status: groupTurnQueued, TriggerKind: trigger, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := g.s.store.insertBotGroupTurn(ctx, turn); err != nil {
-			return BotGroupSnapshot{}, err
+			return BotGroupSnapshot{}, "", err
 		}
 	}
 	if truncated {
@@ -1705,11 +1805,11 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	}
 	snap, err := g.snapshotLocked(ctx, group, hosts)
 	if err != nil {
-		return BotGroupSnapshot{}, err
+		return BotGroupSnapshot{}, "", err
 	}
 	g.hub.markAll()
 	g.hub.markGroup(group.ID)
-	return snap, nil
+	return snap, post.ID, nil
 }
 
 // memberAvatarIdentity resolves the Prompt Sprite identity stored on a room

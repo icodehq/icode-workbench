@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 16
+const schemaVersion = 17
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -445,4 +445,17 @@ CREATE TABLE group_workspaces (
 const schemaV16 = `
 ALTER TABLE bots ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT '';
 ALTER TABLE bots ADD COLUMN avatar_accent TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV17 adds the owner-granted Bot management capability, its quotas, and
+// the creator lineage for supervisor-recruited Bots.
+const schemaV17 = `
+ALTER TABLE bots ADD COLUMN manage_bots_enabled INTEGER NOT NULL DEFAULT 0
+  CHECK (manage_bots_enabled IN (0,1));
+ALTER TABLE bots ADD COLUMN manage_bots_max_sub_bots INTEGER NOT NULL DEFAULT 5
+  CHECK (manage_bots_max_sub_bots BETWEEN 0 AND 20);
+ALTER TABLE bots ADD COLUMN manage_bots_max_depth INTEGER NOT NULL DEFAULT 1
+  CHECK (manage_bots_max_depth BETWEEN 0 AND 1);
+ALTER TABLE bots ADD COLUMN created_by_host_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN created_by_bot_id TEXT NOT NULL DEFAULT '';
 `

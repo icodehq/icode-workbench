@@ -8,6 +8,11 @@ import (
 	"testing"
 )
 
+const (
+	DefaultTestManageBotsMaxSubBots = 5
+	DefaultTestManageBotsMaxDepth   = 1
+)
+
 func testBot(id string) Bot {
 	return Bot{
 		ID:                   id,
@@ -409,5 +414,101 @@ func TestMigrateV16AddsAvatarIdentityColumnsWithoutRewritingLegacyRows(t *testin
 	fresh.AvatarAccent = "plum"
 	if err := store.Bots().Insert(ctx, fresh); err != nil {
 		t.Fatalf("insert after migration: %v", err)
+	}
+}
+
+func TestBotStoreStoresManageBotsAndLineage(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	bot := testBot("bot_yancy")
+	bot.ManageBotsEnabled = true
+	bot.ManageBotsMaxSubBots = 7
+	bot.ManageBotsMaxDepth = 0
+	bot.CreatedByHostID = "hst_parent"
+	bot.CreatedByBotID = "bot_parent"
+	if err := store.Bots().Insert(ctx, bot); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Bots().Get(ctx, "bot_yancy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ManageBotsEnabled || got.ManageBotsMaxSubBots != 7 || got.ManageBotsMaxDepth != 0 ||
+		got.CreatedByHostID != "hst_parent" || got.CreatedByBotID != "bot_parent" {
+		t.Fatalf("stored bot = %+v", got)
+	}
+	got.ManageBotsMaxSubBots = 3
+	if err := store.Bots().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Bots().Get(ctx, "bot_yancy")
+	if err != nil || after.ManageBotsMaxSubBots != 3 || after.CreatedByBotID != "bot_parent" {
+		t.Fatalf("updated bot = %+v, %v", after, err)
+	}
+}
+
+func TestMigrateV17AddsManageBotsDefaultsWithoutRewritingV16Rows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO bots (id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent, harness, workspace_path, workspace_path_key, created_at, updated_at)
+		 VALUES ('bot_nova', 'Nova', 'Chief of Staff', 'hex', 'cobalt', 'at', 'teal', 'claude', '/bots/bot_nova', '/bots/bot_nova', 1, 1)`,
+		"PRAGMA user_version = 16",
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("seed v16: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var version int
+	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+	ctx := context.Background()
+	legacy, err := store.Bots().Get(ctx, "bot_nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Name != "Nova" || legacy.AvatarSprite != "at" || legacy.AvatarAccent != "teal" {
+		t.Fatalf("legacy row rewritten: %+v", legacy)
+	}
+	if legacy.ManageBotsEnabled || legacy.ManageBotsMaxSubBots != DefaultTestManageBotsMaxSubBots ||
+		legacy.ManageBotsMaxDepth != DefaultTestManageBotsMaxDepth {
+		t.Fatalf("manageBots defaults = %+v", legacy)
+	}
+	if legacy.CreatedByHostID != "" || legacy.CreatedByBotID != "" {
+		t.Fatalf("lineage defaults = %+v", legacy)
+	}
+	fresh := testBot("bot_fresh")
+	fresh.ManageBotsEnabled = true
+	fresh.ManageBotsMaxSubBots = 20
+	fresh.ManageBotsMaxDepth = 1
+	if err := store.Bots().Insert(ctx, fresh); err != nil {
+		t.Fatalf("insert after migration: %v", err)
+	}
+	got, err := store.Bots().Get(ctx, "bot_fresh")
+	if err != nil || !got.ManageBotsEnabled || got.ManageBotsMaxSubBots != 20 {
+		t.Fatalf("fresh row = %+v, %v", got, err)
 	}
 }

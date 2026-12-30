@@ -248,7 +248,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 16 {
-		return s.migrateV16()
+		if err := s.migrateV16(); err != nil {
+			return err
+		}
+	}
+	if version < 17 {
+		return s.migrateV17()
 	}
 	return nil
 }
@@ -314,6 +319,22 @@ func (s *Store) migrateV16() error {
 		return mapSQLError(err)
 	}
 	if _, err := tx.Exec("PRAGMA user_version = 16"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateV17 adds the Bot management capability, quotas, and creator lineage.
+func (s *Store) migrateV17() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV17); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 17"); err != nil {
 		return err
 	}
 	return tx.Commit()

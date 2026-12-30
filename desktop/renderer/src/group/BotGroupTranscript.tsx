@@ -9,6 +9,7 @@ import type {
   BotGroupAttachment,
   BotGroupMember,
   BotGroupPost,
+  BotGroupPostAuthor,
   BotGroupTurn,
   BotGroupWorker,
 } from '@shared/client/types/group'
@@ -124,6 +125,8 @@ function GroupPostRow({
   createdAt,
   members,
   groupId,
+  author,
+  authorMember,
   persistedAttachments = [],
   optimisticAttachments = [],
   pending = false,
@@ -136,6 +139,8 @@ function GroupPostRow({
   createdAt: string
   members: readonly GroupMentionMember[]
   groupId: string
+  author?: BotGroupPostAuthor
+  authorMember?: BotGroupMember
   persistedAttachments?: readonly BotGroupAttachment[]
   optimisticAttachments?: readonly OptimisticGroupAttachment[]
   pending?: boolean
@@ -173,6 +178,60 @@ function GroupPostRow({
     }
   }
 
+  if (author !== undefined) {
+    return (
+      <article
+        className="group-post-bot"
+        aria-label={t('Post from {name}', { name: author.name })}
+        data-group-post-author={author.botId}
+      >
+        <div className="group-reply">
+          <div className="group-reply-head">
+            <BotAvatar
+              sprite={authorMember?.avatarSprite}
+              accent={authorMember?.avatarAccent}
+              shape={authorMember?.avatarShape}
+              color={authorMember?.avatarColor}
+              name={author.name}
+              role={authorMember?.role}
+              seed={author.botId}
+              variant="compact"
+            />
+            <span className="group-reply-name">{author.name}</span>
+            <span className="group-reply-handoff" data-group-post-bot-marker="">{t('Bot')}</span>
+            <time className="group-reply-time">{postTimeLabel(createdAt)}</time>
+            {text !== '' ? (
+              <button
+                type="button"
+                className="chat-action-button chat-copy-button"
+                aria-label={t('Copy message')}
+                title={copied ? t('Copied') : t('Copy message')}
+                onClick={() => { void copy() }}
+              >
+                <Copy className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          {text !== '' ? (
+            <div className="whitespace-pre-wrap text-[12.5px] leading-[1.55] text-ink">
+              {segments.map((segment, index) => (
+                segment.type === 'mention'
+                  ? <span key={index} className="group-mention">{segment.text}</span>
+                  : <span key={index}>{segment.text}</span>
+              ))}
+            </div>
+          ) : null}
+          {attachments.length > 0 ? (
+            <div className="chat-row-attachments">
+              {attachments.map((attachment) => (
+                <GroupPostImage key={attachment.key} name={attachment.name} src={attachment.src} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </article>
+    )
+  }
   return (
     <div
       className={`chat-row chat-user${pending ? ' chat-pending' : ''}${failed ? ' chat-post-failed' : ''}`}
@@ -577,6 +636,7 @@ function GroupPostBlock({
   groupId,
   workspaceRoot,
   members,
+  groupMembers,
   seats,
   now,
   retryingTurnId,
@@ -595,6 +655,7 @@ function GroupPostBlock({
   groupId: string
   workspaceRoot: string
   members: readonly GroupMentionMember[]
+  groupMembers: readonly BotGroupMember[]
   seats?: GroupSeatCollection
   now: number
   retryingTurnId: string | null
@@ -612,6 +673,11 @@ function GroupPostBlock({
   const t = useT()
   const unasked = post.unasked ?? post.turns.length === 0
   const receipts = post.receipts ?? []
+  const authorMember = post.author === undefined
+    ? undefined
+    : groupMembers.find((member) => (
+        member.botHostId === post.author?.hostId && member.botId === post.author?.botId
+      ))
   return (
     <>
       <GroupPostRow
@@ -619,6 +685,8 @@ function GroupPostBlock({
         createdAt={post.createdAt}
         members={members}
         groupId={groupId}
+        author={post.author}
+        authorMember={authorMember}
         persistedAttachments={post.attachments ?? []}
       />
       {post.command !== undefined ? (
@@ -707,6 +775,7 @@ export function BotGroupTranscript({
           groupId={group.id}
           workspaceRoot={group.workspacePath}
           members={members}
+          groupMembers={group.members}
           seats={seats}
           now={now}
           retryingTurnId={retryingTurnId}

@@ -375,3 +375,320 @@ func TestCLIWorkerCleanup(t *testing.T) {
 		t.Fatalf("cleanup unknown option: code=%d stderr=%q", code, stderr)
 	}
 }
+
+func TestCLIManagementCommands(t *testing.T) {
+	type call struct {
+		method string
+		path   string
+		query  string
+		body   map[string]any
+	}
+	var (
+		mu    sync.Mutex
+		calls []call
+	)
+	scoutBot := map[string]any{
+		"id": "bot_scout", "name": "Scout 8Q2K", "role": "Researcher",
+		"harness": "claude", "providerId": "", "permissionMode": "ask",
+		"model":      "claude-sonnet-4-5",
+		"manageBots": map[string]any{"enabled": false, "maxSubBots": 5, "maxDepth": 1},
+		"createdBy":  map[string]any{"hostId": "h1", "botId": "bot_yancy"},
+		"createdAt":  "2026-12-30T10:00:00Z", "updatedAt": "2026-12-30T10:00:00Z",
+	}
+	yancyBot := map[string]any{
+		"id": "bot_yancy", "name": "Yancy", "role": "Coordinator",
+		"harness": "claude", "providerId": "", "permissionMode": "accept-edits",
+		"model":      "claude-sonnet-4-5",
+		"manageBots": map[string]any{"enabled": true, "maxSubBots": 5, "maxDepth": 1},
+		"createdAt":  "2026-12-30T09:00:00Z", "updatedAt": "2026-12-30T09:00:00Z",
+	}
+	groupMember := func(id, botID, name string) map[string]any {
+		return map[string]any{
+			"id": id, "botHostId": "h1", "botId": botID, "name": name, "role": "Member",
+			"hostName": "Laptop", "hostOnline": true, "presence": "idle",
+			"joinedAt": "2026-12-30T10:00:00Z",
+		}
+	}
+	groupPayload := func(name string) map[string]any {
+		return map[string]any{
+			"id": "grp_1", "name": name, "hostId": "h1", "hostName": "Laptop",
+			"hostOnline": true, "folder": "group-team", "workspacePath": "/data/group-team",
+			"stopped": false, "localMemberCount": 2,
+			"members": []map[string]any{
+				groupMember("gmem_yancy", "bot_yancy", "Yancy"),
+				groupMember("gmem_scout", "bot_scout", "Scout 8Q2K"),
+			},
+			"posts": []map[string]any{{
+				"id": "gpost_1", "seq": 1, "text": "@Scout 8Q2K hello",
+				"author":    map[string]any{"kind": "bot", "hostId": "h1", "botId": "bot_yancy", "name": "Yancy"},
+				"createdAt": "2026-12-30T10:01:00Z",
+				"turns": []map[string]any{{
+					"id": "gturn_1", "memberName": "Scout 8Q2K", "status": "completed",
+					"replyText": "Scout reply",
+				}},
+			}},
+			"createdAt": "2026-12-30T10:00:00Z", "updatedAt": "2026-12-30T10:01:00Z",
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+		}
+		mu.Lock()
+		calls = append(calls, call{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, body: body})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.Header.Get("Authorization"), "denied") {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"code": "forbidden", "message": "this bot cannot manage bots",
+			}})
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/me":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"hostId": "h1", "botId": "bot_yancy", "canManageBots": true,
+				"quotas": map[string]any{
+					"maxSubBots": 5, "maxDepth": 1, "subBotCount": 1,
+					"hostMaxBots": 20, "hostBotCount": 2,
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/bots":
+			_ = json.NewEncoder(w).Encode(map[string]any{"bots": []map[string]any{yancyBot, scoutBot}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/bots/bot_scout":
+			_ = json.NewEncoder(w).Encode(map[string]any{"bot": scoutBot})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/bot/bots":
+			created := map[string]any{
+				"id": "bot_scout_8q2k", "name": body["name"], "role": body["role"],
+				"harness": body["harness"], "providerId": body["providerId"],
+				"permissionMode": body["permissionMode"], "model": body["model"],
+				"manageBots": map[string]any{"enabled": false, "maxSubBots": 5, "maxDepth": 1},
+				"createdBy":  map[string]any{"hostId": "h1", "botId": "bot_yancy"},
+				"createdAt":  "2026-12-30T10:00:00Z", "updatedAt": "2026-12-30T10:00:00Z",
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"bot": created})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/groups":
+			_ = json.NewEncoder(w).Encode(map[string]any{"groups": []map[string]any{groupPayload("Team 8Q2K")}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/groups/grp_1":
+			_ = json.NewEncoder(w).Encode(map[string]any{"group": groupPayload("Team 8Q2K")})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/bot/groups":
+			_ = json.NewEncoder(w).Encode(map[string]any{"group": groupPayload("Team 8Q2K")})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/bot/groups/grp_1/members":
+			_ = json.NewEncoder(w).Encode(map[string]any{"group": groupPayload("Team 8Q2K")})
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/bot/groups/grp_1/members/gmem_busy":
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"code": "conflict", "message": "member has active work; owner approval flow comes in stage 2",
+			}})
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/bot/groups/grp_1/members/gmem_scout":
+			_ = json.NewEncoder(w).Encode(map[string]any{"group": groupPayload("Team 8Q2K")})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/bot/groups/grp_1/posts":
+			_ = json.NewEncoder(w).Encode(map[string]any{"group": groupPayload("Team 8Q2K")})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"code": "not_found", "message": "not found",
+			}})
+		}
+	}))
+	defer server.Close()
+	env := testEnv(server.URL)
+	lastCall := func() call {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(calls) == 0 {
+			t.Fatal("no API call recorded")
+		}
+		return calls[len(calls)-1]
+	}
+
+	code, stdout, _ := invoke(t, env, "", "help")
+	if code != 0 || !strings.Contains(stdout, "bot create") || !strings.Contains(stdout, "group post") ||
+		!strings.Contains(stdout, "me") {
+		t.Fatalf("help: code=%d stdout=%q", code, stdout)
+	}
+
+	code, stdout, stderr := invoke(t, env, "", "me", "--json")
+	if code != 0 || !strings.Contains(stdout, `"canManageBots": true`) {
+		t.Fatalf("me json: %d %q %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = invoke(t, env, "", "me")
+	if code != 0 || !strings.Contains(stdout, "Can manage bots: yes") ||
+		!strings.Contains(stdout, "sub-bots 1/5") || !strings.Contains(stdout, "maxDepth 1") {
+		t.Fatalf("me human: %d %q %q", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "bot", "list", "--host", "h1", "--json")
+	if code != 0 || !strings.Contains(stdout, `"id": "bot_scout"`) {
+		t.Fatalf("bot list json: %d %q %q", code, stdout, stderr)
+	}
+	if c := lastCall(); c.path != "/v1/bot/bots" || c.query != "host=h1" {
+		t.Fatalf("bot list call = %+v", c)
+	}
+	code, stdout, stderr = invoke(t, env, "", "bot", "list")
+	if code != 0 || !strings.Contains(stdout, "bot_yancy") || !strings.Contains(stdout, "Scout 8Q2K") ||
+		!strings.Contains(stdout, "on (5 sub-bots, depth 1)") {
+		t.Fatalf("bot list human: %d %q %q", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "bot", "show", "h1/bot_scout", "--json")
+	if code != 0 || !strings.Contains(stdout, `"createdBy"`) {
+		t.Fatalf("bot show json: %d %q %q", code, stdout, stderr)
+	}
+	if c := lastCall(); c.path != "/v1/bot/bots/bot_scout" || c.query != "host=h1" {
+		t.Fatalf("bot show call = %+v", c)
+	}
+	code, stdout, stderr = invoke(t, env, "", "bot", "show", "h1/bot_scout")
+	if code != 0 || !strings.Contains(stdout, "Created by: h1/bot_yancy") ||
+		!strings.Contains(stdout, "Manage bots: off") {
+		t.Fatalf("bot show human: %d %q %q", code, stdout, stderr)
+	}
+	code, _, stderr = invoke(t, env, "", "bot", "show")
+	if code != 2 || !strings.Contains(stderr, "usage: icodectl bot show") {
+		t.Fatalf("bot show missing ref: %d %q", code, stderr)
+	}
+
+	instructionsPath := filepath.Join(t.TempDir(), "instructions.md")
+	if err := os.WriteFile(instructionsPath, []byte("Watch the room.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = invoke(t, env, "", "bot", "create", "--host", "h1", "--name", "Scout 8Q2K",
+		"--role", "Researcher", "--instructions-file", instructionsPath,
+		"--harness", "claude", "--model", "claude-sonnet-4-5", "--provider", "prov_1",
+		"--permission-mode", "ask", "--json")
+	if code != 0 || !strings.Contains(stdout, `"id": "bot_scout_8q2k"`) {
+		t.Fatalf("bot create json: %d %q %q", code, stdout, stderr)
+	}
+	createCall := lastCall()
+	if createCall.method != http.MethodPost || createCall.path != "/v1/bot/bots" || createCall.query != "host=h1" ||
+		createCall.body["name"] != "Scout 8Q2K" || createCall.body["role"] != "Researcher" ||
+		createCall.body["instructions"] != "Watch the room." || createCall.body["harness"] != "claude" ||
+		createCall.body["model"] != "claude-sonnet-4-5" || createCall.body["providerId"] != "prov_1" ||
+		createCall.body["permissionMode"] != "ask" {
+		t.Fatalf("bot create call = %+v", createCall)
+	}
+	code, stdout, stderr = invoke(t, env, "", "bot", "create", "--host", "h1", "--name", "Scout")
+	if code != 0 || !strings.Contains(stdout, "Created bot bot_scout_8q2k") {
+		t.Fatalf("bot create human: %d %q %q", code, stdout, stderr)
+	}
+	code, _, stderr = invoke(t, env, "", "bot", "create", "--name", "Scout",
+		"--instructions", "a", "--instructions-file", instructionsPath)
+	if code != 2 || !strings.Contains(stderr, "use either") {
+		t.Fatalf("bot create both instructions: %d %q", code, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "group", "list", "--host", "h1", "--json")
+	if code != 0 || !strings.Contains(stdout, `"Team 8Q2K"`) {
+		t.Fatalf("group list json: %d %q %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = invoke(t, env, "", "group", "list")
+	if code != 0 || !strings.Contains(stdout, "Team 8Q2K") || !strings.Contains(stdout, "Yancy, Scout 8Q2K") {
+		t.Fatalf("group list human: %d %q %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = invoke(t, env, "", "group", "show", "grp_1", "--json")
+	if code != 0 || !strings.Contains(stdout, `"author"`) {
+		t.Fatalf("group show json: %d %q %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = invoke(t, env, "", "group", "show", "grp_1")
+	if code != 0 || !strings.Contains(stdout, "Yancy (bot)") || !strings.Contains(stdout, "Scout reply") {
+		t.Fatalf("group show human: %d %q %q", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "group", "create", "--host", "h1", "--name", "Team 8Q2K",
+		"--members", "Yancy,Scout 8Q2K", "--reply-mode", "mentions", "--json")
+	if code != 0 || !strings.Contains(stdout, `"name": "Team 8Q2K"`) {
+		t.Fatalf("group create json: %d %q %q", code, stdout, stderr)
+	}
+	groupCreateCall := lastCall()
+	if groupCreateCall.path != "/v1/bot/groups" || groupCreateCall.query != "host=h1" ||
+		groupCreateCall.body["name"] != "Team 8Q2K" {
+		t.Fatalf("group create call = %+v", groupCreateCall)
+	}
+	ids, ok := groupCreateCall.body["memberBotIds"].([]any)
+	if !ok || len(ids) != 2 || ids[0] != "bot_yancy" || ids[1] != "bot_scout" {
+		t.Fatalf("group create members = %+v", groupCreateCall.body)
+	}
+	mode, _ := groupCreateCall.body["replyMode"].(map[string]any)
+	if mode["kind"] != "mentions" {
+		t.Fatalf("group create replyMode = %+v", groupCreateCall.body["replyMode"])
+	}
+	code, stdout, stderr = invoke(t, env, "", "group", "create", "--host", "h1", "--name", "Team 8Q2K",
+		"--members", "h1/bot_yancy,h1/bot_scout", "--reply-mode", "bot:Yancy")
+	if code != 0 || !strings.Contains(stdout, "Created room grp_1 (Team 8Q2K) with 2 member(s).") {
+		t.Fatalf("group create refs: %d %q %q", code, stdout, stderr)
+	}
+	groupCreateCall = lastCall()
+	mode, _ = groupCreateCall.body["replyMode"].(map[string]any)
+	if mode["kind"] != "bot" || mode["botId"] != "bot_yancy" {
+		t.Fatalf("bot reply mode = %+v", groupCreateCall.body["replyMode"])
+	}
+	code, _, stderr = invoke(t, env, "", "group", "create", "--name", "X", "--reply-mode", "bogus")
+	if code != 2 || !strings.Contains(stderr, "unknown --reply-mode") {
+		t.Fatalf("bad reply mode: %d %q", code, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "group", "add-member", "grp_1", "h1/bot_scout", "--json")
+	if code != 0 || !strings.Contains(stdout, `"id": "grp_1"`) {
+		t.Fatalf("add member json: %d %q %q", code, stdout, stderr)
+	}
+	addCall := lastCall()
+	if addCall.path != "/v1/bot/groups/grp_1/members" || addCall.body["hostId"] != "h1" ||
+		addCall.body["botId"] != "bot_scout" {
+		t.Fatalf("add member call = %+v", addCall)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "group", "remove-member", "grp_1", "gmem_scout", "--json")
+	if code != 0 {
+		t.Fatalf("remove member: %d %q %q", code, stdout, stderr)
+	}
+	if c := lastCall(); c.method != http.MethodDelete || c.path != "/v1/bot/groups/grp_1/members/gmem_scout" {
+		t.Fatalf("remove member call = %+v", c)
+	}
+	code, _, stderr = invoke(t, env, "", "group", "remove-member", "grp_1", "gmem_busy")
+	if code != 1 || !strings.Contains(stderr, "active work") || !strings.Contains(stderr, "conflict") {
+		t.Fatalf("remove active member: %d %q", code, stderr)
+	}
+
+	code, stdout, stderr = invoke(t, env, "", "group", "post", "grp_1",
+		"--text", "please check the room", "--mention", "Scout 8Q2K", "--json")
+	if code != 0 || !strings.Contains(stdout, `"id": "grp_1"`) {
+		t.Fatalf("group post json: %d %q %q", code, stdout, stderr)
+	}
+	postCall := lastCall()
+	if postCall.path != "/v1/bot/groups/grp_1/posts" ||
+		postCall.body["text"] != "@Scout 8Q2K please check the room" {
+		t.Fatalf("group post call = %+v", postCall)
+	}
+	code, stdout, stderr = invoke(t, env, "", "group", "post", "grp_1",
+		"--text", "@Scout 8Q2K already mentioned", "--mention", "h1/bot_scout")
+	if code != 0 || !strings.Contains(stdout, "Posted to room grp_1") {
+		t.Fatalf("group post existing mention: %d %q %q", code, stdout, stderr)
+	}
+	postCall = lastCall()
+	if postCall.body["text"] != "@Scout 8Q2K already mentioned" {
+		t.Fatalf("duplicate mention prefix = %+v", postCall.body)
+	}
+	code, _, stderr = invoke(t, env, "", "group", "post", "grp_1", "--text", "hi", "--mention", "Unknown")
+	if code != 1 || !strings.Contains(stderr, "bot not found") {
+		t.Fatalf("unknown mention: %d %q", code, stderr)
+	}
+
+	deniedEnv := func(key string) string {
+		if key == "ICODE_BOT_TOKEN" {
+			return "bcl_denied"
+		}
+		return env(key)
+	}
+	code, _, stderr = invoke(t, deniedEnv, "", "bot", "list")
+	if code != 1 || !strings.Contains(stderr, "forbidden") ||
+		!strings.Contains(stderr, "this bot cannot manage bots") {
+		t.Fatalf("denied list: %d %q", code, stderr)
+	}
+	code, _, stderr = invoke(t, deniedEnv, "", "me")
+	if code != 1 || !strings.Contains(stderr, "forbidden") {
+		t.Fatalf("denied me: %d %q", code, stderr)
+	}
+}

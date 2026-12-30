@@ -187,7 +187,9 @@ func (s *Service) ResolveGroupWorkspace(ctx context.Context, groupID, botID, roo
 	} else {
 		instructions = preamble
 	}
-	return session.BotWorkspaceTarget{Path: path, Instructions: instructions}, nil
+	return session.BotWorkspaceTarget{
+		Path: path, Instructions: instructions, ManageBots: rec.ManageBotsEnabled,
+	}, nil
 }
 
 // GroupSeatWorkspace returns the folder a group member seat runs in on this

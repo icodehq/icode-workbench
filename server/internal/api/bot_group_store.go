@@ -42,13 +42,18 @@ type BotGroupMember struct {
 	RemovedAt         *time.Time
 }
 
-// BotGroupPost is one owner post in a room.
+// BotGroupPost is one post in a room. AuthorKind is empty for owner posts and
+// "bot" for supervisor-authored posts.
 type BotGroupPost struct {
 	ID                  string
 	GroupID             string
 	Seq                 int64
 	Text                string
 	HandoffLimitReached bool
+	AuthorKind          string
+	AuthorHostID        string
+	AuthorBotID         string
+	AuthorName          string
 	Command             *BotGroupCommand
 	CreatedAt           time.Time
 }
@@ -399,7 +404,8 @@ func (s *store) deleteBotGroupMember(ctx context.Context, id string) error {
 	return err
 }
 
-const botGroupPostColumns = `id, group_id, seq, text, handoff_limit, command_json, created_at`
+const botGroupPostColumns = `id, group_id, seq, text, handoff_limit, command_json,
+ author_kind, author_host_id, author_bot_id, author_name, created_at`
 
 func scanBotGroupPost(row interface{ Scan(...any) error }) (BotGroupPost, error) {
 	var (
@@ -408,7 +414,8 @@ func scanBotGroupPost(row interface{ Scan(...any) error }) (BotGroupPost, error)
 		commandJSON string
 		createdAt   int64
 	)
-	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.Seq, &rec.Text, &limit, &commandJSON, &createdAt); err != nil {
+	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.Seq, &rec.Text, &limit, &commandJSON,
+		&rec.AuthorKind, &rec.AuthorHostID, &rec.AuthorBotID, &rec.AuthorName, &createdAt); err != nil {
 		return BotGroupPost{}, err
 	}
 	rec.HandoffLimitReached = limit != 0
@@ -419,9 +426,10 @@ func scanBotGroupPost(row interface{ Scan(...any) error }) (BotGroupPost, error)
 
 func (s *store) insertBotGroupPost(ctx context.Context, rec BotGroupPost) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_posts (`+botGroupPostColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached),
-		encodeBotGroupCommand(rec.Command), ms(rec.CreatedAt))
+		encodeBotGroupCommand(rec.Command),
+		rec.AuthorKind, rec.AuthorHostID, rec.AuthorBotID, rec.AuthorName, ms(rec.CreatedAt))
 	return err
 }
 
@@ -435,9 +443,10 @@ func (s *store) insertBotGroupPostWithAttachments(ctx context.Context, rec BotGr
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO bot_group_posts (`+botGroupPostColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.GroupID, rec.Seq, rec.Text, boolInt(rec.HandoffLimitReached),
-		encodeBotGroupCommand(rec.Command), ms(rec.CreatedAt)); err != nil {
+		encodeBotGroupCommand(rec.Command),
+		rec.AuthorKind, rec.AuthorHostID, rec.AuthorBotID, rec.AuthorName, ms(rec.CreatedAt)); err != nil {
 		return err
 	}
 	for _, attachmentID := range attachmentIDs {
