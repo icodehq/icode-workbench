@@ -266,6 +266,12 @@ func Run(version string, args []string, getenv func(string) string, stdin io.Rea
 		return runRepo(cfg, args[1:], stdout, stderr)
 	case "worker":
 		return runWorker(cfg, args[1:], stdin, stdout, stderr)
+	case "bot":
+		return runBot(cfg, args[1:], stdin, stdout, stderr)
+	case "group":
+		return runGroup(cfg, args[1:], stdout, stderr)
+	case "me":
+		return runMe(cfg, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "icodectl: unknown command %q\n\n", args[0])
 		printUsage(stderr)
@@ -298,6 +304,24 @@ commands:
                                     Deny a waiting worker permission request
   worker defer <id> --request <req> --reason <why>
                                     Leave a worker request for the person
+  me                                Show this Bot's management capability, quotas, and lineage
+  bot list [--host <hostId>]        List bots on this host
+  bot show <hostId>/<botId>         Show one bot's public metadata
+  bot create --host <hostId> --name <name> [--role <role>]
+             [--instructions <text> | --instructions-file <path>]
+             [--harness <h>] [--model <m>] [--provider <p>]
+             [--permission-mode <m>]
+                                    Recruit a new bot within the supervisor's ceiling
+  group list [--host <hostId>]      List group rooms on this host
+  group show <groupId>              Show one room and its posts
+  group create --host <hostId> --name <name> [--members <bot>[,<bot>…]]
+               [--reply-mode <mode>]
+                                    Create a room (bot refs are <hostId>/<botId> or names)
+  group add-member <groupId> <bot>  Add a bot to a room
+  group remove-member <groupId> <memberId>
+                                    Remove a member with no active work
+  group post <groupId> --text <text> [--mention <bot>…]
+                                    Post to a room as this bot
   version                           Print the icodectl version
 
 worker start options:

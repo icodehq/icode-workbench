@@ -11,7 +11,7 @@ import (
 )
 
 func toWireBot(value hostdata.Bot) protocol.BotSnapshot {
-	return protocol.BotSnapshot{
+	snapshot := protocol.BotSnapshot{
 		ID: value.ID, Name: value.Name, Role: value.Role,
 		AvatarShape: value.AvatarShape, AvatarColor: value.AvatarColor,
 		AvatarSprite: value.AvatarSprite, AvatarAccent: value.AvatarAccent,
@@ -20,8 +20,33 @@ func toWireBot(value hostdata.Bot) protocol.BotSnapshot {
 		Instructions: value.Instructions, WorkspacePath: value.WorkspacePath,
 		WorkspaceManaged:     value.WorkspaceManaged,
 		CoordinatorApprovals: value.CoordinatorApprovals,
-		CreatedAt:            value.CreatedAt, UpdatedAt: value.UpdatedAt,
+		ManageBots: &protocol.BotManageBots{
+			Enabled: value.ManageBotsEnabled, MaxSubBots: value.ManageBotsMaxSubBots,
+			MaxDepth: value.ManageBotsMaxDepth,
+		},
+		CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 	}
+	if value.CreatedByHostID != "" && value.CreatedByBotID != "" {
+		snapshot.CreatedBy = &protocol.BotLineage{HostID: value.CreatedByHostID, BotID: value.CreatedByBotID}
+	}
+	return snapshot
+}
+
+func botManageBotsFromWire(value *protocol.BotManageBots, current protocol.BotManageBots) (bot.ManageBotsInput, bool) {
+	if value == nil {
+		return bot.ManageBotsInput{}, false
+	}
+	resolved := value.Resolve(current)
+	return bot.ManageBotsInput{
+		Enabled: resolved.Enabled, MaxSubBots: resolved.MaxSubBots, MaxDepth: resolved.MaxDepth,
+	}, true
+}
+
+func botLineageFromWire(value *protocol.BotLineage) *bot.LineageInput {
+	if value == nil {
+		return nil
+	}
+	return &bot.LineageInput{HostID: value.HostID, BotID: value.BotID}
 }
 
 func (a *Agent) botService() (*bot.Service, error) {
@@ -111,6 +136,11 @@ func (a *Agent) handleBotCreate(ctx context.Context, params []byte) (any, error)
 	if err := a.validateBotHarness(ctx, request.Harness, mode, strings.TrimSpace(request.Instructions) != ""); err != nil {
 		return nil, err
 	}
+	manageBots, hasManageBots := botManageBotsFromWire(request.ManageBots, protocol.DefaultBotManageBots())
+	var manageInput *bot.ManageBotsInput
+	if hasManageBots {
+		manageInput = &manageBots
+	}
 	rec, err := service.Create(ctx, bot.CreateInput{
 		Name: request.Name, Role: request.Role, AvatarShape: request.AvatarShape,
 		AvatarColor: request.AvatarColor, AvatarSprite: request.AvatarSprite,
@@ -118,6 +148,7 @@ func (a *Agent) handleBotCreate(ctx context.Context, params []byte) (any, error)
 		ProviderID: request.ProviderID, PermissionMode: mode, Model: request.Model,
 		Instructions: request.Instructions, WorkspacePath: request.WorkspacePath,
 		CoordinatorApprovals: request.CoordinatorApprovals,
+		ManageBots:           manageInput, CreatedBy: botLineageFromWire(request.CreatedBy),
 	})
 	if err != nil {
 		return nil, hostRPCError(err)
@@ -141,8 +172,8 @@ func (a *Agent) validateBotUpdateRequest(ctx context.Context, request protocol.B
 	return a.validateBotHarness(ctx, harness, mode, strings.TrimSpace(instructions) != "")
 }
 
-func botUpdateInput(request protocol.BotUpdateParams, confirm bool) bot.UpdateInput {
-	return bot.UpdateInput{
+func botUpdateInput(request protocol.BotUpdateParams, rec hostdata.Bot, confirm bool) bot.UpdateInput {
+	input := bot.UpdateInput{
 		Name: request.Name, Role: request.Role, AvatarShape: request.AvatarShape,
 		AvatarColor: request.AvatarColor, AvatarSprite: request.AvatarSprite,
 		AvatarAccent: request.AvatarAccent, Harness: request.Harness,
@@ -152,6 +183,14 @@ func botUpdateInput(request protocol.BotUpdateParams, confirm bool) bot.UpdateIn
 		CoordinatorApprovals: request.CoordinatorApprovals,
 		ConfirmHarnessSwitch: confirm,
 	}
+	current := protocol.BotManageBots{
+		Enabled: rec.ManageBotsEnabled, MaxSubBots: rec.ManageBotsMaxSubBots,
+		MaxDepth: rec.ManageBotsMaxDepth,
+	}
+	if manage, ok := botManageBotsFromWire(request.ManageBots, current); ok {
+		input.ManageBots = &manage
+	}
+	return input
 }
 
 // handleBotUpdate keeps the original flat BotSnapshot result for compatibility
@@ -173,7 +212,7 @@ func (a *Agent) handleBotUpdate(ctx context.Context, params []byte) (any, error)
 	if err := a.validateBotUpdateRequest(ctx, request, rec); err != nil {
 		return nil, err
 	}
-	updated, err := service.Update(ctx, request.BotID, botUpdateInput(request, false))
+	updated, err := service.Update(ctx, request.BotID, botUpdateInput(request, rec, false))
 	if err != nil {
 		return nil, hostRPCError(err)
 	}
@@ -198,7 +237,7 @@ func (a *Agent) handleBotUpdateSwitch(ctx context.Context, params []byte) (any, 
 	if err := a.validateBotUpdateRequest(ctx, request, rec); err != nil {
 		return nil, err
 	}
-	updated, err := service.Update(ctx, request.BotID, botUpdateInput(request, true))
+	updated, err := service.Update(ctx, request.BotID, botUpdateInput(request, rec, true))
 	if err != nil {
 		return nil, hostRPCError(err)
 	}

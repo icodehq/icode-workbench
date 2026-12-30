@@ -17,6 +17,8 @@ const (
 	ErrBotConflict                   = "bot_conflict"
 	ErrBotHarnessConfirmRequired     = "bot_harness_switch_required"
 	ErrWorkerLimit                   = "worker_limit"
+	ErrConflict                      = "conflict"
+	ErrQuotaExceeded                 = "quota_exceeded"
 	ErrGroupNotFound                 = "group_not_found"
 	ErrGroupConflict                 = "group_conflict"
 	ErrGroupMemberConflict           = "group_member_conflict"

@@ -1,6 +1,6 @@
 import { request } from './client'
 import type { Session } from '../types/session'
-import type { Bot, BotCreateInput, BotList, BotUpdateInput } from '../types/bot'
+import type { Bot, BotAuditEntry, BotCreateInput, BotList, BotUpdateInput } from '../types/bot'
 import type { SessionLaunchResult } from './sessions'
 
 export function listBots(hostId: string): Promise<BotList> {
@@ -73,5 +73,20 @@ export function startFreshBotChat(
   return request<SessionLaunchResult>(
     `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/chats/fresh`,
     { method: 'POST' },
+  )
+}
+
+export interface BotAuditResponse {
+  entries: BotAuditEntry[]
+}
+
+export function listBotAudit(
+  hostId: string,
+  botId: string,
+  limit = 50,
+): Promise<BotAuditResponse> {
+  const query = `?limit=${encodeURIComponent(String(limit))}`
+  return request<BotAuditResponse>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/bots/${encodeURIComponent(botId)}/audit${query}`,
   )
 }

@@ -32,3 +32,23 @@ The worker does not share this chat's conversation, so every ` + "`--prompt`" + 
 After a worker's branch has been merged or integrated and is no longer needed for review, clean the worker up with ` + "`$ICODE_CLI_COMMAND worker cleanup <workerId> --delete-branch`" + ` (or without ` + "`--delete-branch`" + ` to keep the branch). Cleanup removes the worker session and worktree (and the branch with the flag) and marks the worker cleaned; the dispatch record and report remain readable with ` + "`$ICODE_CLI_COMMAND worker read <workerId>`" + `.
 
 Do not remove worktrees with plain git commands (` + "`git worktree remove`" + ` / ` + "`git branch -d`" + `); use ` + "`worker cleanup`" + ` so iCode's records stay consistent. Cleanup only works on finished workers; stop a running worker first. Skip cleanup if the person wants to keep the worktree for review.`
+
+// BotManagementGuide is appended to the operator guide only for chats of Bots
+// whose owner-enabled manageBots capability is on.
+const BotManagementGuide = `## Bot & room management (supervisor only)
+
+This Bot has the owner-granted Can manage bots capability. Only supervisor bots with this capability may use the commands below; regular bots and recruited bots do not inherit it, and every management read or write from them is denied.
+
+- Show your identity, quotas, and lineage: ` + "`$ICODE_CLI_COMMAND me`" + ` (the ` + "`icodectl me`" + ` command)
+- List bots on this host: ` + "`$ICODE_CLI_COMMAND bot list`" + `
+- Show one bot: ` + "`$ICODE_CLI_COMMAND bot show <hostId>/<botId>`" + `
+- Create a bot: ` + "`$ICODE_CLI_COMMAND bot create --host <hostId> --name \"<name>\" [--role \"<role>\"] [--instructions \"<text>\" | --instructions-file <path>]" + `
+- List rooms: ` + "`$ICODE_CLI_COMMAND group list`" + `
+- Show a room: ` + "`$ICODE_CLI_COMMAND group show <groupId>`" + `
+- Create a room with members: ` + "`$ICODE_CLI_COMMAND group create --host <hostId> --name \"<name>\" --members <hostId>/<botId>[,<hostId>/<botId>…]" + `
+- Add or remove a member: ` + "`$ICODE_CLI_COMMAND group add-member <groupId> <hostId>/<botId>`" + ` or ` + "`$ICODE_CLI_COMMAND group remove-member <groupId> <memberId>`" + `
+- Post to a room: ` + "`$ICODE_CLI_COMMAND group post <groupId> --text \"@<name> <message>\"`" + `
+
+Stay within your quotas (max sub-bots, max depth, and the host bot limit) and the owner's ceiling: a new bot inherits your harness, provider, model, and permission mode, cannot exceed your permission mode, keeps coordinator approvals off, and gets an iCode-managed workspace. Recruited bots never inherit Can manage bots; only the owner can grant or change it.
+
+To collaborate, create a bot, create a room that includes it and yourself, then post a message that mentions it with @<name>. The mentioned bot is woken as a room member and replies under your post. You must be a room member to post. Removing a member who has active work is refused in this stage and requires owner approval in a later stage.`

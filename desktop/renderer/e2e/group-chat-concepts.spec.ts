@@ -146,6 +146,38 @@ async function groupState(request: APIRequestContext) {
   }
 }
 
+async function expectMatchedDockGeometry(
+  workspace: Locator,
+  label: string,
+  widthFor: (paneWidth: number) => number,
+): Promise<void> {
+  const stripRow = workspace.locator('[data-group-worker-strip-row]').first()
+  const dock = workspace.locator('[data-chat-task-dock]')
+  await expect(stripRow).toBeVisible()
+  await expect(dock).toBeVisible()
+  await expect.poll(async () => {
+    const [rowBox, dockBox, paneBox] = await Promise.all([
+      stripRow.boundingBox(),
+      dock.boundingBox(),
+      workspace.locator('.chat-pane').boundingBox(),
+    ])
+    if (rowBox === null || dockBox === null || paneBox === null) return `${label}: missing box`
+    const expected = widthFor(paneBox.width)
+    const diffs = [
+      ['left', Math.abs(rowBox.x - dockBox.x)],
+      ['width', Math.abs(rowBox.width - dockBox.width)],
+      ['right', Math.abs((rowBox.x + rowBox.width) - (dockBox.x + dockBox.width))],
+      ['center', Math.abs((rowBox.x + rowBox.width / 2) - (paneBox.x + paneBox.width / 2))],
+      ['dockWidth', Math.abs(dockBox.width - expected)],
+      ['stripWidth', Math.abs(rowBox.width - expected)],
+    ] as const
+    const worst = Math.max(...diffs.map(([, diff]) => diff))
+    return worst <= 1
+      ? null
+      : `${label}: ${diffs.map(([name, diff]) => `${name}=${diff.toFixed(2)}`).join(' ')} (pane=${paneBox.width.toFixed(1)} expected=${expected.toFixed(1)})`
+  }, { timeout: 5_000 }).toBeNull()
+}
+
 test('[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links', async ({ page, request }) => {
   const novaItems = [
     {
@@ -603,7 +635,8 @@ test('[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/del
   await expect(workspace.locator('article[data-turn-id="gturn_pr"]')).toHaveAttribute('data-group-turn-state', 'working')
 
   // Stop Patch from the Members panel menu (per-member stop).
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await workspace.getByRole('complementary', { name: 'Group sidebar' })
+    .getByRole('tab', { name: 'Members' }).click()
   const patchRow = workspace.locator('[data-group-member="Patch"]')
   await patchRow.click({ button: 'right' })
   await page.getByRole('menu').getByRole('menuitem', { name: 'Stop member' }).click()
@@ -732,8 +765,16 @@ test('[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, comp
   // C03/I17: header reply chip, derived status pill + note; default side panel is Items.
   await expect(workspace.locator('.group-header-replies')).toContainText('Replies:')
   await expect(workspace.locator('.group-header-replies')).toContainText('Nova')
-  await expect(workspace.getByRole('button', { name: 'Items panel' })).toHaveAttribute('aria-pressed', 'true')
+  const sideToggle = workspace.getByRole('button', {
+    name: 'Side panel: Items, Members, Files', exact: true,
+  })
+  await expect(sideToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(sideToggle).toHaveAttribute('title', 'Side panel: Items, Members, Files')
+  await expect(workspace.getByRole('button', { name: 'Items panel' })).toHaveCount(0)
+  await expect(workspace.getByRole('button', { name: 'Members panel' })).toHaveCount(0)
+  await expect(workspace.getByRole('button', { name: 'Files panel' })).toHaveCount(0)
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await expect(workspace.getByRole('tablist')).toHaveCount(1)
   await expect(sidebar.getByRole('tab', { name: /Items/ })).toHaveAttribute('aria-selected', 'true')
 
   // C09/I15: handoff line + target attribution.
@@ -758,7 +799,7 @@ test('[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, comp
   await itemsPanel.locator('[data-group-items-filter="all"]').click()
   await expect(itemsPanel.locator('[data-group-items-section="recent"] [data-group-item-recent]')).toHaveCount(3)
 
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
   await expect(sidebar.locator('[data-group-member="Nova"] .group-member-seat')).toHaveText('seat · ses_group_nova')
   await expect(sidebar.locator('[data-group-member="Nova"]')).toContainText('Coordinator')
   const forgeRow = sidebar.locator('[data-group-member="Forge"]')
@@ -779,7 +820,7 @@ test('[C02][C03][C04][C05][C09][C10][C18][C21][I14][I15][I17][I18] handoff, comp
   await expect(workspace.locator('article[data-turn-id="gturn_forge_old"]')).toContainText('Forge old frozen reply.')
 
   // C21/I14: Reply prefill, live audience preview, context ring, recipient meta and quote.
-  await workspace.getByRole('button', { name: 'Items panel' }).click()
+  await sidebar.getByRole('tab', { name: /Items/ }).click()
   await workspace.locator('article[data-turn-id="gturn_1"]').getByRole('button', { name: 'Reply to Nova' }).click()
   const textarea = workspace.locator('textarea')
   await expect(textarea).toHaveValue('@Nova ')
@@ -981,6 +1022,20 @@ test('[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat 
   await expect(dock).not.toContainText('Ship release worker')
   await expect(strip).not.toContainText('Seat background check')
 
+  // Left Bot row follows the Bot Chat; group activity stays on the room row.
+  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Release room, 1 working' })).toBeVisible()
+
+  // Worker strip matches the Background tasks dock geometry at every breakpoint.
+  await expectMatchedDockGeometry(workspace, '1440x1000', (pane) => Math.min(800, pane - 40))
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await expectMatchedDockGeometry(workspace, '2560x1440', (pane) => Math.min(1120, pane - 64))
+  await page.setViewportSize({ width: 900, height: 900 })
+  await expectMatchedDockGeometry(workspace, '900x900', (pane) => pane - 28)
+  await page.setViewportSize({ width: 800, height: 900 })
+  await expectMatchedDockGeometry(workspace, '800x900', (pane) => pane - 28)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+
   // Stopping the worker calls the real worker endpoint and never touches the seat task.
   await strip.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect.poll(async () => {
@@ -994,5 +1049,88 @@ test('[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat 
   // C20/C22: no prototype review tooling or container state leaked into the room surface.
   await expect(workspace.locator('[data-prototype], [data-concept-annotation]')).toHaveCount(0)
   await expect(workspace.getByText(/概念标注|Session 对照|场景 tabs/)).toHaveCount(0)
-  await expect(workspace.locator('button[aria-label="Items panel"]')).toBeVisible()
+  await expect(workspace.getByRole('button', {
+    name: 'Side panel: Items, Members, Files', exact: true,
+  })).toBeVisible()
+})
+
+test('[C03][I17] one side panel toggle remembers the last tab and resets on room switch', async ({ page, request }) => {
+  const first = baseGroup({
+    members: [member(NOVA), member(PATCH), member(FORGE)],
+    posts: [],
+    pendingRequests: [],
+    files: [],
+  })
+  const second = baseGroup({
+    id: 'grp_second',
+    name: 'Second room',
+    folder: 'group-second-room',
+    workspacePath: '/home/e2e/.icode/host/hst_e2e/bots/group-second-room',
+    members: [member(NOVA), member(PATCH)],
+    posts: [],
+    pendingRequests: [],
+    files: [],
+  })
+  await resetFixture(request, {
+    groups: [first, second],
+    botHistories: {
+      [NOVA.sessionId]: emptyHistory(),
+      [PATCH.sessionId]: emptyHistory(),
+      [FORGE.sessionId]: emptyHistory(),
+    },
+  })
+  const workspace = await openReleaseRoom(page)
+  const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  const sideToggle = workspace.getByRole('button', {
+    name: 'Side panel: Items, Members, Files', exact: true,
+  })
+
+  // Default: open on Items, one toggle, sidebar tablist is the only switcher.
+  await expect(sideToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(sideToggle).toHaveAttribute('title', 'Side panel: Items, Members, Files')
+  await expect(workspace.locator('header').getByRole('button')).toHaveCount(2)
+  await expect(workspace.getByRole('tablist')).toHaveCount(1)
+  await expect(sidebar.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidebar.getByRole('tab', { name: 'Members' }).locator('.font-mono')).toHaveText('3')
+
+  // Sidebar × closes; the toggle reopens on Items.
+  await sidebar.getByRole('button', { name: 'Close side panel' }).click()
+  await expect(workspace.getByRole('complementary', { name: 'Group sidebar' })).toHaveCount(0)
+  await expect(sideToggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(workspace.getByRole('tablist')).toHaveCount(0)
+  await sideToggle.click()
+  await expect(sidebar.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
+
+  // Sidebar tabs swap panel content.
+  await sidebar.getByRole('tab', { name: 'Items' }).click()
+  await expect(sidebar.locator('[aria-label="Group items"]')).toBeVisible()
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
+  await expect(sidebar.locator('[data-group-member="Nova"]')).toBeVisible()
+  await expect(sidebar.getByText('3 bots · mention with @Name')).toBeVisible()
+  await sidebar.getByRole('tab', { name: 'Files' }).click()
+  await expect(sidebar.getByText('group-release-room', { exact: true })).toBeVisible()
+
+  // Last-tab memory: Members -> close -> reopen stays on Members.
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
+  await expect(sidebar.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true')
+  await sideToggle.click()
+  await expect(workspace.getByRole('complementary', { name: 'Group sidebar' })).toHaveCount(0)
+  await sideToggle.click()
+  await expect(sidebar.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidebar.locator('[data-group-member="Nova"]')).toBeVisible()
+
+  // Last-tab memory: Files -> close -> reopen stays on Files.
+  await sidebar.getByRole('tab', { name: 'Files' }).click()
+  await expect(sidebar.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
+  await sideToggle.click()
+  await expect(workspace.getByRole('complementary', { name: 'Group sidebar' })).toHaveCount(0)
+  await sideToggle.click()
+  await expect(sidebar.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidebar.getByText('group-release-room', { exact: true })).toBeVisible()
+
+  // Room switch resets to Items open.
+  await page.getByRole('button', { name: /^Second room, / }).click()
+  await expect(workspace.getByText('Second room', { exact: true })).toBeVisible()
+  await expect(sideToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(sidebar.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
 })

@@ -168,6 +168,11 @@ type Bot struct {
 	WorkspacePathKey     string
 	WorkspaceManaged     bool
 	CoordinatorApprovals bool
+	ManageBotsEnabled    bool
+	ManageBotsMaxSubBots int
+	ManageBotsMaxDepth   int
+	CreatedByHostID      string
+	CreatedByBotID       string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 }

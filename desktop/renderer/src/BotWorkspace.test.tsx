@@ -1,10 +1,11 @@
-import { act, createElement } from 'react'
+import { act, createElement, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@shared/client/api/client'
 import type { Bot } from '@shared/client/types/bot'
 import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
+import type { BotWorker } from '@shared/client/types/worker'
 
 const api = vi.hoisted(() => ({
   ensureBotHomeChat: vi.fn(),
@@ -25,8 +26,32 @@ vi.mock('@shared/client/api/workers', () => ({
   cleanupBotWorker: api.cleanupBotWorker,
 }))
 vi.mock('@shared/client/api/worktrees', () => ({ getWorktree: api.getWorktree }))
-vi.mock('@shared/session/chat/ChatSessionPane', () => ({ ChatSessionPane: () => null }))
-vi.mock('@shared/workbench/RightSidebar', () => ({ RightSidebar: () => null }))
+vi.mock('@shared/session/chat/ChatSessionPane', async () => {
+  const { createElement } = await import('react')
+  return {
+    ChatSessionPane: ({ containerDock }: { containerDock?: ReactNode }) =>
+      createElement('div', { 'data-test-chat-pane': '' }, containerDock),
+  }
+})
+vi.mock('@shared/workbench/RightSidebar', async () => {
+  const { createElement } = await import('react')
+  return {
+    RightSidebar: ({ active, content }: { active: string | null; content: Record<string, ReactNode> }) =>
+      createElement('div', { 'data-test-right-sidebar': '' }, active === null ? null : content[active]),
+  }
+})
+vi.mock('./bot/BotFileViewer', () => ({ BotFileViewer: () => null }))
+vi.mock('./bot/BotFilesPanel', async () => {
+  const { createElement } = await import('react')
+  return {
+    BotFilesPanel: ({ onOpenFile }: { onOpenFile: (path: string) => void }) =>
+      createElement('button', {
+        type: 'button',
+        'data-test-open-file': '',
+        onClick: () => onOpenFile('notes/plan.md'),
+      }, 'plan.md'),
+  }
+})
 vi.mock('@shared/workbench/actions/RemoveWorktreeDialog', () => ({ RemoveWorktreeDialog: () => null }))
 
 import { BotWorkspace } from './BotWorkspace'
@@ -64,9 +89,31 @@ async function flush(): Promise<void> {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
 }
 
+function makeWorker(overrides: Partial<BotWorker> = {}): BotWorker {
+  return {
+    id: 'wrk_1', botHostId: 'hst_1', botId: 'bot_nova', botChatId: 'ses_home',
+    hostId: 'hst_1', hostName: 'Host', hostOnline: true, repoId: 'repo_1', repoName: 'iCode',
+    title: 'Fix login', prompt: 'Fix it.', status: 'running',
+    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function chatWithActivity(state: 'idle' | 'working' | 'waiting'): Session {
+  return {
+    ...makeSession('claude'),
+    activity: {
+      state, toolName: null, unread: false, outcome: null, since: 100, source: 'hook',
+      prompt: null, message: null, attentionKind: state === 'waiting' ? 'permission' : null,
+      subagents: [],
+    },
+  }
+}
+
 async function renderWorkspace(options: {
   bot?: Bot
   chats?: Session[]
+  workers?: BotWorker[]
   onOpenSettings?: () => void
 } = {}) {
   const bot = options.bot ?? makeBot({ harness: 'claude' })
@@ -83,7 +130,7 @@ async function renderWorkspace(options: {
       host,
       bot,
       chats,
-      workers: [],
+      workers: options.workers ?? [],
       onChatsChanged,
       onSessionUpdated,
       onWorkersChanged,
@@ -193,5 +240,57 @@ describe('BotWorkspace harness display and repair', () => {
     await flush()
     expect(api.startFreshBotChat).toHaveBeenCalledWith('hst_1', 'bot_nova')
     expect(onChatsChanged).toHaveBeenCalledWith('hst_1', 'bot_nova', [fresh])
+  })
+})
+
+describe('BotWorkspace Bot Chat status badge', () => {
+  async function openFileTabAndReadBadge(rootEl: HTMLElement): Promise<HTMLElement | null> {
+    await clickButton('Files', rootEl)
+    const openFile = rootEl.querySelector<HTMLButtonElement>('[data-test-open-file]')
+    if (openFile === null) throw new Error('file entry missing')
+    await act(async () => { openFile.click() })
+    await flush()
+    const homeTab = Array.from(rootEl.querySelectorAll<HTMLElement>('[role="tab"]'))
+      .find((tab) => tab.textContent?.includes('Home Chat'))
+    if (homeTab === undefined) throw new Error('Home Chat tab missing')
+    return homeTab.querySelector<HTMLElement>('[role="img"]')
+  }
+
+  it('keeps the Home Chat badge on the Bot Chat state while workers stay in the dock', async () => {
+    const chat = chatWithActivity('idle')
+    const running = makeWorker({ id: 'wrk_run', title: 'Fix login', status: 'running' })
+    const waiting = makeWorker({
+      id: 'wrk_wait', title: 'Review PR', status: 'waiting', waitReason: 'permission',
+      pendingRequest: {
+        requestId: 'req_perm', kind: 'permission',
+        payload: { title: 'Run the tests?', description: 'Runs in the worker.', command: 'pnpm test', tool: 'Bash' },
+      },
+    })
+    api.ensureBotHomeChat.mockResolvedValue({ session: chat, warnings: null })
+    api.listBotWorkers.mockResolvedValue({ workers: [running, waiting] })
+    const { container: rootEl } = await renderWorkspace({ chats: [chat], workers: [running, waiting] })
+    expect(rootEl.querySelector('[aria-label="Open worker Fix login · Working"]')).not.toBeNull()
+    expect(rootEl.querySelector('[aria-label="Open worker Review PR · Needs permission"]')).not.toBeNull()
+    expect(rootEl.textContent).toContain('Worker approval · Bash')
+
+    const badge = await openFileTabAndReadBadge(rootEl)
+    expect(badge?.getAttribute('aria-label')).toBe('Idle')
+    expect(badge?.getAttribute('title')).toBe('Idle')
+  })
+
+  it('shows the Bot Chat own Working and Needs you states in the badge', async () => {
+    for (const [state, label] of [['working', 'Working'], ['waiting', 'Needs you']] as const) {
+      const chat = chatWithActivity(state)
+      api.ensureBotHomeChat.mockResolvedValue({ session: chat, warnings: null })
+      api.listBotWorkers.mockResolvedValue({ workers: [] })
+      const { container: rootEl } = await renderWorkspace({ chats: [chat] })
+      const badge = await openFileTabAndReadBadge(rootEl)
+      expect(badge?.getAttribute('aria-label')).toBe(label)
+      expect(badge?.getAttribute('title')).toBe(label)
+      await act(async () => { root?.unmount() })
+      root = null
+      container?.remove()
+      container = null
+    }
   })
 })

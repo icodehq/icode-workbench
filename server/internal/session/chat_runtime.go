@@ -116,7 +116,7 @@ func (s *Service) relaunchChat(ctx context.Context, rec hostdata.Session, resume
 		model = providerCfg.Model
 	}
 	return s.launchChat(ctx, rec, target.Path, def, detection, providerCfg, providerPlan,
-		model, permissionMode, providerHandle, target.Instructions, 0, 0)
+		model, permissionMode, providerHandle, target.Instructions, target.ManageBots, 0, 0)
 }
 
 func (s *Service) launchChat(
@@ -131,6 +131,7 @@ func (s *Service) launchChat(
 	permissionMode ChatPermissionMode,
 	resumeHandle string,
 	instructions string,
+	manageBots bool,
 	cols, rows uint16,
 ) (LaunchResult, error) {
 	_ = cols
@@ -168,7 +169,11 @@ func (s *Service) launchChat(
 			for key, value := range botEnv {
 				env[key] = value
 			}
-			instructions = combineInstructions(instructions, s.opts.BotWorkGuide)
+			guide := s.opts.BotWorkGuide
+			if manageBots {
+				guide = combineInstructions(guide, BotManagementGuide)
+			}
+			instructions = combineInstructions(instructions, guide)
 		}
 	}
 	if def.SessionDirEnv != "" {

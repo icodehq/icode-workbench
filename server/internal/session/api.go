@@ -32,6 +32,7 @@ type WorktreeTarget = hostdata.WorktreeTarget
 type BotWorkspaceTarget struct {
 	Path         string
 	Instructions string
+	ManageBots   bool
 }
 
 // BotWorkspaceResolver resolves a Bot workspace and its Instructions. It is

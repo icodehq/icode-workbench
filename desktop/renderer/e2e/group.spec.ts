@@ -36,6 +36,18 @@ test('opens a room, groups replies under mentions, and browses shared and member
   await expect(groupMark.locator('.group-faces-avatar').first()).toHaveAttribute('data-variant', 'compact')
 
   const workspace = await openReleaseRoom(page)
+  const header = workspace.locator('header')
+  await expect(header.getByRole('button', { name: 'Items panel' })).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Members panel' })).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Files panel' })).toHaveCount(0)
+  const sidePanelToggle = header.getByRole('button', {
+    name: 'Side panel: Items, Members, Files', exact: true,
+  })
+  await expect(sidePanelToggle).toBeVisible()
+  await expect(sidePanelToggle).toHaveAttribute('title', 'Side panel: Items, Members, Files')
+  await expect(sidePanelToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(header.getByRole('button')).toHaveCount(2)
+  await expect(header).not.toContainText('Members')
   const headerMark = workspace.locator('.group-faces-lg').first()
   await expect(headerMark.locator('.group-faces-brace')).toHaveCount(2)
   await expect(headerMark.locator('.group-faces-avatar')).toHaveCount(3)
@@ -57,15 +69,17 @@ test('opens a room, groups replies under mentions, and browses shared and member
 
   // Members dock: count, rows, host labels, and the management affordance.
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
-  await expect(sidebar.getByRole('tab', { name: /Items/ })).toHaveAttribute('aria-selected', 'true')
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await expect(workspace.getByRole('tablist')).toHaveCount(1)
+  await expect(sidebar.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidebar.getByRole('tab', { name: 'Members' }).locator('.font-mono')).toHaveText('4')
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
   await expect(sidebar.getByText('4 bots · mention with @Name')).toBeVisible()
   await expect(sidebar.locator('[data-group-member="Nova"]')).toContainText('Chief of Staff · E2E Desktop')
   await expect(sidebar.locator('[data-group-member="Scribe"]')).toContainText('Writer · Studio Mac')
   await expect(sidebar.getByRole('button', { name: 'Add or remove members' })).toBeVisible()
 
   // Files dock: live tree, folder header, tilde path, writer hint, reveal button.
-  await workspace.getByRole('button', { name: 'Files panel' }).click()
+  await sidebar.getByRole('tab', { name: 'Files' }).click()
   await expect(sidebar.getByText('group-release-room', { exact: true })).toBeVisible()
   await expect(sidebar.getByText('~/.icode/host/hst_e2e/bots/group-release-room', { exact: true })).toBeVisible()
   const notesRow = sidebar.getByRole('button', { name: 'notes' })
@@ -174,7 +188,8 @@ test('manages members, mentions from the member menu, opens chats, and guards th
   const workspace = await openReleaseRoom(page)
 
   // Member context menu mentions into Room Chat.
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await workspace.getByRole('complementary', { name: 'Group sidebar' })
+    .getByRole('tab', { name: 'Members' }).click()
   const patchRow = workspace.locator('[data-group-member="Patch"]')
   await patchRow.click({ button: 'right' })
   const menu = page.getByRole('menu')
@@ -193,7 +208,7 @@ test('manages members, mentions from the member menu, opens chats, and guards th
 
   // Add/remove dialog enforces the local member rule and applies removals.
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
   await sidebar.getByRole('button', { name: 'Add or remove members' }).click()
   const dialog = page.getByRole('dialog', { name: 'Manage members' })
   await expect(dialog).toBeVisible()
@@ -252,7 +267,8 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
   await expect(workspace.locator('textarea')).toHaveAttribute(
     'placeholder', 'Message Launch room — @ to mention a bot, @everyone for all',
   )
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await workspace.getByRole('complementary', { name: 'Group sidebar' })
+    .getByRole('tab', { name: 'Members' }).click()
   await expect(workspace.getByText('2 bots · mention with @Name')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Launch room, Idle' })).toBeVisible()
 
@@ -585,7 +601,7 @@ test('chooses a coordinator, switches Replies, shows unasked posts, and falls ba
   const workspace = page.locator('section[aria-label="Group workspace"]')
   await expect(workspace.getByText('Desk room', { exact: true })).toBeVisible()
   const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
-  await workspace.getByRole('button', { name: 'Members panel' }).click()
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
   await expect(sidebar.locator('[data-group-member="Patch"]')).toHaveAttribute('data-group-coordinator', '')
   await expect(sidebar.locator('[data-group-member="Patch"]')).toContainText('Coordinator')
 

@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -379,5 +380,73 @@ func TestBotHandlersPromptSpriteAvatar(t *testing.T) {
 	oldSnapshot := oldClient.(protocol.BotSnapshot)
 	if oldSnapshot.AvatarSprite != "glob" || oldSnapshot.AvatarAccent != "cobalt" {
 		t.Fatalf("old-client create avatar = %s/%s", oldSnapshot.AvatarSprite, oldSnapshot.AvatarAccent)
+	}
+}
+
+func TestBotHandlersManageBotsAndLineage(t *testing.T) {
+	agent := botTestAgent(t)
+	ctx := context.Background()
+	created, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Yancy", Harness: "claude", PermissionMode: "accept-edits",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := created.(protocol.BotSnapshot)
+	if snapshot.ManageBots == nil || snapshot.ManageBots.Enabled ||
+		snapshot.ManageBots.MaxSubBots != protocol.DefaultBotMaxSubBots ||
+		snapshot.ManageBots.MaxDepth != protocol.DefaultBotMaxDepth {
+		t.Fatalf("default manageBots = %+v", snapshot.ManageBots)
+	}
+	if snapshot.CreatedBy != nil {
+		t.Fatalf("owner-created lineage = %+v", snapshot.CreatedBy)
+	}
+	child, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Scout", Harness: "claude", PermissionMode: "ask",
+		ManageBots: &protocol.BotManageBots{Enabled: false, MaxSubBots: 5, MaxDepth: 1},
+		CreatedBy:  &protocol.BotLineage{HostID: "hst_1", BotID: snapshot.ID},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	childSnapshot := child.(protocol.BotSnapshot)
+	if childSnapshot.CreatedBy == nil || childSnapshot.CreatedBy.HostID != "hst_1" ||
+		childSnapshot.CreatedBy.BotID != snapshot.ID || childSnapshot.ManageBots.Enabled {
+		t.Fatalf("child = %+v", childSnapshot)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Bad Child", Harness: "claude", PermissionMode: "ask",
+		ManageBots: &protocol.BotManageBots{Enabled: true, MaxSubBots: 5, MaxDepth: 1},
+		CreatedBy:  &protocol.BotLineage{HostID: "hst_1", BotID: snapshot.ID},
+	})); err == nil || err.(*protocol.RPCError).Data.Code != protocol.ErrInvalidRequest {
+		t.Fatalf("enabled child = %v", err)
+	}
+	if _, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Too Many", Harness: "claude", PermissionMode: "ask",
+		ManageBots: &protocol.BotManageBots{Enabled: false, MaxSubBots: 21, MaxDepth: 1},
+	})); err == nil || err.(*protocol.RPCError).Data.Code != protocol.ErrInvalidRequest {
+		t.Fatalf("maxSubBots 21 = %v", err)
+	}
+
+	// Owner update wires the capability; a partial JSON PATCH keeps quotas.
+	raw := `{"botId":"` + snapshot.ID + `","manageBots":{"enabled":true,"maxSubBots":3,"maxDepth":1}}`
+	updated, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, json.RawMessage(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedSnapshot := updated.(protocol.BotSnapshot)
+	if updatedSnapshot.ManageBots == nil || !updatedSnapshot.ManageBots.Enabled ||
+		updatedSnapshot.ManageBots.MaxSubBots != 3 || updatedSnapshot.ManageBots.MaxDepth != 1 {
+		t.Fatalf("updated manageBots = %+v", updatedSnapshot.ManageBots)
+	}
+	partialRaw := `{"botId":"` + snapshot.ID + `","manageBots":{"enabled":false}}`
+	partial, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, json.RawMessage(partialRaw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	partialSnapshot := partial.(protocol.BotSnapshot)
+	if partialSnapshot.ManageBots == nil || partialSnapshot.ManageBots.Enabled ||
+		partialSnapshot.ManageBots.MaxSubBots != 3 || partialSnapshot.ManageBots.MaxDepth != 1 {
+		t.Fatalf("partial manageBots = %+v", partialSnapshot.ManageBots)
 	}
 }

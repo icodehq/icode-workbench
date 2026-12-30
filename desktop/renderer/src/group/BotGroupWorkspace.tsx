@@ -37,9 +37,9 @@ import { useChatTranscriptContextMenu } from '@shared/session/chat/transcript/us
 import { useNow } from '@shared/session/chat/use-now'
 import { ChatSubagentStatusBar } from '@shared/session/chat/work/ChatSubagentStatusBar'
 import { ChatSubagentView } from '@shared/session/chat/work/ChatSubagentView'
-import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
-import { Ellipsis, Folder, Users } from '@shared/ui/icons'
-import { ActivityIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
+import { Alert, Badge, Button, Dialog, IconButton, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
+import { ArrowDown, Ellipsis, Folder, Users } from '@shared/ui/icons'
+import { ActivityIcon, PanelRightIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
 import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { BotFileViewer } from '../bot/BotFileViewer'
 import { BotWorkspaceTabs, type BotWorkspaceFileTab } from '../BotWorkspaceTabs'
@@ -67,6 +67,8 @@ import { forgetOptimisticGroupAttachment, takeOptimisticGroupAttachments } from 
 import { useGroupEvents } from './use-group-events'
 
 const NO_ROWS: ChatRow[] = []
+
+type GroupSidePanel = 'items' | 'members' | 'files'
 
 type GroupFileTab =
   | { kind: 'group'; key: string; path: string }
@@ -146,7 +148,7 @@ export function BotGroupWorkspace({
   const [loadNonce, setLoadNonce] = useState(0)
   const [snapshotNonce, setSnapshotNonce] = useState(0)
   const [snapshotVersion, setSnapshotVersion] = useState(0)
-  const [sidePanel, setSidePanel] = useState<'items' | 'members' | 'files' | null>('items')
+  const [sidePanel, setSidePanel] = useState<GroupSidePanel | null>('items')
   const [fileTabs, setFileTabs] = useState<{ open: GroupFileTab[]; activeKey: string | null }>({
     open: [],
     activeKey: null,
@@ -165,6 +167,9 @@ export function BotGroupWorkspace({
   const [selectedRequestMemberId, setSelectedRequestMemberId] = useState<string | null>(null)
   const [itemsMemberFilter, setItemsMemberFilter] = useState<string | null>(null)
   const [subagentTarget, setSubagentTarget] = useState<{ memberId: string; agentId: string } | null>(null)
+  const [pinned, setPinned] = useState(true)
+  const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null)
+  const [transcriptNode, setTranscriptNode] = useState<HTMLDivElement | null>(null)
 
   const seatRegistry = useGroupSeatRegistry()
   const seats = seatRegistry.seats
@@ -172,10 +177,12 @@ export function BotGroupWorkspace({
   const groupRef = useRef<BotGroup | null>(null)
   const fetchSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const pinnedRef = useRef(true)
   const quoteRootRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const openMembersHandledRef = useRef(0)
+  const lastSidePanelRef = useRef<GroupSidePanel>('items')
   const postSeqRef = useRef(0)
   const onGroupUpdatedRef = useRef(onGroupUpdated)
   onGroupUpdatedRef.current = onGroupUpdated
@@ -195,6 +202,25 @@ export function BotGroupWorkspace({
 
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+  }, [])
+
+  const setScrollNodeRef = useCallback((node: HTMLDivElement | null): void => {
+    scrollRef.current = node
+    setScrollNode(node)
+  }, [])
+
+  const setTranscriptRootRef = useCallback((node: HTMLDivElement | null): void => {
+    quoteRootRef.current = node
+    setTranscriptNode(node)
+  }, [])
+
+  const showSidePanel = useCallback((panel: GroupSidePanel): void => {
+    lastSidePanelRef.current = panel
+    setSidePanel(panel)
+  }, [])
+
+  const toggleSidePanel = useCallback((): void => {
+    setSidePanel((current) => (current === null ? lastSidePanelRef.current : null))
   }, [])
 
   const applyGroup = useCallback((next: BotGroup): void => {
@@ -223,6 +249,7 @@ export function BotGroupWorkspace({
     setPhase('loading')
     setMissing(false)
     setLoadError(null)
+    lastSidePanelRef.current = 'items'
     setSidePanel('items')
     setFileTabs({ open: [], activeKey: null })
     setFeedback(null)
@@ -240,6 +267,10 @@ export function BotGroupWorkspace({
     setSubagentTarget(null)
     setSnapshotVersion(0)
     openMembersHandledRef.current = 0
+    pinnedRef.current = true
+    setPinned(true)
+    const scroll = scrollRef.current
+    if (scroll !== null) scroll.scrollTop = scroll.scrollHeight
   }, [groupId])
 
   // Load/refresh the room snapshot.
@@ -313,9 +344,9 @@ export function BotGroupWorkspace({
     if (openMembersSignal <= openMembersHandledRef.current || openMembersSignal <= 0) return
     if (group === null) return
     openMembersHandledRef.current = openMembersSignal
-    setSidePanel('members')
+    showSidePanel('members')
     setMembersOpen(true)
-  }, [group, openMembersSignal])
+  }, [group, openMembersSignal, showSidePanel])
 
   // Drop a selected member filter when that member leaves the room.
   useEffect(() => {
@@ -868,11 +899,41 @@ export function BotGroupWorkspace({
         optimisticPosts.map((post) => `${post.id}:${post.state ?? ''}`).join(','),
       ].join('\u0000')
 
+  const onScroll = useCallback((): void => {
+    const element = scrollRef.current
+    if (element === null) return
+    const nextPinned = element.scrollHeight - element.scrollTop - element.clientHeight <= 90
+    pinnedRef.current = nextPinned
+    setPinned(nextPinned)
+  }, [])
+
+  const jumpToLatest = useCallback((): void => {
+    pinnedRef.current = true
+    setPinned(true)
+    const element = scrollRef.current
+    if (element !== null) element.scrollTop = element.scrollHeight
+  }, [])
+
   useEffect(() => {
+    if (!pinnedRef.current) return
     const scroll = scrollRef.current
     if (scroll === null) return
     scroll.scrollTop = scroll.scrollHeight
   }, [postSignature])
+
+  // Paced text and live rows grow without a snapshot change; keep a pinned
+  // transcript at the bottom while they reveal.
+  useEffect(() => {
+    if (phase !== 'ready' || transcriptNode === null || scrollNode === null) return
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!pinnedRef.current || scrollNode.clientHeight === 0) return
+      scrollNode.scrollTop = scrollNode.scrollHeight
+    })
+    observer.observe(transcriptNode)
+    observer.observe(scrollNode)
+    return () => observer.disconnect()
+  }, [phase, scrollNode, transcriptNode])
 
   const statusView = group === null ? null : buildGroupStatusView(group, seats)
   const statusLabel = statusView === null ? '' : groupStatusLabel(statusView.state, t)
@@ -891,7 +952,7 @@ export function BotGroupWorkspace({
       label: t('Manage members…'),
       icon: <Users className="h-3.5 w-3.5" />,
       onSelect: () => {
-        setSidePanel('members')
+        showSidePanel('members')
         setMembersOpen(true)
       },
     },
@@ -967,6 +1028,8 @@ export function BotGroupWorkspace({
   )
   const groupActivityNeedsYou = group.pendingRequests.length > 0 ||
     group.members.some((member) => (member.activeWorkers ?? []).some((worker) => worker.status === 'waiting'))
+  const sidePanelOpen = sidePanel !== null
+  const sidePanelToggleNeedsYou = groupActivityNeedsYou && !sidePanelOpen
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 gap-2" aria-label={t('Group workspace')}>
@@ -1009,48 +1072,20 @@ export function BotGroupWorkspace({
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <button
               type="button"
-              aria-pressed={sidePanel === 'items'}
-              aria-label={t('Items panel')}
-              title={t('Items panel')}
-              onClick={() => setSidePanel((current) => (current === 'items' ? null : 'items'))}
-              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'items' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+              aria-expanded={sidePanelOpen}
+              aria-label={sidePanelToggleNeedsYou
+                ? t('Side panel: Items, Members, Files (needs you)')
+                : t('Side panel: Items, Members, Files')}
+              title={t('Side panel: Items, Members, Files')}
+              onClick={toggleSidePanel}
+              className={`relative grid h-6 w-6 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                sidePanelOpen ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
               }`}
             >
-              <ActivityIcon className="h-3.5 w-3.5" />
-              <span>{t('Items')}</span>
-              {groupActivityNeedsYou ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              <PanelRightIcon className="h-3.5 w-3.5" collapsed={!sidePanelOpen} />
+              {sidePanelToggleNeedsYou ? (
+                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
               ) : null}
-            </button>
-            <button
-              type="button"
-              aria-pressed={sidePanel === 'members'}
-              aria-label={t('Members panel')}
-              title={t('Members panel')}
-              onClick={() => setSidePanel((current) => (current === 'members' ? null : 'members'))}
-              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'members' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Members')}</span>
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-panel-raised px-1 font-mono text-[9px] tabular-nums text-muted">
-                {membersCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={sidePanel === 'files'}
-              aria-label={t('Files panel')}
-              title={t('Files panel')}
-              onClick={() => setSidePanel((current) => (current === 'files' ? null : 'files'))}
-              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'files' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
-              }`}
-            >
-              <Folder className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Files')}</span>
             </button>
             <button
               type="button"
@@ -1100,7 +1135,7 @@ export function BotGroupWorkspace({
               message={t('This room has no bot on this computer. Add one to keep posting.')}
               action={(
                 <Button size="sm" variant="secondary" onClick={() => {
-                  setSidePanel('members')
+                  showSidePanel('members')
                   setMembersOpen(true)
                 }}>
                   {t('Add members')}
@@ -1125,8 +1160,8 @@ export function BotGroupWorkspace({
             <div className="chat-pane">
               <div className={subagentOpen ? 'hidden' : 'contents'}>
                 <div className="chat-viewport">
-                  <div className="chat-scroll" ref={scrollRef}>
-                    <div ref={quoteRootRef} onContextMenu={transcriptContextMenu.onContextMenu}>
+                  <div className="chat-scroll" ref={setScrollNodeRef} onScroll={onScroll}>
+                    <div ref={setTranscriptRootRef} onContextMenu={transcriptContextMenu.onContextMenu}>
                       <BotGroupTranscript
                         group={group}
                         seats={seats}
@@ -1154,6 +1189,18 @@ export function BotGroupWorkspace({
                     onAdd={quoteToComposer}
                   />
                   {transcriptContextMenu.menu}
+                  <IconButton
+                    className="chat-jump bg-panel/80 shadow-sidebar backdrop-blur-md transition-[opacity,translate,background-color] hover:bg-panel data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0"
+                    size="round"
+                    label={t('Jump to latest')}
+                    icon={<ArrowDown className="size-4" />}
+                    data-shown={!pinned}
+                    aria-hidden={pinned || undefined}
+                    inert={pinned || undefined}
+                    tabIndex={pinned ? -1 : undefined}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={jumpToLatest}
+                  />
                 </div>
                 <GroupWorkerStrip
                   group={group}
@@ -1278,7 +1325,7 @@ export function BotGroupWorkspace({
             },
           ]}
           active={sidePanel}
-          onSelect={(key) => setSidePanel(key === 'items' ? 'items' : key === 'members' ? 'members' : 'files')}
+          onSelect={(key) => showSidePanel(key === 'items' ? 'items' : key === 'members' ? 'members' : 'files')}
           onClose={() => setSidePanel(null)}
           closeLabel={t('Close side panel')}
           resizeLabel={t('Resize sidebar')}

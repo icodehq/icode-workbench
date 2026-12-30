@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 14
+const schemaVersion = 15
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -595,6 +595,11 @@ func (s *store) migrate() error {
 			return err
 		}
 	}
+	if version < 15 {
+		if err := migrateV15(tx); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -1028,6 +1033,45 @@ func migrateV14(tx *sql.Tx) error {
 		return err
 	}
 	if _, err := tx.Exec("PRAGMA user_version = 14"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// schemaV15 adds bot-authored room posts and the append-only bot management
+// audit log. Existing posts keep empty author columns (owner posts unchanged).
+const schemaV15 = `
+ALTER TABLE bot_group_posts ADD COLUMN author_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_posts ADD COLUMN author_host_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_posts ADD COLUMN author_bot_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_posts ADD COLUMN author_name TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE bot_audit_entries (
+  id              TEXT PRIMARY KEY NOT NULL,
+  actor_host_id   TEXT NOT NULL,
+  actor_bot_id    TEXT NOT NULL,
+  actor_chat_id   TEXT NOT NULL DEFAULT '',
+  action          TEXT NOT NULL,
+  target_host_id  TEXT NOT NULL DEFAULT '',
+  target_bot_id   TEXT NOT NULL DEFAULT '',
+  target_group_id TEXT NOT NULL DEFAULT '',
+  detail_json     TEXT NOT NULL DEFAULT '{}',
+  created_at      INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX bot_audit_actor_idx
+  ON bot_audit_entries(actor_host_id, actor_bot_id, created_at DESC, id DESC);
+CREATE INDEX bot_audit_target_bot_idx
+  ON bot_audit_entries(target_host_id, target_bot_id, created_at DESC, id DESC);
+`
+
+// migrateV15 adds bot-authored room posts and the append-only bot management
+// audit log.
+func migrateV15(tx *sql.Tx) error {
+	if _, err := tx.Exec(schemaV15); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 15"); err != nil {
 		return err
 	}
 	return nil

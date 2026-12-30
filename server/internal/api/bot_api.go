@@ -48,6 +48,10 @@ func (s *Server) handleBotCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
+	if params.ManageBots != nil {
+		resolved := params.ManageBots.Resolve(protocol.DefaultBotManageBots())
+		params.ManageBots = &resolved
+	}
 	if params.ProviderID != "" {
 		cfg, err := s.providers.Get(r.Context(), params.ProviderID)
 		if err != nil {
@@ -79,7 +83,7 @@ func (s *Server) handleBotUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.BotID = r.PathValue("botId")
-	needsCurrent := params.Harness != nil || params.ProviderID != nil || params.ConfirmHarnessSwitch
+	needsCurrent := params.Harness != nil || params.ProviderID != nil || params.ConfirmHarnessSwitch || params.ManageBots != nil
 	var current protocol.BotSnapshot
 	if needsCurrent {
 		if err := s.callHost(r.Context(), conn, protocol.MethodBotGet,
@@ -87,6 +91,22 @@ func (s *Server) handleBotUpdate(w http.ResponseWriter, r *http.Request) {
 			writeMappedError(w, r, err)
 			return
 		}
+	}
+	if params.ManageBots != nil {
+		base := protocol.DefaultBotManageBots()
+		if current.ManageBots != nil {
+			base = *current.ManageBots
+		}
+		resolved := params.ManageBots.Resolve(base)
+		if resolved.MaxSubBots < 0 || resolved.MaxSubBots > 20 {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "maxSubBots must be between 0 and 20")
+			return
+		}
+		if resolved.MaxDepth < 0 || resolved.MaxDepth > 1 {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "maxDepth must be between 0 and 1")
+			return
+		}
+		params.ManageBots = &resolved
 	}
 	harnessIn := ""
 	if params.Harness != nil {

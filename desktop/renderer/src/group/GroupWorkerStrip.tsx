@@ -54,7 +54,7 @@ export function GroupWorkerStrip({
   const now = useNow(rows.length > 0)
   if (rows.length === 0) return null
   return (
-    <div className="chat-dock" data-group-worker-strip="">
+    <div className="chat-worker-strip" data-group-worker-strip="">
       <div className="mb-1.5 flex flex-col gap-1.5">
         {rows.map(({ worker, memberName }) => {
           const status = normalizeWorkerStatus(worker.status)
