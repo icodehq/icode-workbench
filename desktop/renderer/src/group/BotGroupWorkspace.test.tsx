@@ -64,15 +64,11 @@ async function flush(): Promise<void> {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 15)) })
 }
 
-async function renderWorkspace(
+function workspaceProps(
   g: BotGroup,
   overrides: Partial<Parameters<typeof BotGroupWorkspace>[0]> = {},
-) {
-  groupsApi.getBotGroup.mockResolvedValue({ group: g })
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  const props: Parameters<typeof BotGroupWorkspace>[0] = {
+): Parameters<typeof BotGroupWorkspace>[0] {
+  return {
     groupId: g.id,
     localHostId: 'hst_local',
     entries: [],
@@ -83,9 +79,75 @@ async function renderWorkspace(
     onBackToWorkbench: vi.fn(),
     ...overrides,
   }
+}
+
+async function renderWorkspace(
+  g: BotGroup,
+  overrides: Partial<Parameters<typeof BotGroupWorkspace>[0]> = {},
+) {
+  groupsApi.getBotGroup.mockResolvedValue({ group: g })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  const props = workspaceProps(g, overrides)
   await act(async () => { root?.render(createElement(BotGroupWorkspace, props)) })
   await flush()
   return container
+}
+
+function threeMembers(): BotGroup['members'] {
+  return [
+    {
+      id: 'gmem_nova', botHostId: 'hst_local', botId: 'bot_nova', name: 'Nova', role: 'Coordinator',
+      avatarShape: 'orb', avatarColor: 'ink', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
+      joinedAt: '2026-12-01T10:00:00Z',
+    },
+    {
+      id: 'gmem_patch', botHostId: 'hst_local', botId: 'bot_patch', name: 'Patch', role: 'Maintainer',
+      avatarShape: 'hex', avatarColor: 'cobalt', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
+      joinedAt: '2026-12-01T10:00:00Z',
+    },
+    {
+      id: 'gmem_scribe', botHostId: 'hst_remote', botId: 'bot_scribe', name: 'Scribe', role: 'Writer',
+      avatarShape: 'drop', avatarColor: 'teal', hostName: 'Studio Mac', hostOnline: true, presence: 'idle',
+      joinedAt: '2026-12-01T10:00:00Z',
+    },
+  ]
+}
+
+function withWaitingWorker(): BotGroup['members'] {
+  return threeMembers().map((entry) => entry.id !== 'gmem_nova' ? entry : {
+    ...entry,
+    activeWorkers: [{
+      id: 'wrk_wait', title: 'Waiting worker', status: 'waiting', branch: 'icode/wrk_wait',
+      hostId: 'hst_1', repoId: 'repo_1', worktreeId: 'wt_1', sessionId: 'ses_1',
+      botHostId: 'hst_local', botId: 'bot_nova', createdAt: '2026-12-01T10:00:00Z',
+    }],
+  })
+}
+
+function panelToggle(host: HTMLElement): HTMLButtonElement {
+  const button = host.querySelector<HTMLButtonElement>('header button[aria-label^="Side panel:"]')
+  if (button === null) throw new Error('side panel toggle not found')
+  return button
+}
+
+function groupSidebar(host: HTMLElement): HTMLElement | null {
+  return host.querySelector<HTMLElement>('aside[aria-label="Group sidebar"]')
+}
+
+function sidebarTab(host: HTMLElement, label: string): HTMLButtonElement {
+  const tab = Array.from(
+    host.querySelectorAll<HTMLButtonElement>('aside[aria-label="Group sidebar"] [role="tab"]'),
+  ).find((entry) => entry.textContent?.includes(label))
+  if (tab === undefined) throw new Error(`sidebar tab not found: ${label}`)
+  return tab
+}
+
+async function clickElement(element: HTMLElement | null | undefined): Promise<void> {
+  if (element === null || element === undefined) throw new Error('element not found')
+  await act(async () => { element.click() })
+  await flush()
 }
 
 function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
@@ -144,6 +206,180 @@ describe('BotGroupWorkspace', () => {
     expect(add).toBeDefined()
     await act(async () => { add?.click() })
     await flush()
+    expect(document.body.textContent).toContain('Add or remove members')
+    expect(sidebarTab(host, 'Members').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('renders one header side-panel toggle and a single sidebar tablist', async () => {
+    const host = await renderWorkspace(group({ members: threeMembers(), localMemberCount: 2 }))
+    const header = host.querySelector('header')
+    expect(header).not.toBeNull()
+    for (const label of ['Items panel', 'Members panel', 'Files panel']) {
+      expect(header?.querySelector(`button[aria-label="${label}"]`)).toBeNull()
+    }
+    const toggle = panelToggle(host)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.getAttribute('title')).toBe('Side panel: Items, Members, Files')
+    expect(toggle.getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(toggle.querySelector('svg')).not.toBeNull()
+    expect(header?.querySelectorAll('button')).toHaveLength(2)
+    expect(header?.textContent).not.toContain('Members')
+    expect(header?.textContent).not.toContain('3')
+    expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(1)
+    const tablist = host.querySelector('[role="tablist"]')
+    expect(tablist?.getAttribute('aria-label')).toBe('Group sidebar')
+    const tabs = Array.from(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])
+    expect(tabs).toHaveLength(3)
+    expect(tabs[0]?.textContent).toContain('Items')
+    expect(tabs[1]?.textContent).toContain('Members')
+    expect(tabs[1]?.textContent).toContain('3')
+    expect(tabs[2]?.textContent).toContain('Files')
+    const countLeaves = Array.from(host.querySelectorAll('*')).filter((element) =>
+      element.children.length === 0 && element.textContent?.trim() === '3')
+    expect(countLeaves).toHaveLength(1)
+  })
+
+  it('toggles the sidebar, closes from ×, and reopens on the last active tab', async () => {
+    const host = await renderWorkspace(group({ members: threeMembers(), localMemberCount: 2 }))
+    expect(sidebarTab(host, 'Items').getAttribute('aria-selected')).toBe('true')
+
+    await clickElement(panelToggle(host))
+    expect(groupSidebar(host)).toBeNull()
+    expect(panelToggle(host).getAttribute('aria-expanded')).toBe('false')
+    await clickElement(panelToggle(host))
+    expect(sidebarTab(host, 'Items').getAttribute('aria-selected')).toBe('true')
+
+    await clickElement(sidebarTab(host, 'Members'))
+    expect(sidebarTab(host, 'Members').getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('[role="tabpanel"][aria-label="Members"]')?.className).toContain('flex')
+    await clickElement(host.querySelector('button[aria-label="Close side panel"]'))
+    expect(groupSidebar(host)).toBeNull()
+    await clickElement(panelToggle(host))
+    expect(sidebarTab(host, 'Members').getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('[role="tabpanel"][aria-label="Members"]')?.className).toContain('flex')
+
+    await clickElement(sidebarTab(host, 'Files'))
+    expect(sidebarTab(host, 'Files').getAttribute('aria-selected')).toBe('true')
+    await clickElement(panelToggle(host))
+    expect(groupSidebar(host)).toBeNull()
+    await clickElement(panelToggle(host))
+    expect(sidebarTab(host, 'Files').getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('[role="tabpanel"][aria-label="Files"]')?.className).toContain('flex')
+  })
+
+  it('resets the panel to Items open when the room changes', async () => {
+    const first = group({ id: 'grp_1', members: threeMembers(), localMemberCount: 2 })
+    const second = group({
+      id: 'grp_2', name: 'Second room', members: threeMembers(), localMemberCount: 2,
+    })
+    groupsApi.getBotGroup.mockImplementation((id: string) => Promise.resolve({
+      group: id === second.id ? second : first,
+    }))
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const props = workspaceProps(first)
+    await act(async () => { root?.render(createElement(BotGroupWorkspace, props)) })
+    await flush()
+    const host = container
+    await clickElement(sidebarTab(host, 'Files'))
+    expect(sidebarTab(host, 'Files').getAttribute('aria-selected')).toBe('true')
+
+    await act(async () => {
+      root?.render(createElement(BotGroupWorkspace, { ...props, groupId: second.id }))
+    })
+    await flush()
+    expect(host.querySelector('header')?.textContent).toContain('Second room')
+    expect(groupSidebar(host)).not.toBeNull()
+    expect(sidebarTab(host, 'Items').getAttribute('aria-selected')).toBe('true')
+    expect(panelToggle(host).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('shows no needs-you dot when idle, closed or open', async () => {
+    const host = await renderWorkspace(group({ members: threeMembers(), localMemberCount: 2 }))
+    expect(panelToggle(host).getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).querySelector('.bg-warning')).toBeNull()
+    expect(sidebarTab(host, 'Items').querySelector('.bg-warning')).toBeNull()
+    await clickElement(panelToggle(host))
+    expect(groupSidebar(host)).toBeNull()
+    expect(panelToggle(host).getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).querySelector('.bg-warning')).toBeNull()
+  })
+
+  it('shows the needs-you dot on the toggle only while closed for a waiting worker', async () => {
+    const host = await renderWorkspace(group({ members: withWaitingWorker(), localMemberCount: 2 }))
+    expect(panelToggle(host).getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).querySelector('.bg-warning')).toBeNull()
+    expect(sidebarTab(host, 'Items').querySelector('.bg-warning')).not.toBeNull()
+    await clickElement(panelToggle(host))
+    expect(groupSidebar(host)).toBeNull()
+    expect(panelToggle(host).getAttribute('aria-label'))
+      .toBe('Side panel: Items, Members, Files (needs you)')
+    expect(panelToggle(host).getAttribute('title')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).getAttribute('aria-expanded')).toBe('false')
+    expect(panelToggle(host).querySelector('.bg-warning')).not.toBeNull()
+    await clickElement(panelToggle(host))
+    expect(panelToggle(host).getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).querySelector('.bg-warning')).toBeNull()
+    expect(sidebarTab(host, 'Items').querySelector('.bg-warning')).not.toBeNull()
+  })
+
+  it('shows the needs-you dot on the toggle only while closed for a pending request', async () => {
+    const host = await renderWorkspace(group({
+      members: threeMembers(),
+      localMemberCount: 2,
+      pendingRequests: [{
+        turnId: 'gturn_1', postId: 'gpost_1', memberId: 'gmem_patch', memberName: 'Patch',
+        request: {
+          requestId: 'req_perm_1', turnId: 'trn_1', kind: 'permission', payload: { tool: 'Bash' },
+        },
+        createdAt: '2026-12-01T10:00:00Z',
+      }],
+    }))
+    expect(panelToggle(host).getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).querySelector('.bg-warning')).toBeNull()
+    expect(sidebarTab(host, 'Items').querySelector('.bg-warning')).not.toBeNull()
+    await clickElement(panelToggle(host))
+    expect(groupSidebar(host)).toBeNull()
+    expect(panelToggle(host).getAttribute('aria-label'))
+      .toBe('Side panel: Items, Members, Files (needs you)')
+    expect(panelToggle(host).querySelector('.bg-warning')).not.toBeNull()
+    await clickElement(panelToggle(host))
+    expect(panelToggle(host).getAttribute('aria-label')).toBe('Side panel: Items, Members, Files')
+    expect(panelToggle(host).querySelector('.bg-warning')).toBeNull()
+    expect(sidebarTab(host, 'Items').querySelector('.bg-warning')).not.toBeNull()
+  })
+
+  it('opens the members panel and dialog from the header Manage members action', async () => {
+    const host = await renderWorkspace(group({ members: threeMembers(), localMemberCount: 2 }))
+    await clickElement(host.querySelector('header button[aria-label="Group actions"]'))
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button[role="menuitem"]'))
+      .find((button) => button.textContent?.trim() === 'Manage members…')
+    expect(item).toBeDefined()
+    await clickElement(item)
+    expect(sidebarTab(host, 'Members').getAttribute('aria-selected')).toBe('true')
+    expect(document.body.textContent).toContain('Add or remove members')
+  })
+
+  it('opens the members panel and dialog from openMembersSignal', async () => {
+    const first = group({ members: threeMembers(), localMemberCount: 2 })
+    groupsApi.getBotGroup.mockResolvedValue({ group: first })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const props = workspaceProps(first)
+    await act(async () => { root?.render(createElement(BotGroupWorkspace, props)) })
+    await flush()
+    const host = container
+    await clickElement(panelToggle(host))
+    expect(groupSidebar(host)).toBeNull()
+
+    await act(async () => {
+      root?.render(createElement(BotGroupWorkspace, { ...props, openMembersSignal: 1 }))
+    })
+    await flush()
+    expect(groupSidebar(host)).not.toBeNull()
+    expect(sidebarTab(host, 'Members').getAttribute('aria-selected')).toBe('true')
     expect(document.body.textContent).toContain('Add or remove members')
   })
 

@@ -39,7 +39,7 @@ import { ChatSubagentStatusBar } from '@shared/session/chat/work/ChatSubagentSta
 import { ChatSubagentView } from '@shared/session/chat/work/ChatSubagentView'
 import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
 import { Ellipsis, Folder, Users } from '@shared/ui/icons'
-import { ActivityIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
+import { ActivityIcon, PanelRightIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
 import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { BotFileViewer } from '../bot/BotFileViewer'
 import { BotWorkspaceTabs, type BotWorkspaceFileTab } from '../BotWorkspaceTabs'
@@ -67,6 +67,8 @@ import { forgetOptimisticGroupAttachment, takeOptimisticGroupAttachments } from 
 import { useGroupEvents } from './use-group-events'
 
 const NO_ROWS: ChatRow[] = []
+
+type GroupSidePanel = 'items' | 'members' | 'files'
 
 type GroupFileTab =
   | { kind: 'group'; key: string; path: string }
@@ -146,7 +148,7 @@ export function BotGroupWorkspace({
   const [loadNonce, setLoadNonce] = useState(0)
   const [snapshotNonce, setSnapshotNonce] = useState(0)
   const [snapshotVersion, setSnapshotVersion] = useState(0)
-  const [sidePanel, setSidePanel] = useState<'items' | 'members' | 'files' | null>('items')
+  const [sidePanel, setSidePanel] = useState<GroupSidePanel | null>('items')
   const [fileTabs, setFileTabs] = useState<{ open: GroupFileTab[]; activeKey: string | null }>({
     open: [],
     activeKey: null,
@@ -176,6 +178,7 @@ export function BotGroupWorkspace({
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const openMembersHandledRef = useRef(0)
+  const lastSidePanelRef = useRef<GroupSidePanel>('items')
   const postSeqRef = useRef(0)
   const onGroupUpdatedRef = useRef(onGroupUpdated)
   onGroupUpdatedRef.current = onGroupUpdated
@@ -195,6 +198,15 @@ export function BotGroupWorkspace({
 
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+  }, [])
+
+  const showSidePanel = useCallback((panel: GroupSidePanel): void => {
+    lastSidePanelRef.current = panel
+    setSidePanel(panel)
+  }, [])
+
+  const toggleSidePanel = useCallback((): void => {
+    setSidePanel((current) => (current === null ? lastSidePanelRef.current : null))
   }, [])
 
   const applyGroup = useCallback((next: BotGroup): void => {
@@ -223,6 +235,7 @@ export function BotGroupWorkspace({
     setPhase('loading')
     setMissing(false)
     setLoadError(null)
+    lastSidePanelRef.current = 'items'
     setSidePanel('items')
     setFileTabs({ open: [], activeKey: null })
     setFeedback(null)
@@ -313,9 +326,9 @@ export function BotGroupWorkspace({
     if (openMembersSignal <= openMembersHandledRef.current || openMembersSignal <= 0) return
     if (group === null) return
     openMembersHandledRef.current = openMembersSignal
-    setSidePanel('members')
+    showSidePanel('members')
     setMembersOpen(true)
-  }, [group, openMembersSignal])
+  }, [group, openMembersSignal, showSidePanel])
 
   // Drop a selected member filter when that member leaves the room.
   useEffect(() => {
@@ -891,7 +904,7 @@ export function BotGroupWorkspace({
       label: t('Manage members…'),
       icon: <Users className="h-3.5 w-3.5" />,
       onSelect: () => {
-        setSidePanel('members')
+        showSidePanel('members')
         setMembersOpen(true)
       },
     },
@@ -967,6 +980,8 @@ export function BotGroupWorkspace({
   )
   const groupActivityNeedsYou = group.pendingRequests.length > 0 ||
     group.members.some((member) => (member.activeWorkers ?? []).some((worker) => worker.status === 'waiting'))
+  const sidePanelOpen = sidePanel !== null
+  const sidePanelToggleNeedsYou = groupActivityNeedsYou && !sidePanelOpen
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 gap-2" aria-label={t('Group workspace')}>
@@ -1009,48 +1024,20 @@ export function BotGroupWorkspace({
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <button
               type="button"
-              aria-pressed={sidePanel === 'items'}
-              aria-label={t('Items panel')}
-              title={t('Items panel')}
-              onClick={() => setSidePanel((current) => (current === 'items' ? null : 'items'))}
-              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'items' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+              aria-expanded={sidePanelOpen}
+              aria-label={sidePanelToggleNeedsYou
+                ? t('Side panel: Items, Members, Files (needs you)')
+                : t('Side panel: Items, Members, Files')}
+              title={t('Side panel: Items, Members, Files')}
+              onClick={toggleSidePanel}
+              className={`relative grid h-6 w-6 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                sidePanelOpen ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
               }`}
             >
-              <ActivityIcon className="h-3.5 w-3.5" />
-              <span>{t('Items')}</span>
-              {groupActivityNeedsYou ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              <PanelRightIcon className="h-3.5 w-3.5" collapsed={!sidePanelOpen} />
+              {sidePanelToggleNeedsYou ? (
+                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
               ) : null}
-            </button>
-            <button
-              type="button"
-              aria-pressed={sidePanel === 'members'}
-              aria-label={t('Members panel')}
-              title={t('Members panel')}
-              onClick={() => setSidePanel((current) => (current === 'members' ? null : 'members'))}
-              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'members' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Members')}</span>
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-panel-raised px-1 font-mono text-[9px] tabular-nums text-muted">
-                {membersCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={sidePanel === 'files'}
-              aria-label={t('Files panel')}
-              title={t('Files panel')}
-              onClick={() => setSidePanel((current) => (current === 'files' ? null : 'files'))}
-              className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-                sidePanel === 'files' ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
-              }`}
-            >
-              <Folder className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Files')}</span>
             </button>
             <button
               type="button"
@@ -1100,7 +1087,7 @@ export function BotGroupWorkspace({
               message={t('This room has no bot on this computer. Add one to keep posting.')}
               action={(
                 <Button size="sm" variant="secondary" onClick={() => {
-                  setSidePanel('members')
+                  showSidePanel('members')
                   setMembersOpen(true)
                 }}>
                   {t('Add members')}
@@ -1278,7 +1265,7 @@ export function BotGroupWorkspace({
             },
           ]}
           active={sidePanel}
-          onSelect={(key) => setSidePanel(key === 'items' ? 'items' : key === 'members' ? 'members' : 'files')}
+          onSelect={(key) => showSidePanel(key === 'items' ? 'items' : key === 'members' ? 'members' : 'files')}
           onClose={() => setSidePanel(null)}
           closeLabel={t('Close side panel')}
           resizeLabel={t('Resize sidebar')}
