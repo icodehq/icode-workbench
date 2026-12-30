@@ -37,8 +37,8 @@ import { useChatTranscriptContextMenu } from '@shared/session/chat/transcript/us
 import { useNow } from '@shared/session/chat/use-now'
 import { ChatSubagentStatusBar } from '@shared/session/chat/work/ChatSubagentStatusBar'
 import { ChatSubagentView } from '@shared/session/chat/work/ChatSubagentView'
-import { Alert, Badge, Button, Dialog, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
-import { Ellipsis, Folder, Users } from '@shared/ui/icons'
+import { Alert, Badge, Button, Dialog, IconButton, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
+import { ArrowDown, Ellipsis, Folder, Users } from '@shared/ui/icons'
 import { ActivityIcon, PanelRightIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
 import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { BotFileViewer } from '../bot/BotFileViewer'
@@ -167,6 +167,9 @@ export function BotGroupWorkspace({
   const [selectedRequestMemberId, setSelectedRequestMemberId] = useState<string | null>(null)
   const [itemsMemberFilter, setItemsMemberFilter] = useState<string | null>(null)
   const [subagentTarget, setSubagentTarget] = useState<{ memberId: string; agentId: string } | null>(null)
+  const [pinned, setPinned] = useState(true)
+  const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null)
+  const [transcriptNode, setTranscriptNode] = useState<HTMLDivElement | null>(null)
 
   const seatRegistry = useGroupSeatRegistry()
   const seats = seatRegistry.seats
@@ -174,6 +177,7 @@ export function BotGroupWorkspace({
   const groupRef = useRef<BotGroup | null>(null)
   const fetchSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const pinnedRef = useRef(true)
   const quoteRootRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -198,6 +202,16 @@ export function BotGroupWorkspace({
 
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+  }, [])
+
+  const setScrollNodeRef = useCallback((node: HTMLDivElement | null): void => {
+    scrollRef.current = node
+    setScrollNode(node)
+  }, [])
+
+  const setTranscriptRootRef = useCallback((node: HTMLDivElement | null): void => {
+    quoteRootRef.current = node
+    setTranscriptNode(node)
   }, [])
 
   const showSidePanel = useCallback((panel: GroupSidePanel): void => {
@@ -253,6 +267,10 @@ export function BotGroupWorkspace({
     setSubagentTarget(null)
     setSnapshotVersion(0)
     openMembersHandledRef.current = 0
+    pinnedRef.current = true
+    setPinned(true)
+    const scroll = scrollRef.current
+    if (scroll !== null) scroll.scrollTop = scroll.scrollHeight
   }, [groupId])
 
   // Load/refresh the room snapshot.
@@ -881,11 +899,41 @@ export function BotGroupWorkspace({
         optimisticPosts.map((post) => `${post.id}:${post.state ?? ''}`).join(','),
       ].join('\u0000')
 
+  const onScroll = useCallback((): void => {
+    const element = scrollRef.current
+    if (element === null) return
+    const nextPinned = element.scrollHeight - element.scrollTop - element.clientHeight <= 90
+    pinnedRef.current = nextPinned
+    setPinned(nextPinned)
+  }, [])
+
+  const jumpToLatest = useCallback((): void => {
+    pinnedRef.current = true
+    setPinned(true)
+    const element = scrollRef.current
+    if (element !== null) element.scrollTop = element.scrollHeight
+  }, [])
+
   useEffect(() => {
+    if (!pinnedRef.current) return
     const scroll = scrollRef.current
     if (scroll === null) return
     scroll.scrollTop = scroll.scrollHeight
   }, [postSignature])
+
+  // Paced text and live rows grow without a snapshot change; keep a pinned
+  // transcript at the bottom while they reveal.
+  useEffect(() => {
+    if (phase !== 'ready' || transcriptNode === null || scrollNode === null) return
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!pinnedRef.current || scrollNode.clientHeight === 0) return
+      scrollNode.scrollTop = scrollNode.scrollHeight
+    })
+    observer.observe(transcriptNode)
+    observer.observe(scrollNode)
+    return () => observer.disconnect()
+  }, [phase, scrollNode, transcriptNode])
 
   const statusView = group === null ? null : buildGroupStatusView(group, seats)
   const statusLabel = statusView === null ? '' : groupStatusLabel(statusView.state, t)
@@ -1112,8 +1160,8 @@ export function BotGroupWorkspace({
             <div className="chat-pane">
               <div className={subagentOpen ? 'hidden' : 'contents'}>
                 <div className="chat-viewport">
-                  <div className="chat-scroll" ref={scrollRef}>
-                    <div ref={quoteRootRef} onContextMenu={transcriptContextMenu.onContextMenu}>
+                  <div className="chat-scroll" ref={setScrollNodeRef} onScroll={onScroll}>
+                    <div ref={setTranscriptRootRef} onContextMenu={transcriptContextMenu.onContextMenu}>
                       <BotGroupTranscript
                         group={group}
                         seats={seats}
@@ -1141,6 +1189,18 @@ export function BotGroupWorkspace({
                     onAdd={quoteToComposer}
                   />
                   {transcriptContextMenu.menu}
+                  <IconButton
+                    className="chat-jump bg-panel/80 shadow-sidebar backdrop-blur-md transition-[opacity,translate,background-color] hover:bg-panel data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0"
+                    size="round"
+                    label={t('Jump to latest')}
+                    icon={<ArrowDown className="size-4" />}
+                    data-shown={!pinned}
+                    aria-hidden={pinned || undefined}
+                    inert={pinned || undefined}
+                    tabIndex={pinned ? -1 : undefined}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={jumpToLatest}
+                  />
                 </div>
                 <GroupWorkerStrip
                   group={group}
