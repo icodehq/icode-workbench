@@ -230,8 +230,17 @@ Windows and Update E2E (Windows), but still reported two failures:
    keepalive (and equivalent idle/lease commands), keeping the same test
    assertions.
 
-Both fixes were committed and a fresh branch CI run (with `update_e2e=true`)
-was dispatched; the final branch/master/Release outcomes are recorded in the
-release run report. Local reruns after these changes: `go test` and race tests
-pass; Windows `sessiond` tests pass locally through WSL Windows interop with
-the `cmd.exe` commands.
+Both fixes were committed and a second fix-branch CI run (52731631141, with
+`update_e2e=true`) was dispatched. On that run Go (Windows), Go (macOS arm64),
+Go (Linux), Desktop renderer, Desktop shell checks, Desktop package Windows and
+Update E2E (Windows) were green, while Go (macOS x64) still failed with a
+**test cleanup race** in `TestDaemonAuthAndProtocolNegotiation`: an exiting
+terminal's `waitExit` could call `writeRegistry()` after `shutdown()` removed
+`sessiond/slots/slot_test.json`, recreating the file while `t.TempDir()`
+cleaned the directory. `Daemon.writeRegistry()` now serializes with shutdown
+under `registryMu` and returns without writing after shutdown starts; added
+`TestWriteRegistryDoesNotRecreateFileAfterShutdown`. A fresh branch CI run was
+dispatched after committing this fix; the final branch/master/Release outcomes
+are recorded in the release run report. Local reruns after these changes:
+`go test` and race tests pass; Windows `sessiond` tests pass locally through
+WSL Windows interop with the `cmd.exe` commands.

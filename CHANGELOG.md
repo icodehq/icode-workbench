@@ -105,6 +105,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests now mark their turn `waiting_input` before the request row is
   recorded, so history snapshots cannot briefly report a pending request on a
   still-streaming turn.
+- **Session daemon registry shutdown race.** Slot registry writes are
+  serialized with shutdown and skipped once shutdown begins, so a terminal or
+  chat exiting concurrently cannot recreate `slots/<slot>.json` after cleanup
+  (fixes the macOS Go CI temp-directory cleanup race).
 - **Windows CI verification record.** `verification/upgrade-continuity/report.md`
   now records master CI run 52719591445, its four failing jobs, root causes
   and the corresponding fixes.

@@ -115,6 +115,11 @@ type Daemon struct {
 	clients  map[*conn]struct{}
 	closed   bool
 
+	// registryMu serializes registry writes with shutdown cleanup so an
+	// exiting terminal/chat cannot recreate the slot registry after removal.
+	registryMu   sync.Mutex
+	shuttingDown bool
+
 	sessionsMu  sync.Mutex
 	terminals   map[string]*terminalSession
 	chats       map[string]*chatSession
@@ -298,6 +303,11 @@ func (d *Daemon) Start(ctx context.Context) error {
 }
 
 func (d *Daemon) writeRegistry() error {
+	d.registryMu.Lock()
+	defer d.registryMu.Unlock()
+	if d.shuttingDown {
+		return nil
+	}
 	d.sessionsMu.Lock()
 	active := len(d.terminals)
 	for _, chat := range d.chats {
@@ -347,6 +357,9 @@ func (d *Daemon) shutdown(reason string) {
 	d.shutdownOnce.Do(func() {
 		d.logger.Info("sessiond shutting down", "slot", d.opts.SlotID, "reason", reason)
 		close(d.shutdownCh)
+		d.registryMu.Lock()
+		d.shuttingDown = true
+		d.registryMu.Unlock()
 		d.mu.Lock()
 		clients := make([]*conn, 0, len(d.clients))
 		for c := range d.clients {
@@ -379,7 +392,9 @@ func (d *Daemon) shutdown(reason string) {
 			_ = d.chatRuntime.Close(context.Background())
 		}
 		_ = d.activity.Close()
+		d.registryMu.Lock()
 		_ = os.Remove(SlotRegistryPath(d.opts.HostDataDir, d.opts.SlotID))
+		d.registryMu.Unlock()
 		_ = os.Remove(SlotTokenPath(d.opts.HostDataDir, d.opts.SlotID))
 		_ = os.RemoveAll(filepath.Join(d.opts.HostDataDir, "sessiond", "spool", d.opts.SlotID))
 		if d.address != "" && goruntime.GOOS != "windows" {
