@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Group room header de-duplication.** The main-area header now has one side
+  panel toggle instead of separate Items, Members and Files buttons (and the
+  repeated member count). The right sidebar's tabs are the single switcher;
+  the toggle reopens on the last active tab, its tooltip lists Items,
+  Members and Files, and it carries the needs-you dot while the panel is
+  closed.
+
 ## [0.105.0] - 2026-12-30
 
 ### Added
