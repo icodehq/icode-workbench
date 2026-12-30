@@ -83,4 +83,8 @@ export interface BotCreateInput {
   coordinatorApprovals?: boolean
 }
 
-export type BotUpdateInput = Partial<Omit<BotCreateInput, 'name'>> & { name?: string }
+export type BotUpdateInput = Partial<Omit<BotCreateInput, 'name'>> & {
+  name?: string
+  /** Acknowledges archiving active chats and starting a new Home chat on a harness switch. */
+  confirmHarnessSwitch?: boolean
+}

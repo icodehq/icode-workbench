@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/bot"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -41,6 +42,11 @@ func (botTestWorktrees) ResolveSessionDirectory(context.Context, string, string)
 
 func botTestAgent(t *testing.T) *Agent {
 	t.Helper()
+	return botTestAgentWithProvider(t, nil)
+}
+
+func botTestAgentWithProvider(t *testing.T, providerHarness map[string]string) *Agent {
+	t.Helper()
 	dataDir := t.TempDir()
 	store, err := hostdata.Open(filepath.Join(dataDir, "host.db"))
 	if err != nil {
@@ -63,6 +69,13 @@ func botTestAgent(t *testing.T) *Agent {
 			},
 		},
 		{Harness: "pi", PermissionModes: nil},
+		{
+			Harness: "antigravity",
+			PermissionModes: []session.ChatPermissionMode{
+				session.ChatPermissionAsk, session.ChatPermissionFullAccess,
+			},
+			Instructions: true,
+		},
 	}}
 	service, err := session.New(session.Options{
 		DataDir: dataDir, Store: store, Chat: chat, Worktrees: botTestWorktrees{},
@@ -70,11 +83,27 @@ func botTestAgent(t *testing.T) *Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := service.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = service.Close() })
-	botService, err := bot.New(bot.Options{Store: store, DataDir: dataDir})
+	var resolveProvider func(ctx context.Context, providerID string) (string, error)
+	if providerHarness != nil {
+		resolveProvider = func(_ context.Context, providerID string) (string, error) {
+			harness, ok := providerHarness[providerID]
+			if !ok {
+				return "", errors.New("provider not found: " + providerID)
+			}
+			return harness, nil
+		}
+	}
+	botService, err := bot.New(bot.Options{
+		Store: store, DataDir: dataDir, ProviderHarness: resolveProvider,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	botService.AttachSessions(service)
 	return &Agent{store: store, service: service, bot: botService}
 }
 
@@ -173,6 +202,9 @@ func TestBotRPCErrorCodes(t *testing.T) {
 		{bot.ErrNotFound, protocol.ErrBotNotFound},
 		{bot.ErrWorkspaceInUse, protocol.ErrBotConflict},
 		{bot.ErrWorkspaceChange, protocol.ErrBotConflict},
+		{bot.ErrHarnessSwitchConfirmation, protocol.ErrBotHarnessConfirmRequired},
+		{bot.ErrChatStarting, protocol.ErrSessionStarting},
+		{bot.ErrProviderInvalid, protocol.ErrProviderInvalid},
 		{bot.ErrInvalidRequest, protocol.ErrInvalidRequest},
 		{bot.ErrSessionsUnavailable, protocol.ErrChatUnavailable},
 	} {
@@ -188,5 +220,100 @@ func TestBotRPCErrorCodes(t *testing.T) {
 	conflict := hostRPCError(bot.ErrWorkspaceInUse).(*protocol.RPCError)
 	if !strings.Contains(conflict.Message, "already used") {
 		t.Fatalf("workspace in use message = %q", conflict.Message)
+	}
+}
+
+func TestBotHandlersUpdateKeepsFlatResultAndSwitchReturnsResult(t *testing.T) {
+	agent := botTestAgent(t)
+	ctx := context.Background()
+	created, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Nova", Harness: "claude", PermissionMode: "ask",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	botID := created.(protocol.BotSnapshot).ID
+	name := "Nova II"
+	updated, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
+		BotID: botID, Name: &name,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot, ok := updated.(protocol.BotSnapshot); !ok || snapshot.Name != "Nova II" {
+		t.Fatalf("normal update result = %#v", updated)
+	}
+	harness := "antigravity"
+	switched, err := agent.handleRequest(ctx, protocol.MethodBotUpdateSwitch, mustJSON(t, protocol.BotUpdateParams{
+		BotID: botID, Harness: &harness, PermissionMode: stringPtr("full-access"), ConfirmHarnessSwitch: true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, ok := switched.(protocol.BotUpdateResult)
+	if !ok || result.Bot.Harness != "antigravity" || result.Session != nil {
+		t.Fatalf("switch result = %#v", switched)
+	}
+	// The legacy method never replaces active chats, even if a client sends
+	// the confirmation flag to it.
+	now := time.Now().UTC()
+	if err := agent.store.Sessions().Insert(ctx, hostdata.Session{
+		ID: "ses_switch_home", BotID: botID, BotHome: true, Title: "Nova II",
+		Kind: hostdata.SessionKindChat, Harness: "antigravity", State: hostdata.SessionStateExited,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	harness = "claude"
+	_, err = agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
+		BotID: botID, Harness: &harness, ConfirmHarnessSwitch: true,
+	}))
+	rpc, ok := err.(*protocol.RPCError)
+	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrBotHarnessConfirmRequired {
+		t.Fatalf("legacy update active switch = %#v", err)
+	}
+	stored, err := agent.bot.Get(ctx, botID)
+	if err != nil || stored.Harness != "antigravity" {
+		t.Fatalf("bot changed by legacy method: %+v, %v", stored, err)
+	}
+}
+
+func TestBotHandlersSwitchRejectsStaleProviderBeforeChanging(t *testing.T) {
+	agent := botTestAgentWithProvider(t, map[string]string{"prov_claude": "claude"})
+	ctx := context.Background()
+	created, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Stale", Harness: "claude", ProviderID: "prov_claude", PermissionMode: "ask",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	botID := created.(protocol.BotSnapshot).ID
+	now := time.Now().UTC()
+	home := hostdata.Session{
+		ID: "ses_stale_home", BotID: botID, BotHome: true, Title: "Stale",
+		Kind: hostdata.SessionKindChat, Harness: "claude", State: hostdata.SessionStateExited,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := agent.store.Sessions().Insert(ctx, home); err != nil {
+		t.Fatal(err)
+	}
+	harness := "antigravity"
+	_, err = agent.handleRequest(ctx, protocol.MethodBotUpdateSwitch, mustJSON(t, protocol.BotUpdateParams{
+		BotID: botID, Harness: &harness, ConfirmHarnessSwitch: true,
+	}))
+	rpc, ok := err.(*protocol.RPCError)
+	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrProviderInvalid {
+		t.Fatalf("stale provider switch = %#v", err)
+	}
+	if !strings.Contains(rpc.Message, "does not match agent") {
+		t.Fatalf("message = %q", rpc.Message)
+	}
+	stored, err := agent.bot.Get(ctx, botID)
+	if err != nil || stored.Harness != "claude" || stored.ProviderID != "prov_claude" {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	chats, err := agent.bot.Chats(ctx, botID)
+	if err != nil || len(chats) != 1 || chats[0].ID != home.ID || chats[0].Archived || chats[0].State != session.StateExited {
+		t.Fatalf("chats = %+v, %v", chats, err)
 	}
 }

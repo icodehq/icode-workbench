@@ -53,6 +53,7 @@ const (
 	MethodBotGet                     = "bot.get"
 	MethodBotCreate                  = "bot.create"
 	MethodBotUpdate                  = "bot.update"
+	MethodBotUpdateSwitch            = "bot.updateSwitch"
 	MethodBotDelete                  = "bot.delete"
 	MethodBotChats                   = "bot.chatList"
 	MethodBotChatHome                = "bot.chatHome"

@@ -7,6 +7,8 @@ import {
   joinWorkspacePath,
   modelOptionsFor,
   permissionModesFor,
+  providerMatchesHarness,
+  resetModelForHarness,
   slugifyBotName,
   suggestedBotId,
   supportsInstructions,
@@ -87,6 +89,19 @@ describe('Bot form helpers', () => {
       'claude-sonnet-4-5', 'claude-opus-4-1', 'custom-model',
     ])
     expect(modelOptionsFor(providers, 'codex')).toEqual(['gpt-5'])
+  })
+
+  it('resets a model on harness switch unless the new harness offers it', () => {
+    const providers = [
+      provider('p1', 'claude-sonnet-4-5'),
+      provider('p2', 'gemini-3-pro', 'antigravity'),
+    ]
+    expect(resetModelForHarness(providers, 'antigravity', 'claude-sonnet-4-5')).toBe('')
+    expect(resetModelForHarness(providers, 'antigravity', 'gemini-3-pro')).toBe('gemini-3-pro')
+    expect(resetModelForHarness(providers, 'antigravity', '')).toBe('')
+    expect(providerMatchesHarness(providers, 'antigravity', '')).toBe(true)
+    expect(providerMatchesHarness(providers, 'antigravity', 'p2')).toBe(true)
+    expect(providerMatchesHarness(providers, 'antigravity', 'p1')).toBe(false)
   })
 
   it('defaults the provider from the remembered preference only when it matches', () => {

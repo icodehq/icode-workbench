@@ -1,9 +1,9 @@
 import { useId } from 'react'
 
 /**
- * Harness identity for session rows. The four core agents and the shell use
- * their own marks; any other harness (the catalog keeps growing) falls back to
- * a letter tile, so a new agent never renders an empty hole.
+ * Harness identity for session rows. The core agents and the shell use their
+ * own marks; any other harness (the catalog keeps growing) falls back to a
+ * letter tile, so a new agent never renders an empty hole.
  *
  * Claude and Codex artwork comes from the frozen workbench prototype
  * (design/workbench-v2.html); the marks are used only to identify the tools
@@ -35,7 +35,7 @@ export interface HarnessAvatarProps {
   className?: string
 }
 
-function harnessLabel(harness: string): string {
+export function harnessLabel(harness: string): string {
   return HARNESS_LABELS[harness] ?? (harness || 'Unknown')
 }
 
@@ -70,6 +70,37 @@ function CodexMark({ size }: { size: number }) {
           <stop offset="1" stopColor="#3941FF" />
         </linearGradient>
       </defs>
+    </svg>
+  )
+}
+
+function AntigravityMark({ size }: { size: number }) {
+  const gradientId = `harness-antigravity-${useId().replace(/:/g, '')}`
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient
+          id={gradientId}
+          x1="8"
+          y1="60"
+          x2="56"
+          y2="8"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop stopColor="#2F7DF6" />
+          <stop offset="0.2" stopColor="#22B8D8" />
+          <stop offset="0.38" stopColor="#7CCB4A" />
+          <stop offset="0.52" stopColor="#F6C344" />
+          <stop offset="0.64" stopColor="#F26B3A" />
+          <stop offset="0.76" stopColor="#E43F58" />
+          <stop offset="0.88" stopColor="#A855F7" />
+          <stop offset="1" stopColor="#3B82F6" />
+        </linearGradient>
+      </defs>
+      <path
+        fill={`url(#${gradientId})`}
+        d="M4 63.5C4 62.6 4.4 61.2 4.9 59.8L17.3 20.2C20.3 10 25.4 3 32 3C38.6 3 43.7 10 46.7 20.2L59.1 59.8C59.6 61.2 60 62.6 60 63.5C60 63.8 59.8 64 59.5 64H46.2C45.8 64 45.5 63.8 45.3 63.4L32 37.5L18.7 63.4C18.5 63.8 18.2 64 17.8 64H4.5C4.2 64 4 63.8 4 63.5Z"
+      />
     </svg>
   )
 }
@@ -144,6 +175,24 @@ export function HarnessAvatar({ harness, size = 20, className = '' }: HarnessAva
         style={shell}
       >
         <CodexMark size={size} />
+      </span>
+    )
+  }
+
+  if (harness === 'antigravity') {
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className={`inline-flex shrink-0 items-center justify-center ${className}`}
+        style={{
+          ...shell,
+          backgroundColor: '#ffffff',
+          boxShadow: 'inset 0 0 0 1px rgba(20, 30, 50, 0.1)',
+        }}
+      >
+        <AntigravityMark size={Math.round(size * 0.84)} />
       </span>
     )
   }

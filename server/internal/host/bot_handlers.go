@@ -123,6 +123,37 @@ func (a *Agent) handleBotCreate(ctx context.Context, params []byte) (any, error)
 	return toWireBot(rec), nil
 }
 
+func (a *Agent) validateBotUpdateRequest(ctx context.Context, request protocol.BotUpdateParams, rec hostdata.Bot) error {
+	harness := rec.Harness
+	if request.Harness != nil {
+		harness = strings.TrimSpace(*request.Harness)
+	}
+	mode := rec.PermissionMode
+	if request.PermissionMode != nil {
+		mode = strings.TrimSpace(*request.PermissionMode)
+	}
+	instructions := rec.Instructions
+	if request.Instructions != nil {
+		instructions = *request.Instructions
+	}
+	return a.validateBotHarness(ctx, harness, mode, strings.TrimSpace(instructions) != "")
+}
+
+func botUpdateInput(request protocol.BotUpdateParams, confirm bool) bot.UpdateInput {
+	return bot.UpdateInput{
+		Name: request.Name, Role: request.Role, AvatarShape: request.AvatarShape,
+		AvatarColor: request.AvatarColor, Harness: request.Harness,
+		ProviderID: request.ProviderID, PermissionMode: request.PermissionMode,
+		Model: request.Model, Instructions: request.Instructions,
+		WorkspacePath:        request.WorkspacePath,
+		CoordinatorApprovals: request.CoordinatorApprovals,
+		ConfirmHarnessSwitch: confirm,
+	}
+}
+
+// handleBotUpdate keeps the original flat BotSnapshot result for compatibility
+// with older APIs. It never replaces active chats; a confirmed harness switch
+// goes through handleBotUpdateSwitch instead.
 func (a *Agent) handleBotUpdate(ctx context.Context, params []byte) (any, error) {
 	service, err := a.botService()
 	if err != nil {
@@ -136,33 +167,44 @@ func (a *Agent) handleBotUpdate(ctx context.Context, params []byte) (any, error)
 	if err != nil {
 		return nil, hostRPCError(err)
 	}
-	harness := rec.Harness
-	if request.Harness != nil {
-		harness = *request.Harness
-	}
-	mode := rec.PermissionMode
-	if request.PermissionMode != nil {
-		mode = *request.PermissionMode
-	}
-	instructions := rec.Instructions
-	if request.Instructions != nil {
-		instructions = *request.Instructions
-	}
-	if err := a.validateBotHarness(ctx, harness, mode, strings.TrimSpace(instructions) != ""); err != nil {
+	if err := a.validateBotUpdateRequest(ctx, request, rec); err != nil {
 		return nil, err
 	}
-	updated, err := service.Update(ctx, request.BotID, bot.UpdateInput{
-		Name: request.Name, Role: request.Role, AvatarShape: request.AvatarShape,
-		AvatarColor: request.AvatarColor, Harness: request.Harness,
-		ProviderID: request.ProviderID, PermissionMode: request.PermissionMode,
-		Model: request.Model, Instructions: request.Instructions,
-		WorkspacePath:        request.WorkspacePath,
-		CoordinatorApprovals: request.CoordinatorApprovals,
-	})
+	updated, err := service.Update(ctx, request.BotID, botUpdateInput(request, false))
 	if err != nil {
 		return nil, hostRPCError(err)
 	}
-	return toWireBot(updated), nil
+	return toWireBot(updated.Bot), nil
+}
+
+// handleBotUpdateSwitch performs the confirmed harness switch and returns the
+// updated Bot plus the replacement Home chat when one was created.
+func (a *Agent) handleBotUpdateSwitch(ctx context.Context, params []byte) (any, error) {
+	service, err := a.botService()
+	if err != nil {
+		return nil, err
+	}
+	var request protocol.BotUpdateParams
+	if err := protocol.Decode(params, &request); err != nil || request.BotID == "" {
+		return nil, protocol.InvalidParamsError("invalid switch bot request")
+	}
+	rec, err := service.Get(ctx, request.BotID)
+	if err != nil {
+		return nil, hostRPCError(err)
+	}
+	if err := a.validateBotUpdateRequest(ctx, request, rec); err != nil {
+		return nil, err
+	}
+	updated, err := service.Update(ctx, request.BotID, botUpdateInput(request, true))
+	if err != nil {
+		return nil, hostRPCError(err)
+	}
+	out := protocol.BotUpdateResult{Bot: toWireBot(updated.Bot)}
+	if updated.Session != nil {
+		snapshot := toWireSession(*updated.Session)
+		out.Session = &snapshot
+	}
+	return out, nil
 }
 
 func (a *Agent) handleBotDelete(ctx context.Context, params []byte) (any, error) {

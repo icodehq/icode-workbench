@@ -1447,7 +1447,13 @@ export function DesktopWorkbench() {
                 workspaceRoot={bots.workspaceRootByHost[selectedBotEntry.host.id]}
                 localHostId={runtimeInfo?.localHostId ?? null}
                 onOpenChat={() => setBotView({ ...botView, settings: false })}
-                onUpdated={(bot) => bots.updateBot(selectedBotEntry.host.id, bot)}
+                onUpdated={(bot, session) => {
+                  bots.updateBot(selectedBotEntry.host.id, bot)
+                  if (session !== undefined) {
+                    bots.setBotChats(selectedBotEntry.host.id, bot.id, [session])
+                  }
+                }}
+                onChatsChanged={bots.setBotChats}
                 onRequestDelete={() => requestBotDelete(selectedBotEntry)}
               />
             ) : (
@@ -1463,6 +1469,7 @@ export function DesktopWorkbench() {
                 onOpenWorker={openBotWorker}
                 localHostId={runtimeInfo?.localHostId ?? null}
                 onRevealPath={handleRevealInOs}
+                onOpenSettings={() => setBotView({ ...botView, settings: true })}
               />
             )
           ) : (
