@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 11
+const schemaVersion = 12
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -555,6 +555,14 @@ func (s *store) migrate() error {
 			return err
 		}
 	}
+	if version < 12 {
+		if _, err := tx.Exec(schemaV12); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 12"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -894,3 +902,11 @@ func (s *store) setMeta(ctx context.Context, key string, value []byte) error {
 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }
+
+// schemaV12 adds Prompt Sprite identity fields to room member snapshots.
+// Existing rows keep empty values and resolve deterministically from the
+// legacy shape/color, member name and bot id, so the migration is additive.
+const schemaV12 = `
+ALTER TABLE bot_group_members ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT '';
+ALTER TABLE bot_group_members ADD COLUMN avatar_accent TEXT NOT NULL DEFAULT '';
+`

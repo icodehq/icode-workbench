@@ -111,9 +111,14 @@ export function BotGroupActivityPanel({
         >
           {member !== undefined ? (
             <BotAvatar
+              sprite={member.avatarSprite}
+              accent={member.avatarAccent}
               shape={member.avatarShape}
               color={member.avatarColor}
-              seed={member.id}
+              name={member.name}
+              role={member.role}
+              seed={member.botId}
+              variant="compact"
               className="h-4 w-4 shrink-0"
             />
           ) : (
@@ -206,10 +211,14 @@ export function BotGroupActivityPanel({
                 >
                   {member !== undefined ? (
                     <BotAvatar
+                      sprite={member.avatarSprite}
+                      accent={member.avatarAccent}
                       shape={member.avatarShape}
                       color={member.avatarColor}
-                      state="needs"
-                      seed={member.id}
+                      name={member.name}
+                      role={member.role}
+                      seed={member.botId}
+                      variant="compact"
                       className="mt-0.5 h-4 w-4 shrink-0"
                     />
                   ) : (

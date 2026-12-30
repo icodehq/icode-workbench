@@ -11,6 +11,8 @@ export interface CoordinatorOption {
   role: string
   avatarShape: string
   avatarColor: string
+  avatarSprite?: string
+  avatarAccent?: string
 }
 
 export interface CoordinatorPickerProps {
@@ -63,9 +65,14 @@ export function CoordinatorPicker({ options, value, onChange, disabled = false }
             onClick={() => onChange({ kind: 'bot', botId: option.botId })}
           >
             <BotAvatar
+              sprite={option.avatarSprite}
+              accent={option.avatarAccent}
               shape={option.avatarShape}
               color={option.avatarColor}
+              name={option.name}
+              role={option.role}
               seed={option.botId}
+              variant="compact"
               className="h-4 w-4 shrink-0"
             />
             <span className="truncate">{option.name}</span>

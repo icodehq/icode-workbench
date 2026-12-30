@@ -900,3 +900,70 @@ test('keeps Bots visible while Projects scrolls and lets the split resize', asyn
   const resetHeight = (await botsSection.boundingBox())?.height ?? 0
   expect(resetHeight).toBeLessThan(grownHeight)
 })
+
+
+test('renders prompt sprites, picks sprite + accent in the flat picker, and syncs rows, header and new bots', async ({ page }) => {
+  await gotoBotWorkbench(page)
+
+  // Seeded legacy bots (no avatarSprite/avatarAccent from the fixture host) map
+  // deterministically by name: Nova → glob/plum, Forge → hash/terracotta.
+  const novaRow = page.getByRole('button', { name: 'Nova, Idle' })
+  const novaAvatar = novaRow.locator('.bot-avatar')
+  await expect(novaAvatar).toHaveAttribute('data-sprite', 'glob')
+  await expect(novaAvatar).toHaveAttribute('data-accent', 'plum')
+  await expect(novaAvatar).toHaveAttribute('data-variant', 'compact')
+  const forgeAvatar = page.getByRole('button', { name: 'Forge, Stopped' }).locator('.bot-avatar')
+  await expect(forgeAvatar).toHaveAttribute('data-sprite', 'hash')
+  // Stopped keeps the sprite fully readable: no state class, opacity 1.
+  await expect(forgeAvatar).not.toHaveClass(/is-(stopped|working|needs|idle)/)
+  expect(await forgeAvatar.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  await expect(page.getByRole('button', { name: 'Forge, Stopped' })).toContainText('Stopped')
+
+  // Bot settings: 112px full preview, 12 sprite radios + 6 accent radios, flat picker.
+  await novaRow.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Bot settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Bot settings' })).toBeVisible()
+  const picker = page.locator('.bot-avatar-picker')
+  const preview = picker.locator('.bot-avatar-picker-preview-art')
+  await expect(preview).toHaveAttribute('data-variant', 'full')
+  await expect(preview).toHaveAttribute('data-sprite', 'glob')
+  expect(await preview.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(112)
+  expect(await picker.getByRole('radio').count()).toBe(18)
+  await expect(picker.locator('[role="dialog"], [role="listbox"]')).toHaveCount(0)
+
+  await picker.getByRole('radio', { name: 'At sign' }).click()
+  await expect(preview).toHaveAttribute('data-sprite', 'at')
+  await picker.getByRole('radio', { name: 'Rosewood' }).click()
+  await expect(preview).toHaveAttribute('data-accent', 'rosewood')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  const settingsHeaderAvatar = page.locator('section[aria-label="Bot settings"] header .bot-avatar')
+  await expect(settingsHeaderAvatar).toHaveAttribute('data-sprite', 'at')
+  await expect(settingsHeaderAvatar).toHaveAttribute('data-variant', 'full')
+
+  await page.getByRole('button', { name: 'Back to chat' }).click()
+  await expect(novaRow.locator('.bot-avatar')).toHaveAttribute('data-sprite', 'at')
+  await expect(novaRow.locator('.bot-avatar')).toHaveAttribute('data-accent', 'rosewood')
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
+  const workspaceHeaderAvatar = workspace.locator('header').first().locator('.bot-avatar')
+  await expect(workspaceHeaderAvatar).toHaveAttribute('data-sprite', 'at')
+  await expect(workspaceHeaderAvatar).toHaveAttribute('data-variant', 'compact')
+
+  // New bot: pick an explicit sprite/accent and verify the 28px row syncs.
+  await page.getByRole('button', { name: 'New bot' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByPlaceholder('e.g. Nova').fill('Relay')
+  const dialogPicker = dialog.locator('.bot-avatar-picker')
+  await dialogPicker.getByRole('radio', { name: 'Percent' }).click()
+  await dialogPicker.getByRole('radio', { name: 'Slate' }).click()
+  await expect(dialogPicker.locator('.bot-avatar-picker-preview-art')).toHaveAttribute('data-sprite', 'percent')
+  await expect(dialogPicker.locator('.bot-avatar-picker-preview-art')).toHaveAttribute('data-accent', 'slate')
+  await dialog.getByRole('button', { name: 'Create bot' }).click()
+  await expect(dialog).toHaveCount(0)
+  const relayRow = page.getByRole('button', { name: 'Relay, Idle' })
+  await expect(relayRow.locator('.bot-avatar')).toHaveAttribute('data-sprite', 'percent')
+  await expect(relayRow.locator('.bot-avatar')).toHaveAttribute('data-accent', 'slate')
+  await relayRow.click()
+  await expect(workspace.locator('header').first().locator('.bot-avatar')).toHaveAttribute('data-sprite', 'percent')
+})

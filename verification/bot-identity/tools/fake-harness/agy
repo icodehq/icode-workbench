@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Fake Antigravity ACP server for the isolated Electron verification profile only.
+const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('1.6.0'); process.exit(0) }
+if (args[0] !== 'acp') process.exit(0)
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let idx
+  while ((idx = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, idx); buf = buf.slice(idx + 1)
+    if (!line.trim()) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (typeof msg.id === 'undefined') continue
+    if (msg.method === 'initialize') {
+      send({ jsonrpc: '2.0', id: msg.id, result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.6.0' },
+        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} }, _meta: { antigravity: { systemPrompt: { append: true } } } },
+        authMethods: [],
+      } })
+      continue
+    }
+    if (msg.method === 'session/new') { send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'fake-agy-session' } }); continue }
+    send({ jsonrpc: '2.0', id: msg.id, result: {} })
+  }
+})
+process.stdout.on('error', () => process.exit(0))
+setInterval(() => {}, 1 << 30)

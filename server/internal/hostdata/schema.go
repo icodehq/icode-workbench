@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 15
+const schemaVersion = 16
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -437,4 +437,12 @@ CREATE TABLE group_workspaces (
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
 ) STRICT;
+`
+
+// schemaV16 adds Prompt Sprite identity fields to Bots. Existing rows keep
+// empty values and resolve deterministically from avatar_shape/avatar_color,
+// name and id, so the migration is additive and never rewrites old data.
+const schemaV16 = `
+ALTER TABLE bots ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN avatar_accent TEXT NOT NULL DEFAULT '';
 `

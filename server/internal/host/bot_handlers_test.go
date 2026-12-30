@@ -190,3 +190,67 @@ func TestBotRPCErrorCodes(t *testing.T) {
 		t.Fatalf("workspace in use message = %q", conflict.Message)
 	}
 }
+
+func TestBotHandlersPromptSpriteAvatar(t *testing.T) {
+	agent := botTestAgent(t)
+	ctx := context.Background()
+	created, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Atlas", AvatarSprite: "plus", AvatarAccent: "slate",
+		Harness: "claude", PermissionMode: "ask",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := created.(protocol.BotSnapshot)
+	if snapshot.AvatarSprite != "plus" || snapshot.AvatarAccent != "slate" {
+		t.Fatalf("created avatar = %s/%s", snapshot.AvatarSprite, snapshot.AvatarAccent)
+	}
+	if snapshot.AvatarShape == "" || snapshot.AvatarColor == "" {
+		t.Fatalf("legacy mirror missing: %+v", snapshot)
+	}
+	sprite := "at"
+	accent := "teal"
+	updated, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
+		BotID: snapshot.ID, AvatarSprite: &sprite, AvatarAccent: &accent,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := updated.(protocol.BotSnapshot); got.AvatarSprite != "at" || got.AvatarAccent != "teal" {
+		t.Fatalf("updated avatar = %s/%s", got.AvatarSprite, got.AvatarAccent)
+	}
+	bad := "not-a-sprite"
+	if _, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
+		BotID: snapshot.ID, AvatarSprite: &bad,
+	})); err == nil || err.(*protocol.RPCError).Data.Code != protocol.ErrInvalidRequest {
+		t.Fatalf("invalid sprite update = %v", err)
+	}
+	// Old-client legacy update keeps legacy fields and derives a sprite.
+	shape := "cloud"
+	color := "rose"
+	legacy, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
+		BotID: snapshot.ID, AvatarShape: &shape, AvatarColor: &color,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacySnapshot := legacy.(protocol.BotSnapshot)
+	if legacySnapshot.AvatarShape != "cloud" || legacySnapshot.AvatarColor != "rose" {
+		t.Fatalf("legacy fields = %s/%s", legacySnapshot.AvatarShape, legacySnapshot.AvatarColor)
+	}
+	if legacySnapshot.AvatarSprite == "" || legacySnapshot.AvatarAccent == "" {
+		t.Fatalf("legacy update did not derive sprite: %+v", legacySnapshot)
+	}
+	// Old-host style create (legacy fields only) still returns a new sprite.
+	oldClient, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
+		Name: "Nova", AvatarShape: "orb", AvatarColor: "cobalt",
+		Harness: "claude", PermissionMode: "ask",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSnapshot := oldClient.(protocol.BotSnapshot)
+	if oldSnapshot.AvatarSprite != "glob" || oldSnapshot.AvatarAccent != "cobalt" {
+		t.Fatalf("old-client create avatar = %s/%s", oldSnapshot.AvatarSprite, oldSnapshot.AvatarAccent)
+	}
+}

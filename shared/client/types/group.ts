@@ -50,6 +50,8 @@ export interface BotGroupMember {
   role: string
   avatarShape: BotAvatarShape | string
   avatarColor: BotAvatarColor | string
+  avatarSprite?: string
+  avatarAccent?: string
   sessionId?: string
   hostName: string
   hostOnline: boolean
@@ -81,6 +83,8 @@ export interface BotGroupTurn {
   memberRole: string
   avatarShape: BotAvatarShape | string
   avatarColor: BotAvatarColor | string
+  avatarSprite?: string
+  avatarAccent?: string
   parentTurnId?: string
   parentMemberName?: string
   handoff?: boolean

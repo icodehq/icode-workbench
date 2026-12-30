@@ -1,0 +1,239 @@
+{
+  "label": "after",
+  "at": "2026-12-30T04:03:10.686Z",
+  "bots": [
+    {
+      "id": "bot_beacon",
+      "name": "Beacon",
+      "avatar_shape": "capsule",
+      "avatar_color": "rose",
+      "avatar_sprite": "cursor",
+      "avatar_accent": "rosewood"
+    },
+    {
+      "id": "bot_cinder",
+      "name": "Cinder",
+      "avatar_shape": "ghost",
+      "avatar_color": "clay",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "bot_forge",
+      "name": "Forge",
+      "avatar_shape": "hex",
+      "avatar_color": "clay",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "bot_kestrel",
+      "name": "Kestrel",
+      "avatar_shape": "squircle",
+      "avatar_color": "cobalt",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "bot_nova",
+      "name": "Nova",
+      "avatar_shape": "orb",
+      "avatar_color": "rose",
+      "avatar_sprite": "at",
+      "avatar_accent": "rosewood"
+    },
+    {
+      "id": "bot_patch",
+      "name": "Patch",
+      "avatar_shape": "cloud",
+      "avatar_color": "teal",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "bot_relay",
+      "name": "Relay",
+      "avatar_shape": "orb",
+      "avatar_color": "slate",
+      "avatar_sprite": "percent",
+      "avatar_accent": "slate"
+    },
+    {
+      "id": "bot_scout",
+      "name": "Scout",
+      "avatar_shape": "squircle",
+      "avatar_color": "teal",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "bot_verity",
+      "name": "Verity",
+      "avatar_shape": "capsule",
+      "avatar_color": "rose",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "bot_yancy",
+      "name": "Yancy",
+      "avatar_shape": "orb",
+      "avatar_color": "ink",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    }
+  ],
+  "members": [
+    {
+      "id": "gmem_1248da5fc4163969f2c290c0",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_kestrel",
+      "name": "Kestrel",
+      "avatar_shape": "squircle",
+      "avatar_color": "cobalt",
+      "avatar_sprite": "brace",
+      "avatar_accent": "cobalt"
+    },
+    {
+      "id": "gmem_1880e409f178827106c53d63",
+      "group_id": "grp_6f6a8177af1aa3c0d880350a",
+      "bot_id": "bot_verity",
+      "name": "Verity",
+      "avatar_shape": "capsule",
+      "avatar_color": "rose",
+      "avatar_sprite": "cursor",
+      "avatar_accent": "rosewood"
+    },
+    {
+      "id": "gmem_20feda50b4d0457462823fa1",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_forge",
+      "name": "Forge",
+      "avatar_shape": "hex",
+      "avatar_color": "clay",
+      "avatar_sprite": "hash",
+      "avatar_accent": "terracotta"
+    },
+    {
+      "id": "gmem_218db63763a25345c482714f",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_forge",
+      "name": "Forge",
+      "avatar_shape": "hex",
+      "avatar_color": "clay",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "gmem_3406b6546d1a92f64762782d",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_scout",
+      "name": "Scout",
+      "avatar_shape": "squircle",
+      "avatar_color": "teal",
+      "avatar_sprite": "query",
+      "avatar_accent": "teal"
+    },
+    {
+      "id": "gmem_64fac1ed02d0e11055a04924",
+      "group_id": "grp_2f68580b2c21773c4e0b2f5c",
+      "bot_id": "bot_kestrel",
+      "name": "Kestrel",
+      "avatar_shape": "squircle",
+      "avatar_color": "cobalt",
+      "avatar_sprite": "brace",
+      "avatar_accent": "cobalt"
+    },
+    {
+      "id": "gmem_9aff2f87b3e171dc34015f48",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_scout",
+      "name": "Scout",
+      "avatar_shape": "squircle",
+      "avatar_color": "teal",
+      "avatar_sprite": "",
+      "avatar_accent": ""
+    },
+    {
+      "id": "gmem_a0c1d0b8187e3c3a425bacd5",
+      "group_id": "grp_2f68580b2c21773c4e0b2f5c",
+      "bot_id": "bot_cinder",
+      "name": "Cinder",
+      "avatar_shape": "ghost",
+      "avatar_color": "clay",
+      "avatar_sprite": "percent",
+      "avatar_accent": "terracotta"
+    },
+    {
+      "id": "gmem_ba894fa4557c8b7dc85c6f45",
+      "group_id": "grp_6f6a8177af1aa3c0d880350a",
+      "bot_id": "bot_forge",
+      "name": "Forge",
+      "avatar_shape": "hex",
+      "avatar_color": "clay",
+      "avatar_sprite": "hash",
+      "avatar_accent": "terracotta"
+    },
+    {
+      "id": "gmem_ccebae3ec5ad0617c8735bee",
+      "group_id": "grp_6f6a8177af1aa3c0d880350a",
+      "bot_id": "bot_scout",
+      "name": "Scout",
+      "avatar_shape": "squircle",
+      "avatar_color": "teal",
+      "avatar_sprite": "query",
+      "avatar_accent": "teal"
+    },
+    {
+      "id": "gmem_d17eb28aec8b01188aebba35",
+      "group_id": "grp_6f6a8177af1aa3c0d880350a",
+      "bot_id": "bot_nova",
+      "name": "Nova",
+      "avatar_shape": "orb",
+      "avatar_color": "rose",
+      "avatar_sprite": "at",
+      "avatar_accent": "rosewood"
+    },
+    {
+      "id": "gmem_ddac2700e4e73a54023ae5ac",
+      "group_id": "grp_6f6a8177af1aa3c0d880350a",
+      "bot_id": "bot_yancy",
+      "name": "Yancy",
+      "avatar_shape": "orb",
+      "avatar_color": "ink",
+      "avatar_sprite": "chevron",
+      "avatar_accent": "cobalt"
+    },
+    {
+      "id": "gmem_e4e1625f6dfce0bb22a70c56",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_cinder",
+      "name": "Cinder",
+      "avatar_shape": "ghost",
+      "avatar_color": "clay",
+      "avatar_sprite": "percent",
+      "avatar_accent": "terracotta"
+    },
+    {
+      "id": "gmem_f5c8ad6fa17255f96a7f7acb",
+      "group_id": "grp_3c855891fb13e707190d90bb",
+      "bot_id": "bot_yancy",
+      "name": "Yancy",
+      "avatar_shape": "orb",
+      "avatar_color": "ink",
+      "avatar_sprite": "chevron",
+      "avatar_accent": "cobalt"
+    },
+    {
+      "id": "gmem_f88dcbe3205236af2909bfc4",
+      "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+      "bot_id": "bot_nova",
+      "name": "Nova",
+      "avatar_shape": "orb",
+      "avatar_color": "rose",
+      "avatar_sprite": "at",
+      "avatar_accent": "rosewood"
+    }
+  ],
+  "turns": 3
+}

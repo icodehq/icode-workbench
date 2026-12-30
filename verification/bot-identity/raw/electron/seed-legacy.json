@@ -1,0 +1,93 @@
+{
+  "hostId": "hst_44754f1c881287806c495634bdc6b47e",
+  "bots": {
+    "Yancy": {
+      "id": "bot_yancy",
+      "role": "Chief of Staff",
+      "avatarShape": "orb",
+      "avatarColor": "ink",
+      "avatarSprite": "chevron",
+      "avatarAccent": "cobalt"
+    },
+    "Scout": {
+      "id": "bot_scout",
+      "role": "Researcher",
+      "avatarShape": "squircle",
+      "avatarColor": "teal",
+      "avatarSprite": "query",
+      "avatarAccent": "teal"
+    },
+    "Nova": {
+      "id": "bot_nova",
+      "role": "Design lead",
+      "avatarShape": "drop",
+      "avatarColor": "plum",
+      "avatarSprite": "glob",
+      "avatarAccent": "plum"
+    },
+    "Forge": {
+      "id": "bot_forge",
+      "role": "Builder",
+      "avatarShape": "hex",
+      "avatarColor": "clay",
+      "avatarSprite": "hash",
+      "avatarAccent": "terracotta"
+    },
+    "Verity": {
+      "id": "bot_verity",
+      "role": "Reviewer",
+      "avatarShape": "capsule",
+      "avatarColor": "rose",
+      "avatarSprite": "cursor",
+      "avatarAccent": "rosewood"
+    },
+    "Kestrel": {
+      "id": "bot_kestrel",
+      "role": "",
+      "avatarShape": "squircle",
+      "avatarColor": "cobalt",
+      "avatarSprite": "brace",
+      "avatarAccent": "cobalt"
+    },
+    "Cinder": {
+      "id": "bot_cinder",
+      "role": "",
+      "avatarShape": "ghost",
+      "avatarColor": "clay",
+      "avatarSprite": "percent",
+      "avatarAccent": "terracotta"
+    },
+    "Patch": {
+      "id": "bot_patch",
+      "role": "Maintainer",
+      "avatarShape": "cloud",
+      "avatarColor": "teal",
+      "avatarSprite": "plus",
+      "avatarAccent": "teal"
+    }
+  },
+  "group": {
+    "id": "grp_5faa713a42d9ba0fe51bb6dd",
+    "name": "Launch Room",
+    "members": [
+      {
+        "name": "Forge",
+        "botId": "bot_forge",
+        "avatarSprite": "hash",
+        "avatarAccent": "terracotta"
+      },
+      {
+        "name": "Scout",
+        "botId": "bot_scout",
+        "avatarSprite": "query",
+        "avatarAccent": "teal"
+      },
+      {
+        "name": "Nova",
+        "botId": "bot_nova",
+        "avatarSprite": "glob",
+        "avatarAccent": "plum"
+      }
+    ]
+  }
+}

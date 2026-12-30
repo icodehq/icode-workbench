@@ -9,6 +9,8 @@ type BotSnapshot struct {
 	Role                 string    `json:"role"`
 	AvatarShape          string    `json:"avatarShape"`
 	AvatarColor          string    `json:"avatarColor"`
+	AvatarSprite         string    `json:"avatarSprite,omitempty"`
+	AvatarAccent         string    `json:"avatarAccent,omitempty"`
 	Harness              string    `json:"harness"`
 	ProviderID           string    `json:"providerId"`
 	PermissionMode       string    `json:"permissionMode"`
@@ -35,6 +37,8 @@ type BotCreateParams struct {
 	Role                 string `json:"role,omitempty"`
 	AvatarShape          string `json:"avatarShape,omitempty"`
 	AvatarColor          string `json:"avatarColor,omitempty"`
+	AvatarSprite         string `json:"avatarSprite,omitempty"`
+	AvatarAccent         string `json:"avatarAccent,omitempty"`
 	Harness              string `json:"harness"`
 	ProviderID           string `json:"providerId,omitempty"`
 	PermissionMode       string `json:"permissionMode,omitempty"`
@@ -50,6 +54,8 @@ type BotUpdateParams struct {
 	Role                 *string `json:"role,omitempty"`
 	AvatarShape          *string `json:"avatarShape,omitempty"`
 	AvatarColor          *string `json:"avatarColor,omitempty"`
+	AvatarSprite         *string `json:"avatarSprite,omitempty"`
+	AvatarAccent         *string `json:"avatarAccent,omitempty"`
 	Harness              *string `json:"harness,omitempty"`
 	ProviderID           *string `json:"providerId,omitempty"`
 	PermissionMode       *string `json:"permissionMode,omitempty"`

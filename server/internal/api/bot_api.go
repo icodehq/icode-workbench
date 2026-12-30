@@ -105,6 +105,9 @@ func (s *Server) handleBotUpdate(w http.ResponseWriter, r *http.Request) {
 		writeMappedError(w, r, err)
 		return
 	}
+	if s.groups != nil {
+		s.groups.syncBotProfile(r.Context(), r.PathValue("hostId"), result)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"bot": result})
 }
 

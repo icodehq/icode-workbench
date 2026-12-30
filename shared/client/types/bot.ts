@@ -1,5 +1,6 @@
 import type { ChatPermissionMode } from './session'
 
+/** Legacy avatar shape kept for old hosts/clients and schema compatibility. */
 export type BotAvatarShape =
   | 'orb'
   | 'squircle'
@@ -10,6 +11,7 @@ export type BotAvatarShape =
   | 'ghost'
   | 'bloom'
 
+/** Legacy avatar color kept for old hosts/clients and schema compatibility. */
 export type BotAvatarColor =
   | 'ink'
   | 'graphite'
@@ -22,36 +24,20 @@ export type BotAvatarColor =
   | 'rose'
   | 'plum'
 
-export const BOT_AVATAR_SHAPES: readonly { id: BotAvatarShape; label: string }[] = [
-  { id: 'orb', label: 'Orb' },
-  { id: 'squircle', label: 'Squircle' },
-  { id: 'hex', label: 'Hex' },
-  { id: 'drop', label: 'Drop' },
-  { id: 'cloud', label: 'Cloud' },
-  { id: 'capsule', label: 'Capsule' },
-  { id: 'ghost', label: 'Ghost' },
-  { id: 'bloom', label: 'Bloom' },
-]
-
-export const BOT_AVATAR_COLORS: readonly { id: BotAvatarColor; label: string }[] = [
-  { id: 'ink', label: 'Ink' },
-  { id: 'graphite', label: 'Graphite' },
-  { id: 'slate', label: 'Slate' },
-  { id: 'cobalt', label: 'Cobalt' },
-  { id: 'teal', label: 'Teal' },
-  { id: 'moss', label: 'Moss' },
-  { id: 'amber', label: 'Amber' },
-  { id: 'clay', label: 'Clay' },
-  { id: 'rose', label: 'Rose' },
-  { id: 'plum', label: 'Plum' },
-]
+/** Prompt Sprite id (see shared/bot/identity.ts). Optional for old hosts. */
+export type BotAvatarSprite = string
+/** Matte accent id (cobalt/teal/plum/terracotta/rosewood/slate). */
+export type BotAvatarAccent = string
 
 export interface Bot {
   id: string
   name: string
   role: string
+  /** Legacy fields. New clients render avatarSprite/avatarAccent. */
   avatarShape: BotAvatarShape
   avatarColor: BotAvatarColor
+  avatarSprite?: BotAvatarSprite
+  avatarAccent?: BotAvatarAccent
   harness: string
   providerId: string
   permissionMode: ChatPermissionMode
@@ -72,6 +58,9 @@ export interface BotList {
 export interface BotCreateInput {
   name: string
   role?: string
+  avatarSprite?: BotAvatarSprite
+  avatarAccent?: BotAvatarAccent
+  /** Legacy fallback so old hosts still receive a valid avatar. */
   avatarShape?: BotAvatarShape
   avatarColor?: BotAvatarColor
   harness: string

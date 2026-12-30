@@ -1,0 +1,522 @@
+{
+  "summary": {
+    "spriteCount": 12,
+    "svgCount": 24,
+    "pngCount": 24,
+    "svgFull": 12,
+    "svgCompact": 12,
+    "generatedFull": 12,
+    "generatedCompact": 12,
+    "readmeListsAllIds": true,
+    "problems": []
+  },
+  "svgChecks": [
+    {
+      "file": "shared/bot/sprites/svg/chevron-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 928
+    },
+    {
+      "file": "shared/bot/sprites/svg/chevron-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 630
+    },
+    {
+      "file": "shared/bot/sprites/svg/plus-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 790
+    },
+    {
+      "file": "shared/bot/sprites/svg/plus-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 653
+    },
+    {
+      "file": "shared/bot/sprites/svg/query-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1100
+    },
+    {
+      "file": "shared/bot/sprites/svg/query-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 800
+    },
+    {
+      "file": "shared/bot/sprites/svg/at-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1182
+    },
+    {
+      "file": "shared/bot/sprites/svg/at-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 996
+    },
+    {
+      "file": "shared/bot/sprites/svg/glob-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1228
+    },
+    {
+      "file": "shared/bot/sprites/svg/glob-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 889
+    },
+    {
+      "file": "shared/bot/sprites/svg/tilde-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 957
+    },
+    {
+      "file": "shared/bot/sprites/svg/tilde-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 720
+    },
+    {
+      "file": "shared/bot/sprites/svg/hash-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1150
+    },
+    {
+      "file": "shared/bot/sprites/svg/hash-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 754
+    },
+    {
+      "file": "shared/bot/sprites/svg/slash-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 923
+    },
+    {
+      "file": "shared/bot/sprites/svg/slash-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 713
+    },
+    {
+      "file": "shared/bot/sprites/svg/cursor-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1404
+    },
+    {
+      "file": "shared/bot/sprites/svg/cursor-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 819
+    },
+    {
+      "file": "shared/bot/sprites/svg/brace-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1447
+    },
+    {
+      "file": "shared/bot/sprites/svg/brace-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 1335
+    },
+    {
+      "file": "shared/bot/sprites/svg/bang-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 680
+    },
+    {
+      "file": "shared/bot/sprites/svg/bang-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 565
+    },
+    {
+      "file": "shared/bot/sprites/svg/percent-full.svg",
+      "viewBox": "0 0 128 128",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 698
+    },
+    {
+      "file": "shared/bot/sprites/svg/percent-compact.svg",
+      "viewBox": "0 0 64 64",
+      "eyes": 2,
+      "hasAccentVar": true,
+      "hasText": false,
+      "hasImage": false,
+      "hasScript": false,
+      "hasForeignObject": false,
+      "externalHref": false,
+      "bytes": 711
+    }
+  ],
+  "pngChecks": [
+    {
+      "file": "shared/bot/sprites/png/chevron-full.png",
+      "bytes": 19464,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/chevron-compact.png",
+      "bytes": 4032,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/plus-full.png",
+      "bytes": 10459,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/plus-compact.png",
+      "bytes": 2499,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/query-full.png",
+      "bytes": 26902,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/query-compact.png",
+      "bytes": 6655,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/at-full.png",
+      "bytes": 37419,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/at-compact.png",
+      "bytes": 7257,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/glob-full.png",
+      "bytes": 21221,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/glob-compact.png",
+      "bytes": 3935,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/tilde-full.png",
+      "bytes": 26474,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/tilde-compact.png",
+      "bytes": 6291,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/hash-full.png",
+      "bytes": 12686,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/hash-compact.png",
+      "bytes": 1933,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/slash-full.png",
+      "bytes": 19188,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/slash-compact.png",
+      "bytes": 4169,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/cursor-full.png",
+      "bytes": 20134,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/cursor-compact.png",
+      "bytes": 3409,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/brace-full.png",
+      "bytes": 29300,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/brace-compact.png",
+      "bytes": 6377,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/bang-full.png",
+      "bytes": 12604,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/bang-compact.png",
+      "bytes": 2807,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/percent-full.png",
+      "bytes": 29343,
+      "width": 512,
+      "height": 512,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    },
+    {
+      "file": "shared/bot/sprites/png/percent-compact.png",
+      "bytes": 5212,
+      "width": 128,
+      "height": 128,
+      "bitDepth": 8,
+      "colorType": 6,
+      "hasTransparencyChunk": true
+    }
+  ],
+  "problems": []
+}

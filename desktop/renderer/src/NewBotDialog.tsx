@@ -2,12 +2,14 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { createBot } from '@shared/client/api/bots'
 import { listProviders } from '@shared/client/api/providers'
-import type { Bot, BotAvatarColor, BotAvatarShape } from '@shared/client/types/bot'
+import type { Bot } from '@shared/client/types/bot'
 import type { ChatPermissionMode } from '@shared/client/types/session'
 import type { Harness } from '@shared/client/types/harness'
 import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
-import { BotAvatarEditor } from '@shared/bot/BotAvatar'
+import { BotAvatarPicker } from '@shared/bot/BotAvatar'
+import { defaultBotAvatar, legacyAvatarFor } from '@shared/bot/identity'
+import type { AccentId, SpriteId } from '@shared/bot/identity'
 import { Alert, Button, Dialog, Field, Input, Select, Textarea } from '@shared/ui'
 import { FolderPicker } from '@shared/workbench/actions/FolderPicker'
 import type { BotEntry } from './use-bot-directory'
@@ -67,8 +69,9 @@ export function NewBotDialog({
   const formId = useId()
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
-  const [shape, setShape] = useState<BotAvatarShape>('orb')
-  const [color, setColor] = useState<BotAvatarColor>('ink')
+  const [sprite, setSprite] = useState<SpriteId>('chevron')
+  const [accent, setAccent] = useState<AccentId>('cobalt')
+  const [avatarTouched, setAvatarTouched] = useState(false)
   const [instructions, setInstructions] = useState('')
   const [hostId, setHostId] = useState('')
   const [harness, setHarness] = useState('')
@@ -88,8 +91,9 @@ export function NewBotDialog({
     if (!open) return
     setName('')
     setRole('')
-    setShape('orb')
-    setColor('ink')
+    setSprite('chevron')
+    setAccent('cobalt')
+    setAvatarTouched(false)
     setInstructions('')
     setHostId(chooseDefaultHost(hosts, localHostId, null))
     setHarness('')
@@ -187,6 +191,16 @@ export function NewBotDialog({
   const suggestedPath = suggestedId !== '' && workspaceRoot !== ''
     ? joinWorkspacePath(workspaceRoot, suggestedId)
     : ''
+
+  // Suggest a deterministic sprite for a new Bot (known crew names map to
+  // their sprite) until the person picks one explicitly.
+  useEffect(() => {
+    if (!open || avatarTouched) return
+    if (suggestedId === '' && name.trim() === '') return
+    const next = defaultBotAvatar(name, role, suggestedId)
+    setSprite((current) => (current === next.sprite ? current : next.sprite))
+    setAccent((current) => (current === next.accent ? current : next.accent))
+  }, [open, avatarTouched, name, role, suggestedId])
   const pathValue = pathTouched ? pathInput : suggestedPath
   const pathPlaceholder = workspaceRoot !== ''
     ? joinWorkspacePath(workspaceRoot, `bot_${slugifyBotName(name || 'name')}`)
@@ -226,11 +240,14 @@ export function NewBotDialog({
     try {
       const modes = permissionModesFor(selectedHarness)
       const mode = modes.includes(permissionMode) ? permissionMode : defaultPermissionMode(selectedHarness)
+      const legacyAvatar = legacyAvatarFor(sprite, accent)
       const result = await createBot(hostId, {
         name: name.trim(),
         ...(role.trim() !== '' ? { role: role.trim() } : {}),
-        avatarShape: shape,
-        avatarColor: color,
+        avatarSprite: sprite,
+        avatarAccent: accent,
+        avatarShape: legacyAvatar.shape,
+        avatarColor: legacyAvatar.color,
         harness: harness,
         ...(providerId !== '' ? { providerId } : {}),
         permissionMode: mode,
@@ -269,13 +286,14 @@ export function NewBotDialog({
     >
       <form id={formId} className="space-y-3" onSubmit={(event) => void submit(event)}>
         <Field label={t('Avatar')}>
-          <BotAvatarEditor
-            shape={shape}
-            color={color}
+          <BotAvatarPicker
+            sprite={sprite}
+            accent={accent}
             disabled={saving}
             onChange={(next) => {
-              setShape(next.shape)
-              setColor(next.color)
+              setSprite(next.sprite)
+              setAccent(next.accent)
+              setAvatarTouched(true)
             }}
           />
         </Field>

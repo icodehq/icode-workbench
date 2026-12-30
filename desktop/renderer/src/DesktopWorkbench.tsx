@@ -1447,7 +1447,10 @@ export function DesktopWorkbench() {
                 workspaceRoot={bots.workspaceRootByHost[selectedBotEntry.host.id]}
                 localHostId={runtimeInfo?.localHostId ?? null}
                 onOpenChat={() => setBotView({ ...botView, settings: false })}
-                onUpdated={(bot) => bots.updateBot(selectedBotEntry.host.id, bot)}
+                onUpdated={(bot) => {
+                  bots.updateBot(selectedBotEntry.host.id, bot)
+                  void bots.refreshSilent()
+                }}
                 onRequestDelete={() => requestBotDelete(selectedBotEntry)}
               />
             ) : (

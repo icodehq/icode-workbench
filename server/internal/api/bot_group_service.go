@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/icodehq/icode-workbench/server/internal/botavatar"
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
@@ -490,11 +491,13 @@ func (g *botGroupService) createGroup(ctx context.Context, hostID, rawName strin
 	}
 	for index := range prepared {
 		entry := &prepared[index]
+		identity := botSnapshotAvatarIdentity(entry.bot)
 		member := BotGroupMember{
 			ID: "gmem_" + randomHex(12), GroupID: groupID,
 			BotHostID: entry.input.HostID, BotID: entry.bot.ID,
 			Name: strings.TrimSpace(entry.bot.Name), Role: strings.TrimSpace(entry.bot.Role),
 			AvatarShape: entry.bot.AvatarShape, AvatarColor: entry.bot.AvatarColor,
+			AvatarSprite: identity.Sprite, AvatarAccent: identity.Accent,
 			JoinedAt: now,
 		}
 		if err := g.s.store.insertBotGroupMember(ctx, member); err != nil {
@@ -577,10 +580,12 @@ func (g *botGroupService) summaryLocked(ctx context.Context, group BotGroup, hos
 		if presence == "offline" && !hostOnline {
 			presence = "offline"
 		}
+		identity := memberAvatarIdentity(member)
 		snapMembers = append(snapMembers, BotGroupMemberSnapshot{
 			ID: member.ID, BotHostID: member.BotHostID, BotID: member.BotID,
 			Name: member.Name, Role: member.Role, AvatarShape: member.AvatarShape,
-			AvatarColor: member.AvatarColor, SessionID: member.SessionID,
+			AvatarColor: member.AvatarColor, AvatarSprite: identity.Sprite,
+			AvatarAccent: identity.Accent, SessionID: member.SessionID,
 			HostName: hostNameOf(hosts, member.BotHostID), HostOnline: memberHostOnline,
 			Presence: presence, ActiveTurnID: activeTurnID, ActiveWorkers: workers,
 			JoinedAt: member.JoinedAt,
@@ -639,10 +644,12 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		if presence == "idle" && memberHostOnline && len(workers) > 0 {
 			presence = "working"
 		}
+		identity := memberAvatarIdentity(member)
 		membersOut = append(membersOut, BotGroupMemberSnapshot{
 			ID: member.ID, BotHostID: member.BotHostID, BotID: member.BotID,
 			Name: member.Name, Role: member.Role, AvatarShape: member.AvatarShape,
-			AvatarColor: member.AvatarColor, SessionID: member.SessionID,
+			AvatarColor: member.AvatarColor, AvatarSprite: identity.Sprite,
+			AvatarAccent: identity.Accent, SessionID: member.SessionID,
 			HostName: hostNameOf(hosts, member.BotHostID), HostOnline: memberHostOnline,
 			Presence: presence, ActiveTurnID: activeTurnID, ActiveWorkers: workers,
 			JoinedAt: member.JoinedAt,
@@ -739,10 +746,12 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 			if turn.Status == groupTurnRunning || turn.Status == groupTurnDelivering {
 				streamingText = g.streaming[turn.ID]
 			}
+			turnIdentity := memberAvatarIdentity(member)
 			postTurns = append(postTurns, BotGroupTurnSnapshot{
 				ID: turn.ID, PostID: post.ID, GroupID: turn.GroupID,
 				MemberID: turn.MemberID, MemberName: member.Name, MemberRole: member.Role,
 				AvatarShape: member.AvatarShape, AvatarColor: member.AvatarColor,
+				AvatarSprite: turnIdentity.Sprite, AvatarAccent: turnIdentity.Accent,
 				ParentTurnID: turn.ParentTurnID, ParentMemberName: parentName,
 				Handoff: turn.ParentTurnID != "", Depth: turn.Depth, Attempt: turn.Attempt,
 				Status: turn.Status, TriggerKind: turn.TriggerKind,
@@ -1225,10 +1234,12 @@ func (g *botGroupService) addMember(ctx context.Context, groupID, hostID, botID 
 		}
 	}
 	now := g.now().UTC()
+	identity := botSnapshotAvatarIdentity(bot)
 	member := BotGroupMember{
 		ID: "gmem_" + randomHex(12), GroupID: group.ID, BotHostID: hostID, BotID: bot.ID,
 		Name: strings.TrimSpace(bot.Name), Role: strings.TrimSpace(bot.Role),
-		AvatarShape: bot.AvatarShape, AvatarColor: bot.AvatarColor, JoinedAt: now,
+		AvatarShape: bot.AvatarShape, AvatarColor: bot.AvatarColor,
+		AvatarSprite: identity.Sprite, AvatarAccent: identity.Accent, JoinedAt: now,
 	}
 	if err := g.s.store.insertBotGroupMember(ctx, member); err != nil {
 		return BotGroupSnapshot{}, err
@@ -1502,4 +1513,29 @@ func (g *botGroupService) createPost(ctx context.Context, groupID, rawText strin
 	g.hub.markAll()
 	g.hub.markGroup(group.ID)
 	return snap, nil
+}
+
+// memberAvatarIdentity resolves the Prompt Sprite identity stored on a room
+// member, falling back deterministically for rows created before schema v12.
+func memberAvatarIdentity(member BotGroupMember) botavatar.Identity {
+	return botavatar.Resolve(member.AvatarSprite, member.AvatarAccent, member.AvatarShape, member.AvatarColor, member.Name, member.Role, member.BotID)
+}
+
+// botSnapshotAvatarIdentity resolves the identity advertised by a host.
+func botSnapshotAvatarIdentity(bot protocol.BotSnapshot) botavatar.Identity {
+	return botavatar.Resolve(bot.AvatarSprite, bot.AvatarAccent, bot.AvatarShape, bot.AvatarColor, bot.Name, bot.Role, bot.ID)
+}
+
+// syncBotProfile propagates a Bot's updated name/role/avatar identity to its
+// active room memberships. Removed members keep their historical attribution.
+func (g *botGroupService) syncBotProfile(ctx context.Context, hostID string, bot protocol.BotSnapshot) {
+	identity := botSnapshotAvatarIdentity(bot)
+	if err := g.s.store.updateBotGroupMemberProfile(ctx, hostID, bot.ID,
+		strings.TrimSpace(bot.Name), strings.TrimSpace(bot.Role),
+		bot.AvatarShape, bot.AvatarColor, identity.Sprite, identity.Accent); err != nil {
+		return
+	}
+	if g.hub != nil {
+		g.hub.markAll()
+	}
 }

@@ -56,22 +56,6 @@ export interface BotGroupTranscriptProps {
   stoppingWorkerId?: string | null
 }
 
-function turnAvatarState(turn: BotGroupTurn): 'idle' | 'working' | 'needs' | 'stopped' {
-  switch (turn.status) {
-    case 'running':
-    case 'delivering':
-      return 'working'
-    case 'waiting':
-      return 'needs'
-    case 'failed':
-    case 'cancelled':
-    case 'waiting_host':
-      return 'stopped'
-    default:
-      return 'idle'
-  }
-}
-
 function postTimeLabel(createdAt: string): string {
   const date = new Date(createdAt)
   if (Number.isNaN(date.getTime())) return ''
@@ -355,10 +339,14 @@ function GroupTurnCard({
     >
       <div className="group-reply-head">
         <BotAvatar
+          sprite={turn.avatarSprite}
+          accent={turn.avatarAccent}
           shape={turn.avatarShape}
           color={turn.avatarColor}
-          state={turnAvatarState(turn)}
+          name={turn.memberName}
+          role={turn.memberRole}
           seed={turn.memberId}
+          variant="compact"
         />
         <span className="group-reply-name">{turn.memberName}</span>
         {turn.memberRole !== '' ? <span className="group-reply-role">{turn.memberRole}</span> : null}

@@ -1,14 +1,12 @@
 import type { Session } from '@shared/client/types/session'
 import type { BotWorker } from '@shared/client/types/worker'
 import { sessionActionAvailability } from '@shared/session/session-status'
-import type { BotAvatarState } from './BotAvatar'
 import { isActiveWorker, isWaitingWorker } from './worker-status'
 
 export type BotActivity = 'needs' | 'working' | 'idle' | 'stopped'
 
 export interface BotStatus {
   activity: BotActivity
-  avatarState: BotAvatarState
   /** CSS tone for the status dot; null uses the faint default. */
   dotTone: 'success' | 'warning' | 'info' | null
   labelKey: string
@@ -17,25 +15,21 @@ export interface BotStatus {
 const STATUS: Record<BotActivity, BotStatus> = {
   needs: {
     activity: 'needs',
-    avatarState: 'needs',
     dotTone: 'warning',
     labelKey: 'Needs you',
   },
   working: {
     activity: 'working',
-    avatarState: 'working',
     dotTone: 'info',
     labelKey: 'Working',
   },
   idle: {
     activity: 'idle',
-    avatarState: 'idle',
     dotTone: 'success',
     labelKey: 'Idle',
   },
   stopped: {
     activity: 'stopped',
-    avatarState: 'stopped',
     dotTone: null,
     labelKey: 'Stopped',
   },

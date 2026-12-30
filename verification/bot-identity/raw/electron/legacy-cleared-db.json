@@ -1,0 +1,117 @@
+{
+  "host": {
+    "userVersion": 16,
+    "rows": [
+      {
+        "id": "bot_cinder",
+        "name": "Cinder",
+        "role": "",
+        "avatar_shape": "ghost",
+        "avatar_color": "clay",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_forge",
+        "name": "Forge",
+        "role": "Builder",
+        "avatar_shape": "hex",
+        "avatar_color": "clay",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_kestrel",
+        "name": "Kestrel",
+        "role": "",
+        "avatar_shape": "squircle",
+        "avatar_color": "cobalt",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_nova",
+        "name": "Nova",
+        "role": "Design lead",
+        "avatar_shape": "drop",
+        "avatar_color": "plum",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_patch",
+        "name": "Patch",
+        "role": "Maintainer",
+        "avatar_shape": "cloud",
+        "avatar_color": "teal",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_scout",
+        "name": "Scout",
+        "role": "Researcher",
+        "avatar_shape": "squircle",
+        "avatar_color": "teal",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_verity",
+        "name": "Verity",
+        "role": "Reviewer",
+        "avatar_shape": "capsule",
+        "avatar_color": "rose",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "bot_yancy",
+        "name": "Yancy",
+        "role": "Chief of Staff",
+        "avatar_shape": "orb",
+        "avatar_color": "ink",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      }
+    ]
+  },
+  "api": {
+    "userVersion": 12,
+    "rows": [
+      {
+        "id": "gmem_218db63763a25345c482714f",
+        "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+        "bot_id": "bot_forge",
+        "name": "Forge",
+        "role": "Builder",
+        "avatar_shape": "hex",
+        "avatar_color": "clay",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "gmem_9aff2f87b3e171dc34015f48",
+        "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+        "bot_id": "bot_scout",
+        "name": "Scout",
+        "role": "Researcher",
+        "avatar_shape": "squircle",
+        "avatar_color": "teal",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      },
+      {
+        "id": "gmem_f88dcbe3205236af2909bfc4",
+        "group_id": "grp_5faa713a42d9ba0fe51bb6dd",
+        "bot_id": "bot_nova",
+        "name": "Nova",
+        "role": "Design lead",
+        "avatar_shape": "drop",
+        "avatar_color": "plum",
+        "avatar_sprite": "",
+        "avatar_accent": ""
+      }
+    ]
+  }
+}

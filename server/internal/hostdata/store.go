@@ -243,7 +243,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 15 {
-		return s.migrateV15()
+		if err := s.migrateV15(); err != nil {
+			return err
+		}
+	}
+	if version < 16 {
+		return s.migrateV16()
 	}
 	return nil
 }
@@ -293,6 +298,22 @@ func (s *Store) migrateV14() error {
 		return mapSQLError(err)
 	}
 	if _, err := tx.Exec("PRAGMA user_version = 14"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateV16 adds the Prompt Sprite identity columns to Bots.
+func (s *Store) migrateV16() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV16); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 16"); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -63,13 +63,11 @@ describe('deriveBotActivity', () => {
   it('maps status glyphs and labels', () => {
     expect(deriveBotStatus([withActivity('waiting')])).toMatchObject({
       activity: 'needs',
-      avatarState: 'needs',
       dotTone: 'warning',
       labelKey: 'Needs you',
     })
     expect(deriveBotStatus([session({ state: 'exited' })])).toMatchObject({
       activity: 'stopped',
-      avatarState: 'stopped',
       dotTone: null,
       labelKey: 'Stopped',
     })

@@ -279,6 +279,9 @@ export function NewGroupDialog({
                     id: entry.key,
                     botId: entry.bot.id,
                     name: entry.bot.name,
+                    role: entry.bot.role,
+                    avatarSprite: entry.bot.avatarSprite,
+                    avatarAccent: entry.bot.avatarAccent,
                     avatarShape: entry.bot.avatarShape,
                     avatarColor: entry.bot.avatarColor,
                   }))}
@@ -371,9 +374,14 @@ export function NewGroupDialog({
                     >
                       <span className="flex items-center gap-2">
                         <BotAvatar
+                          sprite={entry.bot.avatarSprite}
+                          accent={entry.bot.avatarAccent}
                           shape={entry.bot.avatarShape}
                           color={entry.bot.avatarColor}
+                          name={entry.bot.name}
+                          role={entry.bot.role}
                           seed={entry.bot.id}
+                          variant="compact"
                           className="h-5 w-5 shrink-0"
                         />
                         <span className="min-w-0 flex-1">
@@ -440,6 +448,8 @@ export function NewGroupDialog({
               botId: entry.bot.id,
               name: entry.bot.name,
               role: entry.bot.role,
+              avatarSprite: entry.bot.avatarSprite,
+              avatarAccent: entry.bot.avatarAccent,
               avatarShape: entry.bot.avatarShape,
               avatarColor: entry.bot.avatarColor,
             }))}

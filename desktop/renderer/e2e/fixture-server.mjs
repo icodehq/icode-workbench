@@ -51,14 +51,24 @@ function makeBotSession(id, bot, home, sessionState, title, activityState = 'idl
   }
 }
 
-function makeBot(id, name, role, shape, color, permissionMode) {
-  return {
+function makeBot(id, name, role, shape, color, permissionMode, avatar = {}) {
+  const bot = {
     id, name, role, avatarShape: shape, avatarColor: color, harness: 'claude', providerId: '',
     permissionMode, model: '', instructions: '',
     workspacePath: `${BOT_WORKSPACE_ROOT}/${id}`, workspaceManaged: true,
     coordinatorApprovals: false,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }
+  // Seeded fixtures stay legacy-only (no avatarSprite/avatarAccent) so the
+  // client's deterministic fallback is exercised; created/updated bots store
+  // Prompt Sprite fields like the real host.
+  if (typeof avatar.avatarSprite === 'string' && avatar.avatarSprite !== '') {
+    bot.avatarSprite = avatar.avatarSprite
+    bot.avatarAccent = typeof avatar.avatarAccent === 'string' && avatar.avatarAccent !== ''
+      ? avatar.avatarAccent
+      : ''
+  }
+  return bot
 }
 
 function freshBotState() {
@@ -123,6 +133,7 @@ function groupMember(id, bot, hostId, hostName, extra = {}) {
     role: bot.role,
     avatarShape: bot.avatarShape,
     avatarColor: bot.avatarColor,
+    ...(bot.avatarSprite ? { avatarSprite: bot.avatarSprite, avatarAccent: bot.avatarAccent } : {}),
     hostName,
     hostOnline: true,
     presence: 'idle',
@@ -150,6 +161,7 @@ function groupTurn(id, postId, groupId, member, extra = {}) {
     memberRole: member.role,
     avatarShape: member.avatarShape,
     avatarColor: member.avatarColor,
+    ...(member.avatarSprite ? { avatarSprite: member.avatarSprite, avatarAccent: member.avatarAccent } : {}),
     depth: 0,
     attempt: 1,
     status: 'completed',
@@ -1843,7 +1855,8 @@ const server = createServer(async (request, response) => {
     botState.seq += 1
     const bot = {
       ...makeBot(id, String(body.name ?? 'Bot').trim(), body.role ?? '', body.avatarShape ?? 'orb',
-        body.avatarColor ?? 'ink', body.permissionMode ?? 'ask'),
+        body.avatarColor ?? 'ink', body.permissionMode ?? 'ask',
+        { avatarSprite: body.avatarSprite, avatarAccent: body.avatarAccent }),
       harness: body.harness ?? 'claude',
       providerId: body.providerId ?? '',
       model: body.model ?? '',
@@ -1997,12 +2010,39 @@ const server = createServer(async (request, response) => {
     if (tail === '' && method === 'PATCH') {
       const body = JSON.parse((await readBody(request)).toString('utf8') || '{}')
       for (const key of [
-        'name', 'role', 'avatarShape', 'avatarColor', 'harness', 'providerId',
+        'name', 'role', 'avatarShape', 'avatarColor', 'avatarSprite', 'avatarAccent', 'harness', 'providerId',
         'permissionMode', 'model', 'instructions', 'workspacePath', 'coordinatorApprovals',
       ]) {
         if (body[key] !== undefined) bot[key] = body[key]
       }
       bot.updatedAt = now()
+      // Mirror the real API: an edited Bot refreshes its active room-member
+      // snapshots so group marks and reply heads follow the new identity.
+      if (groupState !== null && botState.host?.id !== undefined
+        && ['name', 'role', 'avatarShape', 'avatarColor', 'avatarSprite', 'avatarAccent'].some((key) => body[key] !== undefined)) {
+        for (const group of groupState.groups ?? []) {
+          for (const member of group.members ?? []) {
+            if (member.botHostId !== botState.host.id || member.botId !== bot.id) continue
+            member.name = bot.name
+            member.role = bot.role
+            member.avatarShape = bot.avatarShape
+            member.avatarColor = bot.avatarColor
+            if (bot.avatarSprite !== undefined) member.avatarSprite = bot.avatarSprite
+            if (bot.avatarAccent !== undefined) member.avatarAccent = bot.avatarAccent
+            for (const post of group.posts ?? []) {
+              for (const turn of post.turns ?? []) {
+                if (turn.memberId !== member.id) continue
+                turn.memberName = bot.name
+                turn.memberRole = bot.role
+                turn.avatarShape = bot.avatarShape
+                turn.avatarColor = bot.avatarColor
+                if (bot.avatarSprite !== undefined) turn.avatarSprite = bot.avatarSprite
+                if (bot.avatarAccent !== undefined) turn.avatarAccent = bot.avatarAccent
+              }
+            }
+          }
+        }
+      }
       json(response, 200, { bot })
       return
     }

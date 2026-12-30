@@ -25,17 +25,19 @@ type BotGroup struct {
 // BotGroupMember is one Bot's membership snapshot in a room. Removed rows are
 // kept so replies and receipts retain their attribution.
 type BotGroupMember struct {
-	ID          string
-	GroupID     string
-	BotHostID   string
-	BotID       string
-	Name        string
-	Role        string
-	AvatarShape string
-	AvatarColor string
-	SessionID   string
-	JoinedAt    time.Time
-	RemovedAt   *time.Time
+	ID           string
+	GroupID      string
+	BotHostID    string
+	BotID        string
+	Name         string
+	Role         string
+	AvatarShape  string
+	AvatarColor  string
+	AvatarSprite string
+	AvatarAccent string
+	SessionID    string
+	JoinedAt     time.Time
+	RemovedAt    *time.Time
 }
 
 // BotGroupPost is one owner post in a room.
@@ -244,7 +246,7 @@ func (s *store) deleteBotGroup(ctx context.Context, id string) error {
 	return err
 }
 
-const botGroupMemberColumns = `id, group_id, bot_host_id, bot_id, name, role, avatar_shape, avatar_color,
+const botGroupMemberColumns = `id, group_id, bot_host_id, bot_id, name, role, avatar_shape, avatar_color, avatar_sprite, avatar_accent,
  session_id, joined_at, removed_at`
 
 func scanBotGroupMember(row interface{ Scan(...any) error }) (BotGroupMember, error) {
@@ -254,7 +256,7 @@ func scanBotGroupMember(row interface{ Scan(...any) error }) (BotGroupMember, er
 		removedAt sql.NullInt64
 	)
 	if err := row.Scan(&rec.ID, &rec.GroupID, &rec.BotHostID, &rec.BotID, &rec.Name, &rec.Role,
-		&rec.AvatarShape, &rec.AvatarColor, &rec.SessionID, &joinedAt, &removedAt); err != nil {
+		&rec.AvatarShape, &rec.AvatarColor, &rec.AvatarSprite, &rec.AvatarAccent, &rec.SessionID, &joinedAt, &removedAt); err != nil {
 		return BotGroupMember{}, err
 	}
 	rec.JoinedAt = timeFromMS(joinedAt)
@@ -264,9 +266,9 @@ func scanBotGroupMember(row interface{ Scan(...any) error }) (BotGroupMember, er
 
 func (s *store) insertBotGroupMember(ctx context.Context, rec BotGroupMember) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_members (`+botGroupMemberColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.GroupID, rec.BotHostID, rec.BotID, rec.Name, rec.Role,
-		rec.AvatarShape, rec.AvatarColor, rec.SessionID, ms(rec.JoinedAt), msTimePtr(rec.RemovedAt))
+		rec.AvatarShape, rec.AvatarColor, rec.AvatarSprite, rec.AvatarAccent, rec.SessionID, ms(rec.JoinedAt), msTimePtr(rec.RemovedAt))
 	return err
 }
 
@@ -951,5 +953,17 @@ func (s *store) deleteBotGroupCleanup(ctx context.Context, id string) error {
 func (s *store) markBotGroupCleanupAttempt(ctx context.Context, id string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE bot_group_cleanups
 SET attempts = attempts + 1, updated_at = ? WHERE id = ?`, ms(now), id)
+	return err
+}
+
+// updateBotGroupMemberProfile refreshes active room-member snapshots after a
+// Bot edits its identity, so group marks and reply heads follow the new
+// sprite/accent/name without rejoining.
+func (s *store) updateBotGroupMemberProfile(ctx context.Context, hostID, botID, name, role, shape, color, sprite, accent string) error {
+	_, err := s.db.ExecContext(ctx, `
+UPDATE bot_group_members SET
+  name = ?, role = ?, avatar_shape = ?, avatar_color = ?, avatar_sprite = ?, avatar_accent = ?
+WHERE bot_host_id = ? AND bot_id = ? AND removed_at IS NULL`,
+		name, role, shape, color, sprite, accent, hostID, botID)
 	return err
 }

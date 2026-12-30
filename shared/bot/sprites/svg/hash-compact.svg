@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <g transform="translate(0 3)">
+    <rect x="15" y="7" width="8" height="44" rx="2.5" fill="#FFFFFF" stroke="#23262D" stroke-width="3.2"/>
+    <rect x="41" y="7" width="8" height="44" rx="2.5" fill="#FFFFFF" stroke="#23262D" stroke-width="3.2"/>
+    <rect x="9" y="13" width="46" height="8" rx="2.5" fill="#FFFFFF" stroke="#23262D" stroke-width="3.2"/>
+    <rect x="9" y="35" width="46" height="8" rx="2.5" fill="var(--sprite-accent, #B65A3C)" stroke="#23262D" stroke-width="3.2"/>
+    <rect class="bot-sprite-eye" x="25.8" y="24.6" width="5" height="8" rx="2.5" fill="#23262D"/>
+    <rect class="bot-sprite-eye" x="33.2" y="24.6" width="5" height="8" rx="2.5" fill="#23262D"/>
+  </g>
+</svg>

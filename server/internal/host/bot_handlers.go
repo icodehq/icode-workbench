@@ -14,6 +14,7 @@ func toWireBot(value hostdata.Bot) protocol.BotSnapshot {
 	return protocol.BotSnapshot{
 		ID: value.ID, Name: value.Name, Role: value.Role,
 		AvatarShape: value.AvatarShape, AvatarColor: value.AvatarColor,
+		AvatarSprite: value.AvatarSprite, AvatarAccent: value.AvatarAccent,
 		Harness: value.Harness, ProviderID: value.ProviderID,
 		PermissionMode: value.PermissionMode, Model: value.Model,
 		Instructions: value.Instructions, WorkspacePath: value.WorkspacePath,
@@ -112,7 +113,8 @@ func (a *Agent) handleBotCreate(ctx context.Context, params []byte) (any, error)
 	}
 	rec, err := service.Create(ctx, bot.CreateInput{
 		Name: request.Name, Role: request.Role, AvatarShape: request.AvatarShape,
-		AvatarColor: request.AvatarColor, Harness: request.Harness,
+		AvatarColor: request.AvatarColor, AvatarSprite: request.AvatarSprite,
+		AvatarAccent: request.AvatarAccent, Harness: request.Harness,
 		ProviderID: request.ProviderID, PermissionMode: mode, Model: request.Model,
 		Instructions: request.Instructions, WorkspacePath: request.WorkspacePath,
 		CoordinatorApprovals: request.CoordinatorApprovals,
@@ -153,7 +155,8 @@ func (a *Agent) handleBotUpdate(ctx context.Context, params []byte) (any, error)
 	}
 	updated, err := service.Update(ctx, request.BotID, bot.UpdateInput{
 		Name: request.Name, Role: request.Role, AvatarShape: request.AvatarShape,
-		AvatarColor: request.AvatarColor, Harness: request.Harness,
+		AvatarColor: request.AvatarColor, AvatarSprite: request.AvatarSprite,
+		AvatarAccent: request.AvatarAccent, Harness: request.Harness,
 		ProviderID: request.ProviderID, PermissionMode: request.PermissionMode,
 		Model: request.Model, Instructions: request.Instructions,
 		WorkspacePath:        request.WorkspacePath,

@@ -1,7 +1,6 @@
 import { Fragment, type RefObject } from 'react'
 
 import { BotAvatar } from '@shared/bot/BotAvatar'
-import { memberAvatarState } from '@shared/bot/group-status'
 import {
   highlightGroupMentionName,
   type GroupMentionCandidate,
@@ -97,10 +96,13 @@ function MemberPickerContent({
   return (
     <>
       <BotAvatar
+        sprite={member.avatarSprite}
+        accent={member.avatarAccent}
         shape={member.avatarShape}
         color={member.avatarColor}
-        state={offline ? 'stopped' : memberAvatarState(member.presence)}
+        name={member.name}
         seed={member.botId}
+        variant="compact"
         className="chat-picker-avatar"
       />
       <span className="chat-picker-member">

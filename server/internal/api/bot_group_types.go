@@ -102,6 +102,8 @@ type BotGroupMemberSnapshot struct {
 	Role          string                   `json:"role"`
 	AvatarShape   string                   `json:"avatarShape"`
 	AvatarColor   string                   `json:"avatarColor"`
+	AvatarSprite  string                   `json:"avatarSprite,omitempty"`
+	AvatarAccent  string                   `json:"avatarAccent,omitempty"`
 	SessionID     string                   `json:"sessionId,omitempty"`
 	HostName      string                   `json:"hostName"`
 	HostOnline    bool                     `json:"hostOnline"`
@@ -135,6 +137,8 @@ type BotGroupTurnSnapshot struct {
 	MemberRole       string                   `json:"memberRole"`
 	AvatarShape      string                   `json:"avatarShape"`
 	AvatarColor      string                   `json:"avatarColor"`
+	AvatarSprite     string                   `json:"avatarSprite,omitempty"`
+	AvatarAccent     string                   `json:"avatarAccent,omitempty"`
 	ParentTurnID     string                   `json:"parentTurnId,omitempty"`
 	ParentMemberName string                   `json:"parentMemberName,omitempty"`
 	Handoff          bool                     `json:"handoff,omitempty"`

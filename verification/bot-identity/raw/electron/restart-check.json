@@ -1,0 +1,138 @@
+{
+  "botsStable": true,
+  "groupsStable": true,
+  "restartedBots": {
+    "Yancy": {
+      "sprite": "chevron",
+      "accent": "cobalt",
+      "variant": "compact",
+      "status": "Stopped"
+    },
+    "Scout": {
+      "sprite": "query",
+      "accent": "teal",
+      "variant": "compact",
+      "status": "Stopped"
+    },
+    "Nova": {
+      "sprite": "at",
+      "accent": "rosewood",
+      "variant": "compact",
+      "status": "Stopped"
+    },
+    "Forge": {
+      "sprite": "hash",
+      "accent": "terracotta",
+      "variant": "compact",
+      "status": "Stopped"
+    },
+    "Verity": {
+      "sprite": "cursor",
+      "accent": "rosewood",
+      "variant": "compact",
+      "status": "Stopped"
+    },
+    "Kestrel": {
+      "sprite": "brace",
+      "accent": "cobalt",
+      "variant": "compact",
+      "status": "Idle"
+    },
+    "Cinder": {
+      "sprite": "percent",
+      "accent": "terracotta",
+      "variant": "compact",
+      "status": "Idle"
+    },
+    "Patch": {
+      "sprite": "plus",
+      "accent": "teal",
+      "variant": "compact",
+      "status": "Idle"
+    },
+    "Relay": {
+      "sprite": "percent",
+      "accent": "slate",
+      "variant": "compact",
+      "status": "Stopped"
+    },
+    "Beacon": {
+      "sprite": "cursor",
+      "accent": "rosewood",
+      "variant": "compact",
+      "status": "Idle"
+    }
+  },
+  "restartedGroups": {
+    "Launch Room": {
+      "braces": 2,
+      "faces": [
+        {
+          "sprite": "at",
+          "accent": "rosewood"
+        },
+        {
+          "sprite": "query",
+          "accent": "teal"
+        },
+        {
+          "sprite": "hash",
+          "accent": "terracotta"
+        }
+      ],
+      "more": null,
+      "empty": false
+    },
+    "Pair Room": {
+      "braces": 2,
+      "faces": [
+        {
+          "sprite": "brace",
+          "accent": "cobalt"
+        },
+        {
+          "sprite": "percent",
+          "accent": "terracotta"
+        }
+      ],
+      "more": null,
+      "empty": false
+    },
+    "Empty Room": {
+      "braces": 2,
+      "faces": [],
+      "more": null,
+      "empty": true
+    },
+    "Crew Room": {
+      "braces": 2,
+      "faces": [
+        {
+          "sprite": "cursor",
+          "accent": "rosewood"
+        },
+        {
+          "sprite": "hash",
+          "accent": "terracotta"
+        },
+        {
+          "sprite": "query",
+          "accent": "teal"
+        }
+      ],
+      "more": "+2",
+      "empty": false
+    },
+    "Solo Room": {
+      "braces": 2,
+      "faces": [
+        {
+          "sprite": "chevron",
+          "accent": "cobalt"
+        }
+      ],
+      "more": null,
+      "empty": false
+    }
+  }
+}

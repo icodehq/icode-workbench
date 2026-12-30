@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// Fake Codex app-server for the isolated Electron verification profile only.
+const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('codex 0.98.0'); process.exit(0) }
+if (args[0] !== 'app-server') process.exit(0)
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
+let turnSeq = 0
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let idx
+  while ((idx = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, idx); buf = buf.slice(idx + 1)
+    if (!line.trim()) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (typeof msg.id === 'undefined') continue
+    if (typeof msg.method === 'undefined') continue // response to a server request
+    if (msg.method === 'initialize') { send({ id: msg.id, result: {} }); continue }
+    if (msg.method === 'thread/start') { send({ id: msg.id, result: { thread: { id: 'fake-codex-thread' } } }); continue }
+    if (msg.method === 'skills/list') { send({ id: msg.id, result: { data: [] } }); continue }
+    if (msg.method === 'turn/start') {
+      turnSeq += 1
+      const turnId = `fake-codex-turn-${turnSeq}`
+      const text = (msg.params?.input ?? []).map((item) => item?.text ?? '').join(' ')
+      send({ id: msg.id, result: { turn: { id: turnId } } })
+      send({ method: 'turn/started', params: { turn: { id: turnId } } })
+      if (text.includes('[[needs]]')) {
+        // Ask the person for approval; the session stays waiting until answered.
+        setTimeout(() => {
+          send({ id: 9000 + turnSeq, method: 'execCommandApproval', params: {
+            approvalId: `fake-approval-${turnSeq}`,
+            command: ['npm', 'test'],
+            reason: 'Run the checkout tests?',
+          } })
+        }, 150)
+        continue
+      }
+      setTimeout(() => {
+        send({ method: 'item/agentMessage/delta', params: { delta: 'Done.' } })
+        send({ method: 'item/completed', params: { item: { type: 'agentMessage', id: `fake-msg-${turnSeq}`, text: 'Done.' } } })
+        send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
+      }, 250)
+      continue
+    }
+    send({ id: msg.id, result: {} })
+  }
+})
+process.stdout.on('error', () => process.exit(0))
+setInterval(() => {}, 1 << 30)

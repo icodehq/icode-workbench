@@ -239,8 +239,8 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 11 {
-		t.Fatalf("schemaVersion = %d, want 11", schemaVersion)
+	if schemaVersion != 12 {
+		t.Fatalf("schemaVersion = %d, want 12", schemaVersion)
 	}
 	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
 	if err != nil {
@@ -412,5 +412,79 @@ func TestFirstAdminIsTransactional(t *testing.T) {
 	}
 	if err := auth.createFirstAdmin(context.Background(), user, session); !errors.Is(err, ErrSetupComplete) {
 		t.Fatalf("second createFirstAdmin = %v, want ErrSetupComplete", err)
+	}
+}
+
+func TestSchemaV12AddsMemberAvatarIdentityWithoutRewritingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 11"); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO hosts (id, name, token_hash, token_prefix, created_at)
+		 VALUES ('hst_old', 'old host', x'00', 'hstt_old', 1)`,
+		`INSERT INTO bot_groups (id, host_id, name, folder, workspace_path, stopped, created_at, updated_at)
+		 VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 1)`,
+		`INSERT INTO bot_group_members
+		   (id, group_id, bot_host_id, bot_id, name, role, avatar_shape, avatar_color, session_id, joined_at)
+		 VALUES ('gmem_old', 'grp_old', 'hst_old', 'bot_nova', 'Nova', 'Chief of Staff', 'bloom', 'rose', '', 1)`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("seed v11: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var version int
+	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+	ctx := context.Background()
+	members, err := st.listBotGroupMembers(ctx, "grp_old", false)
+	if err != nil || len(members) != 1 {
+		t.Fatalf("members = %+v, %v", members, err)
+	}
+	old := members[0]
+	if old.Name != "Nova" || old.AvatarShape != "bloom" || old.AvatarColor != "rose" {
+		t.Fatalf("legacy member rewritten: %+v", old)
+	}
+	if old.AvatarSprite != "" || old.AvatarAccent != "" {
+		t.Fatalf("legacy member should start with empty sprite/accent: %+v", old)
+	}
+	fresh := BotGroupMember{
+		ID: "gmem_new", GroupID: "grp_old", BotHostID: "hst_old", BotID: "bot_atlas",
+		Name: "Atlas", Role: "Lead", AvatarShape: "hex", AvatarColor: "cobalt",
+		AvatarSprite: "brace", AvatarAccent: "slate", JoinedAt: time.Unix(2, 0).UTC(),
+	}
+	if err := st.insertBotGroupMember(ctx, fresh); err != nil {
+		t.Fatalf("insert member with avatar identity: %v", err)
+	}
+	got, err := st.getBotGroupMember(ctx, "gmem_new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AvatarSprite != "brace" || got.AvatarAccent != "slate" {
+		t.Fatalf("stored avatar identity = %q/%q", got.AvatarSprite, got.AvatarAccent)
 	}
 }

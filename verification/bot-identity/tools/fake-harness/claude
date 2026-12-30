@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fake Claude Code CLI for the isolated Electron verification profile only.
+if [ "$1" = "--version" ]; then echo "2.1.39 (Claude Code)"; exit 0; fi
+sleep 600

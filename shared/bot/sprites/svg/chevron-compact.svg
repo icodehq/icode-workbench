@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <g transform="translate(-1.5 2.5)">
+    <path d="M10 8L46 28L10 51V40L26 30L10 20Z" fill="#FFFFFF" stroke="#23262D" stroke-width="3.2" stroke-linejoin="round"/>
+    <rect class="bot-sprite-eye" x="18.6" y="16.6" width="4.6" height="8" rx="2.3" fill="#23262D" transform="rotate(26 20.9 20.6)"/>
+    <rect class="bot-sprite-eye" x="27.2" y="21" width="4.6" height="8" rx="2.3" fill="#23262D" transform="rotate(26 29.5 25)"/>
+    <rect x="49" y="24" width="8" height="11" rx="2.6" fill="var(--sprite-accent, #3D63B8)" stroke="#23262D" stroke-width="2.6"/>
+  </g>
+</svg>
