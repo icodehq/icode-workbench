@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Supervisor-only Bot and group management from the CLI.** A Bot explicitly
+  granted the manage-Bots capability (with sub-Bot and depth quotas) can use
+  `icodectl bot`, `icodectl group`, and `icodectl me` to recruit and update
+  Bots, create and manage group rooms, and post to them. Owner settings
+  expose the capability and creator lineage; every management action is
+  written to an append-only audit log, and Bot-only access is enforced by the
+  API.
+
 ### Changed
 
 - **Group room header de-duplication.** The main-area header now has one side
@@ -22,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bot's own Bot Chat, so dispatched workers no longer turn them into Working
   or Needs you; group activity stays on the room row and worker strip, and
   worker requests stay in the Bot Chat dock.
+- **Group room jump to latest and follow at bottom.** Group chat follows new
+  posts, streaming replies, and room switches only while you are at the
+  bottom. Scrolling up shows a floating Jump to latest button; clicking it
+  returns to the bottom and resumes following.
+- **Bots sidebar folders and unified drag ordering.** Bot rows and group
+  chats can be organized into single-level folders with names, icons,
+  folding, and aggregated status dots. Drag and drop, Move up / Move down,
+  and Move to folder reorder folders and rows, with the layout stored on this
+  computer.
 
 ## [0.105.0] - 2026-12-30
 
