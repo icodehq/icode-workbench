@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-30
+
 ### Added
 
 - **Supervisor-only Bot and group management from the CLI.** A Bot explicitly
