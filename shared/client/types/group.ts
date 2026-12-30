@@ -151,6 +151,13 @@ export interface BotGroupUploadedAttachment {
   createdAt: string
 }
 
+export interface BotGroupPostAuthor {
+  kind: 'bot'
+  hostId: string
+  botId: string
+  name: string
+}
+
 export interface BotGroupPost {
   id: string
   groupId: string
@@ -159,6 +166,8 @@ export interface BotGroupPost {
   handoffLimitReached: boolean
   /** True when the post reached no bot, e.g. unaddressed in mentions-only mode. */
   unasked?: boolean
+  /** Present when a supervisor Bot authored the post; owner posts omit it. */
+  author?: BotGroupPostAuthor
   command?: BotGroupCommand
   createdAt: string
   attachments: BotGroupAttachment[]

@@ -11,6 +11,8 @@ import type { Harness } from '@shared/client/types/harness'
 const api = vi.hoisted(() => ({
   listHarnesses: vi.fn(),
   listProviders: vi.fn(),
+  listBots: vi.fn(),
+  listBotAudit: vi.fn(),
   updateBot: vi.fn(),
   startFreshBotChat: vi.fn(),
 }))
@@ -18,6 +20,8 @@ const api = vi.hoisted(() => ({
 vi.mock('@shared/client/api/harnesses', () => ({ listHarnesses: api.listHarnesses }))
 vi.mock('@shared/client/api/providers', () => ({ listProviders: api.listProviders }))
 vi.mock('@shared/client/api/bots', () => ({
+  listBots: api.listBots,
+  listBotAudit: api.listBotAudit,
   updateBot: api.updateBot,
   startFreshBotChat: api.startFreshBotChat,
 }))
@@ -153,6 +157,8 @@ beforeEach(() => {
   window.localStorage.clear()
   api.listHarnesses.mockReset().mockResolvedValue({ harnesses, truncated: false })
   api.listProviders.mockReset().mockResolvedValue({ providers, truncated: false })
+  api.listBots.mockReset().mockResolvedValue({ bots: [], workspaceRoot: '/data/bots' })
+  api.listBotAudit.mockReset().mockResolvedValue({ entries: [] })
   api.updateBot.mockReset()
   api.startFreshBotChat.mockReset()
 })
@@ -322,5 +328,93 @@ describe('BotSettingsPage harness switching', () => {
     expect(dialog()?.textContent).toContain('does not match agent')
     expect(dialog()?.textContent).toContain('Bot settings')
     expect(onChatsChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('BotSettingsPage bot management', () => {
+  function manageCheckbox(scope: ParentNode): HTMLInputElement {
+    const label = Array.from(scope.querySelectorAll('label'))
+      .find((entry) => entry.textContent?.includes('Can manage bots'))
+    const input = label?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    if (input === null || input === undefined) throw new Error('manage bots checkbox not found')
+    return input
+  }
+
+  it('saves the capability toggle and quotas through the bot PATCH', async () => {
+    const bot = makeBot()
+    api.updateBot.mockImplementation((_hostId: string, _botId: string, input: { manageBots?: unknown }) => (
+      Promise.resolve({ bot: makeBot({ manageBots: input.manageBots as never }) })
+    ))
+    const { container: rootEl } = await renderSettings({ bot })
+    expect(rootEl.textContent).toContain('Bot management')
+    const checkbox = manageCheckbox(rootEl)
+    expect(checkbox.checked).toBe(false)
+    const maxSubBots = rootEl.querySelector<HTMLInputElement>('input[aria-label="Max sub-bots"]')!
+    const maxDepth = rootEl.querySelector<HTMLInputElement>('input[aria-label="Max depth"]')!
+    expect(maxSubBots.value).toBe('5')
+    expect(maxDepth.value).toBe('1')
+
+    await act(async () => { checkbox.click() })
+    await setInputValue(maxSubBots, '3')
+    await setInputValue(maxDepth, '0')
+    await clickButton('Save changes')
+    await flush()
+    expect(api.updateBot).toHaveBeenCalledWith('hst_1', 'bot_nova', expect.objectContaining({
+      manageBots: { enabled: true, maxSubBots: 3, maxDepth: 0 },
+    }))
+    expect(manageCheckbox(rootEl).checked).toBe(true)
+    expect(rootEl.textContent).toContain('Saved.')
+  })
+
+  it('blocks saving out-of-range quotas', async () => {
+    const { container: rootEl } = await renderSettings({ bot: makeBot() })
+    const maxSubBots = rootEl.querySelector<HTMLInputElement>('input[aria-label="Max sub-bots"]')!
+    await setInputValue(maxSubBots, '21')
+    expect(rootEl.textContent).toContain('Use a whole number from 0–20 for Max sub-bots and 0–1 for Max depth.')
+    const save = Array.from(rootEl.querySelectorAll<HTMLButtonElement>('button'))
+      .find((entry) => entry.textContent?.trim() === 'Save changes')!
+    expect(save.disabled).toBe(true)
+  })
+
+  it('shows supervisor lineage and recent audit operations newest first', async () => {
+    const scout = makeBot({
+      id: 'bot_scout', name: 'Scout 8Q2K',
+      createdBy: { hostId: 'hst_1', botId: 'bot_yancy' },
+    })
+    api.listBots.mockResolvedValue({
+      bots: [
+        makeBot({ id: 'bot_yancy', name: 'Yancy', role: 'Coordinator' }),
+        scout,
+      ],
+      workspaceRoot: '/data/bots',
+    })
+    api.listBotAudit.mockResolvedValue({
+      entries: [
+        {
+          id: 'baud_1', actorHostId: 'hst_1', actorBotId: 'bot_yancy', actorChatId: 'ses_1',
+          action: 'bot.create', targetHostId: 'hst_1', targetBotId: 'bot_scout',
+          targetGroupId: '', detail: { name: 'Scout 8Q2K' }, createdAt: '2026-12-30T10:05:00Z',
+        },
+        {
+          id: 'baud_2', actorHostId: 'hst_1', actorBotId: 'bot_yancy', actorChatId: 'ses_1',
+          action: 'group.create', targetHostId: 'hst_1', targetBotId: '',
+          targetGroupId: 'grp_team', detail: { name: 'Team 8Q2K' }, createdAt: '2026-12-30T10:06:00Z',
+        },
+      ],
+    })
+    const { container: rootEl } = await renderSettings({ bot: scout })
+    expect(rootEl.textContent).toContain('Created by Yancy')
+    expect(rootEl.textContent).toContain('Recent operations')
+    const rows = Array.from(rootEl.querySelectorAll<HTMLElement>('[data-bot-audit-entry]'))
+    expect(rows.map((row) => row.getAttribute('data-bot-audit-entry'))).toEqual(['group.create', 'bot.create'])
+    expect(rows[0]?.textContent).toContain('Yancy')
+    expect(rows[0]?.textContent).toContain('grp_team')
+    expect(rows[1]?.textContent).toContain('Scout 8Q2K')
+  })
+
+  it('shows the empty recent-operations state', async () => {
+    api.listBotAudit.mockResolvedValue({ entries: [] })
+    const { container: rootEl } = await renderSettings({ bot: makeBot() })
+    expect(rootEl.querySelector('[data-bot-audit-empty]')?.textContent).toBe('No operations yet')
   })
 })

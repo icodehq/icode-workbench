@@ -79,8 +79,8 @@ func TestMigrateV17MigratesV15ProfileWithBotIdentityAndOwnerRuntime(t *testing.T
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 17 {
-		t.Fatalf("user_version = %d, want 17", version)
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
 	if cols := hostdataColumnSet(t, store.db, "bots"); !cols["avatar_sprite"] || !cols["avatar_accent"] {
 		t.Fatalf("bots columns = %v", cols)
@@ -135,8 +135,8 @@ func TestMigrateV17UpgradesMasterV16ProfilePreservingBotIdentity(t *testing.T) {
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 17 {
-		t.Fatalf("user_version = %d, want 17", version)
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
 	bot, err := store.Bots().Get(context.Background(), "bot_master")
 	if err != nil {
@@ -183,8 +183,8 @@ func TestMigrateV17HealsFeatureV16OwnerTableWithoutBotIdentityColumns(t *testing
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 17 {
-		t.Fatalf("user_version = %d, want 17", version)
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
 	if cols := hostdataColumnSet(t, store.db, "bots"); !cols["avatar_sprite"] || !cols["avatar_accent"] {
 		t.Fatalf("feature v16 profile was not healed with bot identity columns: %v", cols)

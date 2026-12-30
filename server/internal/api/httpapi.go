@@ -192,6 +192,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/file", s.user(s.handleBotFileRead))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/file/preview", s.user(s.handleBotFilePreview))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/file/media", s.user(s.handleBotFileMedia))
+	s.mux.HandleFunc("GET /v1/hosts/{hostId}/bots/{botId}/audit", s.user(s.handleBotAudit))
+	s.mux.HandleFunc("GET /v1/bot/me", s.botCLI(s.handleBotCLIMe))
+	s.mux.HandleFunc("GET /v1/bot/bots", s.botCLI(s.handleBotCLIBotsList))
+	s.mux.HandleFunc("POST /v1/bot/bots", s.botCLI(s.handleBotCLIBotCreate))
+	s.mux.HandleFunc("GET /v1/bot/bots/{botId}", s.botCLI(s.handleBotCLIBotShow))
+	s.mux.HandleFunc("GET /v1/bot/groups", s.botCLI(s.handleBotCLIGroupsList))
+	s.mux.HandleFunc("POST /v1/bot/groups", s.botCLI(s.handleBotCLIGroupCreate))
+	s.mux.HandleFunc("GET /v1/bot/groups/{groupId}", s.botCLI(s.handleBotCLIGroupShow))
+	s.mux.HandleFunc("POST /v1/bot/groups/{groupId}/members", s.botCLI(s.handleBotCLIGroupAddMember))
+	s.mux.HandleFunc("DELETE /v1/bot/groups/{groupId}/members/{memberId}", s.botCLI(s.handleBotCLIGroupRemoveMember))
+	s.mux.HandleFunc("POST /v1/bot/groups/{groupId}/posts", s.botCLI(s.handleBotCLIGroupPost))
 	s.mux.HandleFunc("GET /v1/bot/repos", s.botCLI(s.handleBotCLIRepos))
 	s.mux.HandleFunc("GET /v1/bot/workers", s.botCLI(s.handleBotCLIWorkersList))
 	s.mux.HandleFunc("POST /v1/bot/workers", s.botCLI(s.handleBotCLIWorkerStart))
@@ -2948,7 +2959,8 @@ func statusForCode(code string) int {
 		protocol.ErrChatAttachmentNotFound, protocol.ErrUploadNotFound,
 		protocol.ErrReviewNotFound:
 		return http.StatusNotFound
-	case protocol.ErrGroupConflict, protocol.ErrGroupMemberConflict, protocol.ErrGroupLastLocalMember,
+	case protocol.ErrConflict, protocol.ErrQuotaExceeded,
+		protocol.ErrGroupConflict, protocol.ErrGroupMemberConflict, protocol.ErrGroupLastLocalMember,
 		protocol.ErrBotConflict, protocol.ErrBotHarnessConfirmRequired, protocol.ErrWorkerLimit, protocol.ErrProviderResolve,
 		protocol.ErrFileChanged, protocol.ErrAlreadyExists, protocol.ErrNotEmpty,
 		protocol.ErrStaleGitStatus, protocol.ErrUnresolvedConflicts, protocol.ErrIndexLocked,

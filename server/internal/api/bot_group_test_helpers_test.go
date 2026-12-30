@@ -324,6 +324,98 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch method {
+	case protocol.MethodBotList:
+		out := make([]protocol.BotSnapshot, 0, len(h.bots))
+		for _, bot := range h.bots {
+			out = append(out, bot)
+		}
+		return protocol.BotListResult{Bots: out, WorkspaceRoot: "/data/bots"}, nil
+	case protocol.MethodBotCreate:
+		var req protocol.BotCreateParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid create bot request")
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "name is required")
+		}
+		slug := strings.ToLower(name)
+		var b strings.Builder
+		for _, r := range slug {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				b.WriteRune(r)
+			} else {
+				b.WriteByte('_')
+			}
+		}
+		base := "bot_" + b.String()
+		id := base
+		for suffix := 2; h.bots[id].ID != ""; suffix++ {
+			id = fmt.Sprintf("%s_%d", base, suffix)
+		}
+		now := time.Now().UTC()
+		mode := strings.TrimSpace(req.PermissionMode)
+		if mode == "" {
+			mode = "ask"
+		}
+		manage := protocol.DefaultBotManageBots()
+		if req.ManageBots != nil {
+			manage = req.ManageBots.Resolve(protocol.DefaultBotManageBots())
+		}
+		snapshot := protocol.BotSnapshot{
+			ID: id, Name: name, Role: req.Role, AvatarShape: "orb", AvatarColor: "ink",
+			Harness: req.Harness, ProviderID: req.ProviderID, PermissionMode: mode,
+			Model: req.Model, Instructions: req.Instructions,
+			WorkspacePath: "/data/bots/" + id, WorkspaceManaged: true,
+			ManageBots: &manage, CreatedBy: req.CreatedBy,
+			CreatedAt: now, UpdatedAt: now,
+		}
+		h.bots[id] = snapshot
+		return snapshot, nil
+	case protocol.MethodBotUpdate:
+		var req protocol.BotUpdateParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid update bot request")
+		}
+		bot, ok := h.bots[req.BotID]
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
+		}
+		if req.Name != nil {
+			bot.Name = *req.Name
+		}
+		if req.Role != nil {
+			bot.Role = *req.Role
+		}
+		if req.Harness != nil {
+			bot.Harness = *req.Harness
+		}
+		if req.ProviderID != nil {
+			bot.ProviderID = *req.ProviderID
+		}
+		if req.PermissionMode != nil {
+			bot.PermissionMode = *req.PermissionMode
+		}
+		if req.Model != nil {
+			bot.Model = *req.Model
+		}
+		if req.Instructions != nil {
+			bot.Instructions = *req.Instructions
+		}
+		if req.CoordinatorApprovals != nil {
+			bot.CoordinatorApprovals = *req.CoordinatorApprovals
+		}
+		if req.ManageBots != nil {
+			current := protocol.DefaultBotManageBots()
+			if bot.ManageBots != nil {
+				current = *bot.ManageBots
+			}
+			resolved := req.ManageBots.Resolve(current)
+			bot.ManageBots = &resolved
+		}
+		bot.UpdatedAt = time.Now().UTC()
+		h.bots[req.BotID] = bot
+		return bot, nil
 	case protocol.MethodBotGet:
 		var req protocol.BotIDParams
 		if err := protocol.Decode(params, &req); err != nil {

@@ -47,11 +47,43 @@ var permissionModes = map[string]bool{
 }
 
 const (
-	maxNameRunes         = 80
-	maxRoleRunes         = 160
-	maxInstructionsBytes = 32 * 1024
-	maxModelRunes        = 120
+	maxNameRunes                = 80
+	maxRoleRunes                = 160
+	maxInstructionsBytes        = 32 * 1024
+	maxModelRunes               = 120
+	DefaultManageBotsMaxSubBots = 5
+	DefaultManageBotsMaxDepth   = 1
+	MaxManageBotsSubBots        = 20
+	MaxManageBotsDepth          = 1
 )
+
+// ManageBotsInput is the owner-granted capability for a supervisor Bot.
+type ManageBotsInput struct {
+	Enabled    bool
+	MaxSubBots int
+	MaxDepth   int
+}
+
+// LineageInput names the supervisor Bot that created another Bot.
+type LineageInput struct {
+	HostID string
+	BotID  string
+}
+
+// DefaultManageBots is the capability applied to a new Bot without one.
+func DefaultManageBots() ManageBotsInput {
+	return ManageBotsInput{MaxSubBots: DefaultManageBotsMaxSubBots, MaxDepth: DefaultManageBotsMaxDepth}
+}
+
+func validateManageBots(value ManageBotsInput) error {
+	if value.MaxSubBots < 0 || value.MaxSubBots > MaxManageBotsSubBots {
+		return fmt.Errorf("%w: maxSubBots must be between 0 and %d", ErrInvalidRequest, MaxManageBotsSubBots)
+	}
+	if value.MaxDepth < 0 || value.MaxDepth > MaxManageBotsDepth {
+		return fmt.Errorf("%w: maxDepth must be between 0 and %d", ErrInvalidRequest, MaxManageBotsDepth)
+	}
+	return nil
+}
 
 // CreateInput describes one new Bot. Empty WorkspacePath selects the managed
 // default directory.
@@ -69,6 +101,8 @@ type CreateInput struct {
 	Instructions         string
 	WorkspacePath        string
 	CoordinatorApprovals bool
+	ManageBots           *ManageBotsInput
+	CreatedBy            *LineageInput
 }
 
 // UpdateInput is a partial Bot update. Nil leaves the field unchanged.
@@ -86,6 +120,7 @@ type UpdateInput struct {
 	Instructions         *string
 	WorkspacePath        *string
 	CoordinatorApprovals *bool
+	ManageBots           *ManageBotsInput
 	// ConfirmHarnessSwitch acknowledges archiving active Bot chats and starting
 	// a new Home chat when the harness changes.
 	ConfirmHarnessSwitch bool
@@ -178,7 +213,9 @@ func (s *Service) ResolveBotWorkspace(ctx context.Context, botID string) (sessio
 		}
 		return session.BotWorkspaceTarget{}, err
 	}
-	return session.BotWorkspaceTarget{Path: rec.WorkspacePath, Instructions: rec.Instructions}, nil
+	return session.BotWorkspaceTarget{
+		Path: rec.WorkspacePath, Instructions: rec.Instructions, ManageBots: rec.ManageBotsEnabled,
+	}, nil
 }
 
 // List returns every Bot on this host with its resolved avatar identity.
@@ -302,6 +339,24 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (hostdata.Bot, 
 	if len(input.Instructions) > maxInstructionsBytes {
 		return hostdata.Bot{}, fmt.Errorf("%w: instructions are too long", ErrInvalidRequest)
 	}
+	manageBots := DefaultManageBots()
+	if input.ManageBots != nil {
+		manageBots = *input.ManageBots
+	}
+	if err := validateManageBots(manageBots); err != nil {
+		return hostdata.Bot{}, err
+	}
+	createdByHost, createdByBot := "", ""
+	if input.CreatedBy != nil {
+		createdByHost = strings.TrimSpace(input.CreatedBy.HostID)
+		createdByBot = strings.TrimSpace(input.CreatedBy.BotID)
+		if createdByHost == "" || createdByBot == "" {
+			return hostdata.Bot{}, fmt.Errorf("%w: createdBy hostId and botId are required", ErrInvalidRequest)
+		}
+		if manageBots.Enabled {
+			return hostdata.Bot{}, fmt.Errorf("%w: a bot-created bot cannot manage bots", ErrInvalidRequest)
+		}
+	}
 	botID, err := s.uniqueBotID(ctx, name)
 	if err != nil {
 		return hostdata.Bot{}, err
@@ -327,6 +382,9 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (hostdata.Bot, 
 		PermissionMode: mode, Model: model, Instructions: input.Instructions,
 		WorkspacePath: workspacePath, WorkspacePathKey: hostdata.PathKey(workspacePath),
 		WorkspaceManaged: managed, CoordinatorApprovals: input.CoordinatorApprovals,
+		ManageBotsEnabled: manageBots.Enabled, ManageBotsMaxSubBots: manageBots.MaxSubBots,
+		ManageBotsMaxDepth: manageBots.MaxDepth,
+		CreatedByHostID:    createdByHost, CreatedByBotID: createdByBot,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.opts.Store.Bots().Insert(ctx, rec); err != nil {
@@ -446,6 +504,14 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Upd
 	}
 	if input.CoordinatorApprovals != nil {
 		rec.CoordinatorApprovals = *input.CoordinatorApprovals
+	}
+	if input.ManageBots != nil {
+		if err := validateManageBots(*input.ManageBots); err != nil {
+			return UpdateResult{}, err
+		}
+		rec.ManageBotsEnabled = input.ManageBots.Enabled
+		rec.ManageBotsMaxSubBots = input.ManageBots.MaxSubBots
+		rec.ManageBotsMaxDepth = input.ManageBots.MaxDepth
 	}
 	harnessChanged := rec.Harness != oldRec.Harness
 	if harnessChanged || rec.ProviderID != oldRec.ProviderID {

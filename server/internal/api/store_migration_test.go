@@ -239,8 +239,8 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 14 {
-		t.Fatalf("schemaVersion = %d, want 14", schemaVersion)
+	if schemaVersion != 15 {
+		t.Fatalf("schemaVersion = %d, want 15", schemaVersion)
 	}
 	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
 	if err != nil {
@@ -527,8 +527,8 @@ func TestSchemaV14MigratesMasterV13BotIdentityProfile(t *testing.T) {
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 14 || schemaVersion != 14 {
-		t.Fatalf("user_version = %d, want 14", version)
+	if version != 15 || schemaVersion != 15 {
+		t.Fatalf("user_version = %d, want 15", version)
 	}
 	var protocol int
 	if err := st.db.QueryRow(`SELECT protocol FROM hosts WHERE id = 'hst_old'`).Scan(&protocol); err != nil {
@@ -603,8 +603,8 @@ func TestSchemaV14HealsFeatureV13ProtocolProfileWithBotIdentityColumns(t *testin
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 14 {
-		t.Fatalf("user_version = %d, want 14", version)
+	if version != 15 {
+		t.Fatalf("user_version = %d, want 15", version)
 	}
 	host, err := st.hostByID(context.Background(), "hst_feature")
 	if err != nil {
@@ -656,8 +656,8 @@ func TestSchemaV11V0102ProfileMigratesToV14WithBothFeatures(t *testing.T) {
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 14 {
-		t.Fatalf("user_version = %d, want 14", version)
+	if version != 15 {
+		t.Fatalf("user_version = %d, want 15", version)
 	}
 	host, err := st.hostByID(context.Background(), "hst_v102")
 	if err != nil {
@@ -687,5 +687,77 @@ func TestSchemaV11V0102ProfileMigratesToV14WithBothFeatures(t *testing.T) {
 	}
 	if !cols["avatar_sprite"] || !cols["avatar_accent"] || !cols["stopped_through_seq"] {
 		t.Fatalf("bot_group_members columns after v0.102 migration = %v", cols)
+	}
+}
+
+func TestSchemaV15AddsPostAuthorAndBotAudit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 14"); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO hosts (id, name, token_hash, token_prefix, created_at)
+		 VALUES ('hst_old', 'old host', x'00', 'hstt_old', 1)`,
+		`INSERT INTO bot_groups (id, host_id, name, folder, workspace_path, stopped, created_at, updated_at)
+		 VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 1)`,
+		`INSERT INTO bot_group_posts (id, group_id, seq, text, handoff_limit, created_at)
+		 VALUES ('gpost_old', 'grp_old', 1, 'hello', 0, 1)`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("seed v14: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var version int
+	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
+	}
+	if schemaVersion != 15 {
+		t.Fatalf("schemaVersion = %d, want 15", schemaVersion)
+	}
+	ctx := context.Background()
+	old, err := st.getBotGroupPost(ctx, "gpost_old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.AuthorKind != "" || old.AuthorHostID != "" || old.AuthorBotID != "" || old.AuthorName != "" {
+		t.Fatalf("legacy post author rewritten: %+v", old)
+	}
+	if err := st.insertBotAuditEntry(ctx, BotAuditEntry{
+		ID: "baud_1", ActorHostID: "hst_old", ActorBotID: "bot_yancy", ActorChatID: "ses_1",
+		Action: "bot.create", TargetHostID: "hst_old", TargetBotID: "bot_scout",
+		DetailJSON: `{"name":"Scout"}`, CreatedAt: time.Unix(10, 0).UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := st.listBotAuditEntries(ctx, "hst_old", "bot_yancy", 50)
+	if err != nil || len(entries) != 1 || entries[0].Action != "bot.create" || entries[0].TargetBotID != "bot_scout" {
+		t.Fatalf("audit entries = %+v, %v", entries, err)
+	}
+	targetEntries, err := st.listBotAuditEntries(ctx, "hst_old", "bot_scout", 50)
+	if err != nil || len(targetEntries) != 1 || targetEntries[0].ActorBotID != "bot_yancy" {
+		t.Fatalf("target audit entries = %+v, %v", targetEntries, err)
 	}
 }

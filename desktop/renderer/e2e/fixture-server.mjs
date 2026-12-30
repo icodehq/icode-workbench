@@ -116,6 +116,7 @@ function freshBotState() {
     },
     lastWorkerRespond: null,
     lastWorkerCleanup: null,
+    botAudit: [],
     seq: 0,
   }
 }
@@ -2161,6 +2162,9 @@ const server = createServer(async (request, response) => {
     if (override.bots !== undefined) {
       botState.bots = override.bots
     }
+    if (Array.isArray(override.botAudit)) {
+      botState.botAudit = override.botAudit
+    }
     if (override.botChats !== undefined) {
       botState.chatsByBot = override.botChats
       botState.sessions = Object.values(override.botChats).flat()
@@ -2543,6 +2547,22 @@ const server = createServer(async (request, response) => {
     return
   }
 
+  const botAuditMatch = rest.match(/^\/bots\/([^/]+)\/audit$/)
+  if (botAuditMatch !== null && method === 'GET') {
+    const botId = decodeURIComponent(botAuditMatch[1])
+    const requested = Number(url.searchParams.get('limit') ?? '50')
+    const limit = Number.isFinite(requested) && requested > 0 ? Math.min(200, Math.trunc(requested)) : 50
+    const entries = (botState.botAudit ?? [])
+      .filter((entry) => (
+        (entry.actorHostId === hostId && entry.actorBotId === botId) ||
+        (entry.targetHostId === hostId && entry.targetBotId === botId)
+      ))
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+      .slice(0, limit)
+    json(response, 200, { entries })
+    return
+  }
+
   const botMatch = rest.match(/^\/bots\/([^/]+)(\/chats(?:\/(?:home|fresh))?)?$/)
   if (botMatch !== null) {
     const botId = decodeURIComponent(botMatch[1])
@@ -2595,7 +2615,7 @@ const server = createServer(async (request, response) => {
           for (const key of [
             'name', 'role', 'avatarShape', 'avatarColor', 'avatarSprite', 'avatarAccent',
             'harness', 'providerId', 'permissionMode', 'model', 'instructions', 'workspacePath',
-            'coordinatorApprovals',
+            'coordinatorApprovals', 'manageBots',
           ]) {
             if (body[key] !== undefined) bot[key] = body[key]
           }
@@ -2608,7 +2628,7 @@ const server = createServer(async (request, response) => {
       }
       for (const key of [
         'name', 'role', 'avatarShape', 'avatarColor', 'avatarSprite', 'avatarAccent', 'harness', 'providerId',
-        'permissionMode', 'model', 'instructions', 'workspacePath', 'coordinatorApprovals',
+        'permissionMode', 'model', 'instructions', 'workspacePath', 'coordinatorApprovals', 'manageBots',
       ]) {
         if (body[key] !== undefined) bot[key] = body[key]
       }

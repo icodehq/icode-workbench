@@ -125,3 +125,70 @@ func TestPromptChatWithOriginPersistsTurnOrigin(t *testing.T) {
 		t.Fatalf("turns = %+v", page.Turns)
 	}
 }
+
+func TestBotManagementGuideOnlyForSupervisorBots(t *testing.T) {
+	workspace := t.TempDir()
+	open := func(manageBots bool) ChatOpenRequest {
+		t.Helper()
+		dataDir := t.TempDir()
+		store := openChatStore(t, dataDir)
+		bot := hostdata.Bot{
+			ID: "bot_1", Name: "Yancy", Harness: "claude", PermissionMode: string(ChatPermissionAcceptEdits),
+			WorkspacePath: workspace, WorkspacePathKey: hostdata.PathKey(workspace),
+			WorkspaceManaged: true, ManageBotsEnabled: manageBots, CreatedAt: testNow, UpdatedAt: testNow,
+		}
+		if err := store.Bots().Insert(context.Background(), bot); err != nil {
+			t.Fatal(err)
+		}
+		chat := newFakeChatRuntime()
+		chat.adapters[0].Instructions = true
+		resolver := staticBotResolver{target: BotWorkspaceTarget{
+			Path: workspace, Instructions: "Base.", ManageBots: manageBots,
+		}}
+		service := newChatTestServiceWith(t, dataDir, store, hostdata.WorktreeTarget{}, chat, func(opts *Options) {
+			opts.Bots = resolver
+			opts.BotWorkGuide = "Use the workers CLI."
+			opts.BotEnv = func(context.Context, string, string) (map[string]string, error) {
+				return map[string]string{"ICODE_BOT_TOKEN": "bcl_test", "ICODE_CLI_COMMAND": "icodectl"}, nil
+			}
+		})
+		result, err := service.Create(context.Background(), CreateRequest{
+			BotID: "bot_1", BotHome: true, Title: "Yancy", Kind: KindChat,
+			Harness: "claude", PermissionMode: ChatPermissionAcceptEdits,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(chat.opened) != 1 {
+			t.Fatalf("opened = %+v", chat.opened)
+		}
+		_, _ = service.Stop(context.Background(), result.Session.ID)
+		return chat.opened[0]
+	}
+
+	regular := open(false)
+	if regular.Instructions != "Base.\n\nUse the workers CLI." {
+		t.Fatalf("regular instructions = %q", regular.Instructions)
+	}
+	if strings.Contains(regular.Instructions, "Bot & room management") {
+		t.Fatalf("regular bot received the management guide: %q", regular.Instructions)
+	}
+	supervisor := open(true)
+	if !strings.Contains(supervisor.Instructions, "Use the workers CLI.") ||
+		!strings.Contains(supervisor.Instructions, "## Bot & room management (supervisor only)") ||
+		!strings.Contains(supervisor.Instructions, "supervisor bots") ||
+		!strings.Contains(supervisor.Instructions, "group create") ||
+		!strings.Contains(supervisor.Instructions, "group post") ||
+		!strings.Contains(supervisor.Instructions, `"@<name>`) {
+		t.Fatalf("supervisor instructions = %q", supervisor.Instructions)
+	}
+	for _, want := range []string{
+		"me", "bot list", "bot show", "bot create",
+		"group list", "group show", "group create", "group add-member", "group remove-member", "group post",
+		"ceiling", "coordinator approvals", "never inherit",
+	} {
+		if !strings.Contains(BotManagementGuide, want) {
+			t.Fatalf("BotManagementGuide does not mention %q", want)
+		}
+	}
+}

@@ -473,7 +473,7 @@ func (s *Service) resolveTarget(ctx context.Context, rec hostdata.Session) (Work
 		if target.Path == "" || !filepath.IsAbs(target.Path) {
 			return WorkspaceTarget{}, fmt.Errorf("%w: invalid bot workspace path", ErrInvalidRequest)
 		}
-		return WorkspaceTarget{ID: rec.BotID, Path: target.Path, Instructions: target.Instructions}, nil
+		return WorkspaceTarget{ID: rec.BotID, Path: target.Path, Instructions: target.Instructions, ManageBots: target.ManageBots}, nil
 	}
 	target, err := s.resolveWorktree(ctx, rec)
 	if err != nil {
@@ -487,6 +487,7 @@ type WorkspaceTarget struct {
 	ID           string
 	Path         string
 	Instructions string
+	ManageBots   bool
 }
 
 func (s *Service) resolveWorktree(ctx context.Context, rec hostdata.Session) (WorktreeTarget, error) {

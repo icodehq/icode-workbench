@@ -356,3 +356,46 @@ describe('BotGroupTranscript', () => {
     expect(explicit.querySelector('[data-group-unasked]')).toBeNull()
   })
 })
+
+describe('BotGroupTranscript bot-authored posts', () => {
+  it('renders a bot-authored post with its author avatar, name, marker, and turns', async () => {
+    const groupValue = group({
+      members: [
+        ...group().members,
+        {
+          id: 'gmem_scout', botHostId: 'hst_1', botId: 'bot_scout', name: 'Scout 8Q2K',
+          role: 'Researcher', avatarShape: 'hex', avatarColor: 'cobalt',
+          hostName: 'Dev', hostOnline: true, presence: 'idle',
+          joinedAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1,
+        text: '@Scout 8Q2K inspect the room',
+        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        author: { kind: 'bot', hostId: 'hst_1', botId: 'bot_nova', name: 'Nova' },
+        turns: [turn({ memberName: 'Scout 8Q2K', memberId: 'gmem_scout', replyText: 'Looking now.' })],
+        receipts: [],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    const post = host.querySelector<HTMLElement>('[data-group-post-author="bot_nova"]')
+    expect(post).not.toBeNull()
+    expect(post?.getAttribute('aria-label')).toBe('Post from Nova')
+    expect(post?.querySelector('.bot-avatar')).not.toBeNull()
+    expect(post?.querySelector('.group-reply-name')?.textContent).toBe('Nova')
+    expect(post?.querySelector('[data-group-post-bot-marker]')?.textContent).toBe('Bot')
+    expect(post?.textContent).toContain('Scout 8Q2K')
+    expect(post?.querySelector('.group-mention')?.textContent).toBe('@Scout 8Q2K')
+    expect(post?.querySelector('.chat-user')).toBeNull()
+    expect(host.querySelector('[aria-label="Reply from Scout 8Q2K"]')).not.toBeNull()
+    expect(host.textContent).toContain('Looking now.')
+  })
+
+  it('keeps owner posts in the unchanged owner bubble', async () => {
+    const host = await renderTranscript()
+    expect(host.querySelector('[data-group-post-author]')).toBeNull()
+    expect(host.querySelector('.chat-user .chat-user-text')?.textContent).toBe('@Nova prepare the notes')
+    expect(host.querySelector('.chat-user [aria-label="Post from Nova"]')).toBeNull()
+  })
+})
