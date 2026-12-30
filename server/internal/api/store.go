@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 12
+const schemaVersion = 13
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -362,6 +362,13 @@ ALTER TABLE bot_dispatches ADD COLUMN auto_cleaned INTEGER NOT NULL DEFAULT 0 CH
 // schemaV12 stores the Group Chat contract on the coordinator DB: group
 // revision for optimistic updates, per-member Stop cutoff, compact command
 // posts, and the seat-session binding plus frozen journal snapshot on turns.
+// schemaV13 records the negotiated host protocol version for mixed-version
+// capability gating. Additive so previous continuity-architecture APIs can
+// still open the database during a rollback window.
+const schemaV13 = `
+ALTER TABLE hosts ADD COLUMN protocol INTEGER NOT NULL DEFAULT 2;
+`
+
 const schemaV12 = `
 ALTER TABLE bot_groups ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE bot_group_members ADD COLUMN stopped_through_seq INTEGER NOT NULL DEFAULT 0;
@@ -387,6 +394,7 @@ type Host struct {
 	Arch             string
 	AgentVersion     string
 	CapabilitiesJSON string
+	Protocol         int
 	CreatedAt        int64
 	LastSeenAt       *int64
 	RevokedAt        *int64
@@ -581,6 +589,14 @@ func (s *store) migrate() error {
 			return err
 		}
 	}
+	if version < 13 {
+		if _, err := tx.Exec(schemaV13); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 13"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -597,19 +613,19 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 func (s *store) hostByTokenHash(ctx context.Context, hash []byte) (Host, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, name, token_hash, token_prefix, platform, arch,
-agent_version, capabilities_json, created_at, last_seen_at, revoked_at FROM hosts WHERE token_hash = ?`, hash)
+agent_version, capabilities_json, protocol, created_at, last_seen_at, revoked_at FROM hosts WHERE token_hash = ?`, hash)
 	return scanHost(row)
 }
 
 func (s *store) hostByID(ctx context.Context, id string) (Host, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, name, token_hash, token_prefix, platform, arch,
-agent_version, capabilities_json, created_at, last_seen_at, revoked_at FROM hosts WHERE id = ?`, id)
+agent_version, capabilities_json, protocol, created_at, last_seen_at, revoked_at FROM hosts WHERE id = ?`, id)
 	return scanHost(row)
 }
 
 func (s *store) listHosts(ctx context.Context) ([]Host, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name, token_hash, token_prefix, platform, arch,
-agent_version, capabilities_json, created_at, last_seen_at, revoked_at FROM hosts ORDER BY created_at, id`)
+agent_version, capabilities_json, protocol, created_at, last_seen_at, revoked_at FROM hosts ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -634,7 +650,7 @@ func scanHost(row rowScanner) (Host, error) {
 	var lastSeen, revoked sql.NullInt64
 	err := row.Scan(&host.ID, &host.Name, &host.TokenHash, &host.TokenPrefix,
 		&host.Platform, &host.Arch, &host.AgentVersion, &host.CapabilitiesJSON,
-		&host.CreatedAt, &lastSeen, &revoked)
+		&host.Protocol, &host.CreatedAt, &lastSeen, &revoked)
 	if err != nil {
 		return Host{}, err
 	}
@@ -647,10 +663,10 @@ func scanHost(row rowScanner) (Host, error) {
 	return host, nil
 }
 
-func (s *store) updateHostHello(ctx context.Context, id, platform, arch, version, capabilities string, now int64) error {
+func (s *store) updateHostHello(ctx context.Context, id, platform, arch, version, capabilities string, protocolVersion int, now int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE hosts SET platform = ?, arch = ?, agent_version = ?,
-capabilities_json = ?, last_seen_at = ? WHERE id = ? AND revoked_at IS NULL`,
-		platform, arch, version, capabilities, now, id)
+capabilities_json = ?, protocol = ?, last_seen_at = ? WHERE id = ? AND revoked_at IS NULL`,
+		platform, arch, version, capabilities, protocolVersion, now, id)
 	return err
 }
 

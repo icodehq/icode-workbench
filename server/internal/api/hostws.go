@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -66,8 +67,11 @@ func (s *Server) handleHostRequest(ctx context.Context, hc *HostConn, host Host,
 		if err := protocol.Decode(params, &hello); err != nil {
 			return nil, protocol.InvalidParamsError("invalid hello")
 		}
-		if hello.ProtocolVersion != protocol.Version {
-			return nil, protocol.Errorf(protocol.ErrUnsupportedVersion, "unsupported protocol version")
+		negotiated, ok := negotiateHostProtocol(hello)
+		if !ok {
+			return nil, protocol.Errorf(protocol.ErrUnsupportedVersion,
+				fmt.Sprintf("unsupported protocol: host supports %d-%d, API supports %d-%d",
+					helloRangeMin(hello), helloRangeMax(hello), protocol.MinSupportedVersion, protocol.Version))
 		}
 		if hello.HostID != host.ID {
 			return nil, protocol.Errorf(protocol.ErrForbidden, "host ID does not match the token")
@@ -81,7 +85,7 @@ func (s *Server) handleHostRequest(ctx context.Context, hc *HostConn, host Host,
 		}
 		now := s.opts.Now().UnixMilli()
 		if err := s.store.updateHostHello(ctx, host.ID, hello.Platform, hello.Arch,
-			hello.HostVersion, string(capabilities), now); err != nil {
+			hello.HostVersion, string(capabilities), negotiated, now); err != nil {
 			return nil, err
 		}
 		first := hc.markHello()
@@ -95,6 +99,8 @@ func (s *Server) handleHostRequest(ctx context.Context, hc *HostConn, host Host,
 			ServerTime:          s.opts.Now(),
 			ConnectionID:        randomHex(8),
 			HeartbeatIntervalMS: 20_000,
+			Protocol:            negotiated,
+			ServerCapabilities:  s.serverCapabilities(),
 		}, nil
 	case protocol.MethodHostBotCLIToken:
 		var request protocol.BotCLITokenParams
@@ -180,4 +186,44 @@ func (c *HostConn) Done() <-chan struct{} {
 		return closed
 	}
 	return conn.Done()
+}
+
+func helloRangeMin(hello protocol.HostHello) int {
+	min, _ := hello.HostProtocolRange()
+	return min
+}
+
+func helloRangeMax(hello protocol.HostHello) int {
+	_, max := hello.HostProtocolRange()
+	return max
+}
+
+// negotiateHostProtocol chooses the highest protocol version in the
+// intersection of the host and API ranges.
+func negotiateHostProtocol(hello protocol.HostHello) (int, bool) {
+	hostMin, hostMax := hello.HostProtocolRange()
+	low := hostMin
+	if protocol.MinSupportedVersion > low {
+		low = protocol.MinSupportedVersion
+	}
+	high := hostMax
+	if protocol.Version < high {
+		high = protocol.Version
+	}
+	if low > high {
+		return 0, false
+	}
+	return high, true
+}
+
+func (s *Server) serverCapabilities() json.RawMessage {
+	data, _ := json.Marshal(map[string]any{
+		"meta":                true,
+		"protocolNegotiation": true,
+		"updatePolicy":        true,
+		"downgradeGuard":      true,
+		"minHostProtocol":     protocol.MinSupportedVersion,
+		"maxHostProtocol":     protocol.Version,
+	})
+	return data
 }

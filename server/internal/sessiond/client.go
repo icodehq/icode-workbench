@@ -1,0 +1,519 @@
+package sessiond
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/localipc"
+	"github.com/icodehq/icode-workbench/server/internal/protocol"
+	"github.com/icodehq/icode-workbench/server/internal/runtime"
+)
+
+// ClientOptions configures a sessiond slot client.
+type ClientOptions struct {
+	Token              string
+	Client             string
+	ClientVersion      string
+	HostID             string
+	ProtocolMin        int
+	ProtocolMax        int
+	CapabilitiesWanted []string
+}
+
+type callResult struct {
+	result json.RawMessage
+	err    error
+}
+
+type wireFrame struct {
+	ID     string             `json:"id"`
+	Method string             `json:"method"`
+	Result json.RawMessage    `json:"result"`
+	Error  *protocol.RPCError `json:"error"`
+	Params json.RawMessage    `json:"params"`
+}
+
+type eventSub struct {
+	out     chan Event
+	queue   []Event
+	notify  chan struct{}
+	closing bool
+	done    chan struct{}
+}
+
+// Client is one connection to a session owner slot. It owns the ordered event
+// stream, subscription multiplexing, activity updates and deferred acks.
+type Client struct {
+	address string
+	token   string
+	conn    net.Conn
+	hello   HelloResult
+
+	writeMu        sync.Mutex
+	mu             sync.Mutex
+	pending        map[string]chan callResult
+	nextID         atomic.Int64
+	closed         bool
+	done           chan struct{}
+	recent         map[string][]Event
+	subs           map[string]map[*eventSub]struct{}
+	activitySubs   []chan ActivityNotification
+	closedSessions map[string]bool
+	deferAcks      bool
+	deferredAcks   map[string]AckParams
+}
+
+// Dial connects and completes daemon.hello.
+func Dial(ctx context.Context, address string, opts ClientOptions) (*Client, HelloResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if opts.Token == "" {
+		return nil, HelloResult{}, errors.New("sessiond: token is required")
+	}
+	conn, err := localipc.Dial(ctx, address)
+	if err != nil {
+		return nil, HelloResult{}, err
+	}
+	if opts.Client == "" {
+		opts.Client = "icodelet"
+	}
+	if opts.ProtocolMin == 0 && opts.ProtocolMax == 0 {
+		opts.ProtocolMin, opts.ProtocolMax = ProtocolVersion, ProtocolVersion
+	}
+	c := &Client{
+		address: address, token: opts.Token, conn: conn,
+		pending:        make(map[string]chan callResult),
+		done:           make(chan struct{}),
+		recent:         make(map[string][]Event),
+		subs:           make(map[string]map[*eventSub]struct{}),
+		closedSessions: make(map[string]bool),
+		deferredAcks:   make(map[string]AckParams),
+	}
+	go c.readLoop()
+	var hello HelloResult
+	err = c.Call(ctx, MethodHello, HelloParams{
+		Token: opts.Token, Client: opts.Client, ClientVersion: opts.ClientVersion,
+		HostID: opts.HostID, ProtocolMin: opts.ProtocolMin, ProtocolMax: opts.ProtocolMax,
+		CapabilitiesWanted: opts.CapabilitiesWanted,
+	}, &hello)
+	if err != nil {
+		_ = c.Close()
+		return nil, HelloResult{}, err
+	}
+	c.hello = hello
+	return c, hello, nil
+}
+
+func (c *Client) Hello() HelloResult { return c.hello }
+
+func (c *Client) Address() string { return c.address }
+
+func (c *Client) readLoop() {
+	defer c.finish(nil)
+	scanner := bufio.NewScanner(c.conn)
+	scanner.Buffer(make([]byte, 64*1024), maxFrameBytes+1)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var frame wireFrame
+		if err := json.Unmarshal(line, &frame); err != nil {
+			continue
+		}
+		if frame.Method != "" {
+			c.handleNotification(frame.Method, frame.Params)
+			continue
+		}
+		c.mu.Lock()
+		ch := c.pending[frame.ID]
+		delete(c.pending, frame.ID)
+		c.mu.Unlock()
+		if ch == nil {
+			continue
+		}
+		result := callResult{result: frame.Result}
+		if frame.Error != nil {
+			result.err = frame.Error
+		}
+		ch <- result
+	}
+	if err := scanner.Err(); err != nil {
+		c.finish(err)
+	}
+}
+
+func (c *Client) finish(err error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.closed = true
+	pending := c.pending
+	c.pending = make(map[string]chan callResult)
+	subs := make([]*eventSub, 0)
+	for _, set := range c.subs {
+		for sub := range set {
+			subs = append(subs, sub)
+		}
+	}
+	c.subs = make(map[string]map[*eventSub]struct{})
+	activity := c.activitySubs
+	c.activitySubs = nil
+	close(c.done)
+	c.mu.Unlock()
+	for _, ch := range pending {
+		ch <- callResult{err: errors.New("sessiond: connection closed")}
+	}
+	for _, sub := range subs {
+		sub.close()
+	}
+	for _, ch := range activity {
+		close(ch)
+	}
+}
+
+func (c *Client) Close() error {
+	c.finish(context.Canceled)
+	if c.conn != nil {
+		return c.conn.Close()
+	}
+	return nil
+}
+
+func (c *Client) Call(ctx context.Context, method string, params any, result any) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	id := strconv.FormatInt(c.nextID.Add(1), 10)
+	var paramsRaw json.RawMessage
+	if params != nil {
+		data, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		paramsRaw = data
+	}
+	frame := Request{ID: id, Method: method, Params: paramsRaw}
+	data, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	ch := make(chan callResult, 1)
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return errors.New("sessiond: client closed")
+	}
+	c.pending[id] = ch
+	c.mu.Unlock()
+	c.writeMu.Lock()
+	_, writeErr := c.conn.Write(append(data, '\n'))
+	c.writeMu.Unlock()
+	if writeErr != nil {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return writeErr
+	}
+	select {
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return ctx.Err()
+	case <-c.done:
+		return errors.New("sessiond: connection closed")
+	case res := <-ch:
+		if res.err != nil {
+			return res.err
+		}
+		if result == nil || len(res.result) == 0 {
+			return nil
+		}
+		return json.Unmarshal(res.result, result)
+	}
+}
+
+func (c *Client) handleNotification(method string, raw json.RawMessage) {
+	switch method {
+	case NotifyEvent:
+		var event Event
+		if json.Unmarshal(raw, &event) != nil {
+			return
+		}
+		c.dispatchEvent(event)
+	case NotifyActivity:
+		var activity ActivityNotification
+		if json.Unmarshal(raw, &activity) != nil {
+			return
+		}
+		c.mu.Lock()
+		subs := append([]chan ActivityNotification(nil), c.activitySubs...)
+		c.mu.Unlock()
+		for _, ch := range subs {
+			select {
+			case ch <- activity:
+			default:
+			}
+		}
+	case NotifyClosed:
+		var ref SessionRef
+		if json.Unmarshal(raw, &ref) != nil {
+			return
+		}
+		c.mu.Lock()
+		c.closedSessions[ref.SessionID] = true
+		set := c.subs[ref.SessionID]
+		for sub := range set {
+			sub.closing = true
+			select {
+			case sub.notify <- struct{}{}:
+			default:
+			}
+		}
+		c.mu.Unlock()
+	}
+}
+
+func (c *Client) dispatchEvent(event Event) {
+	c.mu.Lock()
+	if c.closedSessions[event.SessionID] && event.Type != "session.exited" {
+		// Events after a closed marker are not expected; still record nothing.
+	}
+	recent := append(c.recent[event.SessionID], event)
+	if len(recent) > 20000 {
+		recent = recent[len(recent)-20000:]
+	}
+	c.recent[event.SessionID] = recent
+	for sub := range c.subs[event.SessionID] {
+		if sub.closing {
+			continue
+		}
+		sub.queue = append(sub.queue, event)
+		select {
+		case sub.notify <- struct{}{}:
+		default:
+		}
+	}
+	c.mu.Unlock()
+}
+
+// SubscribeActivity returns a channel of daemon activity transitions.
+func (c *Client) SubscribeActivity() <-chan ActivityNotification {
+	ch := make(chan ActivityNotification, 256)
+	c.mu.Lock()
+	c.activitySubs = append(c.activitySubs, ch)
+	c.mu.Unlock()
+	return ch
+}
+
+// SubscribeRaw returns an ordered event stream for one session, starting after
+// sinceSeq. replay events from session.attach are merged with buffered live
+// events and deduplicated by sequence.
+func (c *Client) SubscribeRaw(sessionID string, sinceSeq int64, replay []Event) (<-chan Event, func()) {
+	sub := &eventSub{out: make(chan Event, 8192), notify: make(chan struct{}, 1), done: make(chan struct{})}
+	// Merge replay + recent buffer, then sort/dedupe by seq.
+	seen := make(map[int64]bool)
+	var initial []Event
+	add := func(events []Event) {
+		for _, ev := range events {
+			if ev.Seq <= sinceSeq || ev.SessionID != sessionID || seen[ev.Seq] {
+				continue
+			}
+			seen[ev.Seq] = true
+			initial = append(initial, ev)
+		}
+	}
+	add(replay)
+	c.mu.Lock()
+	add(c.recent[sessionID])
+	alreadyClosed := c.closedSessions[sessionID]
+	if alreadyClosed {
+		sub.closing = true
+	}
+	// Sort initial by seq.
+	for i := 1; i < len(initial); i++ {
+		for j := i; j > 0 && initial[j-1].Seq > initial[j].Seq; j-- {
+			initial[j-1], initial[j] = initial[j], initial[j-1]
+		}
+	}
+	sub.queue = append(sub.queue, initial...)
+	if c.subs[sessionID] == nil {
+		c.subs[sessionID] = make(map[*eventSub]struct{})
+	}
+	if !alreadyClosed {
+		c.subs[sessionID][sub] = struct{}{}
+	}
+	c.mu.Unlock()
+	go sub.pump(c, sessionID)
+	return sub.out, func() {
+		c.mu.Lock()
+		sub.closing = true
+		if set := c.subs[sessionID]; set != nil {
+			delete(set, sub)
+		}
+		c.mu.Unlock()
+		select {
+		case sub.notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *eventSub) pump(c *Client, sessionID string) {
+	defer close(s.out)
+	defer close(s.done)
+	for {
+		c.mu.Lock()
+		if len(s.queue) > 0 {
+			ev := s.queue[0]
+			s.queue = s.queue[1:]
+			closing := s.closing && len(s.queue) == 0
+			c.mu.Unlock()
+			select {
+			case s.out <- ev:
+			case <-c.done:
+				return
+			}
+			if closing {
+				return
+			}
+			continue
+		}
+		closing := s.closing
+		c.mu.Unlock()
+		if closing {
+			return
+		}
+		select {
+		case <-s.notify:
+		case <-c.done:
+			return
+		}
+	}
+}
+
+func (s *eventSub) close() {
+	closeOnce := false
+	_ = closeOnce
+	// The pump goroutine owns closing s.out via closing flag; consumer Close
+	// just signals it.
+	select {
+	case s.notify <- struct{}{}:
+	default:
+	}
+	// Mark closing under caller lock is done by client; this best-effort signal
+	// is safe because pump loop checks the flag under client lock.
+}
+
+// SetDeferAcks toggles buffered acks used by host adoption two-phase commit.
+func (c *Client) SetDeferAcks(deferAcks bool) {
+	c.mu.Lock()
+	c.deferAcks = deferAcks
+	if !deferAcks {
+		c.deferredAcks = make(map[string]AckParams)
+	}
+	c.mu.Unlock()
+}
+
+// Ack acknowledges processed chat events. During adoption it buffers the max
+// sequence until CommitAcks.
+func (c *Client) Ack(sessionID, incarnationID string, throughSeq int64) {
+	if throughSeq <= 0 {
+		return
+	}
+	c.mu.Lock()
+	if c.deferAcks {
+		key := sessionID + "\x00" + incarnationID
+		prev := c.deferredAcks[key]
+		if throughSeq > prev.ThroughSeq {
+			c.deferredAcks[key] = AckParams{SessionID: sessionID, IncarnationID: incarnationID, ThroughSeq: throughSeq}
+		}
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = c.Call(ctx, MethodSessionAck, AckParams{SessionID: sessionID, IncarnationID: incarnationID, ThroughSeq: throughSeq}, nil)
+	}()
+}
+
+// CommitAcks flushes deferred acks after a candidate host becomes healthy.
+func (c *Client) CommitAcks(ctx context.Context) error {
+	c.mu.Lock()
+	acks := make([]AckParams, 0, len(c.deferredAcks))
+	for _, ack := range c.deferredAcks {
+		acks = append(acks, ack)
+	}
+	c.deferredAcks = make(map[string]AckParams)
+	c.mu.Unlock()
+	var firstErr error
+	for _, ack := range acks {
+		if err := c.Call(ctx, MethodSessionAck, ack, nil); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// DropAcks discards deferred acks (rollback path).
+func (c *Client) DropAcks() {
+	c.mu.Lock()
+	c.deferredAcks = make(map[string]AckParams)
+	c.mu.Unlock()
+}
+
+// Shutdown requests daemon shutdown via RPC.
+func (c *Client) Shutdown(ctx context.Context) error {
+	if err := c.Call(ctx, MethodShutdown, map[string]any{}, nil); err != nil {
+		// The daemon may close the connection before replying.
+		return nil
+	}
+	return nil
+}
+
+// ListSessions returns current slot sessions.
+func (c *Client) ListSessions(ctx context.Context) ([]SessionInfo, error) {
+	var out []SessionInfo
+	if err := c.Call(ctx, MethodSessionList, map[string]any{}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AttachSession returns the raw attach result.
+func (c *Client) AttachSession(ctx context.Context, sessionID, incarnationID string, sinceSeq int64) (AttachResult, error) {
+	var result AttachResult
+	err := c.Call(ctx, MethodSessionAttach, AttachParams{SessionID: sessionID, IncarnationID: incarnationID, SinceSeq: sinceSeq}, &result)
+	return result, err
+}
+
+func (c *Client) StopSession(ctx context.Context, sessionID, incarnationID string, requested bool) error {
+	return c.Call(ctx, MethodSessionStop, SessionRef{SessionID: sessionID, IncarnationID: incarnationID, Requested: requested}, nil)
+}
+
+func (c *Client) RemoveSession(ctx context.Context, sessionID, incarnationID string) error {
+	return c.Call(ctx, MethodSessionRemove, SessionRef{SessionID: sessionID, IncarnationID: incarnationID}, nil)
+}
+
+func (c *Client) ShutdownNoWait() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.Call(ctx, MethodShutdown, map[string]any{}, nil)
+}
+
+var _ = fmt.Sprintf
+var _ = runtime.NowUTC

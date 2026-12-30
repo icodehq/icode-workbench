@@ -107,7 +107,7 @@ func (s *Service) relaunchChat(ctx context.Context, rec hostdata.Session, resume
 		}
 		s.closePrepared(rt)
 		if rt.pty != nil && oldIncarnation != "" {
-			_ = s.pty.Remove(oldIncarnation)
+			s.removeTerminalProcess(ctx, rec.ID, oldIncarnation, rt)
 		}
 		s.setRuntime(rec.ID, nil)
 	}
@@ -246,6 +246,7 @@ func (s *Service) launchChat(
 	if err != nil {
 		return LaunchResult{}, err
 	}
+	s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
 	s.publishState(updated)
 	// Prompts left waiting by a stopped turn or an older host stay paused after
 	// a restart; the user resumes the queue explicitly. Only spawn the hold when
@@ -258,8 +259,12 @@ func (s *Service) launchChat(
 }
 
 func (s *Service) watchChat(sessionID, incarnationID string, chat ChatSession) {
+	acker, _ := chat.(OwnerEventAcker)
 	for event := range chat.Events() {
 		s.handleChatEvent(sessionID, incarnationID, chat, event)
+		if acker != nil && event.OwnerSeq > 0 {
+			acker.AckEvent(event.OwnerSeq)
+		}
 	}
 	rt := s.runtimeFor(sessionID)
 	if rt == nil || rt.incarnationID != incarnationID || s.stopWasRequested(rt) {
@@ -467,6 +472,11 @@ func (s *Service) handleChatPermissionRequested(sessionID, incarnationID string,
 	if err != nil {
 		return
 	}
+	// Replayed events for already-resolved requests must not reopen a stale
+	// pending row during host adoption.
+	if existing, err := store.Chat().GetChatRequest(context.Background(), sessionID, incarnationID, requestID); err == nil && existing.State != "pending" {
+		return
+	}
 	payload := string(event.Data)
 	_ = store.Chat().RecordRequest(context.Background(), hostdata.ChatRequest{
 		RequestID: requestID, SessionID: sessionID, IncarnationID: incarnationID,
@@ -493,6 +503,9 @@ func (s *Service) handleChatQuestionRequested(sessionID, incarnationID string, e
 	}
 	store, err := s.mustStore()
 	if err != nil {
+		return
+	}
+	if existing, err := store.Chat().GetChatRequest(context.Background(), sessionID, incarnationID, requestID); err == nil && existing.State != "pending" {
 		return
 	}
 	_ = store.Chat().RecordRequest(context.Background(), hostdata.ChatRequest{
@@ -550,6 +563,7 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 	if requested {
 		taskState, subagentState = "idle", "stopped"
 	}
+	_ = store.SessionOwner().Delete(context.Background(), sessionID)
 	settled, settleErr := store.Chat().SettleIncarnationWork(
 		context.Background(), sessionID, incarnationID, taskState, subagentState, s.now())
 	if settleErr == nil {

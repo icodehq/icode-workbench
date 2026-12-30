@@ -136,8 +136,15 @@ type ProviderProbeResult struct {
 }
 
 // HostHello is sent by a host immediately after connecting.
+//
+// ProtocolVersion is kept for old APIs that still require exact equality; new
+// hosts set it to LegacyVersion and advertise the supported interval in
+// ProtocolMin/ProtocolMax. A host that only sets ProtocolVersion is treated as
+// supporting exactly that version.
 type HostHello struct {
 	ProtocolVersion int             `json:"protocolVersion"`
+	ProtocolMin     int             `json:"protocolMin,omitempty"`
+	ProtocolMax     int             `json:"protocolMax,omitempty"`
 	HostID          string          `json:"hostId"`
 	HostVersion     string          `json:"hostVersion"`
 	Platform        string          `json:"platform"`
@@ -145,11 +152,36 @@ type HostHello struct {
 	Capabilities    json.RawMessage `json:"capabilities,omitempty"`
 }
 
+// HostProtocolRange returns the host's advertised protocol interval. An
+// old-style hello with only ProtocolVersion yields a single-version range.
+func (h HostHello) HostProtocolRange() (int, int) {
+	min, max := h.ProtocolMin, h.ProtocolMax
+	if min <= 0 && max <= 0 {
+		v := h.ProtocolVersion
+		if v <= 0 {
+			v = LegacyVersion
+		}
+		return v, v
+	}
+	if min <= 0 {
+		min = max
+	}
+	if max <= 0 {
+		max = min
+	}
+	if min > max {
+		min, max = max, min
+	}
+	return min, max
+}
+
 // HostHelloResult is the API's hello acknowledgement.
 type HostHelloResult struct {
-	ServerTime          time.Time `json:"serverTime"`
-	ConnectionID        string    `json:"connectionId"`
-	HeartbeatIntervalMS int64     `json:"heartbeatIntervalMs"`
+	ServerTime          time.Time       `json:"serverTime"`
+	ConnectionID        string          `json:"connectionId"`
+	HeartbeatIntervalMS int64           `json:"heartbeatIntervalMs"`
+	Protocol            int             `json:"protocol,omitempty"`
+	ServerCapabilities  json.RawMessage `json:"serverCapabilities,omitempty"`
 }
 
 // Heartbeat is the host liveness notification.
@@ -238,4 +270,15 @@ type TerminalExitEvent struct {
 	ExitCode  *int `json:"exitCode"`
 	Requested bool `json:"requested"`
 	OK        bool `json:"ok"`
+}
+
+// HostUpgradeParams asks a remote host whose administrator opted in to stage
+// and adopt a runtime version. Hosts without allowRemoteUpgrade reject it.
+type HostUpgradeParams struct {
+	TargetVersion string `json:"targetVersion"`
+}
+
+type HostUpgradeResult struct {
+	Accepted      bool   `json:"accepted"`
+	TargetVersion string `json:"targetVersion,omitempty"`
 }

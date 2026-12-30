@@ -194,6 +194,18 @@ type Options struct {
 	ProviderFiles    ProviderFiles
 	// Chat is the bridge runtime. Nil disables chat sessions.
 	Chat ChatRuntime
+	// TerminalOwner optionally delegates terminal process ownership to an
+	// icode-sessiond slot. Nil keeps the in-process ptyx manager (unit tests
+	// and legacy embedded hosts).
+	TerminalOwner TerminalOwner
+	// ExternalActivity disables the local activity ingress in hosts whose
+	// session owner daemon owns activity hooks and state.
+	ExternalActivity bool
+	// OwnerActivity projects owner activity transitions into the host service.
+	OwnerActivity <-chan OwnerActivityUpdate
+	// Adoptions lists live sessions that already exist in owner slots and must
+	// be adopted instead of recovered as crashed.
+	Adoptions []Adoption
 	// WorkspaceTrust seeds Claude/Codex folder trust. Nil disables seeding.
 	WorkspaceTrust TrustPreparer
 

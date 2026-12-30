@@ -2,6 +2,7 @@ package protocol
 
 // Host -> API request methods.
 const (
+	MethodHostUpgrade     = "host.upgrade"
 	MethodHostHello       = "host.hello"
 	MethodProviderResolve = "provider.resolve"
 	MethodHostBotCLIToken = "host.botCLIToken"

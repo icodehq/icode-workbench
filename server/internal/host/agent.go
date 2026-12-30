@@ -13,7 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/agentbridge"
@@ -54,6 +56,16 @@ type Options struct {
 	// CLICommand overrides the command injected as ICODE_CLI_COMMAND for Bot
 	// chats. Empty resolves a sibling icodectl or this binary's bot-cli.
 	CLICommand string
+	// EndpointFile optionally points at runtime-endpoint.json. The host reloads
+	// apiUrl before reconnecting so API port changes never require a host
+	// restart.
+	EndpointFile string
+	// SessionDaemonCommand launches icode-sessiond for production session
+	// ownership. Empty keeps the legacy in-process runtime (used by unit tests).
+	SessionDaemonCommand []string
+	// SessionDaemonRuntimeRoot is the runtime version root containing staged
+	// daemon binaries. Empty derives it from the environment.
+	SessionDaemonRuntimeRoot string
 }
 
 // Agent runs the host runtime and its outbound control connection.
@@ -68,11 +80,16 @@ type Agent struct {
 	workspace      *workspace.Service
 	service        *session.Service
 	bot            *bot.Service
+	owner          *ownerRuntime
 	resolver       *remoteResolver
 	groupSnapshots groupSnapshotStore
 	lock           *lockfile.Lock
+	controlLn      net.Listener
+	controlToken   string
+	quiescing      atomic.Bool
 
 	mu            sync.Mutex
+	protocol      int
 	conn          *protocol.Conn
 	subscriptions map[string]context.CancelFunc
 	terminals     map[string]*terminalBridge
@@ -193,7 +210,28 @@ func New(opts Options) (*Agent, error) {
 		trustPreparer = trust.New(trust.Options{HomeDir: homeDir, Env: detector.Environ()})
 	}
 	var chat session.ChatRuntime
-	if len(opts.BridgeCommand) > 0 {
+	var owner *ownerRuntime
+	var terminalOwner session.TerminalOwner
+	var ownerActivity <-chan session.OwnerActivityUpdate
+	var adoptions []session.Adoption
+	var externalActivity bool
+	if len(opts.SessionDaemonCommand) > 0 {
+		owner = newOwnerRuntime(opts, store, opts.Logger)
+		adoptCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		var err error
+		adoptions, err = owner.buildAdoptions(adoptCtx, store)
+		cancel()
+		if err != nil {
+			_ = workspaceService.Close()
+			_ = store.Close()
+			closeLock()
+			return nil, err
+		}
+		chat = owner
+		terminalOwner = owner
+		ownerActivity = owner.ActivityUpdates()
+		externalActivity = true
+	} else if len(opts.BridgeCommand) > 0 {
 		chat = agentbridge.New(agentbridge.Options{
 			Command: opts.BridgeCommand,
 			Env:     opts.BridgeEnv,
@@ -229,6 +267,10 @@ func New(opts Options) (*Agent, error) {
 		HarnessDetector:  detector,
 		WorkspaceTrust:   trustPreparer,
 		Chat:             chat,
+		TerminalOwner:    terminalOwner,
+		ExternalActivity: externalActivity,
+		OwnerActivity:    ownerActivity,
+		Adoptions:        adoptions,
 		BotEnv:           agent.botChatEnv,
 		BotWorkGuide:     session.BotWorkGuide,
 		Warnf: func(format string, args ...any) {
@@ -246,6 +288,7 @@ func New(opts Options) (*Agent, error) {
 	agent.workspace = workspaceService
 	agent.service = service
 	agent.bot = botService
+	agent.owner = owner
 	agent.backend = serviceBackend{service: service, workspace: workspaceService, detector: detector}
 	return agent, nil
 }
@@ -297,6 +340,17 @@ func (a *Agent) Run(ctx context.Context) error {
 // ServeListener accepts local bridge WebSocket connections instead of dialing
 // the API. The local bridge owns the API connection and forwards messages.
 func (a *Agent) ServeListener(ctx context.Context, ln net.Listener, secret string) error {
+	return a.serveBridgeListener(ctx, ln, secret, false)
+}
+
+// ServeHostListener serves an independent guest host. Bridge connections may
+// disconnect and reconnect (API or tunnel restarts) without stopping the host
+// or its daemon-owned sessions; it exits only when ctx ends.
+func (a *Agent) ServeHostListener(ctx context.Context, ln net.Listener, secret string) error {
+	return a.serveBridgeListener(ctx, ln, secret, true)
+}
+
+func (a *Agent) serveBridgeListener(ctx context.Context, ln net.Listener, secret string, persistent bool) error {
 	if ctx == nil {
 		return fmt.Errorf("host: nil context")
 	}
@@ -325,9 +379,11 @@ func (a *Agent) ServeListener(ctx context.Context, ln net.Listener, secret strin
 			return
 		}
 		_, _ = a.serveConn(r.Context(), conn)
-		select {
-		case served <- struct{}{}:
-		default:
+		if !persistent {
+			select {
+			case served <- struct{}{}:
+			default:
+			}
 		}
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
@@ -335,6 +391,19 @@ func (a *Agent) ServeListener(ctx context.Context, ln net.Listener, secret strin
 	go func() {
 		errCh <- server.Serve(ln)
 	}()
+	if persistent {
+		select {
+		case <-ctx.Done():
+			_ = server.Close()
+			<-errCh
+			return ctx.Err()
+		case err := <-errCh:
+			if err == http.ErrServerClosed {
+				return nil
+			}
+			return err
+		}
+	}
 	select {
 	case <-ctx.Done():
 		_ = server.Close()
@@ -353,6 +422,9 @@ func (a *Agent) startServices(ctx context.Context) error {
 	if a.service == nil {
 		return nil
 	}
+	if err := a.startHostControl(); err != nil {
+		a.logger.Warn("host control socket unavailable", "error", err)
+	}
 	if a.workspace != nil {
 		warnings, err := a.workspace.Reconcile(ctx)
 		if err != nil {
@@ -369,7 +441,18 @@ func (a *Agent) startServices(ctx context.Context) error {
 			a.logger.Info("workspace preparation resumed", "repositories", len(resumed))
 		}
 	}
-	return a.service.Start(ctx)
+	if err := a.service.Start(ctx); err != nil {
+		return err
+	}
+	if a.owner != nil {
+		commitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := a.owner.CommitOwnerAcks(commitCtx)
+		cancel()
+		if err != nil {
+			a.logger.Warn("session owner ack commit failed", "error", err)
+		}
+	}
+	return nil
 }
 
 func (a *Agent) connOptions() protocol.Options {
@@ -383,12 +466,39 @@ func (a *Agent) connOptions() protocol.Options {
 	}
 }
 
+func (a *Agent) refreshAPIEndpoint() {
+	if strings.TrimSpace(a.opts.EndpointFile) == "" {
+		return
+	}
+	data, err := os.ReadFile(a.opts.EndpointFile)
+	if err != nil {
+		return
+	}
+	var endpoint struct {
+		APIURL string `json:"apiUrl"`
+	}
+	if json.Unmarshal(data, &endpoint) != nil || strings.TrimSpace(endpoint.APIURL) == "" {
+		return
+	}
+	normalized, err := normalizeAPIURL(endpoint.APIURL, a.opts.Insecure)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	a.identity.APIURL = normalized
+	a.mu.Unlock()
+}
+
 func (a *Agent) runOnce(ctx context.Context) (bool, error) {
+	a.refreshAPIEndpoint()
 	client, err := newHTTPClient(a.opts.CAFile)
 	if err != nil {
 		return false, err
 	}
-	url, err := websocketURL(a.identity.APIURL)
+	a.mu.Lock()
+	apiURL := a.identity.APIURL
+	a.mu.Unlock()
+	url, err := websocketURL(apiURL)
 	if err != nil {
 		return false, err
 	}
@@ -410,12 +520,16 @@ func (a *Agent) serveConn(ctx context.Context, conn *protocol.Conn) (bool, error
 		conn.CloseNow()
 	}()
 	hello := protocol.HostHello{
-		ProtocolVersion: protocol.Version,
+		// LegacyVersion keeps old APIs (which require exact equality) happy;
+		// ProtocolMin/Max advertise the supported interval to new APIs.
+		ProtocolVersion: protocol.LegacyVersion,
+		ProtocolMin:     protocol.MinSupportedVersion,
+		ProtocolMax:     protocol.Version,
 		HostID:          a.identity.HostID,
 		HostVersion:     a.opts.Version,
 		Platform:        runtime.GOOS,
 		Arch:            runtime.GOARCH,
-		Capabilities:    json.RawMessage("{}"),
+		Capabilities:    json.RawMessage(a.hostCapabilitiesJSON()),
 	}
 	helloCtx, helloCancel := context.WithTimeout(ctx, 5*time.Second)
 	var helloResult protocol.HostHelloResult
@@ -424,7 +538,17 @@ func (a *Agent) serveConn(ctx context.Context, conn *protocol.Conn) (bool, error
 	if err != nil {
 		return false, err
 	}
-	a.logger.Info("host connected", "hostId", a.identity.HostID, "connectionId", helloResult.ConnectionID)
+	if helloResult.Protocol == 0 {
+		// Old API without range negotiation: it accepted the legacy field.
+		helloResult.Protocol = protocol.LegacyVersion
+	}
+	if helloResult.Protocol > protocol.Version || helloResult.Protocol < protocol.MinSupportedVersion {
+		return false, fmt.Errorf("host: API negotiated unsupported protocol %d", helloResult.Protocol)
+	}
+	a.mu.Lock()
+	a.protocol = helloResult.Protocol
+	a.mu.Unlock()
+	a.logger.Info("host connected", "hostId", a.identity.HostID, "connectionId", helloResult.ConnectionID, "protocol", helloResult.Protocol)
 
 	heartbeatCtx, heartbeatCancel := context.WithCancel(ctx)
 	defer heartbeatCancel()
@@ -598,6 +722,7 @@ func (a *Agent) Close() error {
 	if conn != nil {
 		conn.CloseNow()
 	}
+	a.stopHostControl()
 	var err error
 	if a.service != nil {
 		err = a.service.Close()
@@ -609,6 +734,11 @@ func (a *Agent) Close() error {
 		}
 		cancel()
 		if closeErr := a.workspace.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if a.owner != nil {
+		if closeErr := a.owner.Close(context.Background()); err == nil {
 			err = closeErr
 		}
 	}
@@ -647,4 +777,14 @@ func jitter(delay time.Duration) time.Duration {
 		return delay
 	}
 	return delay + time.Duration(rand.Int64N(2*delta)-delta)
+}
+
+func (a *Agent) hostCapabilitiesJSON() string {
+	data, _ := json.Marshal(map[string]bool{
+		"sessionOwner":    true,
+		"endpointRefresh": true,
+		"protocolRange":   true,
+		"remoteUpgrade":   a.remoteUpgradeAllowed(),
+	})
+	return string(data)
 }

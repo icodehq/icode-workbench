@@ -24,7 +24,7 @@ type Terminal struct {
 	incarnationID string
 	clientID      string
 
-	pty        *ptyx.Session
+	pty        TerminalSession
 	attachment *ptyx.Attachment
 	events     chan OutputEvent
 	stop       chan struct{}

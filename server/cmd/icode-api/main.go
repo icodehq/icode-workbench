@@ -65,6 +65,8 @@ func runAPI(args []string) {
 	tlsKey := flags.String("tls-key", "", "TLS private key PEM")
 	mobileListen := flags.String("mobile-listen", "0.0.0.0:6768", "mobile companion listen address (empty disables)")
 	masterKeyFile := flags.String("master-key-file", "", "master key file (default <data>/master.key)")
+	updateStateFile := flags.String("update-state-file", "", "manager-persisted forced update policy file")
+	continuityFile := flags.String("continuity-file", "", "runtime continuity marker file")
 	insecure := flags.Bool("insecure-dev", false, "allow plaintext loopback HTTP")
 	cookieSecure := flags.Bool("cookie-secure", false, "mark auth cookies Secure (use behind a TLS proxy)")
 	_ = flags.Parse(args)
@@ -103,10 +105,13 @@ func runAPI(args []string) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	app, err := api.New(api.Options{
 		DataDir: *dataDir, MasterKey: masterKey, Logger: logger,
-		ContextPath:  *contextPath,
-		CookieSecure: *cookieSecure || *tlsCert != "",
-		MobileListen: *mobileListen,
-		MobileTLS:    mobileTLS,
+		ContextPath:     *contextPath,
+		CookieSecure:    *cookieSecure || *tlsCert != "",
+		MobileListen:    *mobileListen,
+		MobileTLS:       mobileTLS,
+		APIVersion:      version,
+		UpdateStateFile: *updateStateFile,
+		ContinuityFile:  *continuityFile,
 	})
 	if err != nil {
 		fatal(err)

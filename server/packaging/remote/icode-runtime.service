@@ -1,0 +1,20 @@
+[Unit]
+Description=iCode remote host runtime manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Environment=ICODE_PROFILE_DIR=@PROFILE@
+Environment=ICODE_RUNTIME_DIR=@RUNTIME_ROOT@
+ExecStart=@LAUNCHER@ manager --host-mode --profile-dir @PROFILE@ --runtime-root @RUNTIME_ROOT@ --version @VERSION@
+Restart=on-failure
+RestartSec=2
+# Sessions live in icode-sessiond processes detached from the manager; a
+# manager restart adopts them instead of stopping them.
+KillMode=process
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

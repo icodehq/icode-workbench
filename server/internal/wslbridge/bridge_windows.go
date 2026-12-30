@@ -3,12 +3,11 @@
 package wslbridge
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -129,6 +128,9 @@ func runBridge(ctx context.Context, opts Options) error {
 			opts.Logger.Warn("wsl chat bridge disabled: node was not found in the guest")
 		}
 	}
+	if err := provisionGuestRuntime(ctx, opts.Logger, distro, guestDir, scope, opts.Version, arch); err != nil {
+		opts.Logger.Warn("wsl guest runtime staging failed", "error", err)
+	}
 	if strings.TrimSpace(opts.LegacyDB) != "" && !guestLocationExists(ctx, distro, scope) {
 		if err := migrateGuest(ctx, opts, distro, scope); err != nil {
 			// Migration is best-effort: a failure must not keep the host down.
@@ -138,18 +140,18 @@ func runBridge(ctx context.Context, opts Options) error {
 	return superviseGuest(ctx, opts, distro, scope, identity, bridgeNode)
 }
 
-// superviseGuest keeps the WSL guest host and its API bridge alive. A guest
-// exit after a storage move runs the off-process migration before restarting;
-// other exits restart with backoff.
+// superviseGuest keeps the WSL tunnel connected. The guest host runs
+// independently inside WSL and survives bridge/API/tunnel reconnects; this
+// loop reconnects to its stable registry port and to icode-api with backoff.
 func superviseGuest(ctx context.Context, opts Options, distro, scope string, identity host.Identity, bridgeNode string) error {
 	backoff := time.Second
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		guest, err := startGuest(ctx, opts, distro, scope, identity, bridgeNode)
+		guest, err := ensureGuestHost(ctx, opts, distro, scope, identity, bridgeNode)
 		if err != nil {
-			opts.Logger.Warn("wsl guest start failed", "error", err)
+			opts.Logger.Warn("wsl guest host ensure failed", "error", err)
 			if !sleepContext(ctx, backoff) {
 				return ctx.Err()
 			}
@@ -158,7 +160,6 @@ func superviseGuest(ctx context.Context, opts Options, distro, scope string, ide
 		}
 		guestWS, err := dialGuest(ctx, guest)
 		if err != nil {
-			guest.Close()
 			opts.Logger.Warn("wsl guest dial failed", "error", err)
 			if !sleepContext(ctx, backoff) {
 				return ctx.Err()
@@ -169,7 +170,6 @@ func superviseGuest(ctx context.Context, opts Options, distro, scope string, ide
 		apiWS, err := dialAPI(ctx, identity, opts)
 		if err != nil {
 			guestWS.CloseNow()
-			guest.Close()
 			if errors.Is(err, errPermanent) {
 				return err
 			}
@@ -181,11 +181,10 @@ func superviseGuest(ctx context.Context, opts Options, distro, scope string, ide
 			continue
 		}
 		backoff = time.Second
-		opts.Logger.Info("wsl bridge connected", "distro", distro, "hostId", identity.HostID)
+		opts.Logger.Info("wsl bridge connected", "distro", distro, "hostId", identity.HostID, "guestVersion", guest.version)
 		pumpErr := pump(ctx, apiWS, guestWS)
 		guestWS.CloseNow()
 		apiWS.CloseNow()
-		guest.Close()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -475,6 +474,88 @@ trap 'rm -f "$root/.icode-legacy.sqlite"' EXIT
 	return nil
 }
 
+// provisionGuestRuntime stages the guest runtime version slot under
+// $HOME/.icode/runtime/versions/<version>/ (icodelet, icode-sessiond, bridge)
+// and updates current.json so the guest host and daemon slots read the same
+// version. Older version directories are kept for running daemon slots.
+func provisionGuestRuntime(ctx context.Context, logger *slog.Logger, distro, guestDir, scope, version, arch string) error {
+	if strings.TrimSpace(version) == "" {
+		version = "dev"
+	}
+	sessiondSource := filepath.Join(guestDir, "icode-sessiond-linux-"+arch)
+	if info, err := os.Stat(sessiondSource); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("guest sessiond binary unavailable: %s", sessiondSource)
+	}
+	sum, err := fileSHA256(sessiondSource)
+	if err != nil {
+		return err
+	}
+	verDir := "$HOME/.icode/runtime/versions/" + version
+	checkScript := `test -x "` + verDir + `/icode-sessiond" && test "$(cat "` + verDir + `/icode-sessiond.sha256" 2>/dev/null)" = "` + sum + `"`
+	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	checkErr := wslShellCommand(checkCtx, distro, checkScript).Run()
+	cancel()
+	if checkErr != nil {
+		copyScript := `set -e
+dir="` + verDir + `"
+mkdir -p "$dir"
+cat > "$dir/icode-sessiond.new"
+chmod 700 "$dir/icode-sessiond.new"
+mv "$dir/icode-sessiond.new" "$dir/icode-sessiond"
+printf '%s' '` + sum + `' > "$dir/icode-sessiond.sha256"`
+		copyCtx, cancelCopy := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancelCopy()
+		cmd := wslShellCommand(copyCtx, distro, copyScript)
+		file, err := os.Open(sessiondSource)
+		if err != nil {
+			return err
+		}
+		cmd.Stdin = file
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		err = cmd.Run()
+		_ = file.Close()
+		if err != nil {
+			return fmt.Errorf("wslbridge: install guest sessiond: %w: %s", err, strings.TrimSpace(stderr.String()))
+		}
+	}
+	// Copy icodelet + bridge from the already-provisioned stable paths, then
+	// write guest current.json and a manifest compatible with runtime slots.
+	script := `set -e
+dir="` + verDir + `"
+mkdir -p "$dir"
+cp "$HOME/.icode/host/` + scope + `/icodelet" "$dir/icodelet"
+chmod 700 "$dir/icodelet"
+if [ -f "$HOME/.icode/host/` + scope + `/icode-bridge.mjs" ]; then
+  cp "$HOME/.icode/host/` + scope + `/icode-bridge.mjs" "$dir/icode-bridge.mjs"
+fi
+mkdir -p "$HOME/.icode/runtime/state"
+cat > "$dir/manifest.json" <<'JSON'
+{
+  "version": "` + version + `",
+  "apiVersion": "` + version + `",
+  "hostVersion": "` + version + `",
+  "daemonVersion": "` + version + `",
+  "apiProtocol": {"min": 2, "max": 3},
+  "hostProtocol": {"min": 2, "max": 3},
+  "daemonProtocol": {"min": 1, "max": 1},
+  "components": {"icodelet": {"path": "icodelet", "sha256": ""}, "icode-sessiond": {"path": "icode-sessiond", "sha256": ""}}
+}
+JSON
+printf '%s\n' '{"apiVersion":"` + version + `","hostVersion":"` + version + `","daemonVersion":"` + version + `","supervisorVersion":"` + version + `"}' > "$HOME/.icode/runtime/current.json"
+printf '%s\n' '` + version + `' > "$HOME/.icode/runtime/current-version"`
+	runCtx, cancelRun := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancelRun()
+	cmd := wslShellCommand(runCtx, distro, script)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("wslbridge: stage guest runtime %s: %w: %s", version, err, strings.TrimSpace(stderr.String()))
+	}
+	logger.Info("wsl guest runtime staged", "version", version, "dir", verDir)
+	return nil
+}
+
 func ensureIdentity(ctx context.Context, opts Options, distro, arch, dataDir string) (host.Identity, error) {
 	identity, err := host.LoadIdentity(dataDir)
 	if err == nil {
@@ -508,17 +589,17 @@ func ensureIdentity(ctx context.Context, opts Options, distro, arch, dataDir str
 }
 
 type guestProcess struct {
-	cmd       *exec.Cmd
-	cancel    context.CancelFunc
-	distro    string
-	port      int
-	secret    string
-	proxy     net.Listener
-	waitCh    <-chan error
-	lines     <-chan string
-	logger    *slog.Logger
-	closeOnce sync.Once
+	distro       string
+	port         int
+	secret       string
+	version      string
+	pid          int
+	processStart string
 }
+
+// Close is intentionally a no-op: the guest host runs independently inside
+// WSL. Tunnel/API reconnects must not stop it or its daemon-owned sessions.
+func (g *guestProcess) Close() {}
 
 type lockedBuffer struct {
 	mu  sync.Mutex
@@ -549,22 +630,6 @@ func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
-}
-
-func (g *guestProcess) Close() {
-	g.closeOnce.Do(func() {
-		g.cancel()
-		if g.proxy != nil {
-			_ = g.proxy.Close()
-		}
-		if g.cmd.Process != nil {
-			_ = g.cmd.Process.Kill()
-		}
-		select {
-		case <-g.waitCh:
-		case <-time.After(3 * time.Second):
-		}
-	})
 }
 
 // apiProxyTarget turns the Windows loopback API URL into a TCP host:port
@@ -601,16 +666,49 @@ func guestDefaultGateway(ctx context.Context, distro string) string {
 	return value
 }
 
+// resolveBridgeAPIEndpoint prefers the runtime manager's endpoint record so a
+// long-lived bridge follows API restarts that land on a new loopback port. It
+// falls back to the bridge start arguments / enrolled identity.
+func resolveBridgeAPIEndpoint(opts Options, identity host.Identity) (string, string) {
+	apiURL := strings.TrimSpace(opts.APIURL)
+	caFile := strings.TrimSpace(opts.CAFile)
+	if dir := strings.TrimSpace(opts.ProfileDir); dir != "" {
+		var endpoint struct {
+			APIURL string `json:"apiUrl"`
+			CAPath string `json:"caPath"`
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "runtime-endpoint.json")); err == nil && json.Unmarshal(data, &endpoint) == nil {
+			if strings.TrimSpace(endpoint.APIURL) != "" {
+				apiURL = strings.TrimSpace(endpoint.APIURL)
+			}
+			if strings.TrimSpace(endpoint.CAPath) != "" {
+				caFile = strings.TrimSpace(endpoint.CAPath)
+			}
+		}
+	}
+	if apiURL == "" {
+		apiURL = identity.APIURL
+	}
+	return apiURL, caFile
+}
+
 // startGuestAPIProxy listens on a Windows address reachable from the guest
-// and forwards raw TLS bytes to the loopback API. The guest host forwards
-// 127.0.0.1:<random> to it so Bot CLI traffic keeps the 127.0.0.1 certificate
-// identity. Bind the WSL-facing interface when possible, falling back to
-// loopback for mirrored networking.
-func startGuestAPIProxy(ctx context.Context, opts Options, distro string) (string, net.Listener) {
-	target, err := apiProxyTarget(opts.APIURL)
+// and forwards raw TLS bytes to the loopback API. The port is persisted per
+// distro so a restarted wsl-bridge keeps the same Bot CLI proxy endpoint.
+func startGuestAPIProxy(ctx context.Context, opts Options, distro string, identity host.Identity) (string, net.Listener) {
+	resolveTarget := func() (string, error) {
+		apiURL, _ := resolveBridgeAPIEndpoint(opts, identity)
+		return apiProxyTarget(apiURL)
+	}
+	target, err := resolveTarget()
 	if err != nil {
 		opts.Logger.Warn("wsl bot API proxy disabled", "error", err)
 		return "", nil
+	}
+	portFile := filepath.Join(opts.DataRoot, safeDistroName(distro), "api-proxy.port")
+	preferred := 0
+	if data, readErr := os.ReadFile(portFile); readErr == nil {
+		preferred, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 	}
 	hosts := make([]string, 0, 2)
 	if gateway := guestDefaultGateway(ctx, distro); gateway != "" {
@@ -618,18 +716,38 @@ func startGuestAPIProxy(ctx context.Context, opts Options, distro string) (strin
 	}
 	hosts = append(hosts, "127.0.0.1")
 	seen := make(map[string]bool, len(hosts))
+	order := make([]string, 0, len(hosts))
 	for _, host := range hosts {
 		if seen[host] {
 			continue
 		}
 		seen[host] = true
-		ln, listenErr := net.Listen("tcp", net.JoinHostPort(host, "0"))
-		if listenErr != nil {
-			continue
+		order = append(order, host)
+	}
+	tryListen := func(port int) (net.Listener, string) {
+		for _, host := range order {
+			addr := net.JoinHostPort(host, strconv.Itoa(port))
+			ln, listenErr := net.Listen("tcp", addr)
+			if listenErr == nil {
+				return ln, ln.Addr().String()
+			}
 		}
-		netproxy.Serve(ctx, ln, target)
-		opts.Logger.Info("wsl bot API proxy listening", "addr", ln.Addr().String(), "target", target)
-		return ln.Addr().String(), ln
+		return nil, ""
+	}
+	if preferred > 0 {
+		if ln, addr := tryListen(preferred); ln != nil {
+			netproxy.ServeDynamic(ctx, ln, resolveTarget)
+			opts.Logger.Info("wsl bot API proxy listening", "addr", addr, "target", target)
+			return addr, ln
+		}
+	}
+	if ln, addr := tryListen(0); ln != nil {
+		if tcp, ok := ln.Addr().(*net.TCPAddr); ok {
+			_ = os.WriteFile(portFile, []byte(strconv.Itoa(tcp.Port)+"\n"), 0o600)
+		}
+		netproxy.ServeDynamic(ctx, ln, resolveTarget)
+		opts.Logger.Info("wsl bot API proxy listening", "addr", addr, "target", target)
+		return addr, ln
 	}
 	opts.Logger.Warn("wsl bot API proxy disabled", "error", "no reachable listen address")
 	return "", nil
@@ -657,12 +775,36 @@ cat > "$root/api-ca.pem"`
 	return nil
 }
 
-func startGuest(ctx context.Context, opts Options, distro, scope string, identity host.Identity, bridgeNode string) (*guestProcess, error) {
-	secretBytes := make([]byte, 32)
-	if _, err := rand.Read(secretBytes); err != nil {
-		return nil, err
+type guestRegistry struct {
+	Port         int    `json:"port"`
+	Address      string `json:"address"`
+	PID          int    `json:"pid"`
+	ProcessStart string `json:"processStart"`
+	HostID       string `json:"hostId"`
+	Version      string `json:"version"`
+}
+
+func shellSingleQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+// ensureGuestHost starts (or reuses) the independent guest host inside WSL.
+// The host is detached with setsid and records a stable registry port. A
+// version or launch-argument change stops the old host gracefully (host
+// quiesce/detach) and starts the new one; guest daemon slots keep sessions.
+func ensureGuestHost(ctx context.Context, opts Options, distro, scope string, identity host.Identity, bridgeNode string) (*guestProcess, error) {
+	proxyAddr, proxyLn := startGuestAPIProxy(ctx, opts, distro, identity)
+	_ = proxyLn // The proxy is owned by the wsl-bridge process; it persists for this process lifetime.
+	caInstalled := false
+	if strings.TrimSpace(opts.CAFile) != "" {
+		candidate := `$dir/api-ca.pem`
+		_ = candidate
+		if err := provisionGuestCA(ctx, distro, scope, opts.CAFile); err == nil {
+			caInstalled = true
+		} else {
+			opts.Logger.Warn("wsl guest API CA install failed", "error", err)
+		}
 	}
-	secret := hex.EncodeToString(secretBytes)
 	name := strings.TrimSpace(opts.Name)
 	if name == "" {
 		name = identity.Name
@@ -670,118 +812,131 @@ func startGuest(ctx context.Context, opts Options, distro, scope string, identit
 	if name == "" {
 		name = displayName(distro)
 	}
-	guestCtx, cancel := context.WithCancel(ctx)
-	caArg := ""
-	if strings.TrimSpace(opts.CAFile) != "" {
-		if err := provisionGuestCA(guestCtx, distro, scope, opts.CAFile); err != nil {
-			opts.Logger.Warn("wsl guest API CA install failed", "error", err)
-		} else {
-			caArg = ` --api-ca "$HOME/.icode/host/$1/api-ca.pem"`
-		}
+	version := strings.TrimSpace(opts.Version)
+	if version == "" {
+		version = "dev"
 	}
-	proxyAddr, proxyLn := startGuestAPIProxy(guestCtx, opts, distro)
-	script := `mkdir -p "$HOME/.icode/locations"
-exec "$HOME/.icode/host/$1/icodelet" run --serve 0.0.0.0:0 --host-id "$2" --host-name "$3" --data-dir "$HOME/.icode/host/$1" --worktree-root "$HOME/.icode/worktrees/$1" --location-file "$HOME/.icode/locations/$1.json"`
-	args := []string{scope, identity.HostID, name}
-	addArg := func(value string) string {
-		args = append(args, value)
-		return "$" + strconv.Itoa(len(args))
+	dataDir := filepath.Join(opts.DataRoot, safeDistroName(distro))
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
 	}
+	verDir := "$HOME/.icode/runtime/versions/" + version
+	sessiondPath := verDir + "/icode-sessiond"
+	bridgePath := verDir + "/icode-bridge.mjs"
+	wantParts := []string{
+		version, identity.HostID, name, bridgeNode, proxyAddr, strconv.FormatBool(caInstalled),
+	}
+
+	var launch strings.Builder
+	launch.WriteString(`"$HOME/.icode/runtime/versions/` + version + `/icodelet" wsl-host`)
+	launch.WriteString(` --data-dir "$HOME/.icode/host/` + scope + `"`)
+	launch.WriteString(` --worktree-root "$HOME/.icode/worktrees/` + scope + `"`)
+	launch.WriteString(` --location-file "$HOME/.icode/locations/` + scope + `.json"`)
+	launch.WriteString(` --registry "$HOME/.icode/host/` + scope + `/wsl-host.json"`)
+	launch.WriteString(` --secret-file "$HOME/.icode/host/` + scope + `/wsl-host.secret"`)
+	launch.WriteString(` --runtime-root "$HOME/.icode/runtime"`)
+	launch.WriteString(` --host-id ` + shellSingleQuote(identity.HostID))
+	launch.WriteString(` --host-name ` + shellSingleQuote(name))
+	// Add optional flags only when present; the comparison signature captures
+	// them so changing Node/proxy/CA restarts the guest host safely.
+	optional := make([]string, 0, 4)
 	if bridgeNode != "" {
-		script += ` --bridge-node "` + addArg(bridgeNode) + `" --bridge-script "$HOME/.icode/host/$1/icode-bridge.mjs"`
+		optional = append(optional, `--bridge-node `+shellSingleQuote(bridgeNode)+` --bridge-script "$HOME/.icode/runtime/versions/`+version+`/icode-bridge.mjs"`)
 	}
 	if proxyAddr != "" {
-		script += ` --api-proxy "` + addArg(proxyAddr) + `"`
+		optional = append(optional, `--api-proxy `+shellSingleQuote(proxyAddr))
 	}
-	script += caArg
-	cmd := wslShellCommand(guestCtx, distro, script, args...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		if proxyLn != nil {
-			_ = proxyLn.Close()
+	if caInstalled {
+		optional = append(optional, `--api-ca "$HOME/.icode/host/`+scope+`/api-ca.pem"`)
+	}
+	// Use the daemon slot binary when staging installed it; otherwise the host
+	// keeps the legacy in-process session runtime.
+	hasSessiond := false
+	checkCtx, checkCancel := context.WithTimeout(ctx, 20*time.Second)
+	checkCmd := wslShellCommand(checkCtx, distro, `test -x "$HOME/.icode/runtime/versions/`+version+`/icode-sessiond"`)
+	checkErr := checkCmd.Run()
+	checkCancel()
+	if checkErr == nil {
+		hasSessiond = true
+	}
+	wantParts = append(wantParts, strconv.FormatBool(hasSessiond))
+	wantArgs := strings.Join(wantParts, "|")
+	if hasSessiond {
+		launch.WriteString(` --session-daemon "$HOME/.icode/runtime/versions/` + version + `/icode-sessiond"`)
+	}
+	if len(optional) > 0 {
+		launch.WriteString(" " + strings.Join(optional, " "))
+	}
+	_ = sessiondPath
+	_ = bridgePath
+	script := `set -e
+dir="$HOME/.icode/host/` + scope + `"
+pidfile="$dir/wsl-host.pid"
+verfile="$dir/wsl-host.version"
+argsfile="$dir/wsl-host.args"
+want_args=` + shellSingleQuote(wantArgs) + `
+if [ -f "$pidfile" ]; then
+  pid=$(cat "$pidfile" 2>/dev/null || true)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    oldver=$(cat "$verfile" 2>/dev/null || true)
+    oldargs=$(cat "$argsfile" 2>/dev/null || true)
+    if [ "$oldver" = ` + shellSingleQuote(version) + ` ] && [ "$oldargs" = "$want_args" ]; then
+      echo "RUNNING $pid"
+      exit 0
+    fi
+    kill -TERM "$pid" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 100 ] && kill -0 "$pid" 2>/dev/null; do
+      sleep 0.1
+      i=$((i+1))
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+fi
+rm -f "$dir/wsl-host.json"
+printf '%s' "$want_args" > "$argsfile"
+` + launch.String() + ` > "$dir/wsl-host.log" 2>&1 < /dev/null &
+echo "STARTED $!"`
+	cmd := wslShellCommand(ctx, distro, script)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("wslbridge: start guest host: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	opts.Logger.Info("wsl guest host command", "result", strings.TrimSpace(stdout.String()))
+	// Wait for the registry file written by the detached guest host.
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		cancel()
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		if proxyLn != nil {
-			_ = proxyLn.Close()
+		catCtx, catCancel := context.WithTimeout(ctx, 15*time.Second)
+		raw, err := wslShellCommand(catCtx, distro, `cat "$HOME/.icode/host/`+scope+`/wsl-host.json"`).Output()
+		catCancel()
+		if err == nil {
+			var reg guestRegistry
+			if json.Unmarshal(bytes.TrimSpace(raw), &reg) == nil && reg.Port > 0 {
+				secCtx, secCancel := context.WithTimeout(ctx, 15*time.Second)
+				secretRaw, secretErr := wslShellCommand(secCtx, distro, `cat "$HOME/.icode/host/`+scope+`/wsl-host.secret"`).Output()
+				secCancel()
+				if secretErr == nil {
+					secret := strings.TrimSpace(string(secretRaw))
+					if secret != "" {
+						return &guestProcess{
+							distro: distro, port: reg.Port, secret: secret,
+							version: reg.Version, pid: reg.PID, processStart: reg.ProcessStart,
+						}, nil
+					}
+				}
+			}
 		}
-		cancel()
-		return nil, err
+		time.Sleep(250 * time.Millisecond)
 	}
-	var stderr lockedBuffer
-	cmd.Stderr = io.MultiWriter(&stderr, os.Stderr)
-	if err := cmd.Start(); err != nil {
-		cancel()
-		return nil, fmt.Errorf("wslbridge: start guest: %w", err)
-	}
-	if _, err := io.WriteString(stdin, secret+"\n"); err != nil {
-		cancel()
-		_ = cmd.Process.Kill()
-		return nil, fmt.Errorf("wslbridge: send bridge secret: %w", err)
-	}
-	_ = stdin.Close()
-
-	lines := make(chan string, 16)
-	go func() {
-		defer close(lines)
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-		for scanner.Scan() {
-			lines <- scanner.Text()
-		}
-	}()
-	waitCh := make(chan error, 1)
-	go func() {
-		waitCh <- cmd.Wait()
-	}()
-
-	timer := time.NewTimer(60 * time.Second)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			cancel()
-			_ = cmd.Process.Kill()
-			return nil, ctx.Err()
-		case <-timer.C:
-			cancel()
-			_ = cmd.Process.Kill()
-			return nil, fmt.Errorf("wslbridge: guest did not become ready: %s", strings.TrimSpace(stderr.String()))
-		case err := <-waitCh:
-			cancel()
-			if err == nil {
-				err = errors.New("guest exited before ready")
-			}
-			return nil, fmt.Errorf("wslbridge: guest exited before ready: %w: %s", err, strings.TrimSpace(stderr.String()))
-		case line, ok := <-lines:
-			if !ok {
-				cancel()
-				_ = cmd.Process.Kill()
-				return nil, fmt.Errorf("wslbridge: guest output closed before ready: %s", strings.TrimSpace(stderr.String()))
-			}
-			port, parseErr := parseReady(line)
-			if parseErr != nil {
-				opts.Logger.Info("wsl guest", "line", line)
-				continue
-			}
-			guest := &guestProcess{
-				cmd: cmd, cancel: cancel, distro: distro, port: port, secret: secret,
-				proxy: proxyLn, waitCh: waitCh, lines: lines, logger: opts.Logger,
-			}
-			go guest.drainLines()
-			opts.Logger.Info("wsl guest ready", "distro", distro, "port", port)
-			return guest, nil
-		}
-	}
-}
-
-func (g *guestProcess) drainLines() {
-	for line := range g.lines {
-		g.logger.Info("wsl guest", "line", line)
-	}
+	tailCtx, tailCancel := context.WithTimeout(ctx, 15*time.Second)
+	logTail, _ := wslShellCommand(tailCtx, distro, `tail -n 20 "$HOME/.icode/host/`+scope+`/wsl-host.log"`).Output()
+	tailCancel()
+	return nil, fmt.Errorf("wslbridge: guest host did not publish registry: %s", strings.TrimSpace(string(logTail)))
 }
 
 func dialGuest(ctx context.Context, guest *guestProcess) (*websocket.Conn, error) {
@@ -841,11 +996,12 @@ func guestIPs(ctx context.Context, guest *guestProcess) []string {
 var errPermanent = errors.New("wslbridge: permanent error")
 
 func dialAPI(ctx context.Context, identity host.Identity, opts Options) (*websocket.Conn, error) {
-	url, err := host.APIWebSocketURL(identity.APIURL)
+	apiURL, caFile := resolveBridgeAPIEndpoint(opts, identity)
+	url, err := host.APIWebSocketURL(apiURL)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errPermanent, err)
 	}
-	client, err := host.NewHTTPClient(opts.CAFile)
+	client, err := host.NewHTTPClient(caFile)
 	if err != nil {
 		return nil, err
 	}

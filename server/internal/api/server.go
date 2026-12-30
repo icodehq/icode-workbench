@@ -42,29 +42,40 @@ type Options struct {
 	// GroupPollInterval controls how often group rooms deliver and poll member
 	// turns. Zero uses 500ms.
 	GroupPollInterval time.Duration
+	// APIVersion is the build version reported by /v1/meta.
+	APIVersion string
+	// ArchitectureMinVersion is the first continuity-architecture release.
+	ArchitectureMinVersion string
+	// UpdateStateFile is the manager-persisted forced-update policy. Empty
+	// disables the restriction gate (useful for unit tests).
+	UpdateStateFile string
+	// ContinuityFile points at the runtime manager's continuity.json used for
+	// the one-time first-boot summary. Empty disables continuity endpoints.
+	ContinuityFile string
 }
 
 // Server is the icode-api control plane.
 type Server struct {
-	opts         Options
-	store        *store
-	keyring      *keyring
-	adminToken   string
-	adminPath    string
-	hosts        *hostRegistry
-	providers    *providerStore
-	tickets      *ticketStore
-	auth         *authStore
-	passworder   *passwordHasher
-	limiter      *loginLimiter
-	htmlPreviews *htmlPreviewGrantStore
-	mobile       *mobileGateway
-	dispatches   *botDispatchService
-	groups       *botGroupService
-	lock         *lockfile.Lock
-	logger       *slog.Logger
-	mux          *http.ServeMux
-	contextPath  string
+	opts            Options
+	store           *store
+	keyring         *keyring
+	adminToken      string
+	adminPath       string
+	hosts           *hostRegistry
+	providers       *providerStore
+	tickets         *ticketStore
+	auth            *authStore
+	passworder      *passwordHasher
+	limiter         *loginLimiter
+	htmlPreviews    *htmlPreviewGrantStore
+	mobile          *mobileGateway
+	dispatches      *botDispatchService
+	groups          *botGroupService
+	lock            *lockfile.Lock
+	updateStateFile string
+	logger          *slog.Logger
+	mux             *http.ServeMux
+	contextPath     string
 }
 
 // New opens the central store, loads or creates the master key and admin
@@ -112,10 +123,20 @@ func New(opts Options) (*Server, error) {
 		closeAll()
 		return nil, err
 	}
+	if opts.APIVersion == "" {
+		opts.APIVersion = "dev"
+	}
+	if opts.ArchitectureMinVersion == "" {
+		opts.ArchitectureMinVersion = "0.104.0"
+	}
+	updateStateFile := opts.UpdateStateFile
+	if updateStateFile == "" {
+		updateStateFile = os.Getenv("ICODE_UPDATE_STATE_FILE")
+	}
 	s := &Server{
 		opts: opts, store: st, keyring: keyring, adminToken: adminToken,
 		adminPath: adminPath, logger: opts.Logger, mux: http.NewServeMux(),
-		contextPath: contextPath,
+		contextPath: contextPath, updateStateFile: updateStateFile,
 	}
 	s.hosts = newHostRegistry(st, opts.Now)
 	s.providers = newProviderStore(st, keyring, opts.Now)
@@ -138,7 +159,7 @@ func New(opts Options) (*Server, error) {
 // API below that prefix; the root redirects to it.
 func (s *Server) Handler() http.Handler {
 	if s.contextPath == "" {
-		return s.mux
+		return s.updatePolicyMiddleware(s.mux)
 	}
 	prefix := s.contextPath + "/"
 	root := http.NewServeMux()
@@ -146,7 +167,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, prefix, http.StatusFound)
 	})
-	return root
+	return s.updatePolicyMiddleware(root)
 }
 
 // NormalizeContextPath accepts "", "/", or an absolute path such as "/icode".

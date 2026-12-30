@@ -3,11 +3,13 @@ package hostdata
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -714,4 +716,48 @@ func TestPathKeyCleansAndMakesAbsolute(t *testing.T) {
 	if !filepath.IsAbs(key) {
 		t.Fatalf("PathKey is not absolute: %q", key)
 	}
+}
+
+func TestBackupBeforeMigrationWritesMetadata(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.backupBeforeMigration(15); err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(dir, "backups")
+	entries, err := os.ReadDir(backups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundDB := false
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "host.db.pre-v") && strings.HasSuffix(entry.Name(), ".db") {
+			foundDB = true
+		}
+	}
+	if !foundDB {
+		t.Fatalf("backup dir missing database: %v", entries)
+	}
+	var info MigrationBackupInfo
+	if err := json.Unmarshal(mustReadFile(t, filepath.Join(backups, "migration.json")), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info.FromVersion != 15 || info.ToVersion != schemaVersion || info.BackupFile == "" {
+		t.Fatalf("migration info = %+v", info)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.icode.runtime</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@LAUNCHER@</string>
+    <string>manager</string>
+    <string>--host-mode</string>
+    <string>--profile-dir</string>
+    <string>@PROFILE@</string>
+    <string>--runtime-root</string>
+    <string>@RUNTIME_ROOT@</string>
+    <string>--version</string>
+    <string>@VERSION@</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

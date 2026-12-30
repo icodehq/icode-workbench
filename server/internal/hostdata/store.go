@@ -3,10 +3,13 @@ package hostdata
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,7 +19,8 @@ import (
 // Store is the host-local SQLite database. It is safe for concurrent use, but
 // all writes are serialized by a single connection.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 }
 
 // Open opens (and if needed creates) a host database. The path must be
@@ -63,7 +67,7 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	store := &Store{db: db}
+	store := &Store{db: db, path: path}
 	if err := store.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -133,6 +137,11 @@ func (s *Store) migrate() error {
 	}
 	if version == schemaVersion {
 		return nil
+	}
+	if version > 0 {
+		if err := s.backupBeforeMigration(version); err != nil {
+			return fmt.Errorf("hostdata: pre-migration backup: %w", err)
+		}
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -243,7 +252,12 @@ func (s *Store) migrate() error {
 		}
 	}
 	if version < 15 {
-		return s.migrateV15()
+		if err := s.migrateV15(); err != nil {
+			return err
+		}
+	}
+	if version < 16 {
+		return s.migrateV16()
 	}
 	return nil
 }
@@ -403,4 +417,105 @@ func errorMessage(value *SessionError) any {
 		return nil
 	}
 	return value.Message
+}
+
+// migrateV16 adds the session owner routing and ack cursor table.
+func (s *Store) migrateV16() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV16); err != nil {
+		return mapSQLError(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 16"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// backupBeforeMigration writes a consistent copy of the existing database
+// before a schema migration. It keeps the most recent three copies.
+func (s *Store) backupBeforeMigration(fromVersion int) error {
+	if s.path == "" {
+		return nil
+	}
+	if _, err := s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		return err
+	}
+	dir := filepath.Join(filepath.Dir(s.path), "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	prefix := fmt.Sprintf("host.db.pre-v%d.", schemaVersion)
+	dst := filepath.Join(dir, prefix+time.Now().UTC().Format("20060102T150405.000000000")+".db")
+	src, err := os.Open(s.path)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	entries, _ := os.ReadDir(dir)
+	var backups []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".db") {
+			backups = append(backups, filepath.Join(dir, name))
+		}
+	}
+	if len(backups) > 3 {
+		sort.Strings(backups)
+		for _, old := range backups[:len(backups)-3] {
+			_ = os.Remove(old)
+		}
+	}
+	_ = WriteMigrationBackupInfo(dir, MigrationBackupInfo{
+		FromVersion: fromVersion, ToVersion: schemaVersion, BackupFile: filepath.Base(dst),
+		CreatedAt: time.Now().UTC(),
+	})
+	return nil
+}
+
+// MigrationBackupInfo records the latest pre-migration backup metadata.
+type MigrationBackupInfo struct {
+	FromVersion int       `json:"fromVersion"`
+	ToVersion   int       `json:"toVersion"`
+	BackupFile  string    `json:"backupFile"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// WriteMigrationBackupInfo writes backups/migration.json atomically.
+func WriteMigrationBackupInfo(dir string, info MigrationBackupInfo) error {
+	data, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "migration.json.tmp")
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, "migration.json"))
 }

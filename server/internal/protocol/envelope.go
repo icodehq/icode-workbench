@@ -13,9 +13,16 @@ import (
 )
 
 const (
-	// Version is the host protocol version. It must match exactly.
-	Version = 2
-	// Subprotocol is negotiated on the host WSS connection.
+	// Version is the current host protocol version.
+	Version = 3
+	// LegacyVersion is the protocol spoken by v0.102/v0.103 hosts and APIs.
+	// New peers keep the legacy field at this version so old APIs accept the
+	// hello while also advertising the supported interval.
+	LegacyVersion = 2
+	// MinSupportedVersion is the oldest host protocol the API accepts.
+	MinSupportedVersion = 2
+	// Subprotocol remains the v2 WebSocket subprotocol for wire compatibility;
+	// the negotiated protocol lives in the hello exchange.
 	Subprotocol = "icode-host.v2"
 
 	// MaxFrameBytes is the largest WebSocket message accepted or sent.

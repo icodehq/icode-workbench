@@ -62,6 +62,8 @@ const (
 	ErrStorageBusy                   = "storage_busy"
 	ErrStorageMoveFailed             = "storage_move_failed"
 	ErrUnsupportedVersion            = "unsupported_version"
+	ErrUpdateRequired                = "update_required"
+	ErrHostRestarting                = "host_restarting"
 	ErrRateLimited                   = "rate_limited"
 	ErrStreamNotFound                = "stream_not_found"
 	ErrStreamCanceled                = "stream_canceled"

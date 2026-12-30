@@ -32,6 +32,9 @@ const (
 const maxGitPathTargets = 10_000
 
 func (a *Agent) handleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	if a.quiescing.Load() && createsSessionMethod(method) {
+		return nil, protocol.Errorf(protocol.ErrHostRestarting, "host is restarting")
+	}
 	switch method {
 	case protocol.MethodFSBrowse:
 		var request protocol.FsBrowseParams
@@ -320,6 +323,8 @@ func (a *Agent) handleRequest(ctx context.Context, method string, params json.Ra
 			return nil, hostRPCError(err)
 		}
 		return toWireSession(snapshot), nil
+	case protocol.MethodHostUpgrade:
+		return a.handleHostUpgrade(params)
 	case protocol.MethodSessionCreate:
 		var request protocol.SessionCreateParams
 		if err := protocol.Decode(params, &request); err != nil {
@@ -2153,4 +2158,14 @@ func launchErrorMessage(launch *session.LaunchError) string {
 		detail = string(runes[:maxDetail]) + "…"
 	}
 	return message + ": " + detail
+}
+
+func createsSessionMethod(method string) bool {
+	switch method {
+	case protocol.MethodSessionCreate, protocol.MethodBotChatHome, protocol.MethodBotChatFresh,
+		protocol.MethodGroupMemberSession:
+		return true
+	default:
+		return false
+	}
 }

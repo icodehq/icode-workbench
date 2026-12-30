@@ -64,10 +64,12 @@ func startLocal(cfg Config) (Process, error) {
 	}
 
 	term := &ptyTerminal{p: p}
-	return newProcess(term, cmd.Process, func() (ExitStatus, error) {
+	proc := newProcess(term, cmd.Process, func() (ExitStatus, error) {
 		waitErr := cmd.Wait()
 		return waitStatus(cmd.ProcessState, waitErr)
-	}), nil
+	})
+	proc.guard = attachProcessGuard(cmd.Process.Pid)
+	return proc, nil
 }
 
 // ptyTerminal adapts go-pty's Pty to the platform-neutral terminal interface.

@@ -184,6 +184,9 @@ func newSession(id string, proc Process, cols, rows uint16, scrollbackBytes, que
 
 func (s *Session) ID() string { return s.id }
 
+// PID returns the child process id.
+func (s *Session) PID() int { return s.pid }
+
 func (s *Session) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()

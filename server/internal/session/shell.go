@@ -145,9 +145,18 @@ func (s *Service) launchShell(
 	if runtime.GOOS != "windows" {
 		env = execx.MergeEnv(env, map[string]string{"PWD": dir.Path})
 	}
-	ptySession, err := s.pty.Create(ptyx.Spec{
-		ID: rec.IncarnationID, Argv: argv, Dir: dir.Path, Env: env, Cols: cols, Rows: rows,
-	})
+	var ptySession TerminalSession
+	var err error
+	if s.opts.TerminalOwner != nil {
+		ptySession, err = s.opts.TerminalOwner.SpawnTerminal(ctx, TerminalOwnerSpec{
+			SessionID: rec.ID, IncarnationID: rec.IncarnationID,
+			Argv: argv, Dir: dir.Path, Env: env, Cols: cols, Rows: rows,
+		})
+	} else {
+		ptySession, err = s.pty.Create(ptyx.Spec{
+			ID: rec.IncarnationID, Argv: argv, Dir: dir.Path, Env: env, Cols: cols, Rows: rows,
+		})
+	}
 	if err != nil {
 		return s.failLaunch(ctx, rec, stageSpawn, err)
 	}
@@ -156,7 +165,7 @@ func (s *Service) launchShell(
 	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
 	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
 	if err != nil || !ok {
-		_ = s.pty.Remove(rec.IncarnationID)
+		s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
 		s.setRuntime(rec.ID, nil)
 		if err == nil {
 			err = errors.New("session: lost live transition")
@@ -167,6 +176,7 @@ func (s *Service) launchShell(
 	if err != nil {
 		return LaunchResult{}, err
 	}
+	s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
 	s.publishState(updated)
 	return LaunchResult{Session: s.snapshot(updated)}, nil
 }
@@ -215,7 +225,7 @@ func (s *Service) relaunchShell(
 	if rt := s.runtimeFor(rec.ID); rt != nil {
 		s.closePrepared(rt)
 		if rt.pty != nil && oldIncarnation != "" {
-			_ = s.pty.Remove(oldIncarnation)
+			s.removeTerminalProcess(ctx, rec.ID, oldIncarnation, rt)
 		}
 		s.setRuntime(rec.ID, nil)
 	}

@@ -442,7 +442,7 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 	if rt := s.runtimeFor(id); rt != nil {
 		s.closePrepared(rt)
 		if rt.pty != nil && oldIncarnation != "" {
-			_ = s.pty.Remove(oldIncarnation)
+			s.removeTerminalProcess(ctx, id, oldIncarnation, rt)
 		}
 		s.setRuntime(id, nil)
 	}
@@ -534,7 +534,7 @@ func (s *Service) Remove(ctx context.Context, id string) (RemoveResult, error) {
 		}
 		s.closePrepared(rt)
 		if rt.pty != nil {
-			_ = s.pty.Remove(rt.incarnationID)
+			s.removeTerminalProcess(ctx, id, rt.incarnationID, rt)
 		}
 		s.setRuntime(id, nil)
 	}
@@ -567,7 +567,7 @@ func (s *Service) removeAgentSessionDir(sessionID string) {
 	_ = os.RemoveAll(dir)
 }
 
-func (s *Service) watchExit(sessionID, incarnationID string, ptySession *ptyx.Session) {
+func (s *Service) watchExit(sessionID, incarnationID string, ptySession TerminalSession) {
 	<-ptySession.Done()
 	status, _ := ptySession.ExitStatus()
 	s.finalizeExit(sessionID, incarnationID, status)
@@ -614,6 +614,7 @@ func (s *Service) finalizeExit(sessionID, incarnationID string, status ptyx.Exit
 	}
 	if rt != nil && rt.incarnationID == incarnationID {
 		s.closePrepared(rt)
+		_ = store.SessionOwner().Delete(context.Background(), sessionID)
 	}
 	updated, err := store.Sessions().Get(context.Background(), sessionID)
 	if err != nil {

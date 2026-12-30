@@ -238,6 +238,45 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 		closeProvider()
 		return s.failLaunch(ctx, rec, stageProvider, err)
 	}
+	if s.opts.TerminalOwner != nil {
+		argv := composeArgs(detection, providerSpec, approval.Args(rec.Harness, rec.ApprovalMode), extraArgs, nil)
+		spec := TerminalOwnerSpec{
+			SessionID: rec.ID, IncarnationID: rec.IncarnationID,
+			Argv: argv, Dir: worktreePath, Env: env, Cols: cols, Rows: rows,
+			Activity: &activity.Spec{
+				SessionID: rec.ID, IncarnationID: rec.IncarnationID, Harness: rec.Harness,
+				Version: detection.Version, Capabilities: activityCapabilities(def), Env: env,
+			},
+		}
+		ptySession, spawnErr := s.opts.TerminalOwner.SpawnTerminal(ctx, spec)
+		if spawnErr != nil {
+			closeProvider()
+			return s.failLaunch(ctx, rec, stageSpawn, spawnErr)
+		}
+		rt := &sessionRuntime{
+			pty: ptySession, incarnationID: rec.IncarnationID, harness: rec.Harness,
+			providerClean: closeProvider,
+		}
+		s.setRuntime(rec.ID, rt)
+		go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
+		ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
+		if err != nil || !ok {
+			s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
+			s.setRuntime(rec.ID, nil)
+			closeProvider()
+			if err == nil {
+				err = errors.New("session: lost live transition")
+			}
+			return s.failLaunch(ctx, rec, stageSpawn, err)
+		}
+		updated, err := s.get(ctx, rec.ID)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+		s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
+		s.publishState(updated)
+		return LaunchResult{Session: s.snapshot(updated)}, nil
+	}
 	prepared, err := s.activity.Prepare(activity.Spec{
 		SessionID: rec.ID, IncarnationID: rec.IncarnationID, Harness: rec.Harness,
 		Version: detection.Version, Capabilities: activityCapabilities(def), Env: env,
@@ -272,7 +311,7 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
 	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
 	if err != nil || !ok {
-		_ = s.pty.Remove(rec.IncarnationID)
+		s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
 		s.setRuntime(rec.ID, nil)
 		if prepared.Close != nil {
 			_ = prepared.Close()

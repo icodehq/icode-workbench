@@ -28,6 +28,7 @@ const procThreadAttributePseudoConsole = 0x20016
 type conptyTerminal struct {
 	mu     sync.Mutex
 	handle windows.Handle
+	job    windows.Handle
 	in     *os.File
 	out    *os.File
 }
@@ -59,6 +60,17 @@ func (t *conptyTerminal) CloseConsole() error {
 }
 
 func (t *conptyTerminal) Close() error {
+	t.mu.Lock()
+	job := t.job
+	t.job = 0
+	t.mu.Unlock()
+	if job != 0 {
+		// KILL_ON_JOB_CLOSE plus an explicit TerminateJobObject makes the
+		// ConPTY leader and every descendant terminate together even when
+		// taskkill is unavailable or a grandchild raced the kill.
+		_ = windows.TerminateJobObject(job, 1)
+		_ = windows.CloseHandle(job)
+	}
 	var errs []error
 	for _, file := range []*os.File{t.in, t.out} {
 		if file == nil {
@@ -153,9 +165,37 @@ func startLocal(cfg Config) (Process, error) {
 		InheritHandle: 1,
 	}
 	var process windows.ProcessInformation
-	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT)
+	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_SUSPENDED)
 	if err := windows.CreateProcess(appName, commandLine, security, security, false, flags, env, dir, &info.StartupInfo, &process); err != nil {
 		return fail(fmt.Errorf("create process: %w", err))
+	}
+	var job windows.Handle
+	if createdJob, jobErr := windows.CreateJobObject(nil, nil); jobErr == nil {
+		job = createdJob
+		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		if _, setErr := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+			uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); setErr == nil {
+			if assignErr := windows.AssignProcessToJobObject(job, process.Process); assignErr == nil {
+				term.job = job
+			} else {
+				_ = windows.CloseHandle(job)
+				job = 0
+			}
+		} else {
+			_ = windows.CloseHandle(job)
+			job = 0
+		}
+	}
+	if _, resumeErr := windows.ResumeThread(process.Thread); resumeErr != nil {
+		_ = windows.TerminateProcess(process.Process, 1)
+		_ = windows.CloseHandle(process.Thread)
+		_ = windows.CloseHandle(process.Process)
+		if job != 0 {
+			_ = windows.CloseHandle(job)
+			term.job = 0
+		}
+		return fail(fmt.Errorf("resume process: %w", resumeErr))
 	}
 	_ = windows.CloseHandle(process.Thread)
 	handle, err := os.FindProcess(int(process.ProcessId))

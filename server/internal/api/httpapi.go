@@ -26,6 +26,10 @@ var errRequestBodyTooLarge = errors.New("request body is too large")
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/health", s.handleHealth)
+	s.mux.HandleFunc("GET /v1/meta", s.handleMeta)
+	s.mux.HandleFunc("GET /v1/continuity", s.user(s.handleContinuity))
+	s.mux.HandleFunc("POST /v1/continuity/summary-shown", s.user(s.handleContinuitySummaryShown))
+	s.mux.HandleFunc("POST /v1/continuity/ack", s.user(s.handleContinuityAck))
 	s.mux.HandleFunc("POST /v1/hosts/enroll", s.handleEnroll)
 	s.mux.HandleFunc("GET /v1/host/connect", s.handleHostConnect)
 
@@ -41,6 +45,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /v1/hosts/{hostId}", s.admin(s.handleHostPatch))
 	s.mux.HandleFunc("DELETE /v1/hosts/{hostId}", s.admin(s.handleHostRevoke))
 	s.mux.HandleFunc("GET /v1/hosts/{hostId}/overview", s.user(s.handleOverview))
+	s.mux.HandleFunc("POST /v1/hosts/{hostId}/upgrade", s.admin(s.handleHostUpgrade))
 	s.mux.HandleFunc("GET /v1/enrollment-tokens", s.admin(s.handleEnrollmentTokens))
 	s.mux.HandleFunc("GET /v1/mobile/status", s.admin(s.handleMobileStatus))
 	s.mux.HandleFunc("POST /v1/mobile/enable", s.admin(s.handleMobileEnable))
@@ -253,6 +258,29 @@ func (s *Server) routes() {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": protocol.Version})
+}
+
+func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
+	payload := map[string]any{
+		"apiVersion":      s.opts.APIVersion,
+		"protocolVersion": protocol.Version,
+		"supportedHostProtocol": map[string]int{
+			"min": protocol.MinSupportedVersion, "max": protocol.Version,
+		},
+		"apiCompatibility": map[string]string{
+			"minClient": "0.101.0", "maxClient": s.opts.APIVersion,
+		},
+		"architectureMinVersion": s.opts.ArchitectureMinVersion,
+		"capabilities": map[string]bool{
+			"meta": true, "protocolNegotiation": true,
+			"updatePolicy": true, "downgradeGuard": true,
+			"continuity": s.opts.ContinuityFile != "", "runtimeManager": true,
+		},
+	}
+	if state, ok := s.readUpdateState(); ok {
+		payload["update"] = state
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, r *http.Request) {
@@ -2972,4 +3000,30 @@ func statusForCode(code string) int {
 	default:
 		return http.StatusBadGateway
 	}
+}
+
+func (s *Server) handleHostUpgrade(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		TargetVersion string `json:"targetVersion"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.TargetVersion) == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "targetVersion is required")
+		return
+	}
+	conn, ok := s.hostConn(w, r)
+	if !ok {
+		return
+	}
+	var result protocol.HostUpgradeResult
+	if err := s.callHost(r.Context(), conn, protocol.MethodHostUpgrade, protocol.HostUpgradeParams{
+		TargetVersion: strings.TrimSpace(body.TargetVersion),
+	}, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }

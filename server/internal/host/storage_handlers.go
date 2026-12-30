@@ -162,6 +162,15 @@ func (a *Agent) stopSessionsForMove(ctx context.Context) error {
 				fmt.Sprintf("session %q is still running", snapshot.Title))
 		}
 	}
+	// Explicit storage move is destructive: after stopping every session,
+	// shut down the owner daemon slots so their registries and spools are
+	// removed before the host data directory is copied.
+	if a.owner != nil {
+		if err := a.owner.StopAllSlots(ctx); err != nil {
+			return protocol.Errorf(protocol.ErrStorageBusy,
+				fmt.Sprintf("could not stop session owner slots: %v", err))
+		}
+	}
 	return nil
 }
 

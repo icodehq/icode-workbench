@@ -1,6 +1,6 @@
 package hostdata
 
-const schemaVersion = 15
+const schemaVersion = 16
 
 const schemaV1 = `
 CREATE TABLE repositories (
@@ -437,4 +437,23 @@ CREATE TABLE group_workspaces (
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
 ) STRICT;
+`
+
+// schemaV16 records which session owner daemon slot owns each adopted live
+// session and the last durably acknowledged event sequence. It is additive so
+// previous continuity-architecture hosts can still open the database during
+// rollback windows.
+const schemaV16 = `
+CREATE TABLE session_owner_runtime (
+  session_id       TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  incarnation_id   TEXT NOT NULL,
+  slot_id          TEXT NOT NULL,
+  daemon_version   TEXT NOT NULL,
+  daemon_protocol  INTEGER NOT NULL,
+  runtime_id       TEXT NOT NULL,
+  acked_seq        INTEGER NOT NULL DEFAULT 0,
+  updated_at       INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX session_owner_runtime_slot_idx ON session_owner_runtime(slot_id);
 `

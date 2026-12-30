@@ -23,6 +23,13 @@ func Forward(ctx context.Context, listenAddr, targetAddr string) (net.Listener, 
 // Serve forwards connections accepted on ln to targetAddr until ctx is done
 // or ln is closed. It takes ownership of ln when ctx is done.
 func Serve(ctx context.Context, ln net.Listener, targetAddr string) {
+	ServeDynamic(ctx, ln, func() (string, error) { return targetAddr, nil })
+}
+
+// ServeDynamic is like Serve but resolves the dial target for every accepted
+// connection. It lets a long-lived proxy follow a restarted API that moved to
+// a new loopback port without tearing down the listener.
+func ServeDynamic(ctx context.Context, ln net.Listener, resolve func() (string, error)) {
 	var once sync.Once
 	stop := func() {
 		once.Do(func() { _ = ln.Close() })
@@ -37,12 +44,17 @@ func Serve(ctx context.Context, ln net.Listener, targetAddr string) {
 			if err != nil {
 				return
 			}
-			go forwardConn(ctx, client, targetAddr)
+			go forwardConn(ctx, client, resolve)
 		}
 	}()
 }
 
-func forwardConn(ctx context.Context, client net.Conn, targetAddr string) {
+func forwardConn(ctx context.Context, client net.Conn, resolve func() (string, error)) {
+	targetAddr, err := resolve()
+	if err != nil || targetAddr == "" {
+		_ = client.Close()
+		return
+	}
 	var dialer net.Dialer
 	upstream, err := dialer.DialContext(ctx, "tcp", targetAddr)
 	if err != nil {

@@ -20,7 +20,7 @@ import (
 
 type sessionRuntime struct {
 	mu             sync.Mutex
-	pty            *ptyx.Session
+	pty            TerminalSession
 	chat           ChatSession
 	prepared       *activity.Prepared
 	incarnationID  string
@@ -188,6 +188,7 @@ type Service struct {
 	transitionStop     chan struct{}
 	transitionDone     chan struct{}
 	transitionsDropped atomic.Bool
+	adoptions          map[string]Adoption
 }
 
 // New validates options and constructs the service without spawning
@@ -263,6 +264,12 @@ func New(opts Options) (*Service, error) {
 		transitions:      make(chan activity.Transition, 256),
 		transitionStop:   make(chan struct{}),
 		transitionDone:   make(chan struct{}),
+		adoptions:        make(map[string]Adoption),
+	}
+	for _, adoption := range opts.Adoptions {
+		if adoption.Chat != nil || adoption.Terminal != nil {
+			s.adoptions[adoption.SessionID] = adoption
+		}
 	}
 	activityService, err := activity.New(activity.Options{
 		Root: opts.ActivityRoot,
@@ -286,8 +293,8 @@ func New(opts Options) (*Service, error) {
 	return s, nil
 }
 
-// Start recovers active rows, sweeps disposable provider files, and starts
-// activity ingress.
+// Start recovers active rows, adopts owner slots, sweeps disposable provider
+// files, and starts activity ingress.
 func (s *Service) Start(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("%w: nil context", ErrInvalidRequest)
@@ -308,32 +315,72 @@ func (s *Service) Start(ctx context.Context) error {
 	if err := os.MkdirAll(s.opts.DataDir, 0o700); err != nil {
 		return err
 	}
-	if sweeper, ok := s.providerFiles.(interface{ Sweep(context.Context) error }); ok {
-		if err := sweeper.Sweep(ctx); err != nil {
+	keep := make(map[string]string, len(s.adoptions))
+	keepIncarnations := make(map[string]bool, len(s.adoptions))
+	for id, adoption := range s.adoptions {
+		keep[id] = adoption.IncarnationID
+		keepIncarnations[adoption.IncarnationID] = true
+	}
+	// Provider sweep must not delete ephemeral homes used by adopted live
+	// sessions.
+	if scoped, ok := s.providerFiles.(interface {
+		SweepExcept(context.Context, map[string]bool) error
+	}); ok {
+		if err := scoped.SweepExcept(ctx, keepIncarnations); err != nil {
 			s.addWarning("provider sweep unavailable: " + err.Error())
 		}
+	} else if len(keep) == 0 {
+		if sweeper, ok := s.providerFiles.(interface{ Sweep(context.Context) error }); ok {
+			if err := sweeper.Sweep(ctx); err != nil {
+				s.addWarning("provider sweep unavailable: " + err.Error())
+			}
+		}
 	}
-	if _, err := s.store.Sessions().RecoverActive(ctx, s.now()); err != nil {
-		return err
+	store := s.store
+	if len(keep) == 0 {
+		if _, err := store.Sessions().RecoverActive(ctx, s.now()); err != nil {
+			return err
+		}
+	} else {
+		if _, err := store.Sessions().RecoverActiveExcept(ctx, keep, s.now()); err != nil {
+			return err
+		}
 	}
 	// Anything that already ended before this host process started is history;
 	// it must not raise attention when the app opens (including migrated rows).
-	if _, err := s.store.Sessions().AcknowledgeTerminal(ctx, s.now()); err != nil {
+	if _, err := store.Sessions().AcknowledgeTerminal(ctx, s.now()); err != nil {
 		return err
 	}
-	if _, err := s.store.Chat().ExpirePendingRequests(ctx, s.now()); err != nil {
-		return err
+	if len(keep) == 0 {
+		if _, err := store.Chat().ExpirePendingRequests(ctx, s.now()); err != nil {
+			return err
+		}
+		if _, err := store.Chat().FailOpenTurns(ctx, "host restarted before the turn ended", s.now()); err != nil {
+			return err
+		}
+		if _, err := store.Chat().SettleOpenWork(ctx, "unverifiable", "unverifiable", s.now()); err != nil {
+			return err
+		}
+	} else {
+		if _, err := store.Chat().ExpirePendingRequestsExcept(ctx, keep, s.now()); err != nil {
+			return err
+		}
+		if _, err := store.Chat().FailOpenTurnsExcept(ctx, keep, "host restarted before the turn ended", s.now()); err != nil {
+			return err
+		}
+		if _, err := store.Chat().SettleOpenWorkExcept(ctx, keepIncarnations, "unverifiable", "unverifiable", s.now()); err != nil {
+			return err
+		}
 	}
-	if _, err := s.store.Chat().FailOpenTurns(ctx, "host restarted before the turn ended", s.now()); err != nil {
-		return err
-	}
-	if _, err := s.store.Chat().SettleOpenWork(ctx, "unverifiable", "unverifiable", s.now()); err != nil {
-		return err
-	}
-	if err := s.activity.Start(ctx); err != nil {
-		s.addWarning("activity ingress unavailable: " + err.Error())
+	if !s.opts.ExternalActivity && s.activity != nil {
+		if err := s.activity.Start(ctx); err != nil {
+			s.addWarning("activity ingress unavailable: " + err.Error())
+		}
 	}
 	go s.drainTransitions()
+	if s.opts.OwnerActivity != nil {
+		go s.consumeOwnerActivity(s.opts.OwnerActivity)
+	}
 	if s.chat != nil {
 		go func() {
 			if err := s.chat.Start(ctx); err != nil {
@@ -341,15 +388,18 @@ func (s *Service) Start(ctx context.Context) error {
 			}
 		}()
 	}
-
 	s.mu.Lock()
 	s.started = true
 	s.mu.Unlock()
+	if err := s.adoptSessions(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 
 // Close stops all live sessions, marks active rows unavailable, and closes the
-// service. It is idempotent. Store remains owned by the host.
+// service. When sessions are owned by a daemon slot, Close only detaches the
+// host runtime and leaves daemon sessions alive (host handover/crash).
 func (s *Service) Close() error {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
@@ -361,6 +411,32 @@ func (s *Service) Close() error {
 	s.closed = true
 	started := s.started
 	s.mu.Unlock()
+
+	if s.opts.TerminalOwner != nil {
+		// Owner-driven shutdown: do not mark active sessions unavailable and do
+		// not stop daemon processes. Proxy watchers see s.shutdown and return.
+		s.mu.Lock()
+		s.shutdown = true
+		runtimes := make([]*sessionRuntime, 0, len(s.runtimes))
+		for _, rt := range s.runtimes {
+			runtimes = append(runtimes, rt)
+		}
+		s.mu.Unlock()
+		for _, rt := range runtimes {
+			if rt.pty != nil {
+				_ = rt.pty.Close()
+			}
+		}
+		if s.activity != nil {
+			_ = s.activity.Close()
+		}
+		if started {
+			close(s.transitionStop)
+			<-s.transitionDone
+		}
+		s.events.close()
+		return nil
+	}
 
 	if started {
 		_, _ = s.store.Sessions().RecoverActive(context.Background(), s.now())

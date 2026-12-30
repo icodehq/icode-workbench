@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/host"
 	"github.com/icodehq/icode-workbench/server/internal/legacy"
 	"github.com/icodehq/icode-workbench/server/internal/netproxy"
+	"github.com/icodehq/icode-workbench/server/internal/runtime"
 	"github.com/icodehq/icode-workbench/server/internal/storage"
 	"github.com/icodehq/icode-workbench/server/internal/wslbridge"
 )
@@ -40,6 +44,8 @@ func main() {
 		runStorageMove(os.Args[2:])
 	case "wsl-bridge":
 		runWSLBridge(os.Args[2:])
+	case "wsl-host":
+		runWSLHost(os.Args[2:])
 	case "wsl-list":
 		runWSLList(os.Args[2:])
 	case "bot-cli":
@@ -64,6 +70,7 @@ commands:
   migrate     import the pre-rewrite profile database into this host
   storage-move migrate host data to a new directory (run by the supervisor)
   wsl-bridge  bridge a WSL guest host into icode-api (Windows)
+  wsl-host    run the independent detached WSL guest host (inside the guest)
   wsl-list    list installed WSL distributions (Windows)
   version     print the build version
 `)
@@ -112,9 +119,27 @@ func runAgent(args []string) {
 	hostName := flags.String("host-name", "", "host display name for bridge serving")
 	bridgeNode := flags.String("bridge-node", os.Getenv("ICODE_BRIDGE_NODE"), "Node executable for icode-bridge")
 	bridgeScript := flags.String("bridge-script", os.Getenv("ICODE_BRIDGE_SCRIPT"), "icode-bridge entry script")
+	endpointFile := flags.String("endpoint-file", os.Getenv("ICODE_ENDPOINT_FILE"), "runtime endpoint JSON for API reconnect")
+	sessionDaemon := flags.String("session-daemon", os.Getenv("ICODE_SESSION_DAEMON"), "icode-sessiond binary for session ownership")
+	runtimeRoot := flags.String("runtime-root", os.Getenv("ICODE_RUNTIME_DIR"), "runtime version root")
 	_ = flags.Parse(args)
 	chatBridgeCommand := bridgeCommand(*bridgeNode, *bridgeScript)
 	chatBridgeEnv := bridgeEnvironment()
+	if *sessionDaemon == "" {
+		if exe, err := os.Executable(); err == nil {
+			candidate := filepath.Join(filepath.Dir(exe), "icode-sessiond")
+			if _, statErr := os.Stat(candidate); statErr == nil {
+				*sessionDaemon = candidate
+			}
+		}
+	}
+	var sessionDaemonCommand []string
+	if *sessionDaemon != "" {
+		sessionDaemonCommand = []string{*sessionDaemon}
+	}
+	if *runtimeRoot == "" {
+		*runtimeRoot = runtime.DefaultRuntimeRoot()
+	}
 	if *dataDir == "" {
 		dir, err := host.DefaultDataDir()
 		if err != nil {
@@ -173,6 +198,8 @@ func runAgent(args []string) {
 			DataDir: *dataDir, WorktreeRoot: *worktreeRoot, LocationFile: *locationFile,
 			Version: version, Logger: logger, Identity: identity,
 			CAFile: *caFile, BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
+			EndpointFile: *endpointFile, SessionDaemonCommand: sessionDaemonCommand,
+			SessionDaemonRuntimeRoot: *runtimeRoot,
 		})
 		if err != nil {
 			fatal(err)
@@ -199,6 +226,8 @@ func runAgent(args []string) {
 		Version: version, Logger: logger,
 		CAFile: *caFile, Insecure: *insecure,
 		BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
+		EndpointFile: *endpointFile, SessionDaemonCommand: sessionDaemonCommand,
+		SessionDaemonRuntimeRoot: *runtimeRoot,
 	})
 	if err != nil {
 		fatal(err)
@@ -344,4 +373,167 @@ func bridgeCommand(node, script string) []string {
 		node = "node"
 	}
 	return []string{node, script}
+}
+
+// runWSLHost runs the independent guest host inside WSL. It stays alive across
+// bridge/tunnel/API restarts; the Windows wsl-bridge discovers its stable
+// listening port through the registry file and reconnects as needed.
+func runWSLHost(args []string) {
+	flags := flag.NewFlagSet("wsl-host", flag.ExitOnError)
+	dataDir := flags.String("data-dir", "", "guest host data directory")
+	worktreeRoot := flags.String("worktree-root", "", "guest worktree root")
+	locationFile := flags.String("location-file", "", "guest host location file")
+	listenAddr := flags.String("listen", "0.0.0.0:0", "guest bridge listener address")
+	hostID := flags.String("host-id", "", "host ID")
+	hostName := flags.String("host-name", "", "host display name")
+	apiProxy := flags.String("api-proxy", "", "forward Bot CLI API traffic to this host:port")
+	bridgeNode := flags.String("bridge-node", os.Getenv("ICODE_BRIDGE_NODE"), "Node executable for icode-bridge")
+	bridgeScript := flags.String("bridge-script", os.Getenv("ICODE_BRIDGE_SCRIPT"), "icode-bridge entry script")
+	apiCA := flags.String("api-ca", "", "extra CA certificate PEM")
+	secretFile := flags.String("secret-file", "", "bridge secret file")
+	registryFile := flags.String("registry", "", "stable guest host registry file")
+	sessionDaemon := flags.String("session-daemon", os.Getenv("ICODE_SESSION_DAEMON"), "guest icode-sessiond binary")
+	runtimeRoot := flags.String("runtime-root", os.Getenv("ICODE_RUNTIME_DIR"), "guest runtime version root")
+	endpointFile := flags.String("endpoint-file", os.Getenv("ICODE_ENDPOINT_FILE"), "runtime endpoint JSON")
+	_ = flags.Parse(args)
+	if *dataDir == "" {
+		fatal(fmt.Errorf("--data-dir is required"))
+	}
+	if *hostID == "" {
+		fatal(fmt.Errorf("--host-id is required"))
+	}
+	if *worktreeRoot == "" {
+		*worktreeRoot = storage.DefaultWorktreeRoot(*dataDir)
+	}
+	if *secretFile == "" {
+		*secretFile = filepath.Join(*dataDir, "wsl-host.secret")
+	}
+	if *registryFile == "" {
+		*registryFile = filepath.Join(*dataDir, "wsl-host.json")
+	}
+	if *runtimeRoot == "" {
+		*runtimeRoot = runtime.DefaultRuntimeRoot()
+	}
+	secret, err := loadOrCreateSecret(*secretFile)
+	if err != nil {
+		fatal(err)
+	}
+	if *sessionDaemon == "" {
+		candidate := filepath.Join(*runtimeRoot, "versions", version, "icode-sessiond")
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			*sessionDaemon = candidate
+		}
+	}
+	var sessionDaemonCommand []string
+	if *sessionDaemon != "" {
+		sessionDaemonCommand = []string{*sessionDaemon}
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *locationFile != "" {
+		if err := storage.Recover(*locationFile); err != nil {
+			fatal(fmt.Errorf("storage recovery: %w", err))
+		}
+		location, err := storage.ResolveLocation(*dataDir, *worktreeRoot, *locationFile)
+		if err != nil {
+			fatal(err)
+		}
+		*dataDir = location.DataDir
+		*worktreeRoot = location.WorktreeRoot
+	}
+	apiURL := "https://127.0.0.1"
+	if proxyTarget := strings.TrimSpace(*apiProxy); proxyTarget != "" {
+		proxyLn, err := netproxy.Forward(ctx, "127.0.0.1:0", proxyTarget)
+		if err != nil {
+			fatal(fmt.Errorf("start bot API proxy: %w", err))
+		}
+		defer proxyLn.Close()
+		apiURL = "https://" + proxyLn.Addr().String()
+		logger.Info("bot API proxy listening", "addr", proxyLn.Addr().String(), "target", proxyTarget)
+	}
+	identity := host.Identity{
+		APIURL: apiURL, HostID: *hostID, HostToken: "bridge",
+		Name: *hostName, EnrolledAt: time.Now().UTC(),
+	}
+	chatBridgeCommand := bridgeCommand(*bridgeNode, *bridgeScript)
+	chatBridgeEnv := bridgeEnvironment()
+	agent, err := host.New(host.Options{
+		DataDir: *dataDir, WorktreeRoot: *worktreeRoot, LocationFile: *locationFile,
+		Version: version, Logger: logger, Identity: identity,
+		CAFile: *apiCA, BridgeCommand: chatBridgeCommand, BridgeEnv: chatBridgeEnv,
+		EndpointFile: *endpointFile, SessionDaemonCommand: sessionDaemonCommand,
+		SessionDaemonRuntimeRoot: *runtimeRoot,
+	})
+	if err != nil {
+		fatal(err)
+	}
+	defer agent.Close()
+	ln, err := net.Listen("tcp", *listenAddr)
+	if err != nil {
+		fatal(err)
+	}
+	defer ln.Close()
+	port := 0
+	if tcp, ok := ln.Addr().(*net.TCPAddr); ok {
+		port = tcp.Port
+	}
+	start, _ := runtime.ProcessStartTime(os.Getpid())
+	reg := map[string]any{
+		"port": port, "address": ln.Addr().String(), "pid": os.Getpid(),
+		"processStart": start, "hostId": *hostID, "version": version,
+		"startedAt": time.Now().UTC(),
+	}
+	if err := writeJSONFile(*registryFile, reg, 0o600); err != nil {
+		fatal(err)
+	}
+	pidFile := filepath.Join(*dataDir, "wsl-host.pid")
+	versionFile := filepath.Join(*dataDir, "wsl-host.version")
+	_ = runtime.WriteFileAtomic(pidFile, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o600)
+	_ = runtime.WriteFileAtomic(versionFile, []byte(version+"\n"), 0o600)
+	defer func() {
+		_ = os.Remove(*registryFile)
+		_ = os.Remove(pidFile)
+		_ = os.Remove(versionFile)
+	}()
+	fmt.Printf("READY %d\n", port)
+	if err := agent.ServeHostListener(ctx, ln, secret); err != nil && ctx.Err() == nil {
+		fatal(err)
+	}
+}
+
+func loadOrCreateSecret(path string) (string, error) {
+	if data, err := os.ReadFile(path); err == nil {
+		value := strings.TrimSpace(string(data))
+		if value != "" {
+			return value, nil
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	secret := hex.EncodeToString(buf)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	if err := runtime.WriteFileAtomic(path, []byte(secret+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return secret, nil
+}
+
+func writeJSONFile(path string, value any, mode os.FileMode) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
+	if err := os.WriteFile(tmp, append(data, '\n'), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

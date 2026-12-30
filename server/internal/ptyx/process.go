@@ -65,9 +65,10 @@ type terminal interface {
 // goroutine and the close lifecycle; the go-pty adapter only supplies terminal
 // IO and the wait function.
 type process struct {
-	term terminal
-	proc *os.Process
-	wait func() (ExitStatus, error)
+	term  terminal
+	proc  *os.Process
+	guard processGuard
+	wait  func() (ExitStatus, error)
 
 	done chan struct{}
 
@@ -185,6 +186,9 @@ func (p *process) shutdown() error {
 		p.mu.Lock()
 		p.closeRequested = true
 		p.mu.Unlock()
+		if p.guard != nil {
+			p.guard.Kill()
+		}
 		execx.TerminateTree(p.proc, p.done)
 	}
 	_ = p.closeConsole()
@@ -196,6 +200,9 @@ func (p *process) shutdown() error {
 		timedOut = true
 	}
 	_ = p.closeIO()
+	if p.guard != nil {
+		p.guard.Close()
+	}
 	if timedOut {
 		return ErrKillTimeout
 	}

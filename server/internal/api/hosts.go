@@ -24,6 +24,7 @@ type HostInfo struct {
 	Platform   string     `json:"platform"`
 	Arch       string     `json:"arch"`
 	Version    string     `json:"version"`
+	Protocol   int        `json:"protocol,omitempty"`
 	Revoked    bool       `json:"revoked"`
 	LastSeenAt *time.Time `json:"lastSeenAt"`
 }
@@ -244,7 +245,7 @@ func hostInfo(host Host, online bool) HostInfo {
 	info := HostInfo{
 		ID: host.ID, Name: host.Name, Online: online,
 		Platform: host.Platform, Arch: host.Arch, Version: host.AgentVersion,
-		Revoked: host.RevokedAt != nil,
+		Protocol: host.Protocol, Revoked: host.RevokedAt != nil,
 	}
 	if host.LastSeenAt != nil {
 		value := time.UnixMilli(*host.LastSeenAt)

@@ -489,3 +489,52 @@ func envValue(env []string, key string) string {
 	}
 	return ""
 }
+
+// ApplyProjection replaces one session's activity state from a session owner
+// daemon transition. Hosts that do not own the activity ingress use this to
+// keep snapshots and attention authoritative without starting a local ingress.
+func (s *Service) ApplyProjection(sessionID, incarnationID, harness string, summary Summary, claudeSessionID string) {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+	now := s.nowMillis()
+	s.mu.Lock()
+	e := s.entryForLocked(sessionID)
+	previous := e.activity
+	next := e.activity
+	e.incarnationID = incarnationID
+	e.harness = harness
+	if summary.State != "" {
+		next.State = summary.State
+	}
+	next.WorkingMode = summary.WorkingMode
+	next.ToolName = cloneStringPtr(summary.ToolName)
+	next.Unread = summary.Unread
+	next.Outcome = cloneOutcomePtr(summary.Outcome)
+	next.Source = summary.Source
+	next.Prompt = cloneStringPtr(summary.Prompt)
+	next.Message = cloneStringPtr(summary.Message)
+	next.AttentionKind = cloneAttentionPtr(summary.AttentionKind)
+	next.Subagents = cloneSubagents(summary.Subagents)
+	if summary.Since > 0 {
+		next.Since = summary.Since
+	} else if next.Since == 0 {
+		next.Since = now
+	}
+	if claudeSessionID != "" {
+		value := claudeSessionID
+		next.ClaudeSessionID = &value
+	}
+	e.activity = next
+	s.mu.Unlock()
+	transition := Transition{
+		SessionID: sessionID, IncarnationID: incarnationID,
+		Previous: previous.summary(), Next: next.summary(),
+		HarnessSessionID: value(next.ClaudeSessionID),
+	}
+	if next.State == StateWaiting {
+		transition.Attention = "waiting"
+	} else if next.Outcome != nil && *next.Outcome == OutcomeCompleted {
+		transition.Attention = "done"
+	}
+	s.emit(transition)
+}

@@ -117,7 +117,10 @@ type ChatEvent struct {
 	Type   string
 	TurnID string
 	Seq    uint64
-	Data   json.RawMessage
+	// OwnerSeq is the session owner daemon's monotonic event sequence for
+	// daemon-owned sessions. Zero for embedded bridge events.
+	OwnerSeq int64
+	Data     json.RawMessage
 }
 
 // ChatResponse answers one bridge permission or question request.
