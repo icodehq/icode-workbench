@@ -1,0 +1,34 @@
+✔ reads a single Explorer-copied Windows file from FileNameW (1.874041ms)
+✔ rejects multi-item Explorer copies and unsafe Windows paths (0.382563ms)
+✔ reads macOS Finder filenames plist and file URLs (0.506884ms)
+✔ reads Linux text/uri-list and rejects non-file URLs (0.378475ms)
+✔ reads multi-file Explorer copies from CF_HDROP and Preferred DropEffect (0.377974ms)
+✔ parses PowerShell file-drop-list output and detects Explorer file copies (0.284429ms)
+✔ reads GNOME copied-files verb and multiple file URLs (0.199221ms)
+✔ collects clipboard import metadata without exposing file bytes (13.747165ms)
+✔ signatures distinguish paths and operations (0.608534ms)
+✔ writes platform-native file clipboard formats (0.87484ms)
+✔ reads copied file bytes with MIME, size and inline failures (2.636261ms)
+✔ preview grant URLs bind to a stable custom scheme origin (1.401941ms)
+✔ rejects malformed grant URLs and binding paths (0.33805ms)
+✔ admits only the preview origin and its own assets (0.44579ms)
+✔ pins admitted preview webviews to the sandboxed guest profile (0.294399ms)
+✔ single distro is added automatically and bridged (4.353418ms)
+✔ multiple distros are not guessed; the user adds one (1.543555ms)
+✔ existing bridge identities are adopted when config is missing (2.144815ms)
+✔ removing a host stops the bridge, revokes the host and deletes its identity (1.309218ms)
+✔ removeByHostId finds the managed distro and reports misses (1.289291ms)
+✔ a failed revoke keeps the host configured and surfaces the error (1.779895ms)
+✔ fatal bridge errors stop retrying and surface the error (44.91857ms)
+✔ transient bridge exits retry with a fresh enrollment token (32.687624ms)
+✔ retry restarts a failed bridge and re-enrollment is skipped when identity exists (3.083293ms)
+✔ helper rules for config and distro selection (0.497597ms)
+✔ single non-utility distro is auto-added even beside Docker utility distros (0.738385ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 154.810359

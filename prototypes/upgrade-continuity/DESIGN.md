@@ -808,3 +808,17 @@ CREATE TABLE session_owner_runtime (
 | 协议/版本/身份 | `server/internal/protocol/envelope.go:16-17`；`api/hostws.go:62-124`；`host/identity.go:45-78`；`host/resolver.go:16-51`；`bridgewire/types.go:7` |
 | 渲染层重连/更新 UI | `shared/client/events/host-events-controller.ts:206-300`；`shared/terminal/terminal-controller.ts:453-472`；`desktop/renderer/src/SettingsPage.tsx:784-829`；`desktop/preload.cjs`；`desktop/renderer/src/use-updates.ts` |
 | 验证设施 | `verification/chat-ui/harness.mjs`；`verification/bot-harness-switch/`；`tests/release/update-e2e-win.cjs`；`.github/workflows/ci.yml:432-486,527-533,607-625,728-735` |
+
+---
+
+## 15. As-built 落地说明与偏差（2026-12-30）
+
+实际实现与 §3–§10 的最终设计保持一致，具体代码/测试索引见 `IMPLEMENTATION.md §5`，验证证据见 `verification/upgrade-continuity/report.md`。以下为落地时明确的实现选择与偏差：
+
+1. **进程模型**：Electron 已移除 API/host 子进程启动（仅通过稳定 launcher 调用 `icode-runtime` CLI/IPC）；`icode-runtime` manager 以 detached 进程持有 `icode-api`、`icodelet` 与版本化 `icode-sessiond` slots。普通 Quit 不停止 runtime/会话；Stop & Quit 通过 host 本地控制 socket 先 finalize owner 会话（写回 exited/requested）再停 host/API/slots/manager；30 分钟无会话 idle exit（保留 daemon slot 空闲自退/stale GC 机制）。
+2. **版本地板与未改版本号**：连续性架构地板 `0.104.0`；按任务要求未修改 `package.json` 版本（仍 `0.103.0`）。为避免未改号打包自启动被地板拒绝，manager 对“目标版本 == 自身构建版本”的 apply 放行，其余任何 `<0.104.0` 目标（包括 0.102.0/0.103.0 降级）均需 Stop & Quit + `downgrade-prepare`；不会静默降级。
+3. **协议**：daemon core 冻结为 `sessiond.ProtocolVersion = 1`，capabilities 列出 `core.v1/terminal.v1/chat.v1/activity.v1/spool.v1/multi-slot.v1`；API host 协议范围 [2,3]、legacy `ProtocolVersion=2` 兼容；host hello 不要求精确版本相等，协商取交集最高版本。daemon 自身不做多协议协商（v1 永久保持；未来只增能力/方法）。
+4. **状态与 DB**：API DB schema v13（`hosts.protocol`）；host.db schema v16（`sessions_owner_runtime`），迁移前备份 `backups/host.db.pre-v16.<ts>.db` + `migration.json`（保留最近 3）。所有本地 IPC 使用 localipc：Unix 0600 socket/0700 dir + Linux peer UID；Windows 命名管道 owner-only DACL。
+5. **连续性/降级**：首次启动前 `EnsureContinuity` 幂等写 `continuity.json`、首次 pre-continuity 备份（host.db/api.db/身份/TLS/endpoint，带 SHA256 manifest）及结构化受影响摘要；UI 首启摘要对话框写 shown/ack；fresh profile 不显示摘要。`downgrade-prepare` 校验 runtime 停止且无 live 会话，备份当前状态（保留连续性标记副本）并恢复 pre-continuity 状态、清标记、写 `downgrade.json`。
+6. **WSL**：guest host 已实现独立 detached（setsid/registry/secret 0600）、持久多连接监听、guest runtime 版本目录 staging、稳定 Bot API proxy port、动态重连 API endpoint、guest daemon slot 同构；但桌面 WSL manager 仍负责启动/持有每个 distro 的 wsl-bridge 子进程（guest host/daemon 会话不随 Electron 退出而消失，重启后重连）。把 bridge 监督迁入 `icode-runtime` host 模式及真实 Windows/WSL2 验证列为环境阻塞项。
+7. **平台**：Linux 完成真实打包（unpacked）与 Electron/runtime 连续验证；Windows/macOS 完成代码、打包/签名/服务/Job/DACL/LaunchAgent 配置与交叉编译，无真实宿主/证书/公证/TCC 验证。详见 `IMPLEMENTATION.md §5.3`。

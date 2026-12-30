@@ -1,0 +1,52 @@
+== windows/amd64 build
+WIN_BUILD=0
+== darwin/arm64 build
+DARWIN_ARM64_BUILD=0
+== darwin/amd64 build
+DARWIN_AMD64_BUILD=0
+== windows test compile ./internal/runtime
+OK
+== darwin test compile ./internal/runtime
+OK
+== windows test compile ./internal/localipc
+OK
+== darwin test compile ./internal/localipc
+OK
+== windows test compile ./internal/sessiond
+OK
+== darwin test compile ./internal/sessiond
+OK
+== windows test compile ./internal/ptyx
+OK
+== darwin test compile ./internal/ptyx
+OK
+== windows test compile ./internal/wslbridge
+OK
+== darwin test compile ./internal/wslbridge
+OK
+== windows test compile ./internal/host
+OK
+== darwin test compile ./internal/host
+OK
+== windows test compile ./internal/hostdata
+OK
+== darwin test compile ./internal/hostdata
+OK
+== windows test compile ./internal/runtimectl
+OK
+== darwin test compile ./internal/runtimectl
+OK
+== windows test compile ./internal/continuity
+OK
+== darwin test compile ./internal/continuity
+OK
+== windows test compile ./cmd/icode-runtime
+OK
+== darwin test compile ./cmd/icode-runtime
+OK
+== windows test compile ./cmd/icodelet
+OK
+== darwin test compile ./cmd/icodelet
+OK
+== go vet
+VET=0

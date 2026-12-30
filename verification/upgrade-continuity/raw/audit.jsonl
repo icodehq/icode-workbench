@@ -1,0 +1,12 @@
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T05:47:06.757487878Z"}
+{"method":"runtime.restart-api","ok":true,"time":"2026-12-30T05:47:16.465810431Z"}
+{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T05:47:22.478920343Z"}
+{"method":"runtime.stage","ok":true,"time":"2026-12-30T05:47:26.546117108Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T05:47:28.913896138Z"}
+{"method":"runtime.update-policy","ok":true,"time":"2026-12-30T05:47:32.189034188Z"}
+{"method":"runtime.update-policy","ok":true,"time":"2026-12-30T05:47:35.049043589Z"}
+{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T05:47:39.508274747Z"}
+{"method":"runtime.restart-api","ok":true,"time":"2026-12-30T05:47:39.96613481Z"}
+{"method":"runtime.handover-host","ok":true,"time":"2026-12-30T05:47:49.596244495Z"}
+{"method":"runtime.stage","ok":true,"time":"2026-12-30T05:47:54.772339993Z"}
+{"error":"runtime: API apply failed: start icode-api: fork/exec /var/tmp/icode-electron-continuity-NoPLRC/runtime/versions/0.107.0/icode-api: permission denied","method":"runtime.apply","ok":false,"time":"2026-12-30T05:47:55.017358251Z"}

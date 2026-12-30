@@ -1,0 +1,7 @@
+time=2026-12-30T13:47:26.956+08:00 level=INFO msg="sessiond slot started" slot=sd_0_105_0_635222 version=0.105.0 endpoint=/var/tmp/icode-electron-continuity-NoPLRC/runtime/run/sd-e8c173a6-sd_0_105_0_635222.sock pid=1429108
+time=2026-12-30T13:47:37.250+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T05:47:37.250Z info icode-bridge starting {\"protocol\":1,\"adapters\":[\"antigravity\",\"claude\",\"codex\",\"opencode\",\"pi\"]}"
+time=2026-12-30T13:47:37.252+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T05:47:37.252Z info initialized {\"protocol\":1,\"hostVersion\":\"icodelet\"}"
+time=2026-12-30T13:47:37.252+08:00 level=INFO msg="bridge initialized" adapters=5
+time=2026-12-30T13:47:37.334+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T05:47:37.333Z info session created ses_7f6b23860ace838ee899a0e6ddcc1b0e (pi)"
+time=2026-12-30T13:47:46.443+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T05:47:46.443Z info session created ses_f533cb388b9553de729357ca56887d87 (pi)"
+time=2026-12-30T13:47:46.533+08:00 level=WARN msg="icode-bridge stderr" line="2026-12-30T05:47:46.533Z info session created ses_5b5390aa06ee86a5d8a8431d4345d7ff (pi)"

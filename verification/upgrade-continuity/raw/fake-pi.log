@@ -1,0 +1,22 @@
+{"pid":1429516,"sessionId":"pi-session-1429516","type":"started","argv":["--version"],"turn":""}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"started","argv":["--mode","rpc"],"turn":""}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"prompt","seq":1,"text":"question please"}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"dialog_response","id":"q-1","value":"A"}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"prompt","seq":2,"text":"queued after handover"}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"prompt","seq":3,"text":"slow work"}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"slow_turn_started","seq":3,"text":"slow work"}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"slow_turn_finished","seq":3}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"prompt","seq":4,"text":"permission please"}
+{"pid":1429528,"sessionId":"pi-session-1429528","type":"dialog_response","id":"ui-4","confirmed":true}
+{"pid":1429793,"sessionId":"pi-session-1429793","type":"started","argv":["--version"],"turn":""}
+{"pid":1429800,"sessionId":"pi-session-1429800","type":"started","argv":["--version"],"turn":""}
+{"pid":1429862,"sessionId":"pi-session-1429862","type":"started","argv":["--version"],"turn":""}
+{"pid":1429874,"sessionId":"pi-session-1429874","type":"started","argv":["--mode","rpc"],"turn":""}
+{"pid":1429882,"sessionId":"pi-session-1429882","type":"started","argv":["--version"],"turn":""}
+{"pid":1429894,"sessionId":"pi-session-1429894","type":"started","argv":["--mode","rpc"],"turn":""}
+{"pid":1429874,"sessionId":"pi-session-1429874","type":"prompt","seq":1,"text":"You are Nova (Coordinator) in the iCode group room \"Continuity Room\".\n\nYou were woken by an explicit mention in the owner's post in this room.\n\nPost from the owner:\n@Nova question please\n\nWrite your reply as a single Markdown message for the room owner: outcome, evidence links, and decisions needed — keep it concise and put long details in workspace files or the worker's report. Do not paste internal working logs, CLI/relay commands, branch or worktree paths, or implementation checklists into the room unless they are a blocker the owner must decide. When you start or continue a repository worker, reply with one short line saying what you started or sent and what happens next; the worker card shows its status and you will be woken when it reports. Prefer reuse over more worktrees: code changes get one worker with a new worktree; verification and checks reuse the same worktree (read-only) or `worker send`, not another worker or worktree; follow-ups use `worker send`; clean up after merge; keep docs, specs, and evidence in the workspace folder. Do not state another member's live activity unless it is visible in this room; if unsure, check or say you will check. Hand-offs exist only when you mention @Name in this reply; writing about a hand-off in prose or files does not wake anyone. Never claim you handed work to a member or started verification with them unless you mention @Name here (or their reply is already shown above). Mention @Name only for a concrete task or question that needs a reply; never mention someone merely to acknowledge, thank, confirm, or restate status — end with no mentions when the chain should stop. Mention @everyone only if you truly need every member. Your working folder is the room's shared workspace; link files with workspace-relative paths."}
+{"pid":1429874,"sessionId":"pi-session-1429874","type":"dialog_response","id":"q-1","value":"A"}
+{"pid":1430222,"sessionId":"pi-session-1430222","type":"started","argv":["--version"],"turn":""}
+{"pid":1430225,"sessionId":"pi-session-1430225","type":"started","argv":["--version"],"turn":""}
+{"pid":1430224,"sessionId":"pi-session-1430224","type":"started","argv":["--version"],"turn":""}
+{"pid":1430237,"sessionId":"pi-session-1430237","type":"started","argv":["--version"],"turn":""}

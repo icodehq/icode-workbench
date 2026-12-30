@@ -1,0 +1,199 @@
+{
+  "startedAt": "2026-12-30T05:47:01.440Z",
+  "workRoot": "/var/tmp/icode-electron-continuity-NoPLRC",
+  "steps": [
+    {
+      "name": "electron startup and packaged runtime staging",
+      "status": "passed",
+      "ms": 277,
+      "detail": {
+        "apiUrl": "https://127.0.0.1:44843",
+        "hostId": "hst_e07e15a3e4e9e99db8f93cb23fceb5fd",
+        "runtimeRoot": "/var/tmp/icode-electron-continuity-NoPLRC/runtime"
+      }
+    },
+    {
+      "name": "create repository, worktree, shell terminal and run command",
+      "status": "passed",
+      "ms": 554,
+      "detail": {
+        "worktreeId": "wt_689ece4cad31e93857202069f46c46f2",
+        "sessionId": "ses_49548cebe635c7545f933c0fdb56ed4b",
+        "slots": {
+          "0.103.0": 1428410
+        },
+        "processes": {
+          "api": 1428466,
+          "host": 1428475
+        }
+      }
+    },
+    {
+      "name": "renderer terminal pane attaches and auto-reconnects across API restart",
+      "status": "passed",
+      "ms": 7811,
+      "detail": {
+        "apiBefore": 1428466,
+        "apiAfter": 1428903,
+        "host": 1428475,
+        "slot": 1428410
+      }
+    },
+    {
+      "name": "host handover keeps shell and variable state",
+      "status": "passed",
+      "ms": 4923,
+      "detail": {
+        "hostBefore": 1428475,
+        "hostAfter": 1428962,
+        "slot": 1428410
+      }
+    },
+    {
+      "name": "stage and apply 0.105.0 runtime; old slot survives and new slot serves new sessions",
+      "status": "passed",
+      "ms": 6898,
+      "detail": {
+        "slots": {
+          "0.103.0": 1428410,
+          "0.105.0": 1429108
+        },
+        "api": 1429068,
+        "host": 1429079
+      }
+    },
+    {
+      "name": "restricted security update blocks new sessions but keeps running sessions",
+      "status": "passed",
+      "ms": 4820,
+      "detail": {
+        "blockedStatus": 409,
+        "blockedCode": "update_required"
+      }
+    },
+    {
+      "name": "Bot Chat with real bridge: pending question, queued message, host handover, API restart",
+      "status": "passed",
+      "ms": 9362,
+      "detail": {
+        "botId": "bot_nova",
+        "botChatId": "ses_7f6b23860ace838ee899a0e6ddcc1b0e",
+        "questionRequest": "pi_q-1",
+        "piEvents": 10,
+        "turns": 4
+      }
+    },
+    {
+      "name": "Group Chat seat coordination with real bridge survives handover",
+      "status": "passed",
+      "ms": 7425,
+      "detail": {
+        "groupId": "grp_c6aa0ed38a00e84aa512baa6",
+        "requestId": "pi_q-1",
+        "members": 2,
+        "posts": 1
+      }
+    },
+    {
+      "name": "apply failure rollback on Electron-launched runtime preserves sessions",
+      "status": "passed",
+      "ms": 2716,
+      "detail": {
+        "apiBefore": 1429591,
+        "current": {
+          "apiVersion": "0.105.0",
+          "hostVersion": "0.105.0",
+          "daemonVersion": "0.105.0",
+          "supervisorVersion": "0.105.0",
+          "updatedAt": "2026-12-30T05:47:54.8481912Z"
+        }
+      }
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "01-workbench-fresh",
+      "file": "verification/upgrade-continuity/screenshots/01-workbench-fresh.png",
+      "bytes": 47922,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "02-workbench-terminal-session",
+      "file": "verification/upgrade-continuity/screenshots/02-workbench-terminal-session.png",
+      "bytes": 63327,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "03-terminal-pane",
+      "file": "verification/upgrade-continuity/screenshots/03-terminal-pane.png",
+      "bytes": 101207,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "04-terminal-after-api-restart",
+      "file": "verification/upgrade-continuity/screenshots/04-terminal-after-api-restart.png",
+      "bytes": 120539,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "05-terminal-after-host-handover",
+      "file": "verification/upgrade-continuity/screenshots/05-terminal-after-host-handover.png",
+      "bytes": 143298,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "06-workbench-after-apply",
+      "file": "verification/upgrade-continuity/screenshots/06-workbench-after-apply.png",
+      "bytes": 64451,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "07-restricted-update-banner",
+      "file": "verification/upgrade-continuity/screenshots/07-restricted-update-banner.png",
+      "bytes": 74217,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "08-bot-chat-after-continuity",
+      "file": "verification/upgrade-continuity/screenshots/08-bot-chat-after-continuity.png",
+      "bytes": 78256,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    },
+    {
+      "name": "09-group-chat-after-handover",
+      "file": "verification/upgrade-continuity/screenshots/09-group-chat-after-handover.png",
+      "bytes": 91691,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    }
+  ],
+  "errors": [],
+  "completedAt": "2026-12-30T05:47:57.229Z",
+  "status": "passed"
+}

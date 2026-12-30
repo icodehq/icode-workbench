@@ -1,0 +1,103 @@
+{
+  "startedAt": "2026-12-30T05:46:40.932Z",
+  "workRoot": "/var/tmp/icode-legacy-continuity-f3sNBT",
+  "steps": [
+    {
+      "name": "first continuity upgrade writes marker, backup and impacted summary",
+      "status": "passed",
+      "ms": 2,
+      "detail": {
+        "impacted": {
+          "total": 2,
+          "terminals": 1,
+          "chats": 1,
+          "botChats": 0,
+          "groupSeats": 0,
+          "resumableChats": 1,
+          "sessions": [
+            {
+              "id": "ses_legacy_chat",
+              "title": "Legacy bot chat",
+              "kind": "chat",
+              "state": "exited"
+            },
+            {
+              "id": "ses_legacy_term",
+              "title": "Legacy terminal",
+              "kind": "terminal",
+              "state": "exited"
+            }
+          ]
+        },
+        "backup": "backups/pre-continuity-20261230T054649Z"
+      }
+    },
+    {
+      "name": "first-boot summary dialog is shown in Electron and acknowledged",
+      "status": "passed",
+      "ms": 3650,
+      "detail": {
+        "summaryShownAt": "2026-12-30T05:46:54.401886667Z",
+        "acknowledgedAt": "2026-12-30T05:46:57.698539309Z"
+      }
+    },
+    {
+      "name": "live session blocks downgrade and silent cross-architecture apply is rejected",
+      "status": "passed",
+      "ms": 1714,
+      "detail": {
+        "check": {
+          "allowed": false,
+          "architectureMinVersion": "0.104.0",
+          "targetVersion": "0.102.0",
+          "reason": "active sessions must be stopped with Stop & Quit before downgrading",
+          "liveSessions": [
+            {
+              "id": "ses_d613f9a79ed0c585b8acf3338ad37977",
+              "title": "legacy-live",
+              "kind": "terminal",
+              "harness": "shell",
+              "state": "live"
+            }
+          ],
+          "requires": [
+            "stop-and-quit",
+            "downgrade-prepare"
+          ],
+          "runtimeRunning": true
+        },
+        "applyError": "runtime apply --target 0.102.0 failed (1): icode-runtime: runtime_error: runtime: target 0.102.0 is below the continuity architecture floor 0.104.0; use Stop & Quit, downgrade-prepare and the old inst"
+      }
+    },
+    {
+      "name": "Stop & Quit enables downgrade-check and downgrade-prepare restores pre-continuity state",
+      "status": "passed",
+      "ms": 846,
+      "detail": {
+        "state": {
+          "preparedAt": "2026-12-30T05:47:00.335394113Z",
+          "from": "0.103.0",
+          "to": "0.102.0",
+          "backupDir": "/var/tmp/icode-legacy-continuity-f3sNBT/legacy-profile/backups/pre-downgrade-20261230T054700Z",
+          "restoredFrom": "/var/tmp/icode-legacy-continuity-f3sNBT/legacy-profile/backups/pre-continuity-20261230T054649Z",
+          "manifestSha256": "36d04ac4753d71555c063d0618ba7343f7080dbfdd88eb57942b439a5b69376a"
+        }
+      }
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "10-first-boot-summary",
+      "file": "verification/upgrade-continuity/screenshots/10-first-boot-summary.png",
+      "bytes": 73080,
+      "dimensions": {
+        "width": 2560,
+        "height": 1440
+      }
+    }
+  ],
+  "errors": [],
+  "completedAt": "2026-12-30T05:47:00.429Z",
+  "status": "passed",
+  "video": "verification/upgrade-continuity/video/legacy-downgrade.webm"
+}

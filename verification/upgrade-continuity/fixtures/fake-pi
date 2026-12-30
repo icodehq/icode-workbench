@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "${ICODE_TEST_NODE:-node}" "$(dirname "$0")/fake-pi.mjs" "$@"

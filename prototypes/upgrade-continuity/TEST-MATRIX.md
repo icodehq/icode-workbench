@@ -329,3 +329,22 @@ assert codesign_requirement_unchanged(v1, v2) and tcc_grant_persists_without_rep
 - Windows 额外跑真实 NSIS 更新、T-UI-01、Job Object、T-WSL-*（WSL2 runner/本地）、T-AUTOSTART-03；macOS 额外跑 T-MAC-01..04、T-AUTOSTART-04、签名/TCC/LaunchAgent；Linux 额外跑 T-AUTOSTART-05、systemd/AppImage/deb/rpm 与 noexec。
 - 远程 host 场景在 CI 用容器/本机第二数据目录模拟 systemd 服务；按 label 触发完整远程套件。
 - 每个失败场景必须保留 profile/runtimeRoot/logs/备份目录，证据包化（`verification/upgrade-continuity/<scenario>/`）。
+
+---
+
+## 21. As-built 执行结果（2026-12-30）
+
+实际执行命令、原始日志、截图/视频与逐项状态见 `verification/upgrade-continuity/report.md`。本表只记录与矩阵对应的实际覆盖，不把未执行平台标为 PASS：
+
+| 矩阵范围 | 状态 | 对应实际测试/证据 |
+| --- | --- | --- |
+| Electron/UI 连续升级、首次摘要、受限更新、终端重连、Bot/Group Chat | Linux 真实打包 Electron 已执行；其余平台未执行 | `verification/upgrade-continuity/run-electron-continuity.mjs`（9 steps 全 PASS，2560×1440 截图 01–09、`video/electron-continuity.webm`、raw 日志）；`run-legacy-downgrade.mjs`（4 steps 全 PASS，截图 10、`video/legacy-downgrade.webm`）；Playwright 112 passed；renderer vitest 199 文件 1198 用例 |
+| API 重启/重连/协议区间/`/v1/meta`/update policy/降级 guard | Linux 已执行 | `internal/api/upgrade_continuity_test.go`（meta/continuity/update policy/协议协商）；`internal/continuity` API restart、host crash restricted 测试；Electron step API restart 终端自动重连；renderer terminal-controller 单测 |
+| host 多 slot/handover/adopt/两阶段 ack/host 崩溃/storage move/回滚 | Linux 已执行 | `internal/continuity`: terminal across upgrade、chat across handover/API restart、host crash adoption、manager restart adoption、storage move、apply failure rollback、Stop & Quit；`internal/host/upgrade_test.go`；`internal/sessiond/integration_test.go` |
+| daemon PTY/chat/spool/lease/清理 | Linux 已执行；Windows Job/macOS 未实机 | `internal/sessiond/integration_test.go`（终端跨重连/停止/lease 断开释放、chat pending reapply/ack trim、鉴权/协议、idle exit、helper bridge）；`internal/ptyx` 单测；Windows Job/macOS 进程组仅交叉编译/代码检查 |
+| runtime 版本槽/stage/apply/GC/rollback/登录自启/on-demand | Linux 已执行 | `internal/runtime/runtime_test.go`；Electron 脚本 stage/apply 0.105、旧槽存活/新槽新会话、失败回滚；`TestRuntimeIdleExitWithoutSessions`；autostart 单测（默认关/显式开关） |
+| WSL 专项 T-WSL-01..07 | 部分：Linux 模拟 guest host；Windows/WSL2 未执行 | `TestWSLGuestHostIndependentReconnect`（真实 `icodelet wsl-host` 模拟）、`netproxy` 动态目标测试、`wslbridge`/`localipc` Windows 交叉编译；桌面 wsl-manager 仍持有 bridge 进程（见 IMPLEMENTATION §5.3） |
+| 远程 host T-REMOTE-01..05 | 本机第二数据目录模拟已执行；真实远程服务未执行 | `TestRemoteHostModeUpgradeAndOptInRequest`（enroll + host-mode manager + CLI stage/apply + API opt-in upgrade，终端会话保持）；`TestRemoteUpgradeRequiresExplicitOptIn`；服务模板文件存在但未在真实宿主运行；T-REMOTE-03 专用 UI 提示/旧远程首次确认 UI 未实现 |
+| 首次 v0.102 迁移 / 降级 T-FIRST / T-DOWNGRADE | 真实打包 Electron + v15 合成 profile 已执行 | legacy 脚本（marker/backup/impacted summary/UI ack/live session 阻止降级/silent 0.102 apply 拒绝/Stop & Quit/downgrade-prepare 恢复 v15/清标记）；`internal/runtime` continuity/downgrade 单测；`TestStopAndQuitFinalizesLiveSessionsForDowngrade` |
+| 安全 T-SEC-01..07 | Linux 已执行部分；Windows DACL/日志扫描未自动化 | staging 篡改/路径穿越单测、localipc 权限测试、GC pin 测试、受限更新策略测试、spool trim/配额代码、audit 日志；未做 spool 超配额触发自动化、日志秘密扫描自动化、Windows DACL 实机 |
+| Windows T-WIN/T-MAC/T-LINUX 平台场景 | Windows/macOS 未执行（环境阻塞）；Linux unpacked 已执行 | `GOOS=windows/darwin go build ./...` 与关键包 `go test -c` 全通过；Linux package 实测。真实 NSIS/文件锁/ConPTY Job/命名管道/DACL/Authenticode、macOS 签名/公证/TCC/LaunchAgent、Linux AppImage/deb/rpm/noexec/systemd 登录未实机执行，详见 report.md 环境阻塞项 |
