@@ -156,6 +156,41 @@ function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
   textarea.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+interface ScrollMetrics {
+  scrollHeight: number
+  clientHeight: number
+}
+
+function scrollElement(host: HTMLElement): HTMLDivElement {
+  const element = host.querySelector<HTMLDivElement>('.chat-scroll')
+  if (element === null) throw new Error('chat scroll not found')
+  return element
+}
+
+function jumpButton(host: HTMLElement): HTMLButtonElement {
+  const button = host.querySelector<HTMLButtonElement>('.chat-viewport .chat-jump')
+  if (button === null) throw new Error('jump button not found')
+  return button
+}
+
+function setScrollMetrics(element: HTMLElement, metrics: ScrollMetrics): void {
+  Object.defineProperty(element, 'scrollHeight', {
+    configurable: true,
+    get: () => metrics.scrollHeight,
+  })
+  Object.defineProperty(element, 'clientHeight', {
+    configurable: true,
+    get: () => metrics.clientHeight,
+  })
+}
+
+async function scrollTo(element: HTMLElement, scrollTop: number): Promise<void> {
+  await act(async () => {
+    element.scrollTop = scrollTop
+    element.dispatchEvent(new Event('scroll'))
+  })
+}
+
 describe('BotGroupWorkspace', () => {
   beforeEach(() => {
     for (const fn of Object.values(groupsApi)) fn.mockReset()
@@ -575,5 +610,163 @@ describe('BotGroupWorkspace', () => {
     await act(async () => { stop?.click() })
     await flush()
     expect(workersApi.stopBotWorker).toHaveBeenCalledWith('hst_local', 'bot_nova', 'wrk_1')
+  })
+
+  it('hides Jump to latest at the bottom, follows new content, and stops following when scrolled up', async () => {
+    let resolvePost: (value: unknown) => void = () => {}
+    groupsApi.createBotGroupPost.mockImplementation(() => new Promise((resolve) => {
+      resolvePost = resolve
+    }))
+    const host = await renderWorkspace(group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+        attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+      }],
+    }))
+    const viewport = host.querySelector('.chat-viewport')
+    const jump = jumpButton(host)
+    expect(jump.parentElement).toBe(viewport)
+    expect(jump.className).toContain('chat-jump')
+    expect(jump.getAttribute('aria-label')).toBe('Jump to latest')
+    expect(jump.getAttribute('data-shown')).toBe('false')
+    expect(jump.getAttribute('aria-hidden')).toBe('true')
+    expect(jump.hasAttribute('inert')).toBe(true)
+    expect(jump.tabIndex).toBe(-1)
+
+    const scroll = scrollElement(host)
+    const metrics: ScrollMetrics = { scrollHeight: 1200, clientHeight: 400 }
+    setScrollMetrics(scroll, metrics)
+    await scrollTo(scroll, 800)
+
+    metrics.scrollHeight = 1500
+    const textarea = host.querySelector('textarea')!
+    await act(async () => { setTextareaValue(textarea, '@Nova pinned follow-up') })
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click() })
+    await flush()
+    expect(host.querySelector('.chat-pending')).not.toBeNull()
+    expect(scroll.scrollTop).toBe(1500)
+    expect(jump.getAttribute('data-shown')).toBe('false')
+
+    await scrollTo(scroll, 300)
+    expect(jump.getAttribute('data-shown')).toBe('true')
+    expect(jump.getAttribute('aria-hidden')).toBeNull()
+    expect(jump.hasAttribute('inert')).toBe(false)
+    expect(jump.tabIndex).toBe(0)
+
+    metrics.scrollHeight = 1800
+    await act(async () => {
+      resolvePost({
+        group: group({
+          posts: [
+            {
+              id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+              attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+            },
+            {
+              id: 'gpost_2', groupId: 'grp_1', seq: 2, text: '@Nova pinned follow-up',
+              handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:01Z',
+              turns: [], receipts: [],
+            },
+          ],
+        }),
+      })
+    })
+    await flush()
+    expect(host.querySelector('.chat-pending')).toBeNull()
+    expect(scroll.scrollTop).toBe(300)
+    expect(jump.getAttribute('data-shown')).toBe('true')
+
+    await act(async () => { jump.click() })
+    await flush()
+    expect(scroll.scrollTop).toBe(1800)
+    expect(jump.getAttribute('data-shown')).toBe('false')
+    expect(jump.getAttribute('aria-hidden')).toBe('true')
+    expect(jump.hasAttribute('inert')).toBe(true)
+    expect(jump.tabIndex).toBe(-1)
+  })
+
+  it('uses the same 90px at-bottom threshold as 1:1 chat', async () => {
+    const host = await renderWorkspace(group())
+    const scroll = scrollElement(host)
+    const metrics: ScrollMetrics = { scrollHeight: 1000, clientHeight: 400 }
+    setScrollMetrics(scroll, metrics)
+    const jump = jumpButton(host)
+
+    await scrollTo(scroll, 510)
+    expect(jump.getAttribute('data-shown')).toBe('false')
+    await scrollTo(scroll, 509)
+    expect(jump.getAttribute('data-shown')).toBe('true')
+    await scrollTo(scroll, 600)
+    expect(jump.getAttribute('data-shown')).toBe('false')
+  })
+
+  it('resets to pinned and the bottom when the room changes', async () => {
+    const first = group({
+      id: 'grp_1',
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova first room', handoffLimitReached: false,
+        attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+      }],
+    })
+    const second = group({
+      id: 'grp_2', name: 'Second room',
+      posts: [{
+        id: 'gpost_2', groupId: 'grp_2', seq: 1, text: '@Nova second room', handoffLimitReached: false,
+        attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+      }],
+    })
+    groupsApi.getBotGroup.mockImplementation((id: string) => Promise.resolve({
+      group: id === second.id ? second : first,
+    }))
+    let resolvePost: (value: unknown) => void = () => {}
+    groupsApi.createBotGroupPost.mockImplementation(() => new Promise((resolve) => {
+      resolvePost = resolve
+    }))
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    const host = container
+    root = createRoot(host)
+    const props = workspaceProps(first)
+    await act(async () => { root?.render(createElement(BotGroupWorkspace, props)) })
+    await flush()
+    const initialScroll = scrollElement(host)
+    setScrollMetrics(initialScroll, { scrollHeight: 1000, clientHeight: 400 })
+    await scrollTo(initialScroll, 200)
+    expect(jumpButton(host).getAttribute('data-shown')).toBe('true')
+
+    await act(async () => {
+      root?.render(createElement(BotGroupWorkspace, { ...props, groupId: second.id }))
+    })
+    await flush()
+    expect(host.querySelector('header')?.textContent).toContain('Second room')
+    const jump = jumpButton(host)
+    expect(jump.getAttribute('data-shown')).toBe('false')
+    expect(jump.getAttribute('aria-hidden')).toBe('true')
+
+    const switchedScroll = scrollElement(host)
+    const metrics: ScrollMetrics = { scrollHeight: 1400, clientHeight: 400 }
+    setScrollMetrics(switchedScroll, metrics)
+    const textarea = host.querySelector('textarea')!
+    await act(async () => { setTextareaValue(textarea, '@Nova second room follow-up') })
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click() })
+    await flush()
+    expect(switchedScroll.scrollTop).toBe(1400)
+    expect(jump.getAttribute('data-shown')).toBe('false')
+    await act(async () => {
+      resolvePost({
+        group: group({
+          id: 'grp_2', name: 'Second room',
+          posts: [
+            ...second.posts,
+            {
+              id: 'gpost_3', groupId: 'grp_2', seq: 2, text: '@Nova second room follow-up',
+              handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:01Z',
+              turns: [], receipts: [],
+            },
+          ],
+        }),
+      })
+    })
+    await flush()
   })
 })

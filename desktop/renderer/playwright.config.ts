@@ -43,7 +43,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testMatch: /(chat|chat-ui-concepts|chat-file-paths|bot(?:-[a-z]+)?|group|group-chat-concepts|multiclient|a11y|visual|review|terminal-links)\.spec\.ts/,
+      testMatch: /(chat|chat-ui-concepts|chat-file-paths|bot(?:-[a-z]+)?|group|group-scroll|group-chat-concepts|multiclient|a11y|visual|review|terminal-links)\.spec\.ts/,
       use: { viewport: { width: 1440, height: 1000 } },
     },
     {
