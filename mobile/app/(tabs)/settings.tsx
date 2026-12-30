@@ -34,7 +34,7 @@ export default function SettingsScreen() {
   const queryClient = useQueryClient()
   const { preference, setPreference, motion, setMotion } = useThemeController()
   const { hosts, removeHost } = useHostCatalog()
-  const version = Constants.expoConfig?.version ?? '0.103.1'
+  const version = Constants.expoConfig?.version ?? '0.104.0'
 
   function confirmForget(instanceId: string, name: string): void {
     Alert.alert(
