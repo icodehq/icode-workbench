@@ -1,17 +1,17 @@
-[2026-12-30T05:47:01.604Z] shell starting {"app":"iCode","version":"0.103.0","electron":"43.7.8","chrome":"150.0.7871.250","node":"24.21.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","logDir":"/var/tmp/icode-electron-continuity-NoPLRC/profile/logs"}
-[2026-12-30T05:47:01.646Z] runtime cli stage --payload-dir /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/resources/runtime/bin --version 0.103.0
-[2026-12-30T05:47:02.136Z] runtime cli apply --target 0.103.0 --version 0.103.0 --mobile-listen 127.0.0.1:0
-[2026-12-30T05:47:06.779Z] embedded runtime ready {"api":"https://127.0.0.1:44843","host":"DESKTOP-B6B61NN","profile":"/var/tmp/icode-electron-continuity-NoPLRC/profile","runtimeRoot":"/var/tmp/icode-electron-continuity-NoPLRC/runtime"}
-[2026-12-30T05:47:06.805Z] loading icode://app/
-[2026-12-30T05:47:07.132Z] did-finish-load icode://app/
-[2026-12-30T05:47:07.368Z] runtime cli status
-[2026-12-30T05:47:07.465Z] did-finish-load icode://app/
-[2026-12-30T05:47:10.334Z] did-finish-load icode://app/
-[2026-12-30T05:47:14.869Z] [updates] APPIMAGE env is not defined, current application is not an AppImage
-[2026-12-30T05:47:16.247Z] api proxy failed connect ECONNREFUSED 127.0.0.1:44843
-[2026-12-30T05:47:26.572Z] api proxy failed connect ECONNREFUSED 127.0.0.1:44843
-[2026-12-30T05:47:29.996Z] did-finish-load icode://app/
-[2026-12-30T05:47:32.369Z] did-finish-load icode://app/
-[2026-12-30T05:47:35.184Z] did-finish-load icode://app/
-[2026-12-30T05:47:42.661Z] did-finish-load icode://app/
-[2026-12-30T05:47:50.054Z] did-finish-load icode://app/
+[2026-12-30T08:27:39.895Z] shell starting {"app":"iCode","version":"0.104.0","electron":"43.7.8","chrome":"150.0.7871.250","node":"24.21.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","logDir":"/var/tmp/icode-electron-continuity-jP3n83/profile/logs"}
+[2026-12-30T08:27:39.933Z] runtime cli stage --payload-dir /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/resources/runtime/bin --version 0.104.0
+[2026-12-30T08:27:40.512Z] runtime cli apply --target 0.104.0 --version 0.104.0 --mobile-listen 127.0.0.1:0
+[2026-12-30T08:27:45.023Z] embedded runtime ready {"api":"https://127.0.0.1:43739","host":"DESKTOP-B6B61NN","profile":"/var/tmp/icode-electron-continuity-jP3n83/profile","runtimeRoot":"/var/tmp/icode-electron-continuity-jP3n83/runtime"}
+[2026-12-30T08:27:45.050Z] loading icode://app/
+[2026-12-30T08:27:45.374Z] did-finish-load icode://app/
+[2026-12-30T08:27:45.567Z] runtime cli status
+[2026-12-30T08:27:45.653Z] did-finish-load icode://app/
+[2026-12-30T08:27:48.499Z] did-finish-load icode://app/
+[2026-12-30T08:27:53.114Z] [updates] APPIMAGE env is not defined, current application is not an AppImage
+[2026-12-30T08:27:54.397Z] api proxy failed connect ECONNREFUSED 127.0.0.1:43739
+[2026-12-30T08:28:04.620Z] api proxy failed connect ECONNREFUSED 127.0.0.1:43739
+[2026-12-30T08:28:08.065Z] did-finish-load icode://app/
+[2026-12-30T08:28:10.423Z] did-finish-load icode://app/
+[2026-12-30T08:28:13.140Z] did-finish-load icode://app/
+[2026-12-30T08:28:20.637Z] did-finish-load icode://app/
+[2026-12-30T08:28:28.029Z] did-finish-load icode://app/

@@ -215,6 +215,47 @@ print("synthesized")
   if (result.status !== 0) throw new Error(`synthesize legacy DB failed: ${result.stderr}`)
 }
 
+function synthesizeLegacyApiDatabase(dbPath) {
+  const script = `
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA foreign_keys=OFF")
+drops = {
+  "hosts": ["protocol"],
+  "bot_groups": ["revision"],
+  "bot_group_members": ["stopped_through_seq", "avatar_sprite", "avatar_accent"],
+  "bot_group_posts": ["command_json"],
+  "bot_group_turns": ["session_id", "outcome", "duration_ms", "frozen_json", "queue_text", "steered_into_turn_id", "queue_removed", "handed_off_json"],
+  "bot_group_cleanups": ["keep_history"],
+}
+for table, columns in drops.items():
+    existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    for column in columns:
+        if column in existing:
+            db.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+db.execute("PRAGMA user_version=11")
+db.commit()
+db.close()
+print("api synthesized")
+`
+  const result = spawnSync('python3', ['-I', '-c', script, dbPath], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`synthesize legacy API DB failed: ${result.stderr}`)
+}
+
+function inspectApiDatabase(dbPath) {
+  const script = `
+import sqlite3, sys, json
+db = sqlite3.connect(sys.argv[1])
+version = db.execute("PRAGMA user_version").fetchone()[0]
+host_cols = [row[1] for row in db.execute("PRAGMA table_info(hosts)")]
+member_cols = [row[1] for row in db.execute("PRAGMA table_info(bot_group_members)")]
+print(json.dumps({"version": version, "hostColumns": host_cols, "memberColumns": member_cols}))
+`
+  const result = spawnSync('python3', ['-I', '-c', script, dbPath], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`inspect API DB failed: ${result.stderr}`)
+  return JSON.parse(result.stdout.trim())
+}
+
 function inspectHostDatabase(dbPath) {
   const script = `
 import sqlite3, sys, json
@@ -287,7 +328,8 @@ async function main() {
   }
   fs.mkdirSync(legacyRuntime, { recursive: true })
   synthesizeLegacyDatabase(path.join(legacyProfile, 'host.db'))
-  log('legacy profile synthesized (schema v15, host_restarted session rows, no continuity marker)')
+  synthesizeLegacyApiDatabase(path.join(legacyProfile, 'api.db'))
+  log('legacy profile synthesized (host schema v15, api schema v11, host_restarted session rows, no continuity marker)')
 
   // 2. Launch packaged Electron over the legacy profile: first continuity boot.
   await launchElectron(legacyProfile, legacyRuntime, {}, true)
@@ -317,7 +359,13 @@ async function main() {
     if (migrationInfo.fromVersion !== 15 || migrationInfo.toVersion !== 17) {
       throw new Error(`migration.json unexpected: ${JSON.stringify(migrationInfo)}`)
     }
-    return { impacted: c.impacted, backup: c.preContinuityBackup, schema, preMigration }
+    const apiSchema = inspectApiDatabase(path.join(legacyProfile, 'api.db'))
+    if (apiSchema.version !== 14 || !apiSchema.hostColumns.includes('protocol') ||
+        !apiSchema.memberColumns.includes('avatar_sprite') || !apiSchema.memberColumns.includes('avatar_accent') ||
+        !apiSchema.memberColumns.includes('stopped_through_seq')) {
+      throw new Error(`merged v11->v14 API migration incomplete: ${JSON.stringify(apiSchema)}`)
+    }
+    return { impacted: c.impacted, backup: c.preContinuityBackup, schema, apiSchema, preMigration }
   })
   await step('first-boot summary dialog is shown in Electron and acknowledged', async () => {
     await waitFor(async () => (await page.locator('body').innerText()).includes('iCode was upgraded to the continuous runtime'), 15000, 'first-boot dialog')
@@ -397,7 +445,12 @@ async function main() {
     if (restored.botColumns.includes('avatar_sprite') || restored.botColumns.includes('avatar_accent') || restored.ownerTable !== 0) {
       throw new Error(`restored host.db is not pre-continuity v15: ${JSON.stringify(restored)}`)
     }
-    return { state, restored }
+    const restoredApi = inspectApiDatabase(path.join(legacyProfile, 'api.db'))
+    if (restoredApi.version !== 11 || restoredApi.hostColumns.includes('protocol') ||
+        restoredApi.memberColumns.includes('avatar_sprite') || restoredApi.memberColumns.includes('avatar_accent')) {
+      throw new Error(`restored api.db is not pre-continuity v11: ${JSON.stringify(restoredApi)}`)
+    }
+    return { state, restored, restoredApi }
   })
 
   report.completedAt = new Date().toISOString()

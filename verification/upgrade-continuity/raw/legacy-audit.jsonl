@@ -1,10 +1,10 @@
-{"method":"runtime.apply","ok":true,"time":"2026-12-30T05:46:46.343704327Z"}
-{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T05:46:48.430609627Z"}
-{"method":"runtime.apply","ok":true,"time":"2026-12-30T05:46:53.879092796Z"}
-{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T05:46:58.427168685Z"}
-{"error":"runtime: 1 active session(s); run Stop \u0026 Quit first","method":"runtime.downgrade-prepare","ok":false,"time":"2026-12-30T05:46:58.435797023Z"}
-{"method":"runtime.stage","ok":true,"time":"2026-12-30T05:46:59.553442899Z"}
-{"error":"runtime: target 0.102.0 is below the continuity architecture floor 0.104.0; use Stop \u0026 Quit, downgrade-prepare and the old installer instead of a silent downgrade","method":"runtime.apply","ok":false,"time":"2026-12-30T05:46:59.567982708Z"}
-{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T05:47:00.311772583Z"}
-{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T05:47:00.324302602Z"}
-{"method":"runtime.downgrade-prepare","ok":true,"time":"2026-12-30T05:47:00.40200513Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T08:27:26.473601175Z"}
+{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T08:27:28.615931682Z"}
+{"method":"runtime.apply","ok":true,"time":"2026-12-30T08:27:34.140845225Z"}
+{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T08:27:36.720332418Z"}
+{"error":"runtime: 1 active session(s); run Stop \u0026 Quit first","method":"runtime.downgrade-prepare","ok":false,"time":"2026-12-30T08:27:36.730091706Z"}
+{"method":"runtime.stage","ok":true,"time":"2026-12-30T08:27:37.824599167Z"}
+{"error":"runtime: target 0.102.0 is below the continuity architecture floor 0.104.0; use Stop \u0026 Quit, downgrade-prepare and the old installer instead of a silent downgrade","method":"runtime.apply","ok":false,"time":"2026-12-30T08:27:37.839542987Z"}
+{"method":"runtime.stop-all","ok":true,"time":"2026-12-30T08:27:38.585452147Z"}
+{"method":"runtime.downgrade-check","ok":true,"time":"2026-12-30T08:27:38.598656206Z"}
+{"method":"runtime.downgrade-prepare","ok":true,"time":"2026-12-30T08:27:38.673832426Z"}

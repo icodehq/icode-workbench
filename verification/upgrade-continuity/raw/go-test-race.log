@@ -1,0 +1,43 @@
+?   	github.com/icodehq/icode-workbench/server/cmd/icode-api	[no test files]
+?   	github.com/icodehq/icode-workbench/server/cmd/icode-runtime	[no test files]
+?   	github.com/icodehq/icode-workbench/server/cmd/icode-sessiond	[no test files]
+?   	github.com/icodehq/icode-workbench/server/cmd/icodectl	[no test files]
+ok  	github.com/icodehq/icode-workbench/server/cmd/icodelet	1.029s
+ok  	github.com/icodehq/icode-workbench/server/internal/activity	1.644s
+ok  	github.com/icodehq/icode-workbench/server/internal/agentbridge	1.077s
+ok  	github.com/icodehq/icode-workbench/server/internal/api	62.146s
+ok  	github.com/icodehq/icode-workbench/server/internal/approval	1.025s
+ok  	github.com/icodehq/icode-workbench/server/internal/bot	10.750s
+ok  	github.com/icodehq/icode-workbench/server/internal/botavatar	1.028s
+ok  	github.com/icodehq/icode-workbench/server/internal/botcli	1.070s
+ok  	github.com/icodehq/icode-workbench/server/internal/bridgewire	1.198s
+ok  	github.com/icodehq/icode-workbench/server/internal/cloneauth	1.186s
+ok  	github.com/icodehq/icode-workbench/server/internal/continuity	60.902s
+ok  	github.com/icodehq/icode-workbench/server/internal/execx	16.874s
+ok  	github.com/icodehq/icode-workbench/server/internal/fsx	4.090s
+ok  	github.com/icodehq/icode-workbench/server/internal/gitx	3.222s
+ok  	github.com/icodehq/icode-workbench/server/internal/globx	1.062s
+ok  	github.com/icodehq/icode-workbench/server/internal/harness	1.402s
+ok  	github.com/icodehq/icode-workbench/server/internal/harness/trust	1.066s
+ok  	github.com/icodehq/icode-workbench/server/internal/host	11.794s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostdata	13.345s
+ok  	github.com/icodehq/icode-workbench/server/internal/hostfs	1.024s
+ok  	github.com/icodehq/icode-workbench/server/internal/imagex	1.022s
+ok  	github.com/icodehq/icode-workbench/server/internal/legacy	1.879s
+ok  	github.com/icodehq/icode-workbench/server/internal/localcert	1.025s
+ok  	github.com/icodehq/icode-workbench/server/internal/localipc	1.023s
+ok  	github.com/icodehq/icode-workbench/server/internal/lockfile	1.023s
+ok  	github.com/icodehq/icode-workbench/server/internal/mediax	1.020s
+ok  	github.com/icodehq/icode-workbench/server/internal/netproxy	1.029s
+ok  	github.com/icodehq/icode-workbench/server/internal/protocol	2.803s
+ok  	github.com/icodehq/icode-workbench/server/internal/provider	1.207s
+ok  	github.com/icodehq/icode-workbench/server/internal/ptyx	8.872s
+ok  	github.com/icodehq/icode-workbench/server/internal/runtime	1.502s
+?   	github.com/icodehq/icode-workbench/server/internal/runtimectl	[no test files]
+ok  	github.com/icodehq/icode-workbench/server/internal/session	25.761s
+ok  	github.com/icodehq/icode-workbench/server/internal/sessiond	2.500s
+ok  	github.com/icodehq/icode-workbench/server/internal/storage	2.009s
+ok  	github.com/icodehq/icode-workbench/server/internal/trashx	1.024s
+ok  	github.com/icodehq/icode-workbench/server/internal/workspace	22.777s
+ok  	github.com/icodehq/icode-workbench/server/internal/wslbridge	1.037s
+GO_RACE_EXIT=0

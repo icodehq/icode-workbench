@@ -1,11 +1,11 @@
-✓ Lockfile passes supply-chain policies (verified 2h ago)
+✓ Lockfile passes supply-chain policies (verified 5h ago)
 Lockfile is up to date, resolution step is skipped
 Progress: resolved 1, reused 0, downloaded 0, added 0
 Packages: +1
 +
 Progress: resolved 1, reused 1, downloaded 0, added 1, done
 
-Done in 1.2s using pnpm v11.16.0
+Done in 1s using pnpm v11.16.0
 $ vitest run
 
  RUN  v5.0.5 /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/mobile
@@ -13,7 +13,7 @@ $ vitest run
 
  Test Files  12 passed (12)
       Tests  45 passed (45)
-   Start at  13:42:59
-   Duration  362ms (import 37%, tests 26%, transform 26%, worker 11%)
+   Start at  16:18:53
+   Duration  317ms (transform 42%, import 29%, tests 21%, worker 8%)
 
 MOBILE_TEST_EXIT=0

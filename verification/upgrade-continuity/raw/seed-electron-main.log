@@ -1,6 +1,6 @@
-[2026-12-30T05:46:41.079Z] shell starting {"app":"iCode","version":"0.103.0","electron":"43.7.8","chrome":"150.0.7871.250","node":"24.21.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","logDir":"/var/tmp/icode-legacy-continuity-f3sNBT/seed-profile/logs"}
-[2026-12-30T05:46:41.113Z] runtime cli stage --payload-dir /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/resources/runtime/bin --version 0.103.0
-[2026-12-30T05:46:41.714Z] runtime cli apply --target 0.103.0 --version 0.103.0 --mobile-listen 127.0.0.1:0
-[2026-12-30T05:46:46.359Z] embedded runtime ready {"api":"https://127.0.0.1:44271","host":"DESKTOP-B6B61NN","profile":"/var/tmp/icode-legacy-continuity-f3sNBT/seed-profile","runtimeRoot":"/var/tmp/icode-legacy-continuity-f3sNBT/seed-runtime"}
-[2026-12-30T05:46:46.383Z] loading icode://app/
-[2026-12-30T05:46:46.671Z] did-finish-load icode://app/
+[2026-12-30T08:27:20.962Z] shell starting {"app":"iCode","version":"0.104.0","electron":"43.7.8","chrome":"150.0.7871.250","node":"24.21.0","loadURL":"icode://app/","embedded":true,"webURL":"http://127.0.0.1:5175","theme":"system","logDir":"/var/tmp/icode-legacy-continuity-U8dXu7/seed-profile/logs"}
+[2026-12-30T08:27:21.008Z] runtime cli stage --payload-dir /home/olive/.icode/worktrees/f0914a6e1c8e/repo_af0d7e50-a9a3-4761-9a56-d66d11377ee5/wt_d006ed541fb0e56082b1950d4b05c743/desktop/release/linux-unpacked/resources/runtime/bin --version 0.104.0
+[2026-12-30T08:27:21.744Z] runtime cli apply --target 0.104.0 --version 0.104.0 --mobile-listen 127.0.0.1:0
+[2026-12-30T08:27:26.502Z] embedded runtime ready {"api":"https://127.0.0.1:40051","host":"DESKTOP-B6B61NN","profile":"/var/tmp/icode-legacy-continuity-U8dXu7/seed-profile","runtimeRoot":"/var/tmp/icode-legacy-continuity-U8dXu7/seed-runtime"}
+[2026-12-30T08:27:26.533Z] loading icode://app/
+[2026-12-30T08:27:26.870Z] did-finish-load icode://app/

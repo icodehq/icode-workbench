@@ -338,13 +338,22 @@ assert codesign_requirement_unchanged(v1, v2) and tcc_grant_persists_without_rep
 
 | 矩阵范围 | 状态 | 对应实际测试/证据 |
 | --- | --- | --- |
-| Electron/UI 连续升级、首次摘要、受限更新、终端重连、Bot/Group Chat | Linux 真实打包 Electron 已执行；其余平台未执行 | `verification/upgrade-continuity/run-electron-continuity.mjs`（9 steps 全 PASS，2560×1440 截图 01–09、`video/electron-continuity.webm`、raw 日志）；`run-legacy-downgrade.mjs`（4 steps 全 PASS，截图 10、`video/legacy-downgrade.webm`）；Playwright 112 passed；renderer vitest 199 文件 1198 用例 |
+| Electron/UI 连续升级、首次摘要、受限更新、终端重连、Bot/Group Chat | Linux 真实打包 Electron 已执行；其余平台未执行 | `verification/upgrade-continuity/run-electron-continuity.mjs`（9 steps 全 PASS，2560×1440 截图 01–09、`video/electron-continuity.webm`、raw 日志）；`run-legacy-downgrade.mjs`（4 steps 全 PASS，截图 10、`video/legacy-downgrade.webm`）；Playwright 116 passed；renderer vitest 203 文件 1261 用例（v0.104.0 合并后） |
 | API 重启/重连/协议区间/`/v1/meta`/update policy/降级 guard | Linux 已执行 | `internal/api/upgrade_continuity_test.go`（meta/continuity/update policy/协议协商）；`internal/continuity` API restart、host crash restricted 测试；Electron step API restart 终端自动重连；renderer terminal-controller 单测 |
 | host 多 slot/handover/adopt/两阶段 ack/host 崩溃/storage move/回滚 | Linux 已执行 | `internal/continuity`: terminal across upgrade、chat across handover/API restart、host crash adoption、manager restart adoption、storage move、apply failure rollback、Stop & Quit；`internal/host/upgrade_test.go`；`internal/sessiond/integration_test.go` |
 | daemon PTY/chat/spool/lease/清理 | Linux 已执行；Windows Job/macOS 未实机 | `internal/sessiond/integration_test.go`（终端跨重连/停止/lease 断开释放、chat pending reapply/ack trim、鉴权/协议、idle exit、helper bridge）；`internal/ptyx` 单测；Windows Job/macOS 进程组仅交叉编译/代码检查 |
 | runtime 版本槽/stage/apply/GC/rollback/登录自启/on-demand | Linux 已执行 | `internal/runtime/runtime_test.go`；Electron 脚本 stage/apply 0.105、旧槽存活/新槽新会话、失败回滚；`TestRuntimeIdleExitWithoutSessions`；autostart 单测（默认关/显式开关） |
 | WSL 专项 T-WSL-01..07 | 部分：Linux 模拟 guest host；Windows/WSL2 未执行 | `TestWSLGuestHostIndependentReconnect`（真实 `icodelet wsl-host` 模拟）、`netproxy` 动态目标测试、`wslbridge`/`localipc` Windows 交叉编译；桌面 wsl-manager 仍持有 bridge 进程（见 IMPLEMENTATION §5.3） |
 | 远程 host T-REMOTE-01..05 | 本机第二数据目录模拟已执行；真实远程服务未执行 | `TestRemoteHostModeUpgradeAndOptInRequest`（enroll + host-mode manager + CLI stage/apply + API opt-in upgrade，终端会话保持）；`TestRemoteUpgradeRequiresExplicitOptIn`；服务模板文件存在但未在真实宿主运行；T-REMOTE-03 专用 UI 提示/旧远程首次确认 UI 未实现 |
-| 首次 v0.102 迁移 / 降级 T-FIRST / T-DOWNGRADE | 真实打包 Electron + v15 合成 profile 已执行 | legacy 脚本（marker/backup/impacted summary/UI ack/live session 阻止降级/silent 0.102 apply 拒绝/Stop & Quit/downgrade-prepare 恢复 v15/清标记）；`internal/runtime` continuity/downgrade 单测；`TestStopAndQuitFinalizesLiveSessionsForDowngrade` |
+| 首次 v0.102 迁移 / 降级 T-FIRST / T-DOWNGRADE | 真实打包 Electron + 真正 host v15/API v11 合成 profile 已执行 | legacy 脚本（host v15→v17 保留 Bot Identity+OwnerRuntime、API v11→v14 保留 avatar/protocol、pre-v17 备份；marker/backup/impacted summary/UI ack/live session 阻止降级/silent 0.102 apply 拒绝/Stop & Quit/downgrade-prepare 恢复 host v15 + API v11/清标记）；`internal/runtime` continuity/downgrade 单测；`TestStopAndQuitFinalizesLiveSessionsForDowngrade` |
 | 安全 T-SEC-01..07 | Linux 已执行部分；Windows DACL/日志扫描未自动化 | staging 篡改/路径穿越单测、localipc 权限测试、GC pin 测试、受限更新策略测试、spool trim/配额代码、audit 日志；未做 spool 超配额触发自动化、日志秘密扫描自动化、Windows DACL 实机 |
 | Windows T-WIN/T-MAC/T-LINUX 平台场景 | Windows/macOS 未执行（环境阻塞）；Linux unpacked 已执行 | `GOOS=windows/darwin go build ./...` 与关键包 `go test -c` 全通过；Linux package 实测。真实 NSIS/文件锁/ConPTY Job/命名管道/DACL/Authenticode、macOS 签名/公证/TCC/LaunchAgent、Linux AppImage/deb/rpm/noexec/systemd 登录未实机执行，详见 report.md 环境阻塞项 |
+
+
+## 22. v0.104.0 合并复验（2026-12-30）
+
+- `git fetch origin` 确认 `origin/master == 341314c`（v0.104.0）；以 merge commit `4c4e6b4f1d556666cd13fd2a47a9ce6933fa5484` 合入 `feature/session-daemon`（无 rebase）；版本保持 `0.104.0`，未手改 CHANGELOG 发布段落。
+- Schema 冲突：hostdata/API 双方原先都占 v16/v13。合并后统一迁移链为 API `v12 → v13（master Bot Identity）→ v14（continuity hosts.protocol）`、hostdata `v15 → v16（master Bot Identity）→ v17（continuity session_owner_runtime）`；v17/v14 同时可条件修复未发布 feature 分支 v16/v13 profile；hostdata 迁移前备份前缀为 `pre-v17`。
+- 新增/更新测试：`internal/api` v11/v12→v14、master v13→v14、feature v13→v14；`internal/hostdata` v15→v17、master v16→v17、feature v16→v17；legacy Electron 脚本合成真正 host v15 + API v11 并验证迁移与 `downgrade-prepare` 恢复 host v15/API v11。
+- 最终验证结果：`go test -count=1 ./...` 37 包 ok（59.777s）；`go test -race -count=1 ./...` 37 包 ok（1m13.916s）；`go vet`/`gofmt` 通过；renderer tsc 通过、vitest 203 文件/1261 用例、Playwright 116 passed；UI boundaries OK；mobile 12 文件/45 用例；desktop node tests 26 passed；Linux unpacked 打包（v0.104.0）成功；真实 Electron 9/9 步骤 + legacy 4/4 步骤通过（10 张 2560×1440 截图、2 个 WebM）；Windows/Darwin 全包交叉编译及关键包 `go test -c` 通过。
+- 环境阻塞保持不变：Windows/macOS/WSL2 实机、Apple 签名/公证/TCC、真实 NSIS/自动更新 feed、AppImage/deb/rpm/noexec/systemd 登录、WSL bridge 迁入 manager、旧 guest/远程确认 UI 等未实机执行，详见 `verification/upgrade-continuity/report.md`。

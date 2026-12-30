@@ -1,3 +1,7 @@
+== gofmt
+GOFMT_DONE
+== go vet
+VET=0
 == windows/amd64 build
 WIN_BUILD=0
 == darwin/arm64 build
@@ -32,6 +36,10 @@ OK
 OK
 == darwin test compile ./internal/hostdata
 OK
+== windows test compile ./internal/api
+OK
+== darwin test compile ./internal/api
+OK
 == windows test compile ./internal/runtimectl
 OK
 == darwin test compile ./internal/runtimectl
@@ -48,5 +56,3 @@ OK
 OK
 == darwin test compile ./cmd/icodelet
 OK
-== go vet
-VET=0
