@@ -252,11 +252,12 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
     },
   })
 
-  await gotoBotWorkbench(page, 'Needs you')
-  // A waiting worker makes the idle Bot row say Needs you.
-  const botRow = page.getByRole('button', { name: 'Nova, Needs you' })
+  await gotoBotWorkbench(page)
+  // The waiting worker does not change the Bot row; the row follows the Bot Chat.
+  const botRow = page.getByRole('button', { name: 'Nova, Idle' })
   await expect(botRow).toBeVisible()
   await botRow.click()
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
 
   // The Activity panel starts closed and opens from the header button.
   const dock = page.locator('aside[aria-label="Bot sidebar"]')
@@ -277,7 +278,20 @@ test('shows Bot worker status, report card, and stops a waiting worker', async (
   await expect(page.locator('.chat-user', { hasText: '[Worker report]' })).toHaveCount(0)
   await expect(page.getByText('On it — the redirect is fixed.')).toBeVisible()
 
-  // Stopping the waiting worker updates its card and clears Needs you.
+  // With a file tab open, the Home Chat badge stays the Bot Chat state while
+  // the waiting worker remains visible in the Bot Chat worker dock.
+  await workspace.getByRole('button', { name: 'Files', exact: true }).click()
+  await dock.getByRole('button', { name: 'plan.md' }).click()
+  const homeTab = workspace.getByRole('tab', { name: /Home Chat/ })
+  await expect(homeTab).toBeVisible()
+  const badge = homeTab.locator('[role="img"]')
+  await expect(badge).toHaveAttribute('aria-label', 'Idle')
+  await expect(badge).toHaveAttribute('title', 'Idle')
+  await homeTab.click()
+  await expect(page.getByRole('button', { name: 'Open worker Review PR · Needs permission' })).toBeVisible()
+  await dock.getByRole('tab', { name: 'Activity', exact: true }).click()
+
+  // Stopping the waiting worker updates its card; the Bot row stays its Bot Chat state.
   const waitingCard = dock.locator('[data-worker-id="wrk_wait"]')
   await waitingCard.hover()
   await waitingCard.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -400,8 +414,8 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
     },
   })
 
-  await gotoBotWorkbench(page, 'Needs you')
-  await page.getByRole('button', { name: 'Nova, Needs you' }).click()
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
   const workspace = page.locator('section[aria-label="Bot workspace"]')
   await expect(workspace.locator('[data-chat-session-header]')).toBeVisible()
   await expect(workspace.locator('[data-chat-session-activity]')).toContainText('Idle')
@@ -426,6 +440,21 @@ test('pins worker requests, answers them in Bot chat, and returns to the origin 
   await permissionCard.getByRole('button', { name: 'Allow once' }).click()
   await expect(page.getByText('Run the session tests?')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Open worker Fix timeout · Working' })).toBeVisible()
+  // Workers turning active or waiting never change the Bot row; it follows the Bot Chat.
+  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  // A file tab's Home Chat badge also stays the Bot Chat state; the running
+  // worker and waiting question request remain in the Bot Chat dock.
+  await workspace.getByRole('button', { name: 'Files', exact: true }).click()
+  await workspace.locator('aside[aria-label="Bot sidebar"]').getByRole('button', { name: 'plan.md' }).click()
+  const homeTab = workspace.getByRole('tab', { name: /Home Chat/ })
+  await expect(homeTab).toBeVisible()
+  const badge = homeTab.locator('[role="img"]')
+  await expect(badge).toHaveAttribute('aria-label', 'Idle')
+  await expect(badge).toHaveAttribute('title', 'Idle')
+  await homeTab.click()
+  await expect(questionCard).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open worker Fix timeout · Working' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open worker Refresh API docs for pagination · Needs answer' })).toBeVisible()
   const afterAllow = await (await request.get('/v1/e2e/state')).json()
   expect(afterAllow.lastWorkerRespond).toMatchObject({ workerId: 'wrk_perm', body: { requestId: 'req_perm', decision: 'allow' } })
 

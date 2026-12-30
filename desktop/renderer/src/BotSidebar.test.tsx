@@ -1,8 +1,13 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Bot } from '@shared/client/types/bot'
 import type { BotGroupSummary } from '@shared/client/types/group'
+import type { Host } from '@shared/client/types/host'
+import type { Session } from '@shared/client/types/session'
+import type { BotWorker } from '@shared/client/types/worker'
 import { BotSidebar } from './BotSidebar'
+import type { BotEntry } from './use-bot-directory'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -71,9 +76,113 @@ function groupRow(host: HTMLElement = container!): HTMLButtonElement {
   return row
 }
 
+function host(online = true): Host {
+  return {
+    id: 'hst_local', name: 'Ubuntu WSL', online, platform: 'linux', arch: 'x64',
+    version: '1', revoked: false, lastSeenAt: null,
+  }
+}
+
+function bot(id: string, name: string): Bot {
+  return {
+    id, name, role: 'Coordinator', avatarShape: 'orb', avatarColor: 'ink', harness: 'claude',
+    providerId: '', permissionMode: 'ask', model: '', instructions: '',
+    workspacePath: `/w/${id}`, workspaceManaged: true,
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+  }
+}
+
+function chat(overrides: Partial<Session> = {}): Session {
+  return {
+    id: 'ses_home', worktreeId: '', botId: 'bot_nova', botHome: true, title: 'Nova',
+    kind: 'chat', harness: 'claude', providerId: '', state: 'live', exitCode: null,
+    exitRequested: false, error: null, resumeAvailable: true,
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    activity: {
+      state: 'idle', toolName: null, unread: false, outcome: null, since: 100,
+      source: 'hook', prompt: null, message: null, attentionKind: null, subagents: [],
+    },
+    ...overrides,
+  }
+}
+
+function worker(status: BotWorker['status']): BotWorker {
+  return {
+    id: `wrk_${status}`, botHostId: 'hst_local', botId: 'bot_nova', botChatId: 'ses_home',
+    hostId: 'hst_local', hostName: 'Ubuntu WSL', hostOnline: true, repoId: 'repo_1',
+    repoName: 'iCode', title: 'Fix login', prompt: 'Fix it.', status,
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+  }
+}
+
+function entry(name: string, overrides: { chats?: Session[]; workers?: BotWorker[]; host?: Host } = {}): BotEntry {
+  const targetHost = overrides.host ?? host()
+  const targetBot = bot(`bot_${name.toLowerCase()}`, name)
+  return {
+    key: `${targetHost.id}:${targetBot.id}`,
+    host: targetHost,
+    bot: targetBot,
+    chats: overrides.chats ?? [],
+    workers: overrides.workers ?? [],
+  }
+}
+
+function botRows(): HTMLButtonElement[] {
+  return Array.from(container!.querySelectorAll<HTMLButtonElement>('button.bot-row:not(.group)'))
+}
+
 function menuItems(): HTMLButtonElement[] {
   return Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]'))
 }
+
+describe('BotSidebar bot rows', () => {
+  it('follows only the Bot Chat and ignores worker activity', async () => {
+    await renderSidebar({
+      entries: [
+        entry('Nova', { chats: [chat()], workers: [worker('waiting')] }),
+        entry('Forge', { chats: [chat()], workers: [worker('running')] }),
+        entry('Patch', {
+          chats: [chat({ state: 'exited', activity: undefined })],
+          workers: [worker('running')],
+        }),
+        entry('Relay', { workers: [worker('waiting')] }),
+      ],
+    })
+    const rows = botRows()
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Nova, Idle',
+      'Forge, Idle',
+      'Patch, Stopped',
+      'Relay, Idle',
+    ])
+    expect(rows.map((row) => row.querySelector('.bot-state-row')?.getAttribute('data-activity')))
+      .toEqual(['idle', 'idle', 'stopped', 'idle'])
+  })
+
+  it('keeps Working and Needs you from the Bot Chat itself', async () => {
+    await renderSidebar({
+      entries: [
+        entry('Nova', {
+          chats: [chat({ activity: { ...chat().activity!, state: 'working' } })],
+          workers: [worker('running')],
+        }),
+        entry('Forge', {
+          chats: [chat({ activity: { ...chat().activity!, state: 'waiting', attentionKind: 'permission' } })],
+          workers: [worker('running')],
+        }),
+        entry('Patch', { chats: [chat()], host: host(false) }),
+      ],
+    })
+    const rows = botRows()
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Nova, Working',
+      'Forge, Needs you',
+      'Patch, Offline',
+    ])
+    expect(rows.map((row) => row.querySelector('.bot-state-row')?.getAttribute('data-activity')))
+      .toEqual(['working', 'needs', 'stopped'])
+  })
+})
 
 describe('BotSidebar group rooms', () => {
   it('renders rooms after bots with status and opens the group creation dialog', async () => {

@@ -927,7 +927,8 @@ test('[C15] Bot container keeps identity, Files and workers in the container lay
     botHistories: await botHistoriesWithTurn(),
     workerNav: WORKER_NAV,
   })
-  const workspace = await openBotWorkspace(page, 'Needs you')
+  // The waiting worker stays in the Activity strip; the Bot row follows the Bot Chat.
+  const workspace = await openBotWorkspace(page)
   const botHeader = workspace.locator(':scope > section > header').first()
   await expect(botHeader).toContainText('Nova')
   await expect(botHeader.getByRole('button', { name: 'Files' })).toBeVisible()
@@ -1076,7 +1077,8 @@ test('[I15] Bot Worker strip opens and stops independent Worker sessions', async
     botHistories: await botHistoriesWithTurn(),
     workerNav: WORKER_NAV,
   })
-  await openBotWorkspace(page, 'Working')
+  // The running worker stays in the worker strip; the Bot row follows the Bot Chat.
+  await openBotWorkspace(page)
   const strip = page.locator('.chat-pane .chat-dock').filter({ hasText: 'Build docs' })
   await expect(strip).toBeVisible()
   const activeCard = strip.locator('.group').filter({ hasText: 'Build docs' })

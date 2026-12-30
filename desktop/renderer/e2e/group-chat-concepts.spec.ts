@@ -146,6 +146,38 @@ async function groupState(request: APIRequestContext) {
   }
 }
 
+async function expectMatchedDockGeometry(
+  workspace: Locator,
+  label: string,
+  widthFor: (paneWidth: number) => number,
+): Promise<void> {
+  const stripRow = workspace.locator('[data-group-worker-strip-row]').first()
+  const dock = workspace.locator('[data-chat-task-dock]')
+  await expect(stripRow).toBeVisible()
+  await expect(dock).toBeVisible()
+  await expect.poll(async () => {
+    const [rowBox, dockBox, paneBox] = await Promise.all([
+      stripRow.boundingBox(),
+      dock.boundingBox(),
+      workspace.locator('.chat-pane').boundingBox(),
+    ])
+    if (rowBox === null || dockBox === null || paneBox === null) return `${label}: missing box`
+    const expected = widthFor(paneBox.width)
+    const diffs = [
+      ['left', Math.abs(rowBox.x - dockBox.x)],
+      ['width', Math.abs(rowBox.width - dockBox.width)],
+      ['right', Math.abs((rowBox.x + rowBox.width) - (dockBox.x + dockBox.width))],
+      ['center', Math.abs((rowBox.x + rowBox.width / 2) - (paneBox.x + paneBox.width / 2))],
+      ['dockWidth', Math.abs(dockBox.width - expected)],
+      ['stripWidth', Math.abs(rowBox.width - expected)],
+    ] as const
+    const worst = Math.max(...diffs.map(([, diff]) => diff))
+    return worst <= 1
+      ? null
+      : `${label}: ${diffs.map(([name, diff]) => `${name}=${diff.toFixed(2)}`).join(' ')} (pane=${paneBox.width.toFixed(1)} expected=${expected.toFixed(1)})`
+  }, { timeout: 5_000 }).toBeNull()
+}
+
 test('[C01][C06][C08][C17][I01][I03] group turns reuse shared seat rows, folds, diff rollup and file links', async ({ page, request }) => {
   const novaItems = [
     {
@@ -989,6 +1021,20 @@ test('[C19][C20][C22][I19][I22] worker strip open/stop stays separate from seat 
   await expect(dock).toContainText('Seat background check')
   await expect(dock).not.toContainText('Ship release worker')
   await expect(strip).not.toContainText('Seat background check')
+
+  // Left Bot row follows the Bot Chat; group activity stays on the room row.
+  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Release room, 1 working' })).toBeVisible()
+
+  // Worker strip matches the Background tasks dock geometry at every breakpoint.
+  await expectMatchedDockGeometry(workspace, '1440x1000', (pane) => Math.min(800, pane - 40))
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await expectMatchedDockGeometry(workspace, '2560x1440', (pane) => Math.min(1120, pane - 64))
+  await page.setViewportSize({ width: 900, height: 900 })
+  await expectMatchedDockGeometry(workspace, '900x900', (pane) => pane - 28)
+  await page.setViewportSize({ width: 800, height: 900 })
+  await expectMatchedDockGeometry(workspace, '800x900', (pane) => pane - 28)
+  await page.setViewportSize({ width: 1440, height: 1000 })
 
   // Stopping the worker calls the real worker endpoint and never touches the seat task.
   await strip.getByRole('button', { name: 'Stop', exact: true }).click()

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@shared/client/types/session'
-import type { BotWorker } from '@shared/client/types/worker'
 import {
   botHomeAction,
   deriveBotActivity,
@@ -87,40 +86,20 @@ describe('Bot lifecycle actions', () => {
   })
 })
 
-function worker(overrides: Partial<BotWorker>): BotWorker {
-  return {
-    id: 'wrk_1',
-    botHostId: 'host_1',
-    botId: 'bot_1',
-    botChatId: 'ses_home',
-    hostId: 'host_2',
-    hostName: 'WSL',
-    hostOnline: true,
-    repoId: 'repo_1',
-    repoName: 'iCode',
-    title: 'Fix login',
-    prompt: 'Fix it.',
-    status: 'running',
-    createdAt: '2026-12-24T10:00:00Z',
-    updatedAt: '2026-12-24T10:00:00Z',
-    ...overrides,
-  }
-}
-
-describe('deriveBotActivity with workers', () => {
-  it('shows working for running workers and needs for waiting workers', () => {
-    const idleChats = [withActivity('idle')]
-    expect(deriveBotActivity(idleChats, [worker({ status: 'running' })])).toBe('working')
-    expect(deriveBotActivity(idleChats, [worker({ status: 'starting' })])).toBe('working')
-    expect(deriveBotActivity(idleChats, [worker({ status: 'waiting', waitReason: 'permission' })])).toBe('needs')
-    expect(deriveBotActivity([], [worker({ status: 'waiting' })])).toBe('needs')
-    // Completed workers do not change an idle row.
-    expect(deriveBotActivity(idleChats, [worker({ status: 'completed' })])).toBe('idle')
-    // A stopped Bot still shows work while a worker runs.
-    expect(deriveBotActivity([session({ state: 'exited' })], [worker({ status: 'running' })])).toBe('working')
-    expect(deriveBotStatus(idleChats, [worker({ status: 'waiting' })])).toMatchObject({
-      activity: 'needs',
-      dotTone: 'warning',
+describe('deriveBotActivity follows the Bot Chat only', () => {
+  it('reports the chat state for idle, working, waiting and stopped chats', () => {
+    expect(deriveBotActivity([withActivity('idle')])).toBe('idle')
+    expect(deriveBotActivity([withActivity('working')])).toBe('working')
+    expect(deriveBotActivity([withActivity('waiting')])).toBe('needs')
+    expect(deriveBotActivity([session({ state: 'exited' })])).toBe('stopped')
+    expect(deriveBotStatus([withActivity('idle')])).toMatchObject({
+      activity: 'idle',
+      dotTone: 'success',
+      labelKey: 'Idle',
+    })
+    expect(deriveBotStatus([])).toMatchObject({
+      activity: 'idle',
+      labelKey: 'Idle',
     })
   })
 })
