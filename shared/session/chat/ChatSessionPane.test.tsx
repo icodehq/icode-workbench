@@ -2416,6 +2416,30 @@ describe('ChatSessionPane', () => {
     expect(rollup?.querySelectorAll('.chat-turn-diff-file')).toHaveLength(6)
   })
 
+  it('shows transcript file paths relative to the workspace root', async () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_paths', state: 'completed', prompt: 'Edit',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_paths', kind: 'file.changed',
+        payload: {
+          toolCallId: 'file_abs', path: `${root}/src/file.ts`,
+          diff: '-old\n+new', additions: 1, deletions: 1,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [], hasMore: false,
+    })
+    await mountPane({ workspaceRoot: root })
+    const rollup = container?.querySelector('.chat-turn-diff')
+    expect(rollup?.textContent).toContain('src/file.ts')
+    expect(rollup?.textContent).not.toContain('/home/olive')
+    expect(rollup?.querySelector('.file-path')?.textContent).toBe('src/file.ts')
+  })
+
   it('collapses an active edit diff card by default and toggles its chevron', async () => {
     chatApi.getChatHistory.mockResolvedValue({
       turns: [{

@@ -30,6 +30,8 @@ export interface ChatSessionPaneProps {
   isAdmin: boolean
   /** Lifecycle state known by the open workspace tab (updated immediately by session actions). */
   sessionState?: Session['state']
+  /** Absolute workspace root used to shorten file paths in the transcript. */
+  workspaceRoot?: string
   pendingAction?: SessionActionKind | 'close' | null
   /** Bot chats only Stop or Resume; no fresh restart or per-chat removal. */
   allowRestart?: boolean
@@ -53,6 +55,7 @@ export function ChatSessionPane({
   visible,
   isAdmin,
   sessionState,
+  workspaceRoot,
   pendingAction = null,
   allowRestart = true,
   allowRemove = true,
@@ -69,6 +72,7 @@ export function ChatSessionPane({
     sessionId,
     visible,
     ...(sessionState === undefined ? {} : { sessionState }),
+    ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
     ...(onSessionSnapshot === undefined ? {} : { onSessionSnapshot }),
   })
   const {
@@ -241,6 +245,7 @@ export function ChatSessionPane({
           state={state}
           visible={visible}
           sessionState={session?.state}
+          {...(workspaceRoot === undefined ? {} : { workspaceRoot })}
           attachmentPreviewPath={attachmentPreviewPath}
           onLoadHistory={loadSubagentHistory}
           onRetry={retryOpenSubagent}

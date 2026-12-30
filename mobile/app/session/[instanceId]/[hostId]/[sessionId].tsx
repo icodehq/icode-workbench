@@ -213,7 +213,13 @@ function SessionChat({
     }
   }, [])
 
-  const projection = useMemo(() => projectChat(state), [state])
+  const projection = useMemo(
+    () => projectChat(
+      state,
+      worktree?.path === undefined ? {} : { workspaceRoot: worktree.path },
+    ),
+    [state, worktree?.path],
+  )
   const activeTurn = useMemo(() => activeTurnOf(state.turns), [state.turns])
   const lastTurn = state.turns.length > 0 ? state.turns[state.turns.length - 1] : undefined
   const lastTurnId = lastTurn?.turnId ?? ''

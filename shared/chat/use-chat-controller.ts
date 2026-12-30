@@ -18,6 +18,8 @@ export interface UseChatControllerOptions {
   visible: boolean
   /** Lifecycle state known by the open workspace tab (updated immediately by session actions). */
   sessionState?: SessionState
+  /** Absolute workspace root used to shorten file paths in the transcript. */
+  workspaceRoot?: string
   onSessionSnapshot?: (session: Session) => void
 }
 
@@ -63,6 +65,7 @@ export function useChatController({
   sessionId,
   visible,
   sessionState,
+  workspaceRoot,
   onSessionSnapshot,
 }: UseChatControllerOptions): ChatController {
   const { store, state } = useChatSession(hostId, sessionId)
@@ -104,8 +107,13 @@ export function useChatController({
   const reloadTranscript = useCallback(() => { void store.reload() }, [store])
   useChatSessionReconcile(session?.state, visible, reloadTranscript)
   const viewModel = useMemo(
-    () => buildChatViewModel({ state, session, harness }),
-    [harness, session, state],
+    () => buildChatViewModel({
+      state,
+      session,
+      harness,
+      ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+    }),
+    [harness, session, state, workspaceRoot],
   )
   const activeTurn = useMemo(() => activeChatTurn(state.turns), [state.turns])
   const lastActiveTurnRef = useRef<{ sessionId: string; turnId: string | null }>({

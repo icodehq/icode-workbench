@@ -262,6 +262,74 @@ describe('projectChat', () => {
     }])
   })
 
+  it('shortens file paths inside the workspace root and keeps outside paths absolute', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_abs', name: 'Edit',
+            input: { file_path: `${root}/src/a.ts`, old_string: 'one', new_string: 'two' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_abs', isError: false, result: 'updated' },
+          updatedAt: 0,
+        },
+        {
+          id: 'file:outside', ordinal: 3, turnId: 'trn_1', kind: 'file.changed',
+          payload: { path: '/tmp/notes.md', diff: '-a\n+b', additions: 1, deletions: 1 },
+          updatedAt: 0,
+        },
+      ],
+    }, { workspaceRoot: root })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([
+      { path: 'src/a.ts', additions: 1, deletions: 1 },
+      { path: '/tmp/notes.md', additions: 1, deletions: 1 },
+    ])
+  })
+
+  it('suppresses a path-only file.changed event across absolute and relative paths', () => {
+    const root = '/home/olive/.icode/worktrees/f0914a6e/repo_af0d/wt_2de'
+    const projection = projectChat({
+      ...EMPTY_CHAT_STATE,
+      phase: 'ready',
+      turns: [turn],
+      items: [
+        {
+          id: 'tool:edit.started', ordinal: 1, turnId: 'trn_1', kind: 'tool.started',
+          payload: {
+            toolCallId: 'edit_oc', name: 'edit',
+            input: { filePath: 'src/a.ts', oldString: 'old', newString: 'new' },
+          },
+          updatedAt: 0,
+        },
+        {
+          id: 'tool:edit.completed', ordinal: 2, turnId: 'trn_1', kind: 'tool.completed',
+          payload: { toolCallId: 'edit_oc', isError: false, result: 'ok' },
+          updatedAt: 0,
+        },
+        {
+          id: 'file:oc_1', ordinal: 3, turnId: 'trn_1', kind: 'file.changed',
+          payload: { path: `${root}/src/a.ts` },
+          updatedAt: 0,
+        },
+      ],
+    }, { workspaceRoot: root })
+    const rollup = projection.rows.find((row) => row.kind === 'turn-diff')
+    expect(rollup?.kind === 'turn-diff' ? rollup.files : []).toMatchObject([{
+      id: 'file:edit_oc',
+      path: 'src/a.ts',
+    }])
+  })
+
   it('expands a multi-file file.changed event into one row per file', () => {
     const projection = projectChat({
       ...EMPTY_CHAT_STATE,
