@@ -43,6 +43,7 @@ type fakeGroupSession struct {
 	Activity       string
 	TurnID         string
 	TurnState      string
+	Prompt         string
 	StreamingText  string
 	Reply          string
 	TurnError      string
@@ -57,13 +58,14 @@ type fakeGroupSession struct {
 }
 
 type fakeGroupHost struct {
-	mu         sync.Mutex
-	hostID     string
-	hostName   string
-	bots       map[string]protocol.BotSnapshot
-	workspaces map[string]protocol.GroupWorkspaceSnapshot
-	sessions   map[string]*fakeGroupSession
-	seatIndex  map[string]string
+	mu              sync.Mutex
+	hostID          string
+	hostName        string
+	bots            map[string]protocol.BotSnapshot
+	workspaces      map[string]protocol.GroupWorkspaceSnapshot
+	sessions        map[string]*fakeGroupSession
+	seatIndex       map[string]string
+	botChatSessions map[string][]protocol.SessionSnapshot
 
 	wakeParams            []protocol.BotWakeParams
 	workspaceCreateCalls  []protocol.GroupWorkspaceCreateParams
@@ -95,17 +97,18 @@ type fakeGroupHost struct {
 func newFakeGroupHost(hostID, name string, bots ...protocol.BotSnapshot) *fakeGroupHost {
 	h := &fakeGroupHost{
 		hostID: hostID, hostName: name,
-		bots:          make(map[string]protocol.BotSnapshot),
-		workspaces:    make(map[string]protocol.GroupWorkspaceSnapshot),
-		sessions:      make(map[string]*fakeGroupSession),
-		seatIndex:     make(map[string]string),
-		busyReasons:   make(map[string]string),
-		turnFiles:     make(map[string][]protocol.GroupTurnFile),
-		groupFiles:    make(map[string]map[string]fakeGroupFile),
-		groupListings: make(map[string]map[string][]protocol.FileEntry),
-		botListings:   make(map[string]map[string][]protocol.FileEntry),
-		botContents:   make(map[string]map[string]string),
-		attachments:   make(map[string]map[string]fakeGroupAttachment),
+		bots:            make(map[string]protocol.BotSnapshot),
+		workspaces:      make(map[string]protocol.GroupWorkspaceSnapshot),
+		sessions:        make(map[string]*fakeGroupSession),
+		seatIndex:       make(map[string]string),
+		botChatSessions: make(map[string][]protocol.SessionSnapshot),
+		busyReasons:     make(map[string]string),
+		turnFiles:       make(map[string][]protocol.GroupTurnFile),
+		groupFiles:      make(map[string]map[string]fakeGroupFile),
+		groupListings:   make(map[string]map[string][]protocol.FileEntry),
+		botListings:     make(map[string]map[string][]protocol.FileEntry),
+		botContents:     make(map[string]map[string]string),
+		attachments:     make(map[string]map[string]fakeGroupAttachment),
 	}
 	for _, bot := range bots {
 		h.bots[bot.ID] = bot
@@ -381,6 +384,9 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		if !ok {
 			return nil, protocol.Errorf(protocol.ErrBotNotFound, "bot not found")
 		}
+		if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "name must be 1-200 characters")
+		}
 		if req.Name != nil {
 			bot.Name = *req.Name
 		}
@@ -443,7 +449,15 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		}
 		return protocol.BotDeleteResult{Deleted: true}, nil
 	case protocol.MethodBotChats:
-		return protocol.BotChatsResult{Sessions: []protocol.SessionSnapshot{}}, nil
+		var req protocol.BotIDParams
+		if err := protocol.Decode(params, &req); err != nil {
+			return nil, protocol.InvalidParamsError("invalid bot id")
+		}
+		sessions := append([]protocol.SessionSnapshot(nil), h.botChatSessions[req.BotID]...)
+		if sessions == nil {
+			sessions = []protocol.SessionSnapshot{}
+		}
+		return protocol.BotChatsResult{Sessions: sessions}, nil
 	case protocol.MethodRepoGet:
 		var req protocol.RepoIDParams
 		if err := protocol.Decode(params, &req); err != nil {
@@ -630,7 +644,7 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 		var turns []protocol.ChatTurnSnapshot
 		if sess.TurnID != "" {
 			turn := protocol.ChatTurnSnapshot{
-				TurnID: sess.TurnID, State: sess.TurnState,
+				TurnID: sess.TurnID, State: sess.TurnState, Prompt: sess.Prompt,
 				ErrorCode: sess.TurnError, ErrorMessage: sess.TurnError,
 				Origin: sess.Origin, OriginRef: sess.OriginRef,
 			}

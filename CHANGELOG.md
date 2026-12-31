@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Bot management CLI — stage 2A (editing and daily collaboration).** Supervisor
+  bots with the owner-enabled **Can manage bots** capability can now use
+  `icodectl` to edit rooms (`group update`: rename and reply mode) and bots
+  (`bot update`: name, role, instructions, and their own model only), post
+  images to a room with `group post --attach`, retry/steer/send-now queued room
+  turns (`group turn retry|steer|send-now`), read other bots' chats on the same
+  host (`bot chats`, `bot read --chat --limit`), and answer room member
+  questions (`group respond --answer`). Every new endpoint sits behind botCLI
+  authentication and the `manageBots` gate, stays on the supervisor's own host,
+  and records an audit entry for each write. One-way-door actions (bot delete,
+  room stop/delete, changing permission mode, agent, provider, workspace, or
+  coordinator approvals, and approving/denying permission requests) are rejected
+  in stage 2A and reserved for stage 2B; `group turn` accepts no `--text` yet.
+
 ## [0.106.7] - 2026-12-31
 
 ### Fixed

@@ -6,14 +6,74 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/icodehq/icode-workbench/server/internal/protocol"
 )
 
-const maxBotsPerHost = 20
+const (
+	maxBotsPerHost          = 20
+	botChatReadDefaultLimit = 50
+	botChatReadMaxLimit     = 200
+)
+
+var botUpdateOneWayDoorFields = map[string]bool{
+	"permissionMode":       true,
+	"harness":              true,
+	"providerId":           true,
+	"workspacePath":        true,
+	"coordinatorApprovals": true,
+	"confirmHarnessSwitch": true,
+}
+
+var botUpdateAllowedFields = map[string]bool{
+	"name": true, "role": true, "instructions": true, "model": true,
+}
+
+func readBotCLIJSONObject(r *http.Request) (map[string]json.RawMessage, error) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody+1))
+	if err != nil {
+		return nil, protocol.Errorf(protocol.ErrInvalidRequest, "invalid request body")
+	}
+	if len(data) > maxRequestBody {
+		return nil, protocol.Errorf(protocol.ErrInvalidRequest, "request body is too large")
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return nil, protocol.Errorf(protocol.ErrInvalidRequest, "request body is required")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, protocol.Errorf(protocol.ErrInvalidRequest, "invalid JSON: "+err.Error())
+	}
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	return fields, nil
+}
+
+func decodeBotCLIStringField(raw json.RawMessage, key string) (string, error) {
+	if strings.TrimSpace(string(raw)) == "null" {
+		return "", protocol.Errorf(protocol.ErrInvalidRequest, fmt.Sprintf("field %q must be a string", key))
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return "", protocol.Errorf(protocol.ErrInvalidRequest, fmt.Sprintf("field %q must be a string", key))
+	}
+	return value, nil
+}
+
+func sortedRawFieldKeys(fields map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
 
 type botSupervisor struct {
 	auth botCLIAuth
@@ -593,6 +653,577 @@ func (s *Server) handleBotCLIGroupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleBotCLIGroupUpdate(w http.ResponseWriter, r *http.Request) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name             *string            `json:"name"`
+		ReplyMode        *BotGroupReplyMode `json:"replyMode"`
+		ExpectedRevision *int               `json:"expectedRevision"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
+		return
+	}
+	groupID := r.PathValue("groupId")
+	if _, err := s.requireHostGroup(r.Context(), groupID, sup.auth.HostID); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	snap, err := s.groups.updateGroup(r.Context(), groupID, body.Name, body.ReplyMode, body.ExpectedRevision)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	detail := map[string]any{}
+	changed := make([]string, 0, 2)
+	if body.Name != nil {
+		changed = append(changed, "name")
+		detail["name"] = snap.Name
+	}
+	if body.ReplyMode != nil {
+		changed = append(changed, "replyMode")
+		detail["replyMode"] = snap.ReplyMode
+	}
+	if body.ExpectedRevision != nil {
+		detail["expectedRevision"] = *body.ExpectedRevision
+	}
+	detail["fields"] = changed
+	if err := s.recordBotAudit(r.Context(), sup.auth, "group.update",
+		sup.auth.HostID, "", groupID, detail); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleBotCLIBotUpdate(w http.ResponseWriter, r *http.Request) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	rawFields, err := readBotCLIJSONObject(r)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if len(rawFields) == 0 {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+			"at least one of name, role, instructions, or model is required")
+		return
+	}
+	for _, key := range sortedRawFieldKeys(rawFields) {
+		if botUpdateOneWayDoorFields[key] {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				fmt.Sprintf("field %q is not supported in stage 2A (one-way door, reserved for 2B)", key))
+			return
+		}
+		if key == "manageBots" {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				`field "manageBots" is not allowed: only the owner can change bot capabilities`)
+			return
+		}
+		if !botUpdateAllowedFields[key] {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				fmt.Sprintf("field %q is not supported in stage 2A", key))
+			return
+		}
+	}
+	var (
+		name, role, instructions, model *string
+	)
+	for _, key := range sortedRawFieldKeys(rawFields) {
+		value, err := decodeBotCLIStringField(rawFields[key], key)
+		if err != nil {
+			writeMappedError(w, r, err)
+			return
+		}
+		copied := value
+		switch key {
+		case "name":
+			name = &copied
+		case "role":
+			role = &copied
+		case "instructions":
+			instructions = &copied
+		case "model":
+			model = &copied
+		}
+	}
+	if model != nil {
+		requested := strings.TrimSpace(*model)
+		operatorModel := strings.TrimSpace(sup.self.Model)
+		if requested != operatorModel {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				"model cannot exceed the operator's model; stage 2A only allows your own model")
+			return
+		}
+		*model = requested
+	}
+	botID := strings.TrimSpace(r.PathValue("botId"))
+	if botID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "botId is required")
+		return
+	}
+	params := protocol.BotUpdateParams{
+		BotID: botID, Name: name, Role: role, Instructions: instructions, Model: model,
+	}
+	var updated protocol.BotSnapshot
+	if err := s.callHost(r.Context(), sup.conn, protocol.MethodBotUpdate, params, &updated, 30*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if s.groups != nil {
+		s.groups.syncBotProfile(r.Context(), sup.auth.HostID, updated)
+	}
+	detail := map[string]any{}
+	changed := make([]string, 0, 4)
+	if name != nil {
+		changed = append(changed, "name")
+		detail["name"] = updated.Name
+	}
+	if role != nil {
+		changed = append(changed, "role")
+		detail["role"] = updated.Role
+	}
+	if instructions != nil {
+		changed = append(changed, "instructions")
+		// Record only the length; instruction text stays out of the audit log.
+		detail["instructionsLength"] = utf8.RuneCountInString(*instructions)
+	}
+	if model != nil {
+		changed = append(changed, "model")
+		detail["model"] = updated.Model
+	}
+	detail["fields"] = changed
+	if err := s.recordBotAudit(r.Context(), sup.auth, "bot.update",
+		sup.auth.HostID, botID, "", detail); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot": publicBotMetadata(updated)})
+}
+
+func (s *Server) handleBotCLIGroupAttachmentUpload(w http.ResponseWriter, r *http.Request) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	groupID := r.PathValue("groupId")
+	if _, err := s.requireHostGroup(r.Context(), groupID, sup.auth.HostID); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, protocol.MaxChatAttachmentBytes))
+	if err != nil {
+		writeAPIError(w, r, http.StatusRequestEntityTooLarge, protocol.ErrInvalidRequest, "attachment is too large")
+		return
+	}
+	upload, err := s.groups.uploadGroupAttachment(r.Context(), groupID,
+		r.URL.Query().Get("name"), r.Header.Get("Content-Type"), body)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	// Staged attachments carry no author column; the bot author is recorded on
+	// the post that sends them.
+	if err := s.recordBotAudit(r.Context(), sup.auth, "group.attachment_upload",
+		sup.auth.HostID, "", groupID, map[string]any{
+			"attachmentId": upload.AttachmentID, "name": upload.Name,
+			"mime": upload.Mime, "size": upload.Size,
+		}); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"attachment": upload})
+}
+
+func rejectBotCLITurnBody(r *http.Request) error {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody+1))
+	if err != nil {
+		return protocol.Errorf(protocol.ErrInvalidRequest, "invalid request body")
+	}
+	if len(data) > maxRequestBody {
+		return protocol.Errorf(protocol.ErrInvalidRequest, "request body is too large")
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return protocol.Errorf(protocol.ErrInvalidRequest, "invalid JSON: "+err.Error())
+	}
+	if _, present := fields["text"]; present {
+		return protocol.Errorf(protocol.ErrInvalidRequest, "text is not supported in stage 2A (reserved for 2B)")
+	}
+	return protocol.Errorf(protocol.ErrInvalidRequest, "request body is not supported")
+}
+
+func (s *Server) handleBotCLIGroupTurnRetry(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIGroupTurn(w, r, "retry")
+}
+
+func (s *Server) handleBotCLIGroupTurnSteer(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIGroupTurn(w, r, "steer")
+}
+
+func (s *Server) handleBotCLIGroupTurnSendNow(w http.ResponseWriter, r *http.Request) {
+	s.handleBotCLIGroupTurn(w, r, "send-now")
+}
+
+func (s *Server) handleBotCLIGroupTurn(w http.ResponseWriter, r *http.Request, operation string) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	if err := rejectBotCLITurnBody(r); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	groupID := r.PathValue("groupId")
+	if _, err := s.requireHostGroup(r.Context(), groupID, sup.auth.HostID); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	turnID := strings.TrimSpace(r.PathValue("turnId"))
+	var (
+		snap   BotGroupSnapshot
+		err    error
+		action string
+	)
+	switch operation {
+	case "retry":
+		snap, err = s.groups.retryGroupTurn(r.Context(), groupID, turnID)
+		action = "group.turn_retry"
+	case "steer":
+		snap, err = s.groups.steerGroupTurn(r.Context(), groupID, turnID)
+		action = "group.turn_steer"
+	case "send-now":
+		snap, err = s.groups.sendGroupTurnNow(r.Context(), groupID, turnID)
+		action = "group.turn_send_now"
+	}
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if err := s.recordBotAudit(r.Context(), sup.auth, action,
+		sup.auth.HostID, "", groupID, map[string]any{"turnId": turnID}); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func (s *Server) handleBotCLIGroupRespond(w http.ResponseWriter, r *http.Request) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	rawFields, err := readBotCLIJSONObject(r)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	for _, key := range sortedRawFieldKeys(rawFields) {
+		if key == "answer" {
+			continue
+		}
+		if key == "decision" {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				"approve/deny is not supported in stage 2A (reserved for 2B)")
+			return
+		}
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+			fmt.Sprintf("field %q is not supported; send only an answer", key))
+		return
+	}
+	rawAnswer, present := rawFields["answer"]
+	if !present {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "an answer is required")
+		return
+	}
+	answer, err := decodeBotCLIStringField(rawAnswer, "answer")
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	answer = strings.TrimSpace(answer)
+	if answer == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "an answer is required")
+		return
+	}
+	groupID := r.PathValue("groupId")
+	group, err := s.requireHostGroup(r.Context(), groupID, sup.auth.HostID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	requestID := strings.TrimSpace(r.PathValue("requestId"))
+	snap, err := s.groups.snapshot(r.Context(), group.ID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	kind := ""
+	for _, pending := range snap.PendingRequests {
+		if pending.Request != nil && pending.Request.RequestID == requestID {
+			kind = pending.Request.Kind
+			break
+		}
+	}
+	switch kind {
+	case "question":
+	case "permission":
+		writeAPIError(w, r, http.StatusForbidden, protocol.ErrForbidden,
+			"approve/deny is not supported in stage 2A (reserved for 2B)")
+		return
+	default:
+		writeAPIError(w, r, http.StatusConflict, protocol.ErrChatRequestResolved,
+			"this request was already answered")
+		return
+	}
+	actor := nonEmpty(strings.TrimSpace(sup.self.Name), sup.auth.BotID)
+	updated, err := s.groups.respondGroupRequest(r.Context(), group.ID, requestID,
+		groupRespondInput{Answers: []string{answer}}, actor)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	// The answer text is not logged; only its id, kind, and length are recorded.
+	if err := s.recordBotAudit(r.Context(), sup.auth, "group.respond",
+		sup.auth.HostID, "", group.ID, map[string]any{
+			"requestId": requestID, "kind": kind, "answerLength": utf8.RuneCountInString(answer),
+		}); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": updated})
+}
+
+func (s *Server) handleBotCLIBotChats(w http.ResponseWriter, r *http.Request) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	botID := strings.TrimSpace(r.PathValue("botId"))
+	if botID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "botId is required")
+		return
+	}
+	if err := s.callHost(r.Context(), sup.conn, protocol.MethodBotGet,
+		protocol.BotIDParams{BotID: botID}, &protocol.BotSnapshot{}, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	var result protocol.BotChatsResult
+	if err := s.callHost(r.Context(), sup.conn, protocol.MethodBotChats,
+		protocol.BotIDParams{BotID: botID}, &result, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	if result.Sessions == nil {
+		result.Sessions = []protocol.SessionSnapshot{}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+type botChatReadStreaming struct {
+	TurnID string `json:"turnId,omitempty"`
+	Text   string `json:"text"`
+}
+
+type botChatReadMessage struct {
+	Ordinal   int64     `json:"ordinal"`
+	TurnID    string    `json:"turnId,omitempty"`
+	Role      string    `json:"role"`
+	Kind      string    `json:"kind"`
+	Text      string    `json:"text,omitempty"`
+	Tool      string    `json:"tool,omitempty"`
+	Status    string    `json:"status,omitempty"`
+	CreatedAt time.Time `json:"createdAt,omitempty"`
+}
+
+type botChatReadSnapshot struct {
+	ChatID    string                `json:"chatId"`
+	BotID     string                `json:"botId"`
+	Title     string                `json:"title,omitempty"`
+	Limit     int                   `json:"limit"`
+	Messages  []botChatReadMessage  `json:"messages"`
+	Streaming *botChatReadStreaming `json:"streaming,omitempty"`
+	HasMore   bool                  `json:"hasMore"`
+}
+
+// projectBotChatItem whitelists the chat fields a bot reader may see:
+// completed message text, reasoning text, and tool names. Raw payloads,
+// commands, outputs, requests, and logs are never returned.
+func projectBotChatItem(item protocol.ChatItemSnapshot) (botChatReadMessage, bool) {
+	if item.AgentID != "" {
+		return botChatReadMessage{}, false
+	}
+	message := botChatReadMessage{Ordinal: item.Ordinal, TurnID: item.TurnID, CreatedAt: item.CreatedAt}
+	switch item.Kind {
+	case "message.completed":
+		var payload struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(item.Payload, &payload) != nil {
+			return botChatReadMessage{}, false
+		}
+		text := strings.TrimSpace(payload.Text)
+		if text == "" {
+			return botChatReadMessage{}, false
+		}
+		message.Role, message.Kind, message.Text = "assistant", "message", text
+	case "reasoning.completed":
+		var payload struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(item.Payload, &payload) != nil {
+			return botChatReadMessage{}, false
+		}
+		text := strings.TrimSpace(payload.Text)
+		if text == "" {
+			return botChatReadMessage{}, false
+		}
+		message.Role, message.Kind, message.Text = "assistant", "reasoning", text
+	case "tool.started", "tool.updated", "tool.completed":
+		var payload struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(item.Payload, &payload) != nil {
+			return botChatReadMessage{}, false
+		}
+		name := strings.TrimSpace(payload.Name)
+		if name == "" {
+			return botChatReadMessage{}, false
+		}
+		message.Role, message.Kind, message.Tool = "assistant", "tool", name
+		switch item.Kind {
+		case "tool.started":
+			message.Status = "running"
+		case "tool.completed":
+			message.Status = "completed"
+		case "tool.updated":
+			message.Status = strings.TrimSpace(payload.Status)
+		}
+	default:
+		return botChatReadMessage{}, false
+	}
+	if message.CreatedAt.IsZero() {
+		message.CreatedAt = item.UpdatedAt
+	}
+	return message, true
+}
+
+func projectBotChatHistory(
+	botID, chatID, title string, limit int, history protocol.SessionChatHistoryResult,
+) botChatReadSnapshot {
+	out := botChatReadSnapshot{
+		ChatID: chatID, BotID: botID, Title: title, Limit: limit,
+		Messages: make([]botChatReadMessage, 0, len(history.Items)+len(history.Turns)),
+	}
+	itemsByTurn := make(map[string][]protocol.ChatItemSnapshot)
+	knownTurns := make(map[string]bool, len(history.Turns))
+	for _, item := range history.Items {
+		itemsByTurn[item.TurnID] = append(itemsByTurn[item.TurnID], item)
+	}
+	appendItems := func(items []protocol.ChatItemSnapshot) {
+		sort.SliceStable(items, func(i, j int) bool { return items[i].Ordinal < items[j].Ordinal })
+		for _, item := range items {
+			if message, ok := projectBotChatItem(item); ok {
+				out.Messages = append(out.Messages, message)
+			}
+		}
+	}
+	for _, turn := range history.Turns {
+		knownTurns[turn.TurnID] = true
+		if prompt := strings.TrimSpace(turn.Prompt); prompt != "" {
+			out.Messages = append(out.Messages, botChatReadMessage{
+				TurnID: turn.TurnID, Role: "user", Kind: "prompt",
+				Text: prompt, CreatedAt: turn.StartedAt,
+			})
+		}
+		appendItems(itemsByTurn[turn.TurnID])
+	}
+	orphans := make([]protocol.ChatItemSnapshot, 0)
+	for _, item := range history.Items {
+		if item.TurnID == "" || !knownTurns[item.TurnID] {
+			orphans = append(orphans, item)
+		}
+	}
+	appendItems(orphans)
+	if len(out.Messages) > limit {
+		out.Messages = out.Messages[len(out.Messages)-limit:]
+		out.HasMore = true
+	}
+	out.HasMore = out.HasMore || history.HasMore
+	if history.Streaming != nil && strings.TrimSpace(history.Streaming.Text) != "" {
+		out.Streaming = &botChatReadStreaming{
+			TurnID: history.Streaming.TurnID, Text: history.Streaming.Text,
+		}
+	}
+	return out
+}
+
+func (s *Server) handleBotCLIBotChatRead(w http.ResponseWriter, r *http.Request) {
+	sup, ok := s.resolveBotSupervisor(w, r)
+	if !ok {
+		return
+	}
+	botID := strings.TrimSpace(r.PathValue("botId"))
+	chatID := strings.TrimSpace(r.PathValue("chatId"))
+	if botID == "" || chatID == "" {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "botId and chatId are required")
+		return
+	}
+	limit := botChatReadDefaultLimit
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+				"limit must be a positive integer")
+			return
+		}
+		limit = parsed
+	}
+	if limit > botChatReadMaxLimit {
+		limit = botChatReadMaxLimit
+	}
+	if err := s.callHost(r.Context(), sup.conn, protocol.MethodBotGet,
+		protocol.BotIDParams{BotID: botID}, &protocol.BotSnapshot{}, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	var chats protocol.BotChatsResult
+	if err := s.callHost(r.Context(), sup.conn, protocol.MethodBotChats,
+		protocol.BotIDParams{BotID: botID}, &chats, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	var chat *protocol.SessionSnapshot
+	for index := range chats.Sessions {
+		if chats.Sessions[index].ID == chatID {
+			chat = &chats.Sessions[index]
+			break
+		}
+	}
+	if chat == nil {
+		writeAPIError(w, r, http.StatusNotFound, protocol.ErrSessionNotFound,
+			"chat does not belong to this bot on this host")
+		return
+	}
+	var history protocol.SessionChatHistoryResult
+	if err := s.callHost(r.Context(), sup.conn, protocol.MethodSessionChatHistory,
+		protocol.SessionChatHistoryParams{SessionID: chatID, Limit: limit}, &history, 15*time.Second); err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, projectBotChatHistory(botID, chatID, chat.Title, limit, history))
 }
 
 type botAuditEntrySnapshot struct {
