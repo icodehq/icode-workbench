@@ -7,16 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **Packaged desktop app could not start** because the runtime keepalive and
-  proxy-guard modules were missing from the app bundle. Both modules are now
-  included, and a packaging check fails when a module loaded by the desktop
-  shell is left out of the bundle.
-- **Windows release builds** failed on a runtime CLI test that assumed Unix
-  temporary paths; the test now uses platform-neutral paths.
-
-## [0.106.5] - 2026-12-31
+## [0.106.6] - 2026-12-31
 
 ### Fixed
 
@@ -37,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GET/HEAD requests retry non-JSON 502/503/504 responses up to 3 attempts with
   bounded backoff, while non-idempotent methods, 4xx and JSON error responses
   are never retried.
+- **Packaged desktop app could not start** because the runtime keepalive and
+  proxy-guard modules were missing from the app bundle. Both modules are now
+  included, and a packaging check fails when a module loaded by the desktop
+  shell is left out of the bundle.
+- **Windows release builds** failed on a runtime CLI test that assumed Unix
+  temporary paths; the test now uses platform-neutral paths.
 
 ## [0.106.4] - 2026-12-31
 
