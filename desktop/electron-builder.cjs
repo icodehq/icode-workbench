@@ -36,6 +36,8 @@ module.exports = {
     'preview-origin.cjs',
     'clipboard-files.cjs',
     'wsl-manager.cjs',
+    'runtime-keepalive.cjs',
+    'runtime-guard.cjs',
     'package.json',
     'renderer/dist/**/*',
     '!runtime/**/*',

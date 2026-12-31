@@ -2,9 +2,12 @@ package main
 
 import (
 	"flag"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/icodehq/icode-workbench/server/internal/runtime"
 )
 
 func registeredFlags(t *testing.T, args ...string) commonFlags {
@@ -86,11 +89,20 @@ func TestExplicitIdleTimeoutFlagOverridesEnv(t *testing.T) {
 func TestIdleTimeoutEnvDoesNotChangeOtherManagerArgs(t *testing.T) {
 	t.Setenv("ICODE_RUNTIME_IDLE_TIMEOUT", "2m")
 	flags := registeredFlags(t)
-	flags.profileDir = "/tmp/profile"
-	flags.runtimeRoot = "/tmp/runtime"
+	root := t.TempDir()
+	flags.profileDir = filepath.Join(root, "profile")
+	flags.runtimeRoot = filepath.Join(root, "runtime")
 	flags.version = "0.106.4"
+	resolved := runtime.ResolvePaths(flags.profileDir, flags.runtimeRoot)
+	if resolved.ProfileDir != filepath.Clean(flags.profileDir) || resolved.RuntimeRoot != filepath.Clean(flags.runtimeRoot) {
+		t.Fatalf("resolved paths = %+v, want %q and %q", resolved, flags.profileDir, flags.runtimeRoot)
+	}
 	args := flags.managerArgs()
-	wantPrefix := []string{"--profile-dir", "/tmp/profile", "--runtime-root", "/tmp/runtime", "--version", "0.106.4"}
+	wantPrefix := []string{
+		"--profile-dir", resolved.ProfileDir,
+		"--runtime-root", resolved.RuntimeRoot,
+		"--version", "0.106.4",
+	}
 	if !reflect.DeepEqual(args[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("manager args prefix = %v, want %v", args[:len(wantPrefix)], wantPrefix)
 	}

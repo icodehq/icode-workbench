@@ -456,7 +456,8 @@ jobs:
           node --check desktop/wsl-manager.cjs
           node --check desktop/runtime-keepalive.cjs
           node --check desktop/runtime-guard.cjs
-          node --test desktop/clipboard-files.test.cjs desktop/wsl-manager.test.cjs desktop/runtime-keepalive.test.cjs desktop/runtime-guard.test.cjs
+          node --check desktop/packaging-files.test.cjs
+          node --test desktop/clipboard-files.test.cjs desktop/wsl-manager.test.cjs desktop/runtime-keepalive.test.cjs desktop/runtime-guard.test.cjs desktop/packaging-files.test.cjs
           node --check desktop/electron-builder.cjs
           node --check desktop/scripts/package.cjs
           node - <<'NODE'
