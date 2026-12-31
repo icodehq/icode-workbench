@@ -260,16 +260,8 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 			providerClean: closeProvider,
 		}
 		s.setRuntime(rec.ID, rt)
-		go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
-		ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
-		if err != nil || !ok {
-			s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
-			s.setRuntime(rec.ID, nil)
-			closeProvider()
-			if err == nil {
-				err = errors.New("session: lost live transition")
-			}
-			return s.failLaunch(ctx, rec, stageSpawn, err)
+		if ok, err := s.launchTerminalLive(ctx, rec, ptySession, rt); !ok {
+			return LaunchResult{}, err
 		}
 		updated, err := s.get(ctx, rec.ID)
 		if err != nil {
@@ -310,19 +302,8 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 		providerClean: closeProvider,
 	}
 	s.setRuntime(rec.ID, rt)
-	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
-	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
-	if err != nil || !ok {
-		s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
-		s.setRuntime(rec.ID, nil)
-		if prepared.Close != nil {
-			_ = prepared.Close()
-		}
-		closeProvider()
-		if err == nil {
-			err = errors.New("session: lost live transition")
-		}
-		return s.failLaunch(ctx, rec, stageSpawn, err)
+	if ok, err := s.launchTerminalLive(ctx, rec, ptySession, rt); !ok {
+		return LaunchResult{}, err
 	}
 	updated, err := s.get(ctx, rec.ID)
 	if err != nil {
@@ -330,6 +311,34 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 	}
 	s.publishState(updated)
 	return LaunchResult{Session: s.snapshot(updated), Warnings: append([]string(nil), prepared.Warnings...)}, nil
+}
+
+// launchTerminalLive transitions a freshly spawned terminal incarnation to live
+// and only then starts watching it. If the transition fails, or the process
+// has already exited, the launch is finalized with the row's real outcome and
+// the terminal process is removed.
+func (s *Service) launchTerminalLive(ctx context.Context, rec hostdata.Session, ptySession TerminalSession, rt *sessionRuntime) (bool, error) {
+	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
+	if err != nil || !ok {
+		return false, s.failTerminalLaunch(ctx, rec, rt, err)
+	}
+	select {
+	case <-ptySession.Done():
+		status, _ := ptySession.ExitStatus()
+		s.finalizeExit(rec.ID, rec.IncarnationID, status)
+		return false, s.failTerminalLaunch(ctx, rec, rt, nil)
+	default:
+	}
+	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
+	return true, nil
+}
+
+func (s *Service) failTerminalLaunch(ctx context.Context, rec hostdata.Session, rt *sessionRuntime, transitionErr error) error {
+	s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
+	s.clearRuntimeFor(rec.ID, rec.IncarnationID)
+	s.closePrepared(rt)
+	_, launchErr := s.failLaunch(ctx, rec, stageSpawn, s.launchFailureCause(ctx, rec, transitionErr))
+	return launchErr
 }
 
 func (s *Service) storeMarkLive(ctx context.Context, id, incarnationID string) (bool, error) {
@@ -341,18 +350,60 @@ func (s *Service) storeMarkLive(ctx context.Context, id, incarnationID string) (
 }
 
 func (s *Service) failLaunch(ctx context.Context, rec hostdata.Session, stage string, cause error) (LaunchResult, error) {
-	serr := sanitizeError(cause)
 	store, err := s.mustStore()
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	_, _ = store.Sessions().MarkTerminal(ctx, rec.ID, rec.IncarnationID,
-		hostdata.SessionStateFailed, nil, false, serr, s.now())
+	current, getErr := store.Sessions().Get(ctx, rec.ID)
+	switch {
+	case getErr == nil && current.IncarnationID == rec.IncarnationID && current.State.Terminal():
+		// The row already reached a terminal state with the real outcome; its
+		// stored error wins over any synthetic launch error and is never
+		// overwritten.
+		if stored := storedSessionError(current); stored != nil {
+			cause = stored
+		}
+	case getErr == nil && current.IncarnationID == rec.IncarnationID:
+		serr := sanitizeError(cause)
+		_, _ = store.Sessions().MarkTerminal(ctx, rec.ID, rec.IncarnationID,
+			hostdata.SessionStateFailed, nil, false, serr, s.now())
+	}
 	updated, getErr := store.Sessions().Get(ctx, rec.ID)
 	if getErr == nil {
 		s.publishState(updated)
 	}
 	return LaunchResult{}, &LaunchError{SessionID: rec.ID, Stage: stage, Err: cause}
+}
+
+// launchFailureCause chooses the cause reported for a launch that could not
+// reach live. A terminal row's stored error is the real cause and always takes
+// precedence; a synthetic message is only used when the row has none.
+func (s *Service) launchFailureCause(ctx context.Context, rec hostdata.Session, transitionErr error) error {
+	updated, err := s.get(ctx, rec.ID)
+	if err == nil && updated.IncarnationID == rec.IncarnationID {
+		if updated.State.Terminal() {
+			if stored := storedSessionError(updated); stored != nil {
+				return stored
+			}
+		}
+		if transitionErr == nil {
+			return fmt.Errorf("session: session ended during launch: state=%s", updated.State)
+		}
+	}
+	if transitionErr != nil {
+		return transitionErr
+	}
+	if err != nil {
+		return fmt.Errorf("session: launch state is unavailable: %v", err)
+	}
+	return errors.New("session: session ended during launch")
+}
+
+func storedSessionError(rec hostdata.Session) error {
+	if rec.Error == nil || strings.TrimSpace(rec.Error.Message) == "" {
+		return nil
+	}
+	return errors.New(rec.Error.Message)
 }
 
 func (s *Service) get(ctx context.Context, id string) (hostdata.Session, error) {

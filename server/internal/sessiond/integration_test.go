@@ -36,13 +36,13 @@ func runHelperBridge() {
 		data, _ := json.Marshal(value)
 		fmt.Fprintln(os.Stdout, string(data))
 	}
-	seq := uint64(0)
+	seqs := map[string]uint64{}
 	event := func(sessionID, turnID, kind string, data any) {
-		seq++
+		seqs[sessionID]++
 		write(map[string]any{
 			"jsonrpc": "2.0", "method": "event",
 			"params": map[string]any{
-				"sessionId": sessionID, "seq": seq, "type": kind,
+				"sessionId": sessionID, "seq": seqs[sessionID], "type": kind,
 				"turnId": turnID, "data": data,
 			},
 		})

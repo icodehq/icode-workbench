@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
@@ -232,27 +233,55 @@ func (s *Service) launchChat(
 		chatWork:      newChatWorkState(),
 	}
 	s.setRuntime(rec.ID, rt)
-	go s.watchChat(rec.ID, rec.IncarnationID, chat)
+
+	var closeChatOnce sync.Once
+	closeChat := func() {
+		closeChatOnce.Do(func() { _ = chat.Close(context.Background()) })
+	}
+	fail := func(transitionErr error) (LaunchResult, error) {
+		closeChat()
+		s.clearRuntimeFor(rec.ID, rec.IncarnationID)
+		s.closePrepared(rt)
+		return s.failLaunch(ctx, rec, stageSpawn, s.launchFailureCause(ctx, rec, transitionErr))
+	}
+
+	// Transition to live before the watcher starts: the proxy buffers events
+	// and SubscribeRaw replays from sequence 0, so nothing is lost while the
+	// row is still starting and the watcher cannot race the initial state.
+	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
+	if err != nil || !ok {
+		return fail(err)
+	}
 	if handle := chat.ProviderHandle(); handle != "" {
 		_ = s.store.Chat().SetProviderHandle(ctx, rec.ID, handle)
 	}
 
-	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
-	if err != nil || !ok {
-		_ = chat.Close(context.Background())
-		s.setRuntime(rec.ID, nil)
-		closeProvider()
-		if err == nil {
-			err = fmt.Errorf("session: lost live transition")
-		}
-		return s.failLaunch(ctx, rec, stageSpawn, err)
+	launch := &chatWatchLaunch{ready: make(chan struct{}), done: make(chan struct{}), closeChat: closeChat}
+	go s.watchChat(rec.ID, rec.IncarnationID, chat, launch)
+	<-launch.ready
+
+	launch.mu.Lock()
+	if launch.ended {
+		// The stream was already dead at launch: the watcher is finalizing
+		// the row with the real failure reason. Wait for it so the launch
+		// error, the row and the cleanup agree.
+		launch.mu.Unlock()
+		<-launch.done
+		return fail(nil)
 	}
-	updated, err := s.get(ctx, rec.ID)
-	if err != nil {
-		return LaunchResult{}, err
+	updated, getErr := s.get(ctx, rec.ID)
+	if getErr != nil {
+		launch.mu.Unlock()
+		return fail(getErr)
+	}
+	if updated.IncarnationID != rec.IncarnationID || updated.State != hostdata.SessionStateLive {
+		launch.mu.Unlock()
+		return fail(nil)
 	}
 	s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
 	s.publishState(updated)
+	launch.mu.Unlock()
+
 	// Prompts left waiting by a stopped turn or an older host stay paused after
 	// a restart; the user resumes the queue explicitly. Only spawn the hold when
 	// a queue survived the launch: a prompt queued after the session came back
@@ -263,13 +292,79 @@ func (s *Service) launchChat(
 	return LaunchResult{Session: s.snapshot(updated)}, nil
 }
 
-func (s *Service) watchChat(sessionID, incarnationID string, chat ChatSession) {
+// chatWatchLaunch coordinates a launch-managed chat watcher with the initial
+// transition. ready closes after startup events already buffered on the
+// stream are handled and the watcher knows whether the stream was already
+// dead; done closes when the watcher returns; mu serializes the launch's live
+// transition with event handling and the fallback termination.
+type chatWatchLaunch struct {
+	mu        sync.Mutex
+	ready     chan struct{}
+	done      chan struct{}
+	closeChat func()
+	ended     bool
+}
+
+func (s *Service) watchChat(sessionID, incarnationID string, chat ChatSession, launches ...*chatWatchLaunch) {
+	var launch *chatWatchLaunch
+	if len(launches) > 0 {
+		launch = launches[0]
+	}
 	acker, _ := chat.(OwnerEventAcker)
-	for event := range chat.Events() {
+	events := chat.Events()
+	var buffered []ChatEvent
+	if launch != nil {
+		launch.ended = chatStreamEnded(chat, events, &buffered)
+	}
+	handle := func(event ChatEvent) {
+		if launch != nil {
+			launch.mu.Lock()
+			defer launch.mu.Unlock()
+		}
 		s.handleChatEvent(sessionID, incarnationID, chat, event)
 		if acker != nil && event.OwnerSeq > 0 {
 			acker.AckEvent(event.OwnerSeq)
 		}
+	}
+	for _, event := range buffered {
+		handle(event)
+	}
+	if launch != nil {
+		close(launch.ready)
+		defer close(launch.done)
+	}
+	for event := range events {
+		handle(event)
+	}
+	s.finishChatWatch(sessionID, incarnationID, chat, launch)
+}
+
+// chatStreamEnded drains events already buffered on the stream without
+// blocking and reports whether the stream has ended: its channel is closed or
+// the session reports its live stream is already closed.
+func chatStreamEnded(chat ChatSession, events <-chan ChatEvent, buffered *[]ChatEvent) bool {
+	if reporter, ok := chat.(interface{ StreamClosed() bool }); ok && reporter.StreamClosed() {
+		return true
+	}
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				return true
+			}
+			*buffered = append(*buffered, event)
+		default:
+			return false
+		}
+	}
+}
+
+func (s *Service) finishChatWatch(sessionID, incarnationID string, chat ChatSession, launch *chatWatchLaunch) {
+	if launch != nil {
+		// Wait for the launch's live transition decision before failing the
+		// row so the two cannot interleave.
+		launch.mu.Lock()
+		defer launch.mu.Unlock()
 	}
 	rt := s.runtimeFor(sessionID)
 	if rt == nil || rt.incarnationID != incarnationID || s.stopWasRequested(rt) {
@@ -281,11 +376,39 @@ func (s *Service) watchChat(sessionID, incarnationID string, chat ChatSession) {
 	if shutdown {
 		return
 	}
+	store, err := s.mustStore()
+	if err != nil {
+		return
+	}
+	rec, err := store.Sessions().Get(context.Background(), sessionID)
+	if err != nil || rec.IncarnationID != incarnationID || rec.State.Terminal() {
+		// Already finalized (for example by a session.exited event) or
+		// superseded by a newer incarnation; never overwrite its error.
+		return
+	}
 	reason := "the bridge session ended unexpectedly"
 	s.applyChatActivity(sessionID, incarnationID, rt.harness,
 		activity.TerminalError, nil, nil, &reason, false, outcomePtr(activity.OutcomeFailed))
 	s.finishChatSession(sessionID, incarnationID, hostdata.SessionStateFailed,
 		&SessionError{Code: "bridge_exited", Message: reason}, false)
+	if launch != nil {
+		// A failed launch must not leave the daemon/bridge session alive
+		// behind a failed row.
+		if launch.closeChat != nil {
+			launch.closeChat()
+		}
+		s.clearRuntimeFor(sessionID, incarnationID)
+	}
+}
+
+// clearRuntimeFor removes the registered runtime for sessionID when it still
+// belongs to incarnationID.
+func (s *Service) clearRuntimeFor(sessionID, incarnationID string) {
+	s.mu.Lock()
+	if rt := s.runtimes[sessionID]; rt != nil && (incarnationID == "" || rt.incarnationID == incarnationID) {
+		delete(s.runtimes, sessionID)
+	}
+	s.mu.Unlock()
 }
 
 func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSession, event ChatEvent) {
