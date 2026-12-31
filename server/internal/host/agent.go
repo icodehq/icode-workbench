@@ -426,20 +426,25 @@ func (a *Agent) startServices(ctx context.Context) error {
 		a.logger.Warn("host control socket unavailable", "error", err)
 	}
 	if a.workspace != nil {
-		warnings, err := a.workspace.Reconcile(ctx)
-		if err != nil {
-			return err
-		}
-		for _, warning := range warnings {
-			a.logger.Warn("workspace reconcile", "message", warning)
-		}
-		a.workspace.RepairRepoAuth(ctx)
-		resumed, err := a.workspace.ResumePreparations(ctx)
-		if err != nil {
-			a.logger.Warn("workspace preparation resume", "error", err)
-		} else if len(resumed) > 0 {
-			a.logger.Info("workspace preparation resumed", "repositories", len(resumed))
-		}
+		// Reconcile workspaces in the background so a slow /mnt/d git scan does
+		// not block the bridge listener from serving incoming host connections.
+		go func() {
+			warnings, err := a.workspace.Reconcile(ctx)
+			if err != nil {
+				a.logger.Warn("workspace reconcile failed", "error", err)
+				return
+			}
+			for _, warning := range warnings {
+				a.logger.Warn("workspace reconcile", "message", warning)
+			}
+			a.workspace.RepairRepoAuth(ctx)
+			resumed, err := a.workspace.ResumePreparations(ctx)
+			if err != nil {
+				a.logger.Warn("workspace preparation resume", "error", err)
+			} else if len(resumed) > 0 {
+				a.logger.Info("workspace preparation resumed", "repositories", len(resumed))
+			}
+		}()
 	}
 	if err := a.service.Start(ctx); err != nil {
 		return err
