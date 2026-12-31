@@ -317,6 +317,40 @@ describe('antigravity idle exit and restart', () => {
   })
 })
 
+function expectStreamedThenFailedBeforeRestart(
+  host: HostDriver,
+  sessionId: string,
+  turnId: string,
+): void {
+  const events = host.eventsFor(sessionId)
+  const deltaIndex = events.findIndex((event) =>
+    event.type === 'message.delta'
+    && String(event.data?.['text'] ?? '').includes('partial-before-exit'))
+  const failedIndex = events.findIndex((event) =>
+    event.type === 'turn.failed' && event.turnId === turnId)
+  expect(deltaIndex).toBeGreaterThanOrEqual(0)
+  expect(failedIndex).toBeGreaterThan(deltaIndex)
+}
+
+function expectFreshChildResumedSameAcpSession(
+  expectedPromptText: string,
+): void {
+  const allLaunches = launches()
+  expect(allLaunches).toHaveLength(2)
+  expect(allLaunches[1]?.launch?.pid).not.toBe(allLaunches[0]?.launch?.pid)
+  expect(allLaunches[1]?.launch?.autoUpdateDisabled).toBe('true')
+  expect(inbound('session/new', 2)).toHaveLength(0)
+  const load = inbound('session/load', 2)
+  expect(load).toHaveLength(1)
+  expect(load[0]?.params).toMatchObject({ sessionId: 'agy-session-1' })
+  const resumedPrompt = inbound('session/prompt', 2)
+  expect(resumedPrompt).toHaveLength(1)
+  expect(resumedPrompt[0]?.params).toMatchObject({
+    sessionId: 'agy-session-1',
+    prompt: [{ type: 'text', text: expectedPromptText }],
+  })
+}
+
 describe('antigravity mid-turn exit reporting', () => {
   it('includes the exit code and stderr tail in turn.failed and restarts afterwards', async () => {
     const { host, warn } = createHost()
@@ -334,10 +368,28 @@ describe('antigravity mid-turn exit reporting', () => {
     expect(failed.data).toMatchObject({
       reason: 'Antigravity exited with code 1: boom-stderr: ACP-BOOM-42',
     })
+    const exited = await host.waitForEvent(
+      (event) => event.sessionId === 'ses_mid'
+        && event.type === 'session.status'
+        && event.data?.['state'] === 'agent_exited',
+      3_000,
+    )
+    expect(exited.data).toMatchObject({
+      state: 'agent_exited',
+      reason: 'Antigravity exited with code 1: boom-stderr: ACP-BOOM-42',
+      code: 1,
+      signal: null,
+    })
+    expectStreamedThenFailedBeforeRestart(host, 'ses_mid', first.turnId)
     expect(host.eventsFor('ses_mid').some((event) => event.type === 'session.exited')).toBe(false)
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('boom-stderr: ACP-BOOM-42'),
-      expect.objectContaining({ sessionId: 'ses_mid', code: 1, signal: null }),
+      expect.objectContaining({
+        sessionId: 'ses_mid',
+        code: 1,
+        signal: null,
+        turnId: first.turnId,
+      }),
     )
 
     const second = await host.prompt('ses_mid', 'after exit') as { turnId: string }
@@ -353,8 +405,60 @@ describe('antigravity mid-turn exit reporting', () => {
         && event.type === 'turn.completed'
         && event.turnId === second.turnId,
     )
-    expect(launches()).toHaveLength(2)
-    expect(inbound('session/load', 2)).toHaveLength(1)
+    expectFreshChildResumedSameAcpSession('after exit')
+  })
+
+  it('reports a silent mid-turn exit with the exact legacy reason and restarts afterwards', async () => {
+    const { host, warn } = createHost()
+    await host.initialize()
+    await createSession(host, 'ses_mid_silent')
+    const first = await host.prompt('ses_mid_silent', 'exit-no-stderr') as { turnId: string }
+    const failed = await host.waitForEvent(
+      (event) => event.sessionId === 'ses_mid_silent'
+        && event.type === 'turn.failed'
+        && event.turnId === first.turnId,
+      5_000,
+    )
+    expect(failed.data).toMatchObject({ reason: 'Antigravity exited with code 1' })
+    const exited = await host.waitForEvent(
+      (event) => event.sessionId === 'ses_mid_silent'
+        && event.type === 'session.status'
+        && event.data?.['state'] === 'agent_exited',
+      3_000,
+    )
+    expect(exited.data).toMatchObject({
+      state: 'agent_exited',
+      reason: 'Antigravity exited with code 1',
+      code: 1,
+      signal: null,
+    })
+    expectStreamedThenFailedBeforeRestart(host, 'ses_mid_silent', first.turnId)
+    expect(host.eventsFor('ses_mid_silent').some((event) => event.type === 'session.exited')).toBe(false)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'antigravity process exited: Antigravity exited with code 1'),
+      expect.objectContaining({
+        sessionId: 'ses_mid_silent',
+        code: 1,
+        signal: null,
+        turnId: first.turnId,
+      }),
+    )
+
+    const second = await host.prompt('ses_mid_silent', 'after silent exit') as { turnId: string }
+    const reply = await host.waitForEvent(
+      (event) => event.sessionId === 'ses_mid_silent'
+        && event.type === 'message.completed'
+        && event.turnId === second.turnId,
+      5_000,
+    )
+    expect(reply.data).toMatchObject({ text: 'reply:after silent exit' })
+    await host.waitForEvent(
+      (event) => event.sessionId === 'ses_mid_silent'
+        && event.type === 'turn.completed'
+        && event.turnId === second.turnId,
+    )
+    expectFreshChildResumedSameAcpSession('after silent exit')
   })
 })
 

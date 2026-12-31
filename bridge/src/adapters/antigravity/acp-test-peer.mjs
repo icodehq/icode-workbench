@@ -60,17 +60,38 @@ let idleExitScheduled = false
 let shuttingDown = false
 let messageCounter = 0
 
-function send(frame) {
+function send(frame, done) {
   record({ out: frame })
-  process.stdout.write(`${JSON.stringify(frame)}\n`)
+  const line = `${JSON.stringify(frame)}\n`
+  if (done === undefined) {
+    process.stdout.write(line)
+    return
+  }
+  process.stdout.write(line, done)
 }
 
-function sendUpdate(update) {
+function sendUpdate(update, done) {
   send({
     jsonrpc: '2.0',
     method: 'session/update',
     params: { sessionId: currentSessionId, update },
-  })
+  }, done)
+}
+
+function exitMidTurn(stderr, partialText) {
+  shuttingDown = true
+  sendUpdate(
+    {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: partialText },
+      messageId: `msg-${startIndex}-mid`,
+    },
+    () => {
+      record({ event: 'mid-turn-exit', code: 1, ...(stderr === '' ? { stderr: '' } : {}) })
+      writeStderr(stderr)
+      setTimeout(() => process.exit(1), 10)
+    },
+  )
 }
 
 function scheduleIdleExit() {
@@ -96,16 +117,11 @@ function startPrompt(frame) {
 
   if (text.includes('exit-mid-turn')) {
     const stderr = process.env.ANTIGRAVITY_FIXTURE_MID_TURN_STDERR ?? 'mid-turn stderr: ACP-BOOM-42'
-    shuttingDown = true
-    record({ event: 'mid-turn-exit', code: 1 })
-    writeStderr(stderr)
-    exitAfterFlush(1)
+    exitMidTurn(stderr, 'partial-before-exit')
     return
   }
   if (text.includes('exit-no-stderr')) {
-    shuttingDown = true
-    record({ event: 'mid-turn-exit', code: 1, stderr: '' })
-    exitAfterFlush(1)
+    exitMidTurn('', 'partial-before-exit')
     return
   }
 
