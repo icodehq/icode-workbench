@@ -96,6 +96,12 @@ func newTerminalProxy(c *Client, sessionID, incarnationID, runtimeID string, pid
 func (p *TerminalProxy) pump(raw <-chan Event) {
 	defer p.finish()
 	for ev := range raw {
+		// The event stream is keyed by session ID and can still carry events
+		// from a replaced incarnation (for example its pty.exit while a new
+		// incarnation spawns). A stale exit must not close this proxy.
+		if ev.IncarnationID != "" && ev.IncarnationID != p.incarnationID {
+			continue
+		}
 		p.mu.Lock()
 		if ev.Seq > p.lastSeq {
 			p.lastSeq = ev.Seq

@@ -160,6 +160,9 @@ func (p *ChatSessionProxy) pump(raw <-chan Event, closeAfterReplay bool) {
 		defer p.unsubscribe()
 	}
 	for ev := range raw {
+		if ev.IncarnationID != "" && ev.IncarnationID != p.incarnationID {
+			continue
+		}
 		p.mu.Lock()
 		if ev.Seq > p.lastSeq {
 			p.lastSeq = ev.Seq

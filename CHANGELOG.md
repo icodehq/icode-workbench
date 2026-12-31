@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.4] - 2026-12-31
+
+### Fixed
+
+- **Sessions closing immediately on resume/restart when an older incarnation
+  exits.** The session daemon event stream is keyed by session ID, so a stale
+  `pty.exit` from a previous incarnation of the same session closed the new
+  terminal proxy right after spawn; the session was marked exited while the
+  new harness process kept running. Terminal and chat proxies now ignore
+  events from other incarnations, and `session.remove` only deletes a session
+  whose incarnation matches. Added a regression test for stale-exit
+  isolation.
+
 ## [0.106.3] - 2026-12-31
 
 ### Fixed

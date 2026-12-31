@@ -845,13 +845,19 @@ func (d *Daemon) removeSession(raw json.RawMessage) (any, error) {
 	d.sessionsMu.Lock()
 	t := d.terminals[params.SessionID]
 	c := d.chats[params.SessionID]
-	delete(d.terminals, params.SessionID)
-	delete(d.chats, params.SessionID)
+	removeTerminal := t != nil && (params.IncarnationID == "" || t.incarnationID == params.IncarnationID)
+	removeChat := c != nil && (params.IncarnationID == "" || c.incarnationID == params.IncarnationID)
+	if removeTerminal {
+		delete(d.terminals, params.SessionID)
+	}
+	if removeChat {
+		delete(d.chats, params.SessionID)
+	}
 	d.sessionsMu.Unlock()
-	if t != nil && (params.IncarnationID == "" || t.incarnationID == params.IncarnationID) {
+	if removeTerminal {
 		_ = t.remove()
 	}
-	if c != nil && (params.IncarnationID == "" || c.incarnationID == params.IncarnationID) {
+	if removeChat {
 		c.remove()
 	}
 	_ = d.writeRegistry()
