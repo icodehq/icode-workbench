@@ -211,6 +211,25 @@ func (c *client) call(ctx context.Context, method, path string, body, out any, t
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	return c.perform(req, timeout, out)
+}
+
+// upload posts raw bytes (a room image attachment) with an explicit media
+// type and decodes the JSON response.
+func (c *client) upload(ctx context.Context, path, contentType string, body []byte, out any, timeout time.Duration) error {
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.endpoint(path), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", contentType)
+	return c.perform(req, timeout, out)
+}
+
+func (c *client) perform(req *http.Request, timeout time.Duration, out any) error {
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -312,16 +331,29 @@ commands:
              [--harness <h>] [--model <m>] [--provider <p>]
              [--permission-mode <m>]
                                     Recruit a new bot within the supervisor's ceiling
+  bot update <hostId>/<botId> [--name <name>] [--role <role>]
+             [--instructions <text> | --instructions-file <path>]
+             [--model <model>]
+                                    Edit a bot's name, role, instructions, or model
+  bot chats <hostId>/<botId>        List a bot's chats (own host, read-only)
+  bot read <hostId>/<botId> --chat <chatId> [--limit <n>]
+                                    Read a bot's chat messages (read-only)
   group list [--host <hostId>]      List group rooms on this host
   group show <groupId>              Show one room and its posts
   group create --host <hostId> --name <name> [--members <bot>[,<bot>…]]
                [--reply-mode <mode>]
                                     Create a room (bot refs are <hostId>/<botId> or names)
+  group update <groupId> [--name <name>] [--reply-mode <mode>]
+                                    Rename a room or change who replies
   group add-member <groupId> <bot>  Add a bot to a room
   group remove-member <groupId> <memberId>
                                     Remove a member with no active work
-  group post <groupId> --text <text> [--mention <bot>…]
-                                    Post to a room as this bot
+  group post <groupId> --text <text> [--mention <bot>…] [--attach <path>…]
+                                    Post to a room as this bot (images as attachments)
+  group turn retry|steer|send-now <groupId> <turnId>
+                                    Retry, steer, or send a queued room turn now
+  group respond <groupId> --request <requestId> --answer <text>
+                                    Answer a room member's question (answer only)
   version                           Print the icodectl version
 
 worker start options:

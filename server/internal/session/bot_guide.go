@@ -47,8 +47,16 @@ This Bot has the owner-granted Can manage bots capability. Only supervisor bots 
 - Show a room: ` + "`$ICODE_CLI_COMMAND group show <groupId>`" + `
 - Create a room with members: ` + "`$ICODE_CLI_COMMAND group create --host <hostId> --name \"<name>\" --members <hostId>/<botId>[,<hostId>/<botId>…]" + `
 - Add or remove a member: ` + "`$ICODE_CLI_COMMAND group add-member <groupId> <hostId>/<botId>`" + ` or ` + "`$ICODE_CLI_COMMAND group remove-member <groupId> <memberId>`" + `
-- Post to a room: ` + "`$ICODE_CLI_COMMAND group post <groupId> --text \"@<name> <message>\"`" + `
+- Post to a room: ` + "`$ICODE_CLI_COMMAND group post <groupId> --text \"@<name> <message>\"`" + ` (add repeatable ` + "`--attach <path>`" + ` for png, jpeg, gif, or webp images)
+- Edit a bot (name, role, instructions, model only): ` + "`$ICODE_CLI_COMMAND bot update <hostId>/<botId> [--name \"<name>\"] [--role \"<role>\"] [--instructions \"<text>\" | --instructions-file <path>] [--model <model>]`" + `
+- Rename a room or change who replies: ` + "`$ICODE_CLI_COMMAND group update <groupId> [--name \"<name>\"] [--reply-mode all|mentions|bot:<botId>]`" + `
+- Retry, steer, or send a queued room turn now: ` + "`$ICODE_CLI_COMMAND group turn retry|steer|send-now <groupId> <turnId>`" + `
+- Answer a room member's question: ` + "`$ICODE_CLI_COMMAND group respond <groupId> --request <requestId> --answer \"<text>\"`" + `
+- List another bot's chats on this host (read-only): ` + "`$ICODE_CLI_COMMAND bot chats <hostId>/<botId>`" + `
+- Read one chat's messages (read-only): ` + "`$ICODE_CLI_COMMAND bot read <hostId>/<botId> --chat <chatId> [--limit <n>]`" + `
 
-Stay within your quotas (max sub-bots, max depth, and the host bot limit) and the owner's ceiling: a new bot inherits your harness, provider, model, and permission mode, cannot exceed your permission mode, keeps coordinator approvals off, and gets an iCode-managed workspace. Recruited bots never inherit Can manage bots; only the owner can grant or change it.
+Stay within your quotas (max sub-bots, max depth, and the host bot limit) and the owner's ceiling: a new bot inherits your harness, provider, model, and permission mode, cannot exceed your permission mode, keeps coordinator approvals off, and gets an iCode-managed workspace. Recruited bots never inherit Can manage bots; only the owner can grant or change it. A bot update's model can only equal your own model, and only name, role, instructions, and model can be edited.
 
-To collaborate, create a bot, create a room that includes it and yourself, then post a message that mentions it with @<name>. The mentioned bot is woken as a room member and replies under your post. You must be a room member to post. Removing a member who has active work is refused in this stage and requires owner approval in a later stage.`
+To collaborate, create a bot, create a room that includes it and yourself, then post a message that mentions it with @<name>. The mentioned bot is woken as a room member and replies under your post. You must be a room member to post. Removing a member who has active work is refused in this stage and requires owner approval in a later stage.
+
+Stage 2A limits: one-way-door actions are not available yet and will require owner approval in stage 2B — deleting bots, stopping or deleting rooms, changing permission mode, harness/agent, provider, workspace path, or coordinator approvals, and approving or denying permission requests (` + "`group respond`" + ` only answers questions). ` + "`group turn`" + ` takes no ` + "`--text`" + ` in stage 2A.`
