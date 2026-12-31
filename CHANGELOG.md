@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.1] - 2026-12-31
+
+### Fixed
+
+- **Host and launch failures now show their real cause instead of a bare
+  `host operation failed`.** Host RPC errors carry typed causes (for example
+  `path_busy`, `forbidden`, `storage_no_space`) with the operation and
+  bots-relative path; launch failures surface their own cause first; API error
+  responses carry a per-request `requestId` that is also logged and shown in
+  the UI (delete-room dialog and session lifecycle errors, English and Chinese),
+  and host RPC errors are logged.
+- **Stopped, exited, or handed-off sessions can be resumed again, and launch
+  failures report the stored cause instead of a fabricated
+  `lost live transition`.** Session close latches and stream subscriptions are
+  keyed by session and incarnation so an older run no longer blocks a newer
+  one, and chat launch marks the session live before watching it and drains the
+  handshake; a failed launch keeps the real stored error and cleans up its
+  runtime, provider, and owner binding.
+- **Antigravity sessions no longer become zombies when `agy` exits.** An idle
+  or mid-turn `agy` exit (including a silent exit with code 1 and empty stderr)
+  is detected and reported with the exit code and stderr tail; the current turn
+  fails with that real reason, and the next message restarts `agy` and reloads
+  the same session. Restart failures include the original detail and stderr
+  tail, and bridge process exits keep `exit status N`.
+
 ## [0.107.0] - 2026-12-31
 
 ### Added
