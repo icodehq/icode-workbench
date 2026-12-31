@@ -343,6 +343,9 @@ func TestTerminalLaunchAlreadyExitedReturnsRealExitError(t *testing.T) {
 	if !errors.As(err, &launchErr) {
 		t.Fatalf("create error = %v, want *LaunchError", err)
 	}
+	if launchErr.Stage != stageSpawn {
+		t.Fatalf("launch stage = %q, want %q", launchErr.Stage, stageSpawn)
+	}
 	const wantReason = "process exited with code 7"
 	if launchErr.Err == nil || launchErr.Err.Error() != wantReason {
 		t.Fatalf("launch cause = %v, want %q", launchErr.Err, wantReason)
@@ -355,7 +358,96 @@ func TestTerminalLaunchAlreadyExitedReturnsRealExitError(t *testing.T) {
 		row.Error.Code != "exit_nonzero" || row.Error.Message != wantReason {
 		t.Fatalf("row = %+v error=%+v", row, row.Error)
 	}
+	if row.ExitCode == nil || *row.ExitCode != 7 || row.ExitRequested {
+		t.Fatalf("row exit = code %v requested %v, want natural code 7", row.ExitCode, row.ExitRequested)
+	}
 	if rt := env.service.runtimeFor(row.ID); rt != nil {
 		t.Fatalf("runtime still registered after failed launch: %+v", rt)
+	}
+	if sessions := env.service.pty.List(); len(sessions) != 0 {
+		t.Fatalf("terminal process still registered after failed launch: %+v", sessions)
+	}
+}
+
+// A process that exits around the launch decision must either fail the launch
+// with its real reason or go live and then be finalized by the exit watcher;
+// neither path may report a fabricated transition error.
+func TestTerminalLaunchExitAroundDecisionIsHonest(t *testing.T) {
+	const wantReason = "process exited with code 7"
+	for i := 0; i < 12; i++ {
+		env := newClaudeEnv(t, &fakeSpawner{})
+		delay := time.Duration(i%4) * 3 * time.Millisecond
+		env.service.pty = ptyx.NewManager(ptyx.ManagerOptions{
+			Spawner: ptyx.SpawnerFunc(func(ptyx.Config) (ptyx.Process, error) {
+				proc := newFakeProcess()
+				time.AfterFunc(delay, func() { proc.exit(7) })
+				return proc, nil
+			}),
+		})
+		result, err := env.service.Create(context.Background(), CreateRequest{
+			WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+		})
+		if err != nil {
+			var launchErr *LaunchError
+			if !errors.As(err, &launchErr) {
+				t.Fatalf("round %d: create error = %v, want *LaunchError", i, err)
+			}
+			if launchErr.Err == nil || launchErr.Err.Error() != wantReason {
+				t.Fatalf("round %d: launch cause = %v, want %q", i, launchErr.Err, wantReason)
+			}
+			if strings.Contains(err.Error(), "lost live transition") {
+				t.Fatalf("round %d: fabricated transition error leaked: %v", i, err)
+			}
+			if rt := env.service.runtimeFor(launchErr.SessionID); rt != nil {
+				t.Fatalf("round %d: runtime still registered after failed launch: %+v", i, rt)
+			}
+			row := singleSessionRow(t, env.store)
+			if row.State != hostdata.SessionStateFailed || row.Error == nil ||
+				row.Error.Code != "exit_nonzero" || row.Error.Message != wantReason {
+				t.Fatalf("round %d: row = %+v error=%+v", i, row, row.Error)
+			}
+			continue
+		}
+		if result.Session.ID == "" {
+			t.Fatalf("round %d: create returned no session id", i)
+		}
+		// The process exited after the live decision: the exit watcher must
+		// finalize the row with the real status.
+		row := waitSessionFailed(t, env.store, result.Session.ID)
+		if row.Error == nil || row.Error.Code != "exit_nonzero" || row.Error.Message != wantReason {
+			t.Fatalf("round %d: failed row = %+v error=%+v", i, row, row.Error)
+		}
+	}
+}
+
+// A terminal that exits after a healthy launch is finalized by the exit
+// watcher with its real status, without a fabricated transition error.
+func TestTerminalExitAfterLiveFinalizesThroughWatchExit(t *testing.T) {
+	spawner := &fakeSpawner{}
+	env := newClaudeEnv(t, spawner)
+	created, err := env.service.Create(context.Background(), CreateRequest{
+		WorktreeID: env.target.ID, Harness: "claude", ProviderID: "prv_test",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if created.Session.State != StateLive {
+		t.Fatalf("launch state = %s, want live", created.Session.State)
+	}
+	proc, _ := spawner.last()
+	if proc == nil {
+		t.Fatal("no fake process")
+	}
+	proc.exit(9)
+	row := waitSessionFailed(t, env.store, created.Session.ID)
+	const wantReason = "process exited with code 9"
+	if row.Error == nil || row.Error.Code != "exit_nonzero" || row.Error.Message != wantReason {
+		t.Fatalf("failed row = %+v error=%+v", row, row.Error)
+	}
+	if row.ExitCode == nil || *row.ExitCode != 9 || row.ExitRequested {
+		t.Fatalf("row exit = code %v requested %v, want natural code 9", row.ExitCode, row.ExitRequested)
+	}
+	if strings.Contains(row.Error.Message, "lost live transition") {
+		t.Fatalf("fabricated transition error leaked: %+v", row.Error)
 	}
 }

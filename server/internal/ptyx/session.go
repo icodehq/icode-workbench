@@ -201,6 +201,20 @@ func (s *Session) ExitStatus() (ExitStatus, bool) {
 	return s.status, s.statusOK
 }
 
+// ProcessExited reports whether the child process has itself exited and its
+// exit status is final. Unlike Done and ExitStatus it does not wait for the
+// asynchronous monitor to drain the reader and finalize the session: the
+// process status is published before the process Done channel closes, so a
+// true result is authoritative even while Done is still open.
+func (s *Session) ProcessExited() (ExitStatus, bool) {
+	select {
+	case <-s.proc.Done():
+		return s.proc.ExitStatus(), true
+	default:
+		return ExitStatus{}, false
+	}
+}
+
 func (s *Session) Size() (cols, rows uint16) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
