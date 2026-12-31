@@ -37,6 +37,9 @@ export interface DesktopData {
 
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'runtime_unavailable' || error.code === 'gateway_timeout') {
+      return error.message
+    }
     return `${error.status} ${error.code}: ${error.message}`
   }
   if (error instanceof Error) return error.message

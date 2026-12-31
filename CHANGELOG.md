@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Intermittent "Bad Gateway" after the desktop app stays open ~30 minutes.**
+  The detached local runtime manager idle-stopped 30 minutes after the last
+  control-plane call even while the app was open, leaving every action failing
+  with a plain 502. The desktop shell now sends a lightweight `runtime.keepalive`
+  control call every 5 minutes while the embedded app runs (ordinary Quit still
+  lets the runtime idle-stop after 30 minutes), the local API proxy relaunches
+  the runtime once (single-flight, bounded 8 s, 10 s cooldown) and retries the
+  request after refreshing the endpoint when the API is unreachable, and
+  connection-class failures return a JSON 503 with `error.code`
+  `"runtime_unavailable"` and `Retry-After: 2` instead of a plain-text 502.
+- **Opaque non-JSON 5xx errors in the client.** API errors without a JSON body
+  no longer show the bare HTTP status text (such as "Bad Gateway"); 502/503
+  show "Local runtime is unavailable. Restart iCode to reconnect." and 504
+  shows the same clear message with code `gateway_timeout`. Idempotent
+  GET/HEAD requests retry non-JSON 502/503/504 responses up to 3 attempts with
+  bounded backoff, while non-idempotent methods, 4xx and JSON error responses
+  are never retried.
+
 ## [0.106.4] - 2026-12-31
 
 ### Fixed

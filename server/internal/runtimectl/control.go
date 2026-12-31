@@ -23,6 +23,7 @@ import (
 const (
 	MethodEnsure           = "runtime.ensure"
 	MethodStatus           = "runtime.status"
+	MethodKeepalive        = "runtime.keepalive"
 	MethodStage            = "runtime.stage"
 	MethodApply            = "runtime.apply"
 	MethodRestartAPI       = "runtime.restart-api"

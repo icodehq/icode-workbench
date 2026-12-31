@@ -284,6 +284,9 @@ func (m *Manager) handleControl(_ net.Conn, req *ControlRequest) ControlResponse
 		}
 	case MethodStatus:
 		result, err = m.Status(ctx)
+	case MethodKeepalive:
+		m.logger.Info("runtime keepalive")
+		result = map[string]any{"ok": true}
 	case MethodStage:
 		var p StageParams
 		if err := json.Unmarshal(req.Params, &p); err != nil {
@@ -404,7 +407,7 @@ func (m *Manager) handleControl(_ net.Conn, req *ControlRequest) ControlResponse
 
 func (m *Manager) auditControl(method string, resp ControlResponse) {
 	switch method {
-	case MethodStatus, MethodRestartImpact, MethodEnsure:
+	case MethodStatus, MethodRestartImpact, MethodEnsure, MethodKeepalive:
 		return
 	}
 	entry := map[string]any{

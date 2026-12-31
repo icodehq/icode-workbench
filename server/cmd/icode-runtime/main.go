@@ -45,6 +45,21 @@ type commonFlags struct {
 	noSpawn      bool
 }
 
+// idleTimeoutFromEnv reads ICODE_RUNTIME_IDLE_TIMEOUT as a test/dev override
+// for --idle-timeout. Unset, invalid or non-positive values return 0 so the
+// manager keeps its production default (30 minutes).
+func idleTimeoutFromEnv() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("ICODE_RUNTIME_IDLE_TIMEOUT"))
+	if raw == "" {
+		return 0
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil || value <= 0 {
+		return 0
+	}
+	return value
+}
+
 func (c *commonFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.profileDir, "profile-dir", os.Getenv("ICODE_PROFILE_DIR"), "iCode profile directory")
 	fs.StringVar(&c.runtimeRoot, "runtime-root", os.Getenv("ICODE_RUNTIME_DIR"), "runtime version root")
@@ -58,7 +73,7 @@ func (c *commonFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.bridgeScript, "bridge-script", os.Getenv("ICODE_BRIDGE_SCRIPT"), "bridge entry script")
 	fs.StringVar(&c.bridgeEnv, "bridge-env", os.Getenv("ICODE_BRIDGE_ENV"), "JSON bridge extra environment")
 	fs.StringVar(&c.mobileListen, "mobile-listen", os.Getenv("ICODE_MOBILE_LISTEN"), "mobile companion listen address")
-	fs.DurationVar(&c.idleTimeout, "idle-timeout", 0, "manager idle timeout (0 = default)")
+	fs.DurationVar(&c.idleTimeout, "idle-timeout", idleTimeoutFromEnv(), "manager idle timeout (0 = default)")
 	fs.BoolVar(&c.atLogin, "at-login", false, "invoked by the optional login item")
 	fs.BoolVar(&c.hostMode, "host-mode", false, "run only host + session daemon slots (remote host service)")
 	fs.BoolVar(&c.json, "json", true, "print JSON output")
@@ -125,6 +140,8 @@ func main() {
 		err = cmdManager(rest)
 	case "status":
 		err = cmdStatus(rest)
+	case "keepalive":
+		err = cmdKeepalive(rest)
 	case "stage":
 		err = cmdStage(rest)
 	case "apply":
@@ -185,6 +202,7 @@ commands:
   launch / ensure      start the runtime on demand and wait until API is ready
   manager              run the runtime manager process (internal)
   status               print runtime status JSON
+  keepalive            refresh the manager idle timer (never spawns a manager)
   stage                stage a runtime payload directory
   apply                switch to a staged version with rollback
   restart-api          restart icode-api (optionally to --version)
@@ -331,6 +349,25 @@ func cmdLaunch(args []string) error {
 	if status.Endpoint != nil {
 		fmt.Println(status.Endpoint.APIURL)
 	}
+	return nil
+}
+
+func cmdKeepalive(args []string) error {
+	flags := commonFlags{}
+	fs := flag.NewFlagSet("keepalive", flag.ExitOnError)
+	flags.register(fs)
+	_ = fs.Parse(args)
+	paths := flags.paths()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var result map[string]any
+	if err := runtimectl.CallJSON(ctx, paths, runtimectl.MethodKeepalive, nil, &result); err != nil {
+		return err
+	}
+	if flags.json {
+		return printJSON(result)
+	}
+	fmt.Println("ok")
 	return nil
 }
 
