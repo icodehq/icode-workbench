@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/approval"
@@ -21,6 +23,8 @@ import (
 )
 
 const maxRequestBody = 6 << 20
+
+const errPathBusy = "path_busy"
 
 var errRequestBodyTooLarge = errors.New("request body is too large")
 
@@ -2851,6 +2855,74 @@ func writeAPIError(w http.ResponseWriter, r *http.Request, status int, code, mes
 	writeAPIErrorDetails(w, r, status, code, message, nil)
 }
 
+type requestLogKey struct{}
+
+// requestLogInfo carries the request-scoped request id and logger from the
+// middleware down to error writers and services handling the request.
+type requestLogInfo struct {
+	logger    *slog.Logger
+	requestID string
+
+	mu     sync.Mutex
+	hostID string
+}
+
+func (s *Server) requestLogMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info := &requestLogInfo{logger: s.logger, requestID: randomHex(8)}
+		ctx := context.WithValue(r.Context(), requestLogKey{}, info)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func requestLogFromContext(ctx context.Context) *requestLogInfo {
+	if ctx == nil {
+		return nil
+	}
+	info, _ := ctx.Value(requestLogKey{}).(*requestLogInfo)
+	return info
+}
+
+// setAPIErrorHostID records the host involved in the request so the error log
+// line can include it even for routes that only carry a group id.
+func setAPIErrorHostID(ctx context.Context, hostID string) {
+	hostID = strings.TrimSpace(hostID)
+	if hostID == "" {
+		return
+	}
+	info := requestLogFromContext(ctx)
+	if info == nil {
+		return
+	}
+	info.mu.Lock()
+	if info.hostID == "" {
+		info.hostID = hostID
+	}
+	info.mu.Unlock()
+}
+
+func (info *requestLogInfo) hostIDValue() string {
+	if info == nil {
+		return ""
+	}
+	info.mu.Lock()
+	defer info.mu.Unlock()
+	return info.hostID
+}
+
+func hostIDFromPath(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	segments := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	for index := 0; index+1 < len(segments); index++ {
+		if segments[index] == "hosts" && segments[index+1] != "" {
+			return segments[index+1]
+		}
+	}
+	return strings.TrimSpace(r.URL.Query().Get("hostId"))
+}
+
 func writeAPIErrorDetails(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -2858,13 +2930,46 @@ func writeAPIErrorDetails(
 	code, message string,
 	details json.RawMessage,
 ) {
+	requestID := randomHex(8)
+	info := requestLogFromContext(r.Context())
+	if info != nil && info.requestID != "" {
+		requestID = info.requestID
+	}
 	body := map[string]any{
 		"code":      code,
 		"message":   message,
-		"requestId": randomHex(8),
+		"requestId": requestID,
 	}
 	if len(details) > 0 {
 		body["details"] = details
+	}
+	if info != nil && info.logger != nil {
+		hostID := info.hostIDValue()
+		if hostID == "" {
+			hostID = hostIDFromPath(r)
+		}
+		attrs := []any{
+			"requestId", requestID,
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", status,
+			"code", code,
+			"message", message,
+		}
+		if r.Pattern != "" {
+			attrs = append(attrs, "route", r.Pattern)
+		}
+		if hostID != "" {
+			attrs = append(attrs, "hostId", hostID)
+		}
+		if len(details) > 0 {
+			attrs = append(attrs, "details", string(details))
+		}
+		if status >= http.StatusInternalServerError {
+			info.logger.Error("api error response", attrs...)
+		} else {
+			info.logger.Warn("api error response", attrs...)
+		}
 	}
 	writeJSON(w, status, map[string]any{"error": body})
 }
@@ -2979,6 +3084,10 @@ func statusForCode(code string) int {
 		protocol.ErrChatHandoffUnavailable, protocol.ErrUploadOffset, protocol.ErrUploadIncomplete,
 		protocol.ErrReviewCommentSent, protocol.ErrAgentNotReady, protocol.ErrAgentNeedsInput:
 		return http.StatusConflict
+	case errPathBusy:
+		return http.StatusConflict
+	case protocol.ErrStorageNoSpace:
+		return http.StatusInsufficientStorage
 	case protocol.ErrFileTooLarge:
 		return http.StatusRequestEntityTooLarge
 	case protocol.ErrUnsupportedMedia:

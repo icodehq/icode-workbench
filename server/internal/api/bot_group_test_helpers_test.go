@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -73,6 +74,7 @@ type fakeGroupHost struct {
 	closeCalls            []protocol.GroupMemberCloseParams
 	turnFilesCalls        []protocol.GroupMemberTurnFilesParams
 	deleteWorkspaceErr    error
+	closeErr              error
 	busyReasons           map[string]string
 	turnFiles             map[string][]protocol.GroupTurnFile
 	groupFiles            map[string]map[string]fakeGroupFile
@@ -558,6 +560,9 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			return nil, protocol.InvalidParamsError("invalid member close")
 		}
 		h.closeCalls = append(h.closeCalls, req)
+		if h.closeErr != nil {
+			return nil, h.closeErr
+		}
 		key := req.GroupID + "\x00" + req.BotID
 		removed := 0
 		if id := h.seatIndex[key]; id != "" {
@@ -1003,10 +1008,19 @@ type groupTestEnv struct {
 
 func newGroupTestEnv(t *testing.T) *groupTestEnv {
 	t.Helper()
-	app, err := New(Options{
+	return newGroupTestEnvWithLogger(t, nil)
+}
+
+func newGroupTestEnvWithLogger(t *testing.T, logger *slog.Logger) *groupTestEnv {
+	t.Helper()
+	opts := Options{
 		DataDir: t.TempDir(), MasterKey: []byte("01234567890123456789012345678901"), AdminToken: "admin_test",
 		DispatchPollInterval: time.Hour, GroupPollInterval: time.Hour,
-	})
+	}
+	if logger != nil {
+		opts.Logger = logger
+	}
+	app, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

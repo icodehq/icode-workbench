@@ -79,4 +79,28 @@ describe('group formatting helpers', () => {
     expect(describeGroupError(new Error('boom'), 'fallback', t)).toBe('boom')
     expect(describeGroupError('unknown', 'fallback', t)).toBe('fallback')
   })
+
+  it('shows the host failure reason and request id verbatim', () => {
+    const busy = new ApiError(
+      409,
+      'path_busy',
+      'group workspace folder could not be removed: the folder or a file in it is in use (group-room/sub/file.txt)',
+      'req_busy_1',
+    )
+    expect(describeGroupError(busy, 'fallback', t)).toBe(
+      'group workspace folder could not be removed: the folder or a file in it is in use (group-room/sub/file.txt) (request ID: req_busy_1)',
+    )
+    const forbidden = new ApiError(403, 'forbidden', 'group workspace folder could not be removed: permission denied (group-room/locked/note.txt)', 'req_deny_2')
+    expect(describeGroupError(forbidden, 'fallback', t)).toBe(
+      'group workspace folder could not be removed: permission denied (group-room/locked/note.txt) (request ID: req_deny_2)',
+    )
+    expect(describeGroupError(new ApiError(500, 'internal', 'unexpected host error: boom', 'req_int_3'), 'fallback', t))
+      .toBe('unexpected host error: boom (request ID: req_int_3)')
+    expect(describeGroupError(new ApiError(409, 'path_busy', ''), 'fallback', t))
+      .toBe('The folder or a file in it is in use.')
+    expect(describeGroupError(new ApiError(403, 'forbidden', ''), 'fallback', t))
+      .toBe('Permission denied.')
+    expect(describeGroupError(new ApiError(507, 'storage_no_space', ''), 'fallback', t))
+      .toBe('Not enough disk space.')
+  })
 })

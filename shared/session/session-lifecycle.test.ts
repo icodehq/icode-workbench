@@ -73,4 +73,18 @@ describe('session lifecycle', () => {
     expect(describeSessionActionError('restart', 'Fix sidebar', new Error('offline'), t))
       .toBe('Restart “Fix sidebar” failed. offline')
   })
+
+  it('keeps the launch failure cause and request id', () => {
+    const launch = new ApiError(
+      422,
+      'launch_failed',
+      'session launch failed at spawn: provider exited with code 1',
+      'req_launch_7',
+    )
+    expect(describeSessionActionError('resume', 'gemini', launch, t)).toBe(
+      'Resume “gemini” failed. session launch failed at spawn: provider exited with code 1 (request ID: req_launch_7)',
+    )
+    expect(describeSessionActionError('resume', 'gemini', new ApiError(422, 'launch_failed', ''), t))
+      .toBe('Resume “gemini” failed. The session could not be started.')
+  })
 })

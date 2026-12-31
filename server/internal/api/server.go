@@ -159,7 +159,7 @@ func New(opts Options) (*Server, error) {
 // API below that prefix; the root redirects to it.
 func (s *Server) Handler() http.Handler {
 	if s.contextPath == "" {
-		return s.updatePolicyMiddleware(s.mux)
+		return s.requestLogMiddleware(s.updatePolicyMiddleware(s.mux))
 	}
 	prefix := s.contextPath + "/"
 	root := http.NewServeMux()
@@ -167,7 +167,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, prefix, http.StatusFound)
 	})
-	return s.updatePolicyMiddleware(root)
+	return s.requestLogMiddleware(s.updatePolicyMiddleware(root))
 }
 
 // NormalizeContextPath accepts "", "/", or an absolute path such as "/icode".
