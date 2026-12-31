@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.106.2] - 2026-12-31
+## [0.106.3] - 2026-12-31
 
 ### Fixed
 
@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `setsid` (with a short launch-shell settle delay so it finishes
   detaching), keeping the existing pidfile/args reuse rules. Existing guest
   host data is untouched.
+- **Sessions failing to open or resume after the session daemon went idle.**
+  A session daemon slot exits after five idle minutes without active sessions,
+  but the host kept the closed slot client cached and handed it to the next
+  session open/resume, failing with `sessiond: client closed`. Closed slot
+  clients are now dropped as soon as their connection ends, ignored by slot
+  selection, and session open/resume/terminal spawn retry once on a fresh
+  slot if the cached connection closes in between.
 
 ## [0.106.1] - 2026-12-31
 

@@ -154,7 +154,55 @@ func (o *ownerRuntime) registerClient(client *sessiond.Client, hello sessiond.He
 		o.bySession[id] = sc
 	}
 	o.mu.Unlock()
+	go o.watchClient(client)
 	go o.forwardActivity(client)
+}
+
+// watchClient drops a slot client once its connection ends. A sessiond slot
+// exits on its own after an idle period (or on crash), so cached clients must
+// not be handed out after their connection closes.
+func (o *ownerRuntime) watchClient(client *sessiond.Client) {
+	<-client.Done()
+	o.removeClient(client)
+}
+
+func (o *ownerRuntime) removeClient(client *sessiond.Client) {
+	o.mu.Lock()
+	removed := ""
+	for slotID, sc := range o.clients {
+		if sc.client != client {
+			continue
+		}
+		removed = slotID
+		delete(o.clients, slotID)
+		for sessionID, owner := range o.bySession {
+			if owner == sc {
+				delete(o.bySession, sessionID)
+			}
+		}
+		break
+	}
+	o.mu.Unlock()
+	if removed != "" {
+		o.logger.Info("sessiond slot disconnected", "slot", removed)
+	}
+	_ = client.Close()
+}
+
+// pruneClosedClientsLocked removes slot clients whose connection has ended.
+// The caller must hold o.mu.
+func (o *ownerRuntime) pruneClosedClientsLocked() {
+	for slotID, sc := range o.clients {
+		if !sc.client.Closed() {
+			continue
+		}
+		delete(o.clients, slotID)
+		for sessionID, owner := range o.bySession {
+			if owner == sc {
+				delete(o.bySession, sessionID)
+			}
+		}
+	}
 }
 
 func (o *ownerRuntime) forwardActivity(client *sessiond.Client) {
@@ -172,6 +220,7 @@ func (o *ownerRuntime) forwardActivity(client *sessiond.Client) {
 
 func (o *ownerRuntime) preferredSlot(ctx context.Context) (*slotClient, error) {
 	o.mu.Lock()
+	o.pruneClosedClientsLocked()
 	if len(o.clients) > 0 {
 		// Prefer the newest daemon version among connected slots when it is
 		// compatible with this host.
@@ -253,7 +302,7 @@ func (o *ownerRuntime) startSlot(ctx context.Context, version string) (*slotClie
 			time.Sleep(50 * time.Millisecond)
 			o.mu.Lock()
 			for _, sc := range o.clients {
-				if sc.version == version {
+				if sc.version == version && !sc.client.Closed() {
 					o.mu.Unlock()
 					return sc, nil
 				}
@@ -439,6 +488,7 @@ func (o *ownerRuntime) Start(ctx context.Context) error {
 
 func (o *ownerRuntime) Adapters() []session.ChatAdapterInfo {
 	o.mu.Lock()
+	o.pruneClosedClientsLocked()
 	clients := make([]*slotClient, 0, len(o.clients))
 	for _, sc := range o.clients {
 		clients = append(clients, sc)
@@ -460,6 +510,9 @@ func (o *ownerRuntime) Adapters() []session.ChatAdapterInfo {
 		cancel()
 		if err != nil {
 			o.logger.Warn("sessiond adapters unavailable", "slot", sc.hello.SlotID, "error", err)
+			if sc.client.Closed() {
+				o.removeClient(sc.client)
+			}
 			continue
 		}
 		for _, adapter := range adapters {
@@ -478,29 +531,59 @@ func (o *ownerRuntime) cleanupPathsFor(incarnation string) []string {
 	return []string{root}
 }
 
-func (o *ownerRuntime) Open(ctx context.Context, req session.ChatOpenRequest) (session.ChatSession, error) {
+// onLiveSlot runs fn against a live sessiond slot, replacing a cached slot
+// that closed between selection and use (for example when the daemon exits on
+// idle in the race window) and retrying once.
+func (o *ownerRuntime) onLiveSlot(ctx context.Context, fn func(sc *slotClient) error) error {
 	sc, err := o.preferredSlot(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	proxy, _, err := sc.client.OpenChat(ctx, req, false, o.cleanupPathsFor(req.IncarnationID))
+	err = fn(sc)
+	if err != nil && sc.client.Closed() {
+		o.removeClient(sc.client)
+		fresh, freshErr := o.preferredSlot(ctx)
+		if freshErr != nil {
+			return err
+		}
+		return fn(fresh)
+	}
+	return err
+}
+
+func (o *ownerRuntime) Open(ctx context.Context, req session.ChatOpenRequest) (session.ChatSession, error) {
+	var proxy session.ChatSession
+	var used *slotClient
+	err := o.onLiveSlot(ctx, func(sc *slotClient) error {
+		p, _, openErr := sc.client.OpenChat(ctx, req, false, o.cleanupPathsFor(req.IncarnationID))
+		if openErr != nil {
+			return openErr
+		}
+		proxy, used = p, sc
+		return nil
+	})
 	if err != nil {
 		return nil, mapOwnerError(err)
 	}
-	o.bindSession(sc, req.SessionID, sessiond.SessionInfo{SessionID: req.SessionID, IncarnationID: req.IncarnationID, Kind: "chat"})
+	o.bindSession(used, req.SessionID, sessiond.SessionInfo{SessionID: req.SessionID, IncarnationID: req.IncarnationID, Kind: "chat"})
 	return proxy, nil
 }
 
 func (o *ownerRuntime) Resume(ctx context.Context, req session.ChatOpenRequest) (session.ChatSession, error) {
-	sc, err := o.preferredSlot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	proxy, _, err := sc.client.OpenChat(ctx, req, true, o.cleanupPathsFor(req.IncarnationID))
+	var proxy session.ChatSession
+	var used *slotClient
+	err := o.onLiveSlot(ctx, func(sc *slotClient) error {
+		p, _, openErr := sc.client.OpenChat(ctx, req, true, o.cleanupPathsFor(req.IncarnationID))
+		if openErr != nil {
+			return openErr
+		}
+		proxy, used = p, sc
+		return nil
+	})
 	if err != nil {
 		return nil, mapOwnerError(err)
 	}
-	o.bindSession(sc, req.SessionID, sessiond.SessionInfo{SessionID: req.SessionID, IncarnationID: req.IncarnationID, Kind: "chat"})
+	o.bindSession(used, req.SessionID, sessiond.SessionInfo{SessionID: req.SessionID, IncarnationID: req.IncarnationID, Kind: "chat"})
 	return proxy, nil
 }
 
@@ -598,10 +681,6 @@ func (o *ownerRuntime) clientForSession(ctx context.Context, sessionID, incarnat
 // --- session.TerminalOwner implementation ---
 
 func (o *ownerRuntime) SpawnTerminal(ctx context.Context, spec session.TerminalOwnerSpec) (session.TerminalSession, error) {
-	sc, err := o.preferredSlot(ctx)
-	if err != nil {
-		return nil, err
-	}
 	terminal := &sessiond.TerminalSpec{
 		Argv: spec.Argv, Dir: spec.Dir, Env: spec.Env, Cols: spec.Cols, Rows: spec.Rows,
 		ScrollbackBytes: spec.ScrollbackBytes,
@@ -612,14 +691,23 @@ func (o *ownerRuntime) SpawnTerminal(ctx context.Context, spec session.TerminalO
 		terminal.Capabilities = spec.Activity.Capabilities
 		terminal.PrepareActivity = true
 	}
-	proxy, err := sc.client.SpawnTerminal(ctx, sessiond.SpawnParams{
-		Kind: "terminal", SessionID: spec.SessionID, IncarnationID: spec.IncarnationID,
-		Terminal: terminal, CleanupPaths: spec.CleanupPaths,
+	var proxy session.TerminalSession
+	var used *slotClient
+	err := o.onLiveSlot(ctx, func(sc *slotClient) error {
+		p, spawnErr := sc.client.SpawnTerminal(ctx, sessiond.SpawnParams{
+			Kind: "terminal", SessionID: spec.SessionID, IncarnationID: spec.IncarnationID,
+			Terminal: terminal, CleanupPaths: spec.CleanupPaths,
+		})
+		if spawnErr != nil {
+			return spawnErr
+		}
+		proxy, used = p, sc
+		return nil
 	})
 	if err != nil {
 		return nil, mapOwnerError(err)
 	}
-	o.bindSession(sc, spec.SessionID, sessiond.SessionInfo{SessionID: spec.SessionID, IncarnationID: spec.IncarnationID, Kind: "terminal"})
+	o.bindSession(used, spec.SessionID, sessiond.SessionInfo{SessionID: spec.SessionID, IncarnationID: spec.IncarnationID, Kind: "terminal"})
 	return proxy, nil
 }
 

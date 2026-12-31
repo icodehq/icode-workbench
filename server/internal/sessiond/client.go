@@ -191,6 +191,16 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// Closed reports whether the connection has ended.
+func (c *Client) Closed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+// Done returns a channel that is closed when the connection ends.
+func (c *Client) Done() <-chan struct{} { return c.done }
+
 func (c *Client) Call(ctx context.Context, method string, params any, result any) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -313,7 +323,11 @@ func (c *Client) dispatchEvent(event Event) {
 func (c *Client) SubscribeActivity() <-chan ActivityNotification {
 	ch := make(chan ActivityNotification, 256)
 	c.mu.Lock()
-	c.activitySubs = append(c.activitySubs, ch)
+	if c.closed {
+		close(ch)
+	} else {
+		c.activitySubs = append(c.activitySubs, ch)
+	}
 	c.mu.Unlock()
 	return ch
 }
