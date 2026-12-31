@@ -60,6 +60,7 @@ func (c *Client) OpenChat(ctx context.Context, req session.ChatOpenRequest, resu
 	if err != nil {
 		return nil, SpawnResult{}, mapClientError(err)
 	}
+	c.noteIncarnation(req.SessionID, req.IncarnationID)
 	attach, err := c.AttachSession(ctx, req.SessionID, req.IncarnationID, 0)
 	if err != nil {
 		return nil, SpawnResult{}, mapClientError(err)
@@ -98,6 +99,8 @@ type ChatSessionProxy struct {
 	events        chan session.ChatEvent
 	done          chan struct{}
 
+	streamClosed bool
+
 	mu             sync.Mutex
 	providerHandle string
 	streamingTurn  string
@@ -135,16 +138,23 @@ func newChatProxy(client *Client, sessionID, incarnationID, runtimeID string, at
 		}
 		close(replayCh)
 		raw = replayCh
+		p.streamClosed = true
 	} else {
 		// Replay from the daemon spool covers every event through NextSeq; the
 		// client deduplicates replay + buffered live events by seq.
-		raw, unsubscribe = client.SubscribeRaw(sessionID, 0, attach.Replay)
+		var alreadyClosed bool
+		raw, unsubscribe, alreadyClosed = client.SubscribeRaw(sessionID, incarnationID, 0, attach.Replay)
+		p.streamClosed = alreadyClosed
 	}
 	p.unsubscribe = unsubscribe
 	p.lastSeq = attach.NextSeq
 	go p.pump(raw, attach.Closed)
 	return p
 }
+
+// StreamClosed reports whether the daemon session for this proxy was already
+// closed when the proxy attached (or was observed closed at subscribe time).
+func (p *ChatSessionProxy) StreamClosed() bool { return p.streamClosed }
 
 func (p *ChatSessionProxy) pump(raw <-chan Event, closeAfterReplay bool) {
 	defer func() {

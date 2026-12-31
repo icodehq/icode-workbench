@@ -24,6 +24,7 @@ type fakeChatRuntime struct {
 	adapters []ChatAdapterInfo
 	sessions []*fakeChatSession
 	opened   []ChatOpenRequest
+	prepare  func(*fakeChatSession)
 }
 
 func newFakeChatRuntime() *fakeChatRuntime {
@@ -44,12 +45,18 @@ func (f *fakeChatRuntime) Adapters() []ChatAdapterInfo { return f.adapters }
 func (f *fakeChatRuntime) Open(_ context.Context, req ChatOpenRequest) (ChatSession, error) {
 	f.opened = append(f.opened, req)
 	s := newFakeChatSession(req.SessionID, "handle-1")
+	if f.prepare != nil {
+		f.prepare(s)
+	}
 	f.sessions = append(f.sessions, s)
 	return s, nil
 }
 func (f *fakeChatRuntime) Resume(_ context.Context, req ChatOpenRequest) (ChatSession, error) {
 	f.opened = append(f.opened, req)
 	s := newFakeChatSession(req.SessionID, req.ProviderHandle)
+	if f.prepare != nil {
+		f.prepare(s)
+	}
 	f.sessions = append(f.sessions, s)
 	return s, nil
 }
@@ -66,16 +73,18 @@ type fakeChatSession struct {
 	events    chan ChatEvent
 	closed    chan struct{}
 
-	mu         sync.Mutex
-	eventsOnce sync.Once
-	responses  []ChatResponse
-	modes      []ChatPermissionMode
-	cancelled  []string
-	steered    []string
-	stopped    []string
-	stopErr    error
-	prompts    []ChatTurn
-	streaming  ChatStreaming
+	mu           sync.Mutex
+	eventsOnce   sync.Once
+	closes       atomic.Int32
+	streamClosed bool
+	responses    []ChatResponse
+	modes        []ChatPermissionMode
+	cancelled    []string
+	steered      []string
+	stopped      []string
+	stopErr      error
+	prompts      []ChatTurn
+	streaming    ChatStreaming
 }
 
 func newFakeChatSession(sessionID, handle string) *fakeChatSession {
@@ -165,6 +174,7 @@ func (s *fakeChatSession) Streaming() ChatStreaming {
 	return s.streaming
 }
 func (s *fakeChatSession) Close(context.Context) error {
+	s.closes.Add(1)
 	select {
 	case <-s.closed:
 	default:
@@ -172,6 +182,15 @@ func (s *fakeChatSession) Close(context.Context) error {
 	}
 	s.closeEvents()
 	return nil
+}
+func (s *fakeChatSession) closeCount() int32 { return s.closes.Load() }
+func (s *fakeChatSession) StreamClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.streamClosed
+}
+func (s *fakeChatSession) OwnerSlotInfo() (string, string, int, string) {
+	return "slot_test", "1.0.0", 1, "rt_test"
 }
 func (s *fakeChatSession) crash() { s.closeEvents() }
 func (s *fakeChatSession) closeEvents() {

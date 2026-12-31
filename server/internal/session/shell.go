@@ -162,15 +162,8 @@ func (s *Service) launchShell(
 	}
 	rt := &sessionRuntime{pty: ptySession, incarnationID: rec.IncarnationID, harness: rec.Harness}
 	s.setRuntime(rec.ID, rt)
-	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
-	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
-	if err != nil || !ok {
-		s.removeTerminalProcess(ctx, rec.ID, rec.IncarnationID, rt)
-		s.setRuntime(rec.ID, nil)
-		if err == nil {
-			err = errors.New("session: lost live transition")
-		}
-		return s.failLaunch(ctx, rec, stageSpawn, err)
+	if ok, err := s.launchTerminalLive(ctx, rec, ptySession, rt); !ok {
+		return LaunchResult{}, err
 	}
 	updated, err := s.get(ctx, rec.ID)
 	if err != nil {

@@ -47,6 +47,7 @@ func (c *Client) SpawnTerminal(ctx context.Context, params SpawnParams) (*Termin
 	if err := c.Call(ctx, MethodSessionSpawn, params, &spawned); err != nil {
 		return nil, mapClientError(err)
 	}
+	c.noteIncarnation(params.SessionID, params.IncarnationID)
 	attach, err := c.AttachSession(ctx, params.SessionID, params.IncarnationID, 0)
 	if err != nil {
 		return nil, mapClientError(err)
@@ -86,7 +87,7 @@ func newTerminalProxy(c *Client, sessionID, incarnationID, runtimeID string, pid
 		close(p.done)
 		return p, nil
 	}
-	raw, unsubscribe := c.SubscribeRaw(sessionID, attach.NextSeq, nil)
+	raw, unsubscribe, _ := c.SubscribeRaw(sessionID, incarnationID, attach.NextSeq, nil)
 	p.unsubscribe = unsubscribe
 	p.lastSeq = attach.NextSeq
 	go p.pump(raw)

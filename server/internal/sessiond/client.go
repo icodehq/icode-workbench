@@ -42,11 +42,20 @@ type wireFrame struct {
 }
 
 type eventSub struct {
-	out     chan Event
-	queue   []Event
-	notify  chan struct{}
-	closing bool
-	done    chan struct{}
+	out           chan Event
+	queue         []Event
+	notify        chan struct{}
+	closing       bool
+	done          chan struct{}
+	incarnationID string
+}
+
+// eventKey scopes buffered events to one incarnation of a session. Daemon
+// sequence numbers restart per incarnation, so mixing generations would also
+// let an old event dedupe a new one away.
+type eventKey struct {
+	sessionID     string
+	incarnationID string
 }
 
 // Client is one connection to a session owner slot. It owns the ordered event
@@ -63,10 +72,10 @@ type Client struct {
 	nextID         atomic.Int64
 	closed         bool
 	done           chan struct{}
-	recent         map[string][]Event
+	recent         map[eventKey][]Event
 	subs           map[string]map[*eventSub]struct{}
 	activitySubs   []chan ActivityNotification
-	closedSessions map[string]bool
+	closedSessions map[string]map[string]bool
 	deferAcks      bool
 	pendingAcks    map[string]AckParams
 }
@@ -98,9 +107,9 @@ func Dial(ctx context.Context, address string, opts ClientOptions) (*Client, Hel
 		address: address, token: opts.Token, conn: conn,
 		pending:        make(map[string]chan callResult),
 		done:           make(chan struct{}),
-		recent:         make(map[string][]Event),
+		recent:         make(map[eventKey][]Event),
 		subs:           make(map[string]map[*eventSub]struct{}),
-		closedSessions: make(map[string]bool),
+		closedSessions: make(map[string]map[string]bool),
 		pendingAcks:    make(map[string]AckParams),
 	}
 	go c.readLoop()
@@ -288,32 +297,90 @@ func (c *Client) handleNotification(method string, raw json.RawMessage) {
 		if json.Unmarshal(raw, &ref) != nil {
 			return
 		}
-		c.mu.Lock()
-		c.closedSessions[ref.SessionID] = true
-		set := c.subs[ref.SessionID]
-		for sub := range set {
-			sub.closing = true
-			select {
-			case sub.notify <- struct{}{}:
-			default:
-			}
+		if ref.SessionID == "" || ref.IncarnationID == "" {
+			// A close without an incarnation cannot be attributed to one
+			// generation of the session; latching it would close a later
+			// incarnation of the same session ID.
+			return
 		}
+		c.mu.Lock()
+		c.markClosedLocked(ref.SessionID, ref.IncarnationID)
 		c.mu.Unlock()
 	}
 }
 
+// markClosedLocked latches one incarnation closed and closes only the
+// subscriptions that were opened for that same incarnation.
+func (c *Client) markClosedLocked(sessionID, incarnationID string) {
+	latches := c.closedSessions[sessionID]
+	if latches == nil {
+		latches = make(map[string]bool)
+		c.closedSessions[sessionID] = latches
+	}
+	latches[incarnationID] = true
+	for sub := range c.subs[sessionID] {
+		if sub.incarnationID != incarnationID {
+			continue
+		}
+		sub.closing = true
+		select {
+		case sub.notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// noteIncarnationLocked drops close latches and buffered events of older
+// incarnations of sessionID so they cannot accumulate for the life of the
+// connection. The current incarnation's latch is kept: subscribing again to
+// an already closed incarnation must still observe it.
+func (c *Client) noteIncarnationLocked(sessionID, incarnationID string) {
+	if sessionID == "" || incarnationID == "" {
+		return
+	}
+	if latches := c.closedSessions[sessionID]; len(latches) > 0 {
+		for other := range latches {
+			if other != incarnationID {
+				delete(latches, other)
+			}
+		}
+		if len(latches) == 0 {
+			delete(c.closedSessions, sessionID)
+		}
+	}
+	for key := range c.recent {
+		if key.sessionID == sessionID && key.incarnationID != incarnationID {
+			delete(c.recent, key)
+		}
+	}
+}
+
+// noteIncarnation records that sessionID is now operating at incarnationID.
+func (c *Client) noteIncarnation(sessionID, incarnationID string) {
+	c.mu.Lock()
+	c.noteIncarnationLocked(sessionID, incarnationID)
+	c.mu.Unlock()
+}
+
 func (c *Client) dispatchEvent(event Event) {
 	c.mu.Lock()
-	if c.closedSessions[event.SessionID] && event.Type != "session.exited" {
-		// Events after a closed marker are not expected; still record nothing.
+	if event.IncarnationID != "" && c.closedSessions[event.SessionID][event.IncarnationID] && event.Type != "session.exited" {
+		// Events after this incarnation's closed marker are not expected;
+		// keep only the terminal session.exited marker for replay.
+		c.mu.Unlock()
+		return
 	}
-	recent := append(c.recent[event.SessionID], event)
+	key := eventKey{sessionID: event.SessionID, incarnationID: event.IncarnationID}
+	recent := append(c.recent[key], event)
 	if len(recent) > 20000 {
 		recent = recent[len(recent)-20000:]
 	}
-	c.recent[event.SessionID] = recent
+	c.recent[key] = recent
 	for sub := range c.subs[event.SessionID] {
 		if sub.closing {
+			continue
+		}
+		if sub.incarnationID != "" && event.IncarnationID != sub.incarnationID {
 			continue
 		}
 		sub.queue = append(sub.queue, event)
@@ -338,11 +405,17 @@ func (c *Client) SubscribeActivity() <-chan ActivityNotification {
 	return ch
 }
 
-// SubscribeRaw returns an ordered event stream for one session, starting after
-// sinceSeq. replay events from session.attach are merged with buffered live
-// events and deduplicated by sequence.
-func (c *Client) SubscribeRaw(sessionID string, sinceSeq int64, replay []Event) (<-chan Event, func()) {
-	sub := &eventSub{out: make(chan Event, 8192), notify: make(chan struct{}, 1), done: make(chan struct{})}
+// SubscribeRaw returns an ordered event stream for one session incarnation,
+// starting after sinceSeq. replay events from session.attach are merged with
+// buffered live events of the same incarnation and deduplicated by sequence.
+// The third result reports whether the incarnation was already closed when the
+// subscription was created; in that case the stream closes after the
+// replay/initial events drain.
+func (c *Client) SubscribeRaw(sessionID, incarnationID string, sinceSeq int64, replay []Event) (<-chan Event, func(), bool) {
+	sub := &eventSub{
+		out: make(chan Event, 8192), notify: make(chan struct{}, 1),
+		done: make(chan struct{}), incarnationID: incarnationID,
+	}
 	// Merge replay + recent buffer, then sort/dedupe by seq.
 	seen := make(map[int64]bool)
 	var initial []Event
@@ -351,14 +424,26 @@ func (c *Client) SubscribeRaw(sessionID string, sinceSeq int64, replay []Event) 
 			if ev.Seq <= sinceSeq || ev.SessionID != sessionID || seen[ev.Seq] {
 				continue
 			}
+			if incarnationID != "" && ev.IncarnationID != incarnationID {
+				continue
+			}
 			seen[ev.Seq] = true
 			initial = append(initial, ev)
 		}
 	}
 	add(replay)
 	c.mu.Lock()
-	add(c.recent[sessionID])
-	alreadyClosed := c.closedSessions[sessionID]
+	c.noteIncarnationLocked(sessionID, incarnationID)
+	if incarnationID != "" {
+		add(c.recent[eventKey{sessionID: sessionID, incarnationID: incarnationID}])
+	} else {
+		for key, events := range c.recent {
+			if key.sessionID == sessionID {
+				add(events)
+			}
+		}
+	}
+	alreadyClosed := incarnationID != "" && c.closedSessions[sessionID][incarnationID]
 	if alreadyClosed {
 		sub.closing = true
 	}
@@ -388,7 +473,7 @@ func (c *Client) SubscribeRaw(sessionID string, sinceSeq int64, replay []Event) 
 		case sub.notify <- struct{}{}:
 		default:
 		}
-	}
+	}, alreadyClosed
 }
 
 func (s *eventSub) pump(c *Client, sessionID string) {
