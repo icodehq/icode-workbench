@@ -173,7 +173,7 @@ func TestGroupWorkspaceCreateDeleteAndValidation(t *testing.T) {
 	}
 	_, err = agent.handleRequest(ctx, protocol.MethodGroupWorkspaceDelete,
 		mustJSON(t, protocol.GroupWorkspaceDeleteParams{GroupID: "grp_release"}))
-	if rpc, ok := err.(*protocol.RPCError); !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrGroupConflict {
+	if err == nil || rpcErrorOf(t, err).Data.Code != protocol.ErrGroupConflict {
 		t.Fatalf("delete with active seat error = %#v", err)
 	}
 	// Closing the seat clears the guard.

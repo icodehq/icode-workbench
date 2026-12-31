@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -91,8 +92,8 @@ func TestStorageMoveRejectsNonEmptyTarget(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	rpc, ok := err.(*protocol.RPCError)
-	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrStorageNotEmpty {
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) || rpc.Data == nil || rpc.Data.Code != protocol.ErrStorageNotEmpty {
 		t.Fatalf("error = %+v", err)
 	}
 }

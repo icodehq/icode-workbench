@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -97,12 +98,12 @@ func TestQuiesceRejectsNewSessionsAndWritesControlRegistry(t *testing.T) {
 	if rpcErr == nil {
 		t.Fatal("session.create allowed while quiescing")
 	}
-	codeErr, ok := rpcErr.(*protocol.RPCError)
-	if !ok || codeErr.Data == nil || codeErr.Data.Code != protocol.ErrHostRestarting {
+	if rpcErrorOf(t, rpcErr).Data.Code != protocol.ErrHostRestarting {
 		t.Fatalf("rpc error = %v", rpcErr)
 	}
 	_, rpcErr = agent.handleRequest(context.Background(), protocol.MethodFSBrowse, json.RawMessage(`{"path":"/tmp"}`))
-	if codeErr, ok := rpcErr.(*protocol.RPCError); ok && codeErr.Data != nil && codeErr.Data.Code == protocol.ErrHostRestarting {
+	var browseRPC *protocol.RPCError
+	if errors.As(rpcErr, &browseRPC) && browseRPC.Data != nil && browseRPC.Data.Code == protocol.ErrHostRestarting {
 		t.Fatal("read-only browse was rejected during quiesce")
 	}
 }

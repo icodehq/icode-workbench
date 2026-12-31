@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,6 +34,14 @@ const (
 const maxGitPathTargets = 10_000
 
 func (a *Agent) handleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	result, err := a.dispatch(ctx, method, params)
+	if err != nil {
+		a.logRPCError(method, err)
+	}
+	return result, err
+}
+
+func (a *Agent) dispatch(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	if a.quiescing.Load() && createsSessionMethod(method) {
 		return nil, protocol.Errorf(protocol.ErrHostRestarting, "host is restarting")
 	}
@@ -1856,7 +1866,38 @@ func chatAttachmentSnapshot(attachment session.ChatAttachment) protocol.ChatAtta
 	}
 }
 
+// hostRPCError maps a service error to a typed RPC error while keeping the
+// original error available to the dispatcher's log line.
 func hostRPCError(err error) error {
+	rpc := mapHostRPCError(err)
+	if rpc == nil {
+		return nil
+	}
+	return &rpcErrorWithCause{rpc: rpc, cause: err}
+}
+
+type rpcErrorWithCause struct {
+	rpc   *protocol.RPCError
+	cause error
+}
+
+func (e *rpcErrorWithCause) Error() string { return e.rpc.Error() }
+
+// Unwrap exposes the RPC error so errors.As(err, *protocol.RPCError) and the
+// protocol connection's error encoder keep working unchanged.
+func (e *rpcErrorWithCause) Unwrap() error { return e.rpc }
+
+func mapHostRPCError(err error) *protocol.RPCError {
+	var launch *session.LaunchError
+	if errors.As(err, &launch) {
+		return protocol.ErrorfWithDetails(protocol.ErrLaunchFailed, launchErrorMessage(launch), map[string]any{
+			"stage": launch.Stage,
+		})
+	}
+	var existing *protocol.RPCError
+	if errors.As(err, &existing) {
+		return existing
+	}
 	switch {
 	case err == nil:
 		return nil
@@ -2132,15 +2173,18 @@ func hostRPCError(err error) error {
 	case errors.Is(err, execx.ErrCanceled):
 		return protocol.Errorf(protocol.ErrStreamCanceled, "operation canceled")
 	}
-	var launch *session.LaunchError
-	if errors.As(err, &launch) {
-		return protocol.Errorf(protocol.ErrLaunchFailed, launchErrorMessage(launch))
+	var workspaceErr *bot.GroupWorkspaceError
+	if errors.As(err, &workspaceErr) {
+		return groupWorkspaceRPCError(workspaceErr)
 	}
 	var gitErr *gitx.CommandError
 	if errors.As(err, &gitErr) {
 		return protocol.Errorf(protocol.ErrGitFailed, gitErr.Error())
 	}
-	return protocol.Errorf(protocol.ErrInternal, "host operation failed")
+	if rpc, ok := filesystemRPCError(err); ok {
+		return rpc
+	}
+	return unknownHostRPCError(err)
 }
 
 // launchErrorMessage keeps the failure stage but adds the underlying cause so
@@ -2158,6 +2202,282 @@ func launchErrorMessage(launch *session.LaunchError) string {
 		detail = string(runes[:maxDetail]) + "…"
 	}
 	return message + ": " + detail
+}
+
+const (
+	maxHostErrorCauseRunes = 300
+
+	fsCategoryPathBusy       = "path_busy"
+	fsCategoryForbidden      = "forbidden"
+	fsCategoryStorageNoSpace = "storage_no_space"
+	fsCategoryNotFound       = "not_found"
+	fsCategoryUnknown        = "unknown"
+)
+
+func (a *Agent) logRPCError(method string, err error) {
+	if a.logger == nil || err == nil {
+		return
+	}
+	code := ""
+	message := err.Error()
+	details := ""
+	full := err.Error()
+	var rpc *protocol.RPCError
+	if errors.As(err, &rpc) {
+		message = rpc.Message
+		if rpc.Data != nil {
+			code = rpc.Data.Code
+			if len(rpc.Data.Details) > 0 {
+				details = string(rpc.Data.Details)
+			}
+		} else if rpc.Code != 0 {
+			code = rpcCodeLabel(rpc.Code)
+		}
+	}
+	var withCause *rpcErrorWithCause
+	if errors.As(err, &withCause) && withCause.cause != nil {
+		full = withCause.cause.Error()
+	}
+	attrs := []any{"method", method, "code", code, "message", message, "error", full}
+	if a.identity.HostID != "" {
+		attrs = append(attrs, "hostId", a.identity.HostID)
+	}
+	if details != "" {
+		attrs = append(attrs, "details", details)
+	}
+	if code == "" || code == protocol.ErrInternal || code == protocol.ErrProtocol {
+		a.logger.Error("host rpc error", attrs...)
+		return
+	}
+	a.logger.Warn("host rpc error", attrs...)
+}
+
+func rpcCodeLabel(code int) string {
+	switch code {
+	case protocol.CodeParseError:
+		return "parse_error"
+	case protocol.CodeInvalidRequest:
+		return protocol.ErrInvalidRequest
+	case protocol.CodeMethodNotFound:
+		return "method_not_found"
+	case protocol.CodeInvalidParams:
+		return "invalid_params"
+	case protocol.CodeInternalError:
+		return protocol.ErrInternal
+	default:
+		return fmt.Sprintf("rpc_%d", code)
+	}
+}
+
+func groupWorkspaceRPCError(workspaceErr *bot.GroupWorkspaceError) *protocol.RPCError {
+	operation := strings.TrimSpace(workspaceErr.Operation)
+	if operation == "" {
+		operation = "group workspace folder operation failed"
+	}
+	path := strings.TrimSpace(workspaceErr.Path)
+	details := map[string]any{"operation": operation}
+	if path != "" {
+		details["path"] = path
+	}
+	if category, ok := classifyFilesystemError(workspaceErr.Err); ok {
+		details["cause"] = category
+		message := fmt.Sprintf("%s: %s", operation, filesystemCategoryMessage(category))
+		if path != "" {
+			message += " (" + path + ")"
+		}
+		return protocol.ErrorfWithDetails(filesystemErrorCode(category), message, details)
+	}
+	details["cause"] = fsCategoryUnknown
+	message := operation
+	if cause := sanitizeErrorCause(pathErrorCauseText(workspaceErr.Err)); cause != "" {
+		message += ": " + cause
+	}
+	if path != "" {
+		message += " (" + path + ")"
+	}
+	return protocol.ErrorfWithDetails(protocol.ErrInternal, message, details)
+}
+
+func filesystemRPCError(err error) (*protocol.RPCError, bool) {
+	var pathErr *fs.PathError
+	hasPath := errors.As(err, &pathErr)
+	category, classified := classifyFilesystemError(err)
+	if !hasPath && !classified {
+		return nil, false
+	}
+	operation := ""
+	path := ""
+	if hasPath {
+		for cursor := error(err); cursor != nil; {
+			var current *fs.PathError
+			if !errors.As(cursor, &current) {
+				break
+			}
+			if operation == "" && current.Op != "" {
+				operation = current.Op
+			}
+			if current.Path != "" {
+				path = current.Path
+			}
+			if current.Err == nil {
+				break
+			}
+			cursor = current.Err
+		}
+		path = displaySafePath(path)
+	}
+	if operation == "" {
+		operation = "filesystem operation"
+	}
+	details := map[string]any{"operation": operation}
+	if path != "" {
+		details["path"] = path
+	}
+	if classified {
+		details["cause"] = category
+		message := fmt.Sprintf("%s failed: %s", operation, filesystemCategoryMessage(category))
+		if path != "" {
+			message += " (" + path + ")"
+		}
+		return protocol.ErrorfWithDetails(filesystemErrorCode(category), message, details), true
+	}
+	details["cause"] = fsCategoryUnknown
+	message := fmt.Sprintf("%s failed", operation)
+	if cause := sanitizeErrorCause(pathErrorCauseText(err)); cause != "" {
+		message += ": " + cause
+	}
+	if path != "" {
+		message += " (" + path + ")"
+	}
+	return protocol.ErrorfWithDetails(protocol.ErrInternal, message, details), true
+}
+
+func unknownHostRPCError(err error) *protocol.RPCError {
+	message := "unexpected host error"
+	if cause := sanitizeErrorCause(err.Error()); cause != "" {
+		message += ": " + cause
+	}
+	return protocol.ErrorfWithDetails(protocol.ErrInternal, message, map[string]any{
+		"cause": fsCategoryUnknown,
+	})
+}
+
+func classifyFilesystemError(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	if category, ok := platformFilesystemCategory(err); ok {
+		return category, true
+	}
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return fsCategoryForbidden, true
+	case errors.Is(err, fs.ErrNotExist):
+		return fsCategoryNotFound, true
+	}
+	return "", false
+}
+
+func filesystemErrorCode(category string) string {
+	switch category {
+	case fsCategoryPathBusy:
+		return fsCategoryPathBusy
+	case fsCategoryForbidden:
+		return protocol.ErrForbidden
+	case fsCategoryStorageNoSpace:
+		return protocol.ErrStorageNoSpace
+	case fsCategoryNotFound:
+		return protocol.ErrNotFound
+	default:
+		return protocol.ErrInternal
+	}
+}
+
+func filesystemCategoryMessage(category string) string {
+	switch category {
+	case fsCategoryPathBusy:
+		return "the folder or a file in it is in use"
+	case fsCategoryForbidden:
+		return "permission denied"
+	case fsCategoryStorageNoSpace:
+		return "not enough disk space"
+	case fsCategoryNotFound:
+		return "the path was not found"
+	default:
+		return "filesystem operation failed"
+	}
+}
+
+// windowsFilesystemCategory maps Win32 error numbers to a filesystem category
+// so platform-neutral tests can cover the Windows table.
+func windowsFilesystemCategory(errno uint32) (string, bool) {
+	switch errno {
+	case 32, 33, 145: // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_DIR_NOT_EMPTY
+		return fsCategoryPathBusy, true
+	case 5: // ERROR_ACCESS_DENIED
+		return fsCategoryForbidden, true
+	case 112: // ERROR_DISK_FULL
+		return fsCategoryStorageNoSpace, true
+	case 2, 3: // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
+		return fsCategoryNotFound, true
+	}
+	return "", false
+}
+
+func pathErrorCauseText(err error) string {
+	for err != nil {
+		var pathErr *fs.PathError
+		if !errors.As(err, &pathErr) {
+			break
+		}
+		if pathErr.Err == nil {
+			return ""
+		}
+		err = pathErr.Err
+	}
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func sanitizeErrorCause(message string) string {
+	message = strings.TrimSpace(message)
+	if idx := strings.IndexAny(message, "\r\n"); idx >= 0 {
+		message = strings.TrimSpace(message[:idx])
+	}
+	if message == "" {
+		return ""
+	}
+	runes := []rune(message)
+	if len(runes) > maxHostErrorCauseRunes {
+		return string(runes[:maxHostErrorCauseRunes]) + "…"
+	}
+	return message
+}
+
+// displaySafePath keeps the part of a path below the bots folder; paths
+// outside it fall back to the base name so absolute home paths never leak.
+func displaySafePath(path string) string {
+	clean := filepath.Clean(path)
+	if clean == "" || clean == "." {
+		return ""
+	}
+	slash := filepath.ToSlash(clean)
+	if filepath.IsAbs(clean) {
+		const marker = "/bots/"
+		if idx := strings.LastIndex(slash, marker); idx >= 0 {
+			suffix := slash[idx+len(marker):]
+			if suffix != "" && suffix != ".." && !strings.HasPrefix(suffix, "../") {
+				return suffix
+			}
+		}
+		return filepath.Base(clean)
+	}
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return slash
 }
 
 func createsSessionMethod(method string) bool {

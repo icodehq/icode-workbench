@@ -38,7 +38,7 @@ export function describeSessionActionError(
         ? t('Restart')
         : t('Remove…')
   if (cause instanceof ApiError) {
-    const reason = (() => {
+    const base = (() => {
       switch (cause.code) {
         case 'session_live':
           return t('This session is already running.')
@@ -56,10 +56,17 @@ export function describeSessionActionError(
           return t('The host request timed out.')
         case 'host_busy':
           return t('The host is busy. Try again.')
+        case 'launch_failed':
+          return cause.message !== ''
+            ? cause.message
+            : t('The session could not be started.')
         default:
           return cause.message
       }
     })()
+    const reason = cause.requestId !== undefined && cause.requestId !== ''
+      ? t('{reason} (request ID: {id})', { reason: base, id: cause.requestId })
+      : base
     return t('{verb} “{title}” failed. {reason}', { verb, title, reason })
   }
   return `${verb} “${title}” failed. ${cause instanceof Error ? cause.message : t('Unable to reach the host.')}`

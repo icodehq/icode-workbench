@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,13 +69,18 @@ func writeBotFile(t *testing.T, root, rel, body string) {
 	}
 }
 
-func rpcErrorCode(t *testing.T, err error) string {
+func rpcErrorOf(t *testing.T, err error) *protocol.RPCError {
 	t.Helper()
-	rpc, ok := err.(*protocol.RPCError)
-	if !ok || rpc.Data == nil {
+	var rpc *protocol.RPCError
+	if !errors.As(err, &rpc) || rpc.Data == nil {
 		t.Fatalf("error = %#v", err)
 	}
-	return rpc.Data.Code
+	return rpc
+}
+
+func rpcErrorCode(t *testing.T, err error) string {
+	t.Helper()
+	return rpcErrorOf(t, err).Data.Code
 }
 
 func TestBotFileHandlersListReadPreview(t *testing.T) {

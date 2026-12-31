@@ -215,20 +215,20 @@ func TestChatRPCErrorCodes(t *testing.T) {
 		{session.ErrChatQueueNotFound, protocol.ErrChatQueueNotFound},
 		{session.ErrUnsupportedPermissionMode, protocol.ErrUnsupportedPermissionMode},
 	} {
-		rpc, ok := hostRPCError(tc.err).(*protocol.RPCError)
-		if !ok || rpc.Data == nil || rpc.Data.Code != tc.code {
+		rpc := rpcErrorOf(t, hostRPCError(tc.err))
+		if rpc.Data.Code != tc.code {
 			t.Fatalf("%v mapped to %+v, want %s", tc.err, rpc, tc.code)
 		}
 	}
 }
 
 func TestLaunchRPCErrorIncludesCause(t *testing.T) {
-	rpc, ok := hostRPCError(&session.LaunchError{
+	rpc := rpcErrorOf(t, hostRPCError(&session.LaunchError{
 		SessionID: "ses_launch",
 		Stage:     "spawn",
 		Err:       errors.New("spawn EINVAL"),
-	}).(*protocol.RPCError)
-	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrLaunchFailed {
+	}))
+	if rpc.Data.Code != protocol.ErrLaunchFailed {
 		t.Fatalf("launch error mapped to %+v", rpc)
 	}
 	if !strings.Contains(rpc.Message, "session launch failed at spawn") ||

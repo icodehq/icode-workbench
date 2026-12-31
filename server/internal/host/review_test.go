@@ -93,7 +93,7 @@ func TestReviewThreadRPCs(t *testing.T) {
 		WorktreeID: "wt_1", ThreadID: thread.ID, CommentID: commentID, Body: "Late edit",
 	})); err == nil {
 		t.Fatal("expected sent comment edit to fail")
-	} else if rpc, ok := err.(*protocol.RPCError); !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrReviewCommentSent {
+	} else if rpcErrorOf(t, err).Data.Code != protocol.ErrReviewCommentSent {
 		t.Fatalf("sent edit error = %+v", err)
 	}
 
@@ -143,7 +143,7 @@ func TestReviewThreadRPCs(t *testing.T) {
 		WorktreeID: "wt_1", ThreadID: thread.ID,
 	})); err == nil {
 		t.Fatal("expected missing delete to fail")
-	} else if rpc, ok := err.(*protocol.RPCError); !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrReviewNotFound {
+	} else if rpcErrorOf(t, err).Data.Code != protocol.ErrReviewNotFound {
 		t.Fatalf("missing delete error = %+v", err)
 	}
 }
@@ -211,7 +211,7 @@ func TestTerminalPromptRPC(t *testing.T) {
 		SessionID: "ses_1", Text: "Review this",
 	})); err == nil {
 		t.Fatal("expected needs-input error")
-	} else if rpc, ok := err.(*protocol.RPCError); !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrAgentNeedsInput {
+	} else if rpcErrorOf(t, err).Data.Code != protocol.ErrAgentNeedsInput {
 		t.Fatalf("error = %+v", err)
 	}
 }

@@ -1228,12 +1228,15 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 	defer g.opMu.Unlock()
 	group, err := g.requireGroup(ctx, groupID)
 	if err != nil {
+		g.s.logger.Error("group delete step failed", "step", "require-group", "groupId", groupID, "error", err)
 		return err
 	}
+	setAPIErrorHostID(ctx, group.HostID)
 	now := g.now().UTC()
 	g.cancelGroupActiveTurnsLocked(ctx, group, "The room was deleted.", "stopped", now)
 	members, err := g.s.store.listBotGroupMembers(ctx, group.ID, false)
 	if err != nil {
+		g.s.logger.Error("group delete step failed", "step", "list-members", "groupId", group.ID, "hostId", group.HostID, "error", err)
 		return err
 	}
 	hosts := g.hostMap(ctx)
@@ -1257,6 +1260,8 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 					continue
 				}
 				if code != protocol.ErrGroupNotFound && code != protocol.ErrBotNotFound && code != protocol.ErrSessionNotFound {
+					g.s.logger.Error("group delete step failed", "step", "close-seat", "groupId", group.ID,
+						"hostId", member.BotHostID, "botId", member.BotID, "memberCount", len(members), "error", closeErr)
 					return closeErr
 				}
 			}
@@ -1272,15 +1277,21 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 				code := rpcErrorCode(closeErr)
 				if code == protocol.ErrHostOffline {
 					if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, false); err != nil {
+						g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
+							"hostId", member.BotHostID, "memberCount", len(members), "error", err)
 						return err
 					}
 					continue
 				}
 				if code != protocol.ErrGroupNotFound && code != protocol.ErrBotNotFound && code != protocol.ErrSessionNotFound {
+					g.s.logger.Error("group delete step failed", "step", "close-seat", "groupId", group.ID,
+						"hostId", member.BotHostID, "botId", member.BotID, "memberCount", len(members), "error", closeErr)
 					return closeErr
 				}
 			}
 		} else if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, false); err != nil {
+			g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
+				"hostId", member.BotHostID, "memberCount", len(members), "error", err)
 			return err
 		}
 	}
@@ -1296,16 +1307,22 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 			case protocol.ErrGroupNotFound, protocol.ErrBotNotFound:
 				// Already gone.
 			default:
+				g.s.logger.Error("group delete step failed", "step", "workspace-delete", "groupId", group.ID,
+					"hostId", group.HostID, "memberCount", len(members), "folder", group.Folder, "error", workspaceErr)
 				return workspaceErr
 			}
 		}
 	}
 	if !roomHostOnline {
 		if err := g.enqueueCleanup(ctx, group.ID, group.HostID, "", "workspace", group.Folder, roomHostMembers, false); err != nil {
+			g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
+				"hostId", group.HostID, "memberCount", len(members), "error", err)
 			return err
 		}
 	}
 	if err := g.s.store.deleteBotGroup(ctx, group.ID); err != nil {
+		g.s.logger.Error("group delete step failed", "step", "db-delete", "groupId", group.ID,
+			"hostId", group.HostID, "memberCount", len(members), "error", err)
 		return err
 	}
 	g.hub.markAll()

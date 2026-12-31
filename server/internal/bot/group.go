@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,33 @@ import (
 // ErrGroupActiveSessions means a room workspace still owns a live seat
 // session and cannot be deleted yet.
 var ErrGroupActiveSessions = errors.New("bot: group workspace still has active member sessions")
+
+// GroupWorkspaceError reports a failed filesystem operation on a room
+// workspace folder. Operation is a safe user-facing phrase and Path is
+// relative to the host's bots folder with forward slashes; the underlying
+// error stays available through Unwrap for classification.
+type GroupWorkspaceError struct {
+	Operation string
+	Path      string
+	Err       error
+}
+
+func (e *GroupWorkspaceError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Operation == "" {
+		return fmt.Sprintf("%v", e.Err)
+	}
+	return fmt.Sprintf("%s: %v", e.Operation, e.Err)
+}
+
+func (e *GroupWorkspaceError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
 
 const (
 	maxGroupNameRunes = 120
@@ -137,14 +165,22 @@ func (s *Service) DeleteGroupWorkspace(ctx context.Context, groupID string) erro
 	case errors.Is(err, os.ErrNotExist):
 		// Folder already gone; the row can be removed.
 	case err != nil:
-		return fmt.Errorf("group workspace folder could not be inspected: %w", err)
+		return &GroupWorkspaceError{
+			Operation: "group workspace folder could not be inspected",
+			Path:      failedWorkspacePath(err, cleanRoot, rel),
+			Err:       err,
+		}
 	case info.Mode()&os.ModeSymlink != 0:
 		return fmt.Errorf("%w: refusing to remove symlinked group workspace", ErrInvalidRequest)
 	case !info.IsDir():
 		return fmt.Errorf("%w: group workspace path is not a directory", ErrInvalidRequest)
 	default:
 		if err := os.RemoveAll(cleanPath); err != nil {
-			return fmt.Errorf("group workspace folder could not be removed: %w", err)
+			return &GroupWorkspaceError{
+				Operation: "group workspace folder could not be removed",
+				Path:      failedWorkspacePath(err, cleanRoot, rel),
+				Err:       err,
+			}
 		}
 	}
 	if err := s.opts.Store.Groups().Delete(ctx, groupID); err != nil {
@@ -231,6 +267,67 @@ func groupMemberPreamble(roomName string, member hostdata.Bot, shared bool, work
 		b.WriteString("Files you write in this workspace are shared with the room through the room's Files panel under your name; the room's shared folder lives on the room's host, so only your own workspace paths are directly reachable by you.")
 	}
 	return b.String()
+}
+
+// failedWorkspacePath names the entry that made a folder operation fail,
+// relative to the bots root when it lies inside it. The room folder relative
+// path is the fallback when the OS error carries no usable path.
+func failedWorkspacePath(err error, root, fallback string) string {
+	if path := deepestPathErrorPath(err); path != "" {
+		if rel := relativeUnderRoot(root, path); rel != "" {
+			return rel
+		}
+		if relative := relativeExistingPath(path); relative != "" {
+			return relative
+		}
+	}
+	return filepath.ToSlash(fallback)
+}
+
+func deepestPathErrorPath(err error) string {
+	var path string
+	for err != nil {
+		var pathErr *fs.PathError
+		if !errors.As(err, &pathErr) {
+			break
+		}
+		if pathErr.Path != "" {
+			path = pathErr.Path
+		}
+		if pathErr.Err == nil {
+			break
+		}
+		err = pathErr.Err
+	}
+	return path
+}
+
+func relativeUnderRoot(root, path string) string {
+	cleanRoot := filepath.Clean(root)
+	cleanPath := filepath.Clean(path)
+	if !filepath.IsAbs(cleanPath) {
+		return relativeExistingPath(cleanPath)
+	}
+	rel, err := filepath.Rel(cleanRoot, cleanPath)
+	if err != nil {
+		return ""
+	}
+	rel = filepath.Clean(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+func relativeExistingPath(path string) string {
+	clean := filepath.Clean(path)
+	if clean == "." || filepath.IsAbs(clean) {
+		return ""
+	}
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(clean)
 }
 
 func validGroupFolder(folder string) bool {

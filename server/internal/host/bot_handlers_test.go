@@ -118,11 +118,7 @@ func TestValidateBotHarness(t *testing.T) {
 		t.Fatalf("codex auto: %v", err)
 	}
 	rpcError := func(err error) *protocol.RPCError {
-		rpc, ok := err.(*protocol.RPCError)
-		if !ok || rpc.Data == nil {
-			t.Fatalf("error = %#v", err)
-		}
-		return rpc
+		return rpcErrorOf(t, err)
 	}
 	if rpc := rpcError(agent.validateBotHarness(ctx, "codex", "accept-edits", false)); rpc.Data.Code != protocol.ErrUnsupportedPermissionMode {
 		t.Fatalf("codex accept-edits = %+v", rpc)
@@ -178,7 +174,7 @@ func TestBotHandlersCreateGetUpdateList(t *testing.T) {
 	}
 	if _, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
 		BotID: snapshot.ID, Instructions: stringPtr("custom"), Harness: stringPtr("codex"),
-	})); err == nil || !strings.Contains(err.(*protocol.RPCError).Data.Code, "invalid") {
+	})); err == nil || !strings.Contains(rpcErrorOf(t, err).Data.Code, "invalid") {
 		t.Fatalf("codex instructions update = %v", err)
 	}
 }
@@ -189,8 +185,7 @@ func TestBotChatFreshRequiresBot(t *testing.T) {
 	agent := botTestAgent(t)
 	ctx := context.Background()
 	_, err := agent.handleRequest(ctx, protocol.MethodBotChatFresh, mustJSON(t, protocol.BotIDParams{BotID: "missing"}))
-	rpc, ok := err.(*protocol.RPCError)
-	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrBotNotFound {
+	if err == nil || rpcErrorOf(t, err).Data.Code != protocol.ErrBotNotFound {
 		t.Fatalf("fresh missing bot error = %#v", err)
 	}
 }
@@ -209,16 +204,16 @@ func TestBotRPCErrorCodes(t *testing.T) {
 		{bot.ErrInvalidRequest, protocol.ErrInvalidRequest},
 		{bot.ErrSessionsUnavailable, protocol.ErrChatUnavailable},
 	} {
-		rpc, ok := hostRPCError(tc.err).(*protocol.RPCError)
-		if !ok || rpc.Data == nil || rpc.Data.Code != tc.code {
+		rpc := rpcErrorOf(t, hostRPCError(tc.err))
+		if rpc.Data.Code != tc.code {
 			t.Fatalf("%v mapped to %+v, want %s", tc.err, rpc, tc.code)
 		}
 	}
-	change := hostRPCError(bot.ErrWorkspaceChange).(*protocol.RPCError)
+	change := rpcErrorOf(t, hostRPCError(bot.ErrWorkspaceChange))
 	if !strings.Contains(change.Message, "cannot change") {
 		t.Fatalf("workspace change message = %q", change.Message)
 	}
-	conflict := hostRPCError(bot.ErrWorkspaceInUse).(*protocol.RPCError)
+	conflict := rpcErrorOf(t, hostRPCError(bot.ErrWorkspaceInUse))
 	if !strings.Contains(conflict.Message, "already used") {
 		t.Fatalf("workspace in use message = %q", conflict.Message)
 	}
@@ -269,8 +264,7 @@ func TestBotHandlersUpdateKeepsFlatResultAndSwitchReturnsResult(t *testing.T) {
 	_, err = agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
 		BotID: botID, Harness: &harness, ConfirmHarnessSwitch: true,
 	}))
-	rpc, ok := err.(*protocol.RPCError)
-	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrBotHarnessConfirmRequired {
+	if err == nil || rpcErrorOf(t, err).Data.Code != protocol.ErrBotHarnessConfirmRequired {
 		t.Fatalf("legacy update active switch = %#v", err)
 	}
 	stored, err := agent.bot.Get(ctx, botID)
@@ -302,8 +296,11 @@ func TestBotHandlersSwitchRejectsStaleProviderBeforeChanging(t *testing.T) {
 	_, err = agent.handleRequest(ctx, protocol.MethodBotUpdateSwitch, mustJSON(t, protocol.BotUpdateParams{
 		BotID: botID, Harness: &harness, ConfirmHarnessSwitch: true,
 	}))
-	rpc, ok := err.(*protocol.RPCError)
-	if !ok || rpc.Data == nil || rpc.Data.Code != protocol.ErrProviderInvalid {
+	if err == nil {
+		t.Fatalf("stale provider switch = %#v", err)
+	}
+	rpc := rpcErrorOf(t, err)
+	if rpc.Data.Code != protocol.ErrProviderInvalid {
 		t.Fatalf("stale provider switch = %#v", err)
 	}
 	if !strings.Contains(rpc.Message, "does not match agent") {
@@ -350,7 +347,7 @@ func TestBotHandlersPromptSpriteAvatar(t *testing.T) {
 	bad := "not-a-sprite"
 	if _, err := agent.handleRequest(ctx, protocol.MethodBotUpdate, mustJSON(t, protocol.BotUpdateParams{
 		BotID: snapshot.ID, AvatarSprite: &bad,
-	})); err == nil || err.(*protocol.RPCError).Data.Code != protocol.ErrInvalidRequest {
+	})); err == nil || rpcErrorOf(t, err).Data.Code != protocol.ErrInvalidRequest {
 		t.Fatalf("invalid sprite update = %v", err)
 	}
 	// Old-client legacy update keeps legacy fields and derives a sprite.
@@ -418,13 +415,13 @@ func TestBotHandlersManageBotsAndLineage(t *testing.T) {
 		Name: "Bad Child", Harness: "claude", PermissionMode: "ask",
 		ManageBots: &protocol.BotManageBots{Enabled: true, MaxSubBots: 5, MaxDepth: 1},
 		CreatedBy:  &protocol.BotLineage{HostID: "hst_1", BotID: snapshot.ID},
-	})); err == nil || err.(*protocol.RPCError).Data.Code != protocol.ErrInvalidRequest {
+	})); err == nil || rpcErrorOf(t, err).Data.Code != protocol.ErrInvalidRequest {
 		t.Fatalf("enabled child = %v", err)
 	}
 	if _, err := agent.handleRequest(ctx, protocol.MethodBotCreate, mustJSON(t, protocol.BotCreateParams{
 		Name: "Too Many", Harness: "claude", PermissionMode: "ask",
 		ManageBots: &protocol.BotManageBots{Enabled: false, MaxSubBots: 21, MaxDepth: 1},
-	})); err == nil || err.(*protocol.RPCError).Data.Code != protocol.ErrInvalidRequest {
+	})); err == nil || rpcErrorOf(t, err).Data.Code != protocol.ErrInvalidRequest {
 		t.Fatalf("maxSubBots 21 = %v", err)
 	}
 

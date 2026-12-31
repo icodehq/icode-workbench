@@ -38,6 +38,14 @@ export function replyModeLabel(
 
 /** Map group API errors and host RPC codes to readable messages. */
 export function describeGroupError(cause: unknown, fallback: string, t: Translator): string {
+  const message = describeGroupErrorBase(cause, fallback, t)
+  if (cause instanceof ApiError && cause.requestId !== undefined && cause.requestId !== '') {
+    return t('{reason} (request ID: {id})', { reason: message, id: cause.requestId })
+  }
+  return message
+}
+
+function describeGroupErrorBase(cause: unknown, fallback: string, t: Translator): string {
   if (cause instanceof ApiError) {
     switch (cause.code) {
       case 'group_not_found':
@@ -64,6 +72,12 @@ export function describeGroupError(cause: unknown, fallback: string, t: Translat
         return t('The member session was not found.')
       case 'path_not_found':
         return t('This file or folder no longer exists.')
+      case 'path_busy':
+        return cause.message !== '' ? cause.message : t('The folder or a file in it is in use.')
+      case 'forbidden':
+        return cause.message !== '' ? cause.message : t('Permission denied.')
+      case 'storage_no_space':
+        return cause.message !== '' ? cause.message : t('Not enough disk space.')
       case 'file_too_large':
         return t('This file is too large to preview.')
       case 'unsupported_media':
