@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
@@ -313,6 +314,20 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 	return LaunchResult{Session: s.snapshot(updated), Warnings: append([]string(nil), prepared.Warnings...)}, nil
 }
 
+// terminalProcessExit is implemented by terminal sessions that own a local
+// process (ptyx.Session). It reports the process's own exit synchronously,
+// without waiting for the asynchronous session monitor that closes Done only
+// after the reader has drained.
+type terminalProcessExit interface {
+	ProcessExited() (ptyx.ExitStatus, bool)
+}
+
+// terminalExitSettle bounds how long a failed launch waits for the session
+// finalizer to publish its definitive status after the process has exited.
+// It covers the monitor's drain bounds (exitDrain plus the two read timeouts)
+// on platforms that close the console before closing the PTY.
+const terminalExitSettle = 3 * time.Second
+
 // launchTerminalLive transitions a freshly spawned terminal incarnation to live
 // and only then starts watching it. If the transition fails, or the process
 // has already exited, the launch is finalized with the row's real outcome and
@@ -321,6 +336,10 @@ func (s *Service) launchTerminalLive(ctx context.Context, rec hostdata.Session, 
 	ok, err := s.storeMarkLive(ctx, rec.ID, rec.IncarnationID)
 	if err != nil || !ok {
 		return false, s.failTerminalLaunch(ctx, rec, rt, err)
+	}
+	if status, exited := terminalLaunchExit(ptySession); exited {
+		s.finalizeExit(rec.ID, rec.IncarnationID, status)
+		return false, s.failTerminalLaunch(ctx, rec, rt, nil)
 	}
 	select {
 	case <-ptySession.Done():
@@ -331,6 +350,34 @@ func (s *Service) launchTerminalLive(ctx context.Context, rec hostdata.Session, 
 	}
 	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
 	return true, nil
+}
+
+// terminalLaunchExit reports a child that had already exited before the launch
+// decision, with the status to record. The decision comes from the process
+// wait state rather than Done: an exited process can still have an open Done
+// while the session monitor drains output, and treating that as live would
+// report a successful launch for a process that is already gone. Once the
+// process has exited, the session's final status is preferred because it also
+// carries any read failure; it is awaited only for a bounded time.
+func terminalLaunchExit(ptySession TerminalSession) (ptyx.ExitStatus, bool) {
+	exiter, supported := ptySession.(terminalProcessExit)
+	if !supported {
+		return ptyx.ExitStatus{}, false
+	}
+	status, exited := exiter.ProcessExited()
+	if !exited {
+		return ptyx.ExitStatus{}, false
+	}
+	timer := time.NewTimer(terminalExitSettle)
+	defer timer.Stop()
+	select {
+	case <-ptySession.Done():
+		if final, ok := ptySession.ExitStatus(); ok {
+			return final, true
+		}
+	case <-timer.C:
+	}
+	return status, true
 }
 
 func (s *Service) failTerminalLaunch(ctx context.Context, rec hostdata.Session, rt *sessionRuntime, transitionErr error) error {
