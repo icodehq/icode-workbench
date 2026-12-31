@@ -5,8 +5,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +181,88 @@ func TestOversizedFrameFailsPendingCall(t *testing.T) {
 	case <-harness.client.Done():
 	case <-time.After(time.Second):
 		t.Fatal("client did not close after an oversized frame")
+	}
+}
+
+func TestHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_BRIDGEWIRE_HELPER") != "1" {
+		return
+	}
+	if msg := os.Getenv("GO_BRIDGEWIRE_STDERR"); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+	if os.Getenv("GO_BRIDGEWIRE_CLOSE_STDOUT") == "1" {
+		_ = os.Stdout.Close()
+	}
+	if delay, err := time.ParseDuration(os.Getenv("GO_BRIDGEWIRE_DELAY")); err == nil && delay > 0 {
+		time.Sleep(delay)
+	}
+	code, _ := strconv.Atoi(os.Getenv("GO_BRIDGEWIRE_EXIT"))
+	os.Exit(code)
+}
+
+func helperBridgeCommand() ([]string, []string) {
+	return []string{os.Args[0], "-test.run=^TestHelperProcess$", "--"}, []string{"GO_WANT_BRIDGEWIRE_HELPER=1"}
+}
+
+func TestStartKeepsExitStatusWhenStdoutClosesFirst(t *testing.T) {
+	exitErr := make(chan error, 1)
+	command, env := helperBridgeCommand()
+	env = append(env,
+		"GO_BRIDGEWIRE_EXIT=7",
+		"GO_BRIDGEWIRE_CLOSE_STDOUT=1",
+		"GO_BRIDGEWIRE_DELAY=150ms",
+		"GO_BRIDGEWIRE_STDERR=bridge-stderr-tail",
+	)
+	client, err := Start(context.Background(), Options{
+		Command:  command,
+		Env:      env,
+		Handlers: Handlers{Exit: func(err error) { exitErr <- err }},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	select {
+	case err := <-exitErr:
+		if err == nil {
+			t.Fatal("exit error is nil")
+		}
+		if !strings.Contains(err.Error(), "icode-bridge exited: exit status 7") {
+			t.Fatalf("exit error = %v, want exit status 7", err)
+		}
+		if strings.Contains(err.Error(), "output ended") {
+			t.Fatalf("exit error = %v, want process status instead of EOF fallback", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for bridge exit")
+	}
+	select {
+	case <-client.Done():
+	case <-time.After(time.Second):
+		t.Fatal("client Done did not close after exit")
+	}
+}
+
+func TestStartReportsZeroExitStatus(t *testing.T) {
+	exitErr := make(chan error, 1)
+	command, env := helperBridgeCommand()
+	env = append(env, "GO_BRIDGEWIRE_EXIT=0")
+	client, err := Start(context.Background(), Options{
+		Command:  command,
+		Env:      env,
+		Handlers: Handlers{Exit: func(err error) { exitErr <- err }},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	select {
+	case err := <-exitErr:
+		if err == nil || !strings.Contains(err.Error(), "icode-bridge exited: exit status 0") {
+			t.Fatalf("exit error = %v, want exit status 0", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for bridge exit")
 	}
 }

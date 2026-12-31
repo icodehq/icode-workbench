@@ -12,7 +12,8 @@ import type {
   SessionResumeParams,
 } from '../../protocol/types'
 import type { AgentAdapter, AgentSession, SessionContext } from '../types'
-import { AcpClient, AcpRpcError } from './acp-client'
+import { AcpClient, AcpRpcError, type AcpExitInfo } from './acp-client'
+import { capReason } from './output-tail'
 import {
   ANTIGRAVITY_AUTH_MESSAGE,
   ANTIGRAVITY_INITIALIZE_PARAMS,
@@ -75,9 +76,19 @@ interface TextBuffer {
   text: string
 }
 
+interface AntigravityLaunch {
+  program: string
+  args: readonly string[]
+  cwd: string
+  env: NodeJS.ProcessEnv
+}
+
 class AntigravitySession implements AgentSession {
   private readonly ctx: SessionContext
-  private readonly client: AcpClient
+  private readonly launch: AntigravityLaunch
+  private client: AcpClient | null = null
+  private restartClient: AcpClient | null = null
+  private restartPromise: Promise<void> | null = null
   private handshake: AntigravityHandshake | null = null
   private sessionId: string | null = null
   private currentTurnId: string | null = null
@@ -87,15 +98,17 @@ class AntigravitySession implements AgentSession {
   private readonly tools = new Map<string, NormalizedToolState>()
   private closed = false
   private closing = false
+  private agentExited = false
   private exitReason: string | null = null
+  private exitInfo: AcpExitInfo | null = null
 
   get providerHandle(): string | null {
     return this.sessionId
   }
 
-  private constructor(ctx: SessionContext, client: AcpClient) {
+  private constructor(ctx: SessionContext, launch: AntigravityLaunch) {
     this.ctx = ctx
-    this.client = client
+    this.launch = launch
   }
 
   static async open(
@@ -114,20 +127,14 @@ class AntigravitySession implements AgentSession {
       ...(params.launch.env ?? {}),
       AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
     }
-    let session: AntigravitySession | null = null
-    const client = new AcpClient({
+    const session = new AntigravitySession(ctx, {
       program,
       args,
       cwd: params.launch.cwd,
       env,
-      onNotification: (method, payload) => session?.handleNotification(method, payload),
-      onRequest: (method, payload) => session === null
-        ? Promise.reject(new AcpRpcError(-32601, `Method not found: ${method}`))
-        : session.handleServerRequest(method, payload),
-      onLog: (stream, text) => session?.handleLog(stream, text),
-      onExit: (reason) => session?.handleProcessExit(reason),
     })
-    session = new AntigravitySession(ctx, client)
+    const client = session.createClient()
+    session.client = client
     try {
       const initialized = await client.request('initialize', ANTIGRAVITY_INITIALIZE_PARAMS, {
         timeoutMs: 15_000,
@@ -154,38 +161,70 @@ class AntigravitySession implements AgentSession {
         }
         session.sessionId = sessionId
       } else {
-        await session.resumeWith(resume)
+        await session.resumeWith(resume, client, handshake)
         session.sessionId = resume
       }
       return session
     } catch (cause) {
+      if (session.client === client) session.client = null
       await client.close().catch(() => undefined)
       throw toAntigravityBridgeError(cause)
     }
   }
 
-  private async resumeWith(providerHandle: string): Promise<void> {
+  private createClient(): AcpClient {
+    let client: AcpClient
+    client = new AcpClient({
+      program: this.launch.program,
+      args: this.launch.args,
+      cwd: this.launch.cwd,
+      env: this.launch.env,
+      onNotification: (method, payload) => {
+        if (this.client === client) this.handleNotification(method, payload)
+      },
+      onRequest: (method, payload) => {
+        if (this.client !== client) {
+          return Promise.reject(new AcpRpcError(-32601, `Method not found: ${method}`))
+        }
+        return this.handleServerRequest(method, payload)
+      },
+      onLog: (stream, text) => {
+        if (this.client === client) this.handleLog(stream, text)
+      },
+      onExit: (reason, info) => {
+        if (this.client === client) this.handleProcessExit(reason, info)
+      },
+    })
+    return client
+  }
+
+  private async resumeWith(
+    providerHandle: string,
+    client: AcpClient,
+    handshake: AntigravityHandshake | null,
+    preferLoad = false,
+  ): Promise<void> {
     const requestParams = {
       sessionId: providerHandle,
-      cwd: this.ctx.launch.cwd,
+      cwd: this.launch.cwd,
       mcpServers: [],
     }
-    if (this.handshake?.resume === true) {
+    if (!preferLoad && handshake?.resume === true) {
       try {
-        await this.client.request('session/resume', requestParams, { timeoutMs: 60_000 })
+        await client.request('session/resume', requestParams, { timeoutMs: 60_000 })
         return
       } catch (cause) {
         if (
           !(cause instanceof AcpRpcError)
           || cause.code !== -32601
-          || this.handshake.loadSession !== true
+          || handshake.loadSession !== true
         ) {
           throw cause
         }
       }
     }
-    if (this.handshake?.loadSession === true) {
-      await this.client.request('session/load', requestParams, { timeoutMs: 60_000 })
+    if (handshake?.loadSession === true) {
+      await client.request('session/load', requestParams, { timeoutMs: 60_000 })
       return
     }
     throw new BridgeError(
@@ -219,10 +258,40 @@ class AntigravitySession implements AgentSession {
       })
       return
     }
+    if (this.agentExited || this.client === null || !this.client.alive) {
+      const staleReason = this.exitReason
+      try {
+        await this.ensureLiveClient()
+      } catch (cause) {
+        const reason = restartFailureReason(staleReason, cause)
+        this.ctx.log?.('warn', `antigravity restart failed: ${reason}`, {
+          sessionId: this.ctx.sessionId,
+        })
+        this.ctx.emit({ type: 'turn.failed', turnId, data: { reason } })
+        return
+      }
+    }
+    if (this.closed || this.closing) {
+      this.ctx.emit({
+        type: 'turn.failed',
+        turnId,
+        data: { reason: this.exitReason ?? 'Antigravity session is closed' },
+      })
+      return
+    }
+    const client = this.client
+    if (client === null || !client.alive) {
+      this.ctx.emit({
+        type: 'turn.failed',
+        turnId,
+        data: { reason: this.exitReason ?? 'Antigravity agent process is not running' },
+      })
+      return
+    }
     this.currentTurnId = turnId
     this.resetTurnBuffers()
     try {
-      const response = await this.client.request('session/prompt', {
+      const response = await client.request('session/prompt', {
         sessionId: this.sessionId,
         prompt: [{ type: 'text', text: input.text }],
       })
@@ -264,8 +333,8 @@ class AntigravitySession implements AgentSession {
     if (this.currentTurnId !== turnId) return
     this.currentTurnId = null
     this.resetTurnBuffers()
-    if (!this.closed && !this.closing && this.sessionId !== null) {
-      this.client.notify('session/cancel', { sessionId: this.sessionId })
+    if (!this.closed && !this.closing && !this.agentExited && this.sessionId !== null) {
+      this.client?.notify('session/cancel', { sessionId: this.sessionId })
     }
     if (!this.closed && !this.closing) {
       this.ctx.emit({ type: 'turn.cancelled', turnId })
@@ -277,27 +346,109 @@ class AntigravitySession implements AgentSession {
     this.closing = true
     this.currentTurnId = null
     this.resetTurnBuffers()
+    const pendingRestart = this.restartClient
+    if (pendingRestart !== null) {
+      this.restartClient = null
+      await pendingRestart.close().catch(() => undefined)
+    }
+    const client = this.client
     const sessionId = this.sessionId
-    if (sessionId !== null && this.handshake?.close === true) {
-      await this.client
+    if (
+      client !== null
+      && sessionId !== null
+      && !this.agentExited
+      && this.handshake?.close === true
+    ) {
+      await client
         .request('session/close', { sessionId }, { timeoutMs: 2_000 })
         .catch(() => undefined)
     }
     this.closed = true
-    await this.client.close()
+    this.client = null
+    if (client !== null) await client.close().catch(() => undefined)
+  }
+
+  private async ensureLiveClient(): Promise<void> {
+    if (!this.agentExited && this.client !== null && this.client.alive) return
+    if (this.restartPromise === null) {
+      this.restartPromise = this.restart()
+    }
+    const pending = this.restartPromise
+    try {
+      await pending
+    } finally {
+      if (this.restartPromise === pending) this.restartPromise = null
+    }
+  }
+
+  private async restart(): Promise<void> {
+    if (this.closed || this.closing) throw new Error('Antigravity session is closed')
+    const providerHandle = this.sessionId
+    if (providerHandle === null) throw new Error('Antigravity session is not ready')
+    const client = this.createClient()
+    this.restartClient = client
+    try {
+      const initialized = await client.request('initialize', ANTIGRAVITY_INITIALIZE_PARAMS, {
+        timeoutMs: 15_000,
+      })
+      if (this.closed || this.closing) throw new Error('Antigravity session is closed')
+      const handshake = parseAntigravityInitialize(initialized)
+      await this.resumeWith(providerHandle, client, handshake, true)
+      if (this.closed || this.closing) throw new Error('Antigravity session is closed')
+      if (!client.alive) {
+        throw new Error(client.failureReason ?? 'Antigravity ACP connection closed')
+      }
+      if (this.restartClient === client) this.restartClient = null
+      this.client = client
+      this.handshake = handshake
+      this.agentExited = false
+      this.exitReason = null
+      this.exitInfo = null
+      this.ctx.log?.('info', 'antigravity process restarted', {
+        sessionId: this.ctx.sessionId,
+        providerHandle,
+      })
+      this.ctx.emit({
+        type: 'session.status',
+        data: { state: 'active', restarted: true },
+      })
+    } catch (cause) {
+      if (this.restartClient === client) this.restartClient = null
+      await client.close().catch(() => undefined)
+      throw cause
+    }
   }
 
   private handleLog(stream: 'stdout' | 'stderr', text: string): void {
     this.emit('log', { stream, text })
   }
 
-  private handleProcessExit(reason: string): void {
+  private handleProcessExit(reason: string, info: AcpExitInfo): void {
     if (this.closed || this.closing) return
-    this.closed = true
+    this.agentExited = true
     this.exitReason = reason
+    this.exitInfo = info
+    this.client = null
     const turnId = this.currentTurnId
     this.currentTurnId = null
     this.resetTurnBuffers()
+    this.ctx.log?.('warn', `antigravity process exited: ${reason}`, {
+      sessionId: this.ctx.sessionId,
+      code: info.code,
+      signal: info.signal,
+      ...(turnId === null ? {} : { turnId }),
+    })
+    if (this.sessionId !== null) {
+      this.ctx.emit({
+        type: 'session.status',
+        data: {
+          state: 'agent_exited',
+          reason,
+          code: info.code,
+          signal: info.signal,
+        },
+      })
+    }
     if (turnId !== null) {
       this.ctx.emit({ type: 'turn.failed', turnId, data: { reason } })
     }
@@ -588,6 +739,11 @@ function toolCompletedData(state: NormalizedToolState): Record<string, unknown> 
     ...toolUpdatedData(state),
     isError: state.status === 'failed',
   }
+}
+
+function restartFailureReason(original: string | null, cause: unknown): string {
+  const detail = original ?? 'Antigravity process exited'
+  return capReason(`${detail}; Antigravity restart failed: ${errorMessage(cause)}`)
 }
 
 function turnFailureReason(cause: unknown): string {

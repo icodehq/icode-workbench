@@ -39,10 +39,16 @@ type callResult struct {
 	err    error
 }
 
+type processWait struct {
+	done chan struct{}
+	err  error
+}
+
 type Client struct {
-	stdin  io.WriteCloser
-	stdout io.Reader
-	close  func()
+	stdin   io.WriteCloser
+	stdout  io.Reader
+	close   func()
+	process *processWait
 
 	handlers Handlers
 	logger   *slog.Logger
@@ -87,32 +93,52 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 		return nil, err
 	}
 
-	processDone := make(chan struct{})
-	client := newClient(stdin, stdout, func() {
+	process := &processWait{done: make(chan struct{})}
+	client := newClientWithProcess(stdin, stdout, func() {
 		_ = stdin.Close()
 		go func() {
 			select {
-			case <-processDone:
+			case <-process.done:
 			case <-time.After(2 * time.Second):
 				_ = cmd.Process.Kill()
 			}
 		}()
-	}, opts.Handlers, opts.Logger)
+	}, opts.Handlers, opts.Logger, process)
 	go func() {
 		err := cmd.Wait()
-		close(processDone)
-		client.finish(fmt.Errorf("icode-bridge exited: %w", err))
+		process.err = exitedError(err)
+		close(process.done)
+		client.finish(process.err)
 	}()
 	go readStderr(stderr, opts.Logger)
 	return client, nil
 }
 
+func exitedError(err error) error {
+	if err == nil {
+		return errors.New("icode-bridge exited: exit status 0")
+	}
+	return fmt.Errorf("icode-bridge exited: %w", err)
+}
+
 // newClient is the transport used by Start and tests.
 func newClient(stdin io.WriteCloser, stdout io.Reader, closeFn func(), handlers Handlers, logger *slog.Logger) *Client {
+	return newClientWithProcess(stdin, stdout, closeFn, handlers, logger, nil)
+}
+
+func newClientWithProcess(
+	stdin io.WriteCloser,
+	stdout io.Reader,
+	closeFn func(),
+	handlers Handlers,
+	logger *slog.Logger,
+	process *processWait,
+) *Client {
 	client := &Client{
 		stdin:    stdin,
 		stdout:   stdout,
 		close:    closeFn,
+		process:  process,
 		handlers: handlers,
 		logger:   logger,
 		pending:  make(map[string]chan callResult),
@@ -220,9 +246,27 @@ func (c *Client) readLoop() {
 	}
 	err := scanner.Err()
 	if err == nil {
-		err = io.EOF
+		c.finish(c.preferredExitError(fmt.Errorf("icode-bridge output ended: %w", io.EOF)))
+		return
 	}
 	c.finish(fmt.Errorf("icode-bridge output ended: %w", err))
+}
+
+// preferredExitError gives cmd.Wait a short bounded chance to report the
+// process exit status before falling back to the stdout EOF error.
+func (c *Client) preferredExitError(fallback error) error {
+	if c.process == nil {
+		return fallback
+	}
+	select {
+	case <-c.process.done:
+		if c.process.err != nil {
+			return c.process.err
+		}
+		return fallback
+	case <-time.After(time.Second):
+		return fallback
+	}
 }
 
 type wireFrame struct {
