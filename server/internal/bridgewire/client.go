@@ -78,29 +78,47 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	// Give the child its own write end and keep the read end here. cmd.Wait
+	// closes a cmd.StdoutPipe read end the instant the process exits, which
+	// races the reader's final poll and can surface "file already closed"
+	// instead of a clean EOF before the exit status is reported. A
+	// user-provided *os.File stdout is not closed by cmd.Wait: the child's
+	// exit closes the last write end and the reader observes a clean EOF.
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		_ = stdin.Close()
 		return nil, err
 	}
+	cmd.Stdout = stdoutW
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		_ = stdin.Close()
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		_ = stderr.Close()
 		return nil, err
 	}
+	// The child inherited the write end; close the parent's copy so EOF tracks
+	// the child's exit lifetime.
+	_ = stdoutW.Close()
 
 	process := &processWait{done: make(chan struct{})}
-	client := newClientWithProcess(stdin, stdout, func() {
+	client := newClientWithProcess(stdin, stdoutR, func() {
 		_ = stdin.Close()
 		go func() {
 			select {
 			case <-process.done:
+				// The child exited and closed its write end; the reader drains
+				// to EOF and closes stdoutR itself.
 			case <-time.After(2 * time.Second):
 				_ = cmd.Process.Kill()
+				_ = stdoutR.Close()
 			}
 		}()
 	}, opts.Handlers, opts.Logger, process)
@@ -235,6 +253,11 @@ func (c *Client) writeFrame(frame any) error {
 }
 
 func (c *Client) readLoop() {
+	defer func() {
+		if closer, ok := c.stdout.(io.Closer); ok {
+			_ = closer.Close()
+		}
+	}()
 	scanner := bufio.NewScanner(c.stdout)
 	scanner.Buffer(make([]byte, 64*1024), MaxFrameBytes+1)
 	for scanner.Scan() {
@@ -246,14 +269,20 @@ func (c *Client) readLoop() {
 	}
 	err := scanner.Err()
 	if err == nil {
-		c.finish(c.preferredExitError(fmt.Errorf("icode-bridge output ended: %w", io.EOF)))
+		err = io.EOF
+	}
+	// A clean EOF or a torn-down read end both mean the output stream ended;
+	// give cmd.Wait a bounded chance to report the real exit status instead
+	// of treating the read end closing as a generic stream error.
+	if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
+		c.finish(fmt.Errorf("icode-bridge output ended: %w", err))
 		return
 	}
-	c.finish(fmt.Errorf("icode-bridge output ended: %w", err))
+	c.finish(c.preferredExitError(fmt.Errorf("icode-bridge output ended: %w", err)))
 }
 
 // preferredExitError gives cmd.Wait a short bounded chance to report the
-// process exit status before falling back to the stdout EOF error.
+// process exit status before falling back to the stdout stream error.
 func (c *Client) preferredExitError(fallback error) error {
 	if c.process == nil {
 		return fallback
@@ -263,6 +292,10 @@ func (c *Client) preferredExitError(fallback error) error {
 		if c.process.err != nil {
 			return c.process.err
 		}
+		return fallback
+	case <-c.done:
+		// The client was already finished (for example Close tore down the
+		// reader); no need to wait for the process.
 		return fallback
 	case <-time.After(time.Second):
 		return fallback
