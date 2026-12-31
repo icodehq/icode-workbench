@@ -14,6 +14,18 @@ const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 10 * 1000;
 const DEFAULT_FAILURE_LOG_INTERVAL_MS = 5 * 60 * 1000;
 
+// Test/dev override for the keepalive interval. Unset, non-integer or
+// non-positive values keep the production default of 5 minutes.
+function resolveKeepaliveIntervalMs(env = process.env) {
+  const raw = env && typeof env.ICODE_RUNTIME_KEEPALIVE_INTERVAL_MS === 'string'
+    ? env.ICODE_RUNTIME_KEEPALIVE_INTERVAL_MS.trim()
+    : '';
+  if (!/^\d+$/.test(raw)) return DEFAULT_INTERVAL_MS;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) return DEFAULT_INTERVAL_MS;
+  return value;
+}
+
 function createRuntimeKeepalive(options = {}) {
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -135,4 +147,5 @@ module.exports = {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_FAILURE_LOG_INTERVAL_MS,
   createRuntimeKeepalive,
+  resolveKeepaliveIntervalMs,
 };

@@ -45,6 +45,21 @@ type commonFlags struct {
 	noSpawn      bool
 }
 
+// idleTimeoutFromEnv reads ICODE_RUNTIME_IDLE_TIMEOUT as a test/dev override
+// for --idle-timeout. Unset, invalid or non-positive values return 0 so the
+// manager keeps its production default (30 minutes).
+func idleTimeoutFromEnv() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("ICODE_RUNTIME_IDLE_TIMEOUT"))
+	if raw == "" {
+		return 0
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil || value <= 0 {
+		return 0
+	}
+	return value
+}
+
 func (c *commonFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.profileDir, "profile-dir", os.Getenv("ICODE_PROFILE_DIR"), "iCode profile directory")
 	fs.StringVar(&c.runtimeRoot, "runtime-root", os.Getenv("ICODE_RUNTIME_DIR"), "runtime version root")
@@ -58,7 +73,7 @@ func (c *commonFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.bridgeScript, "bridge-script", os.Getenv("ICODE_BRIDGE_SCRIPT"), "bridge entry script")
 	fs.StringVar(&c.bridgeEnv, "bridge-env", os.Getenv("ICODE_BRIDGE_ENV"), "JSON bridge extra environment")
 	fs.StringVar(&c.mobileListen, "mobile-listen", os.Getenv("ICODE_MOBILE_LISTEN"), "mobile companion listen address")
-	fs.DurationVar(&c.idleTimeout, "idle-timeout", 0, "manager idle timeout (0 = default)")
+	fs.DurationVar(&c.idleTimeout, "idle-timeout", idleTimeoutFromEnv(), "manager idle timeout (0 = default)")
 	fs.BoolVar(&c.atLogin, "at-login", false, "invoked by the optional login item")
 	fs.BoolVar(&c.hostMode, "host-mode", false, "run only host + session daemon slots (remote host service)")
 	fs.BoolVar(&c.json, "json", true, "print JSON output")

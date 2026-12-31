@@ -6,6 +6,7 @@ const {
   DEFAULT_INTERVAL_MS,
   DEFAULT_TIMEOUT_MS,
   createRuntimeKeepalive,
+  resolveKeepaliveIntervalMs,
 } = require('./runtime-keepalive.cjs');
 
 function fakeTimers() {
@@ -184,4 +185,18 @@ test('stop suppresses completion logging and scheduling, and tick dedupes in-fli
 test('defaults are five minutes and ten seconds', () => {
   assert.equal(DEFAULT_INTERVAL_MS, 5 * 60 * 1000);
   assert.equal(DEFAULT_TIMEOUT_MS, 10 * 1000);
+});
+
+test('keepalive interval env override accepts positive integer ms and falls back to 5 minutes', () => {
+  assert.equal(resolveKeepaliveIntervalMs({}), 5 * 60 * 1000);
+  assert.equal(resolveKeepaliveIntervalMs({ ICODE_RUNTIME_KEEPALIVE_INTERVAL_MS: '' }), 5 * 60 * 1000);
+  assert.equal(resolveKeepaliveIntervalMs({ ICODE_RUNTIME_KEEPALIVE_INTERVAL_MS: '30000' }), 30000);
+  assert.equal(resolveKeepaliveIntervalMs({ ICODE_RUNTIME_KEEPALIVE_INTERVAL_MS: ' 45000 ' }), 45000);
+  for (const invalid of ['0', '-5', '12.5', 'abc', '30s', 'NaN', '9007199254740992']) {
+    assert.equal(
+      resolveKeepaliveIntervalMs({ ICODE_RUNTIME_KEEPALIVE_INTERVAL_MS: invalid }),
+      5 * 60 * 1000,
+      invalid,
+    );
+  }
 });

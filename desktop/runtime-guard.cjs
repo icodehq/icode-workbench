@@ -38,6 +38,19 @@ function canRetryConnectionError(method, error) {
   return IDEMPOTENT_METHODS.has(String(method || '').toUpperCase());
 }
 
+function responseHeadersFromNode(headers) {
+  const result = new Headers();
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) result.append(name, item);
+    } else {
+      result.set(name, value);
+    }
+  }
+  return result;
+}
+
 function runtimeUnavailableBody(message = RUNTIME_UNAVAILABLE_MESSAGE) {
   return {
     error: {
@@ -230,6 +243,7 @@ function createRuntimeGuard(options = {}) {
       logLimited('recovered', 'api proxy retried after recovery', { method });
       return { response, error: null, recovered: true };
     } catch (retryError) {
+      cooldownUntil = now() + cooldownMs;
       logLimited('retry_failed', 'api proxy retry failed', {
         method,
         code: errorCode(retryError),
@@ -276,6 +290,7 @@ module.exports = {
   canRetryConnectionError,
   createRuntimeGuard,
   isConnectionError,
+  responseHeadersFromNode,
   runtimeUnavailableBody,
   runtimeUnavailableResponse,
 };

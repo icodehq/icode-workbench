@@ -9,6 +9,7 @@ const {
   canRetryConnectionError,
   createRuntimeGuard,
   isConnectionError,
+  responseHeadersFromNode,
   runtimeUnavailableResponse,
 } = require('./runtime-guard.cjs');
 
@@ -59,6 +60,16 @@ test('classifies connection errors and retry safety per method', () => {
   assert.equal(canRetryConnectionError('POST', connectionError('ECONNRESET')), false);
   assert.equal(canRetryConnectionError('PATCH', connectionError('EPIPE')), false);
   assert.equal(canRetryConnectionError('GET', new Error('plain')), false);
+});
+
+test('upstream response header arrays keep every value', () => {
+  const headers = responseHeadersFromNode({
+    'content-type': 'application/json',
+    'set-cookie': ['a=1; Path=/', 'b=2; Path=/'],
+    'x-skip': undefined,
+  });
+  assert.equal(headers.get('content-type'), 'application/json');
+  assert.deepEqual(headers.getSetCookie(), ['a=1; Path=/', 'b=2; Path=/']);
 });
 
 test('runtime unavailable response is JSON 503 with Retry-After', async () => {
@@ -311,10 +322,13 @@ test('timed-out launch is cancelled, returns JSON 503 and enforces cooldown', as
   assert.equal(launchCalls, 1);
 });
 
-test('failed retry returns JSON 503 without a second launch or loop', async () => {
+test('failed retry returns JSON 503 without a second launch or loop and sets cooldown', async () => {
+  let currentTime = 1000;
   let launchCalls = 0;
   let attempts = 0;
   const guard = createRuntimeGuard({
+    now: () => currentTime,
+    cooldownMs: 10000,
     launch: async () => {
       launchCalls += 1;
       return { ok: true };
@@ -331,6 +345,15 @@ test('failed retry returns JSON 503 without a second launch or loop', async () =
   assert.equal(result.response.headers.get('retry-after'), '2');
   const payload = await body(result.response);
   assert.equal(payload.error.code, 'runtime_unavailable');
+
+  currentTime += 1000;
+  const second = await guard.execute('GET', async () => {
+    attempts += 1;
+    throw connectionError('ECONNREFUSED');
+  });
+  assert.equal(second.reason, 'cooldown');
+  assert.equal(launchCalls, 1, 'retry failure enforces cooldown');
+  assert.equal(attempts, 3, 'cooldown rejects before retrying');
 });
 
 test('app quitting or desired stop skips recovery and returns JSON 503 immediately', async () => {

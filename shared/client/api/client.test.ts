@@ -150,6 +150,16 @@ describe('api client non-JSON errors and idempotent retry', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     fetchMock.mockReset()
+    fetchMock.mockResolvedValue(jsonResponse(503, { error: null }))
+    const opaque = await request('/v1/hosts').catch((error) => error)
+    expect(opaque).toMatchObject({
+      status: 503,
+      code: 'runtime_unavailable',
+      message: RUNTIME_UNAVAILABLE_MESSAGE,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockReset()
     fetchMock.mockResolvedValue(textResponse(400, 'bad request', 'Bad Request'))
     const bad = await request('/v1/hosts').catch((error) => error)
     expect(bad).toMatchObject({ status: 400, code: 'request_failed', message: 'Request failed (HTTP 400)' })

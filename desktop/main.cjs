@@ -41,17 +41,20 @@ const {
 } = require('./preview-origin.cjs');
 const { createWSLManager, emptySnapshot: emptyWSLSnapshot } = require('./wsl-manager.cjs');
 const {
-  DEFAULT_INTERVAL_MS: RUNTIME_KEEPALIVE_INTERVAL_MS,
   DEFAULT_TIMEOUT_MS: RUNTIME_KEEPALIVE_TIMEOUT_MS,
   createRuntimeKeepalive,
+  resolveKeepaliveIntervalMs,
 } = require('./runtime-keepalive.cjs');
 const {
   DEFAULT_COOLDOWN_MS: RUNTIME_RECOVERY_COOLDOWN_MS,
   DEFAULT_LAUNCH_TIMEOUT_MS: RUNTIME_LAUNCH_TIMEOUT_MS,
   DEFAULT_RETRY_AFTER_SECONDS: RUNTIME_RETRY_AFTER_SECONDS,
   createRuntimeGuard,
+  responseHeadersFromNode,
   runtimeUnavailableResponse,
 } = require('./runtime-guard.cjs');
+
+const RUNTIME_KEEPALIVE_INTERVAL_MS = resolveKeepaliveIntervalMs(process.env);
 
 const APP_NAME = 'iCode';
 const IS_MAC = process.platform === 'darwin';
@@ -791,15 +794,7 @@ function sendProxyRequest(method, target, headers, body) {
         ca: embeddedRuntime.caPem,
       },
       (response) => {
-        const responseHeaders = new Headers();
-        for (const [name, value] of Object.entries(response.headers)) {
-          if (value === undefined) continue;
-          if (Array.isArray(value)) {
-            for (const item of value) responseHeaders.append(name, value);
-          } else {
-            responseHeaders.set(name, value);
-          }
-        }
+        const responseHeaders = responseHeadersFromNode(response.headers);
         const noBody = response.statusCode === 204 || response.statusCode === 304;
         resolve(
           new Response(noBody ? null : Readable.toWeb(response), {

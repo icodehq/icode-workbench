@@ -132,10 +132,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         }
       } | null)?.error
       const hasJsonErrorBody = errorPayload !== null && typeof errorPayload === 'object'
+      const hasJsonBody = payload !== null
       if (
         idempotent &&
         RETRYABLE_STATUSES.has(response.status) &&
-        !hasJsonErrorBody &&
+        !hasJsonBody &&
         attempt < MAX_ATTEMPTS &&
         retryDelay !== undefined
       ) {
@@ -146,8 +147,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       const fallback = fallbackError(response.status)
       const error = new ApiError(
         response.status,
-        errorPayload?.code ?? fallback.code,
-        errorPayload?.message ?? fallback.message,
+        errorPayload?.code ?? (hasJsonErrorBody ? 'request_failed' : fallback.code),
+        errorPayload?.message ?? (hasJsonErrorBody ? `Request failed (HTTP ${response.status})` : fallback.message),
         errorPayload?.requestId,
         errorPayload?.details,
       )
