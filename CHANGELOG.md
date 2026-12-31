@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.5] - 2026-12-31
+
 ### Fixed
 
 - **Intermittent "Bad Gateway" after the desktop app stays open ~30 minutes.**
