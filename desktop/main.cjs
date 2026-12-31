@@ -40,6 +40,18 @@ const {
   sanitizePreviewWebviewPreferences,
 } = require('./preview-origin.cjs');
 const { createWSLManager, emptySnapshot: emptyWSLSnapshot } = require('./wsl-manager.cjs');
+const {
+  DEFAULT_INTERVAL_MS: RUNTIME_KEEPALIVE_INTERVAL_MS,
+  DEFAULT_TIMEOUT_MS: RUNTIME_KEEPALIVE_TIMEOUT_MS,
+  createRuntimeKeepalive,
+} = require('./runtime-keepalive.cjs');
+const {
+  DEFAULT_COOLDOWN_MS: RUNTIME_RECOVERY_COOLDOWN_MS,
+  DEFAULT_LAUNCH_TIMEOUT_MS: RUNTIME_LAUNCH_TIMEOUT_MS,
+  DEFAULT_RETRY_AFTER_SECONDS: RUNTIME_RETRY_AFTER_SECONDS,
+  createRuntimeGuard,
+  runtimeUnavailableResponse,
+} = require('./runtime-guard.cjs');
 
 const APP_NAME = 'iCode';
 const IS_MAC = process.platform === 'darwin';
@@ -162,6 +174,11 @@ const embeddedRuntime = {
 let wslManager = null;
 let wslBroadcastSeq = 0;
 let appQuitting = false;
+let runtimeGuard = null;
+let runtimeKeepalive = null;
+const runtimeLaunchSlot = { child: null };
+const runtimeKeepaliveSlot = { child: null };
+let recoveredEndpointChanged = false;
 const HOST_RESTART_DELAYS = [2000, 5000, 10000];
 const HOST_STABLE_RESET_MS = 60_000;
 
@@ -398,11 +415,15 @@ function ensureStableLauncher() {
   return fs.existsSync(launcher) ? launcher : RUNTIME_RUNTIME;
 }
 
-function runRuntimeCLI(command, args = [], timeout = 120000) {
+function runtimeBinaryPath() {
   const launcher = embeddedRuntime.runtimeRoot ? stableLauncherPath() : '';
-  const binary = launcher && fs.existsSync(launcher)
-    ? launcher
-    : fs.existsSync(RUNTIME_RUNTIME) ? RUNTIME_RUNTIME : process.env.ICODE_RUNTIME_BIN || RUNTIME_RUNTIME;
+  if (launcher && fs.existsSync(launcher)) return launcher;
+  if (fs.existsSync(RUNTIME_RUNTIME)) return RUNTIME_RUNTIME;
+  return process.env.ICODE_RUNTIME_BIN || RUNTIME_RUNTIME;
+}
+
+function runRuntimeCLI(command, args = [], timeout = 120000) {
+  const binary = runtimeBinaryPath();
   if (!binary || !fs.existsSync(binary)) {
     throw new Error('runtime manager binary is missing from this build');
   }
@@ -420,6 +441,190 @@ function runRuntimeCLI(command, args = [], timeout = 120000) {
     throw new Error(`icode-runtime ${command} failed (exit ${result.status}): ${detail}`);
   }
   return (result.stdout || '').trim();
+}
+
+function runRuntimeCommandAsync(command, args = [], timeout = RUNTIME_LAUNCH_TIMEOUT_MS, slot = null) {
+  return new Promise((resolve) => {
+    let child = null;
+    let settled = false;
+    let timer = null;
+    let stdout = '';
+    let stderr = '';
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      if (slot && slot.child === child) slot.child = null;
+      resolve({ stdout, stderr, ...result });
+    };
+    const binary = runtimeBinaryPath();
+    if (!binary || !fs.existsSync(binary)) {
+      finish({ ok: false, timedOut: false, error: 'runtime manager binary is missing from this build' });
+      return;
+    }
+    const fullArgs = [command, ...runtimeCommonArgs(), ...args];
+    try {
+      child = spawn(binary, fullArgs, {
+        env: process.env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    } catch (error) {
+      finish({ ok: false, timedOut: false, error: error.message });
+      return;
+    }
+    if (slot) slot.child = child;
+    child.stdout?.on('data', (chunk) => {
+      if (stdout.length < 256 * 1024) stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk) => {
+      if (stderr.length < 256 * 1024) stderr += chunk.toString('utf8');
+    });
+    child.on('error', (error) => finish({ ok: false, timedOut: false, error: error.message }));
+    child.on('close', (code, signal) => {
+      if (code === 0) {
+        finish({ ok: true, timedOut: false });
+        return;
+      }
+      const detail = (stderr || stdout || '').trim().split(/\r?\n/).slice(-3).join(' | ');
+      finish({
+        ok: false,
+        timedOut: false,
+        error: `icode-runtime ${command} failed (${code ?? signal}): ${detail}`,
+      });
+    });
+    timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // Already exited.
+      }
+      finish({ ok: false, timedOut: true, error: `icode-runtime ${command} timed out after ${timeout}ms` });
+    }, timeout);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+}
+
+function desiredStopMarkerExists() {
+  if (!embeddedRuntime.runtimeRoot) return false;
+  try {
+    fs.accessSync(path.join(embeddedRuntime.runtimeRoot, 'state', 'desired.json'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function runtimeLaunchArgs() {
+  const args = ['--version', APP_VERSION, '--mobile-listen', MOBILE_LISTEN];
+  if (fs.existsSync(RUNTIME_API)) args.push('--api-bin', RUNTIME_API);
+  if (fs.existsSync(RUNTIME_HOST)) args.push('--host-bin', RUNTIME_HOST);
+  if (fs.existsSync(RUNTIME_SESSIOND)) args.push('--sessiond-bin', RUNTIME_SESSIOND);
+  if (fs.existsSync(RUNTIME_BRIDGE)) {
+    const nodeBin = fs.existsSync(path.join(RUNTIME_DIR, process.platform === 'win32' ? 'node.exe' : 'node'))
+      ? path.join(RUNTIME_DIR, process.platform === 'win32' ? 'node.exe' : 'node')
+      : process.execPath;
+    args.push('--bridge-node', nodeBin, '--bridge-script', RUNTIME_BRIDGE);
+    if (nodeBin === process.execPath) {
+      args.push('--bridge-env', JSON.stringify({ ELECTRON_RUN_AS_NODE: '1' }));
+    }
+  }
+  return args;
+}
+
+function reconnectWslAfterRecovery() {
+  if (appQuitting) return;
+  if (process.platform !== 'win32' || process.env.ICODE_WSL === '0') return;
+  if (recoveredEndpointChanged) {
+    // A new API port/token cannot reach bridges whose CLI args pin the old
+    // endpoint; re-initialize the manager so it spawns bridges fresh.
+    if (wslManager) {
+      try {
+        wslManager.dispose();
+      } catch (error) {
+        log('wsl manager dispose failed', error.message);
+      }
+      wslManager = null;
+    }
+    startWSLManager();
+    return;
+  }
+  if (!wslManager) {
+    startWSLManager();
+    return;
+  }
+  void wslManager.refresh().catch((error) => log('wsl manager refresh after recovery failed', error.message));
+}
+
+function setupRuntimeGuard() {
+  if (runtimeGuard !== null) return;
+  runtimeGuard = createRuntimeGuard({
+    launch: ({ timeoutMs }) =>
+      runRuntimeCommandAsync('launch', runtimeLaunchArgs(), timeoutMs, runtimeLaunchSlot),
+    cancelLaunch: () => {
+      if (runtimeLaunchSlot.child) {
+        try {
+          runtimeLaunchSlot.child.kill();
+        } catch {
+          // Already exited.
+        }
+      }
+    },
+    refreshEndpoint: () => {
+      const previousPort = embeddedRuntime.port;
+      const previousToken = embeddedRuntime.adminToken;
+      const previousCaPath = embeddedRuntime.caPath;
+      refreshRuntimeEndpoint();
+      recoveredEndpointChanged =
+        previousPort !== embeddedRuntime.port ||
+        previousToken !== embeddedRuntime.adminToken ||
+        previousCaPath !== embeddedRuntime.caPath;
+    },
+    isQuitting: () => appQuitting,
+    isDesiredStopped: () => desiredStopMarkerExists(),
+    onRecovered: () => reconnectWslAfterRecovery(),
+    log,
+    launchTimeoutMs: RUNTIME_LAUNCH_TIMEOUT_MS,
+    cooldownMs: RUNTIME_RECOVERY_COOLDOWN_MS,
+    retryAfterSeconds: RUNTIME_RETRY_AFTER_SECONDS,
+  });
+}
+
+function startRuntimeKeepalive() {
+  if (runtimeKeepalive !== null || appQuitting) return;
+  runtimeKeepalive = createRuntimeKeepalive({
+    intervalMs: RUNTIME_KEEPALIVE_INTERVAL_MS,
+    timeoutMs: RUNTIME_KEEPALIVE_TIMEOUT_MS,
+    isQuitting: () => appQuitting,
+    log,
+    runKeepalive: async () => {
+      const result = await runRuntimeCommandAsync(
+        'keepalive',
+        [],
+        RUNTIME_KEEPALIVE_TIMEOUT_MS,
+        runtimeKeepaliveSlot,
+      );
+      return { ok: result.ok, error: result.error };
+    },
+  });
+  runtimeKeepalive.start();
+}
+
+function stopRuntimeKeepalive() {
+  if (runtimeKeepalive !== null) {
+    runtimeKeepalive.stop();
+    runtimeKeepalive = null;
+  }
+  for (const slot of [runtimeKeepaliveSlot, runtimeLaunchSlot]) {
+    if (slot.child) {
+      try {
+        slot.child.kill();
+      } catch {
+        // Already exited.
+      }
+      slot.child = null;
+    }
+  }
 }
 
 function readRuntimeEndpoint() {
@@ -488,22 +693,10 @@ async function startEmbeddedRuntime() {
       ]);
     }
   } else {
-    const args = ['--version', APP_VERSION, '--mobile-listen', MOBILE_LISTEN];
-    if (fs.existsSync(RUNTIME_API)) args.push('--api-bin', RUNTIME_API);
-    if (fs.existsSync(RUNTIME_HOST)) args.push('--host-bin', RUNTIME_HOST);
-    if (fs.existsSync(RUNTIME_SESSIOND)) args.push('--sessiond-bin', RUNTIME_SESSIOND);
-    if (fs.existsSync(RUNTIME_BRIDGE)) {
-      const nodeBin = fs.existsSync(path.join(RUNTIME_DIR, process.platform === 'win32' ? 'node.exe' : 'node'))
-        ? path.join(RUNTIME_DIR, process.platform === 'win32' ? 'node.exe' : 'node')
-        : process.execPath;
-      args.push('--bridge-node', nodeBin, '--bridge-script', RUNTIME_BRIDGE);
-      if (nodeBin === process.execPath) {
-        args.push('--bridge-env', JSON.stringify({ ELECTRON_RUN_AS_NODE: '1' }));
-      }
-    }
-    runRuntimeCLI('launch', args);
+    runRuntimeCLI('launch', runtimeLaunchArgs());
   }
   refreshRuntimeEndpoint();
+  setupRuntimeGuard();
   await waitForApi();
   await waitForHost();
   log('embedded runtime ready', {
@@ -512,6 +705,7 @@ async function startEmbeddedRuntime() {
     profile: PROFILE_DIR,
     runtimeRoot: embeddedRuntime.runtimeRoot,
   });
+  startRuntimeKeepalive();
   startWSLManager();
 }
 
@@ -519,6 +713,7 @@ async function startEmbeddedRuntime() {
 // slots running; the manager exits on its idle timeout once no sessions remain.
 // Use Stop & Quit (runtime.stopAndQuit) to end sessions explicitly.
 function stopEmbeddedRuntime() {
+  stopRuntimeKeepalive();
   if (wslManager) {
     try {
       wslManager.dispose();
@@ -584,27 +779,15 @@ async function serveRenderer(url) {
   }
 }
 
-async function proxyApi(request, url) {
-  if (!embeddedRuntime.adminToken || embeddedRuntime.port === 0 || !embeddedRuntime.caPem) {
-    return new Response('Local runtime is not ready', { status: 503 });
-  }
-  const method = request.method.toUpperCase();
-  const headers = {};
-  for (const [name, value] of request.headers.entries()) {
-    if (['host', 'origin', 'referer', 'connection', 'authorization'].includes(name)) continue;
-    headers[name] = value;
-  }
-  headers.authorization = `Bearer ${embeddedRuntime.adminToken}`;
-  const body = ['GET', 'HEAD'].includes(method) ? null : Buffer.from(await request.arrayBuffer());
-
-  return new Promise((resolve) => {
+function sendProxyRequest(method, target, headers, body) {
+  return new Promise((resolve, reject) => {
     const upstream = https.request(
       {
         hostname: '127.0.0.1',
         port: embeddedRuntime.port,
-        path: `${url.pathname}${url.search}`,
+        path: target,
         method,
-        headers,
+        headers: { ...headers, authorization: `Bearer ${embeddedRuntime.adminToken}` },
         ca: embeddedRuntime.caPem,
       },
       (response) => {
@@ -612,7 +795,7 @@ async function proxyApi(request, url) {
         for (const [name, value] of Object.entries(response.headers)) {
           if (value === undefined) continue;
           if (Array.isArray(value)) {
-            for (const item of value) responseHeaders.append(name, item);
+            for (const item of value) responseHeaders.append(name, value);
           } else {
             responseHeaders.set(name, value);
           }
@@ -627,13 +810,29 @@ async function proxyApi(request, url) {
         );
       },
     );
-    upstream.on('error', (error) => {
-      log('api proxy failed', error.message);
-      resolve(new Response('Local API request failed', { status: 502 }));
-    });
+    upstream.on('error', reject);
     if (body !== null) upstream.write(body);
     upstream.end();
   });
+}
+
+async function proxyApi(request, url) {
+  if (!embeddedRuntime.adminToken || embeddedRuntime.port === 0 || !embeddedRuntime.caPem) {
+    return runtimeUnavailableResponse(RUNTIME_RETRY_AFTER_SECONDS);
+  }
+  if (runtimeGuard === null) return runtimeUnavailableResponse(RUNTIME_RETRY_AFTER_SECONDS);
+  const method = request.method.toUpperCase();
+  const headers = {};
+  for (const [name, value] of request.headers.entries()) {
+    if (['host', 'origin', 'referer', 'connection', 'authorization'].includes(name)) continue;
+    headers[name] = value;
+  }
+  const body = ['GET', 'HEAD'].includes(method) ? null : Buffer.from(await request.arrayBuffer());
+  const target = `${url.pathname}${url.search}`;
+  const result = await runtimeGuard.execute(method, () => sendProxyRequest(method, target, headers, body));
+  if (result.response) return result.response;
+  log('api proxy failed', result.error ? result.error.message : 'unknown error');
+  return new Response('Local API request failed', { status: 502 });
 }
 
 function previewAvailable() {
@@ -1915,6 +2114,7 @@ if (!hasLock) {
 
   app.on('before-quit', () => {
     appQuitting = true;
+    stopRuntimeKeepalive();
     cleanupDownloadTempDirs();
     if (wslManager) {
       // The desktop WSL manager still owns per-distro wsl-bridge children;

@@ -125,6 +125,8 @@ func main() {
 		err = cmdManager(rest)
 	case "status":
 		err = cmdStatus(rest)
+	case "keepalive":
+		err = cmdKeepalive(rest)
 	case "stage":
 		err = cmdStage(rest)
 	case "apply":
@@ -185,6 +187,7 @@ commands:
   launch / ensure      start the runtime on demand and wait until API is ready
   manager              run the runtime manager process (internal)
   status               print runtime status JSON
+  keepalive            refresh the manager idle timer (never spawns a manager)
   stage                stage a runtime payload directory
   apply                switch to a staged version with rollback
   restart-api          restart icode-api (optionally to --version)
@@ -331,6 +334,25 @@ func cmdLaunch(args []string) error {
 	if status.Endpoint != nil {
 		fmt.Println(status.Endpoint.APIURL)
 	}
+	return nil
+}
+
+func cmdKeepalive(args []string) error {
+	flags := commonFlags{}
+	fs := flag.NewFlagSet("keepalive", flag.ExitOnError)
+	flags.register(fs)
+	_ = fs.Parse(args)
+	paths := flags.paths()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var result map[string]any
+	if err := runtimectl.CallJSON(ctx, paths, runtimectl.MethodKeepalive, nil, &result); err != nil {
+		return err
+	}
+	if flags.json {
+		return printJSON(result)
+	}
+	fmt.Println("ok")
 	return nil
 }
 
