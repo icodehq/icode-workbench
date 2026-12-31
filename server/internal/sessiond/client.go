@@ -68,8 +68,13 @@ type Client struct {
 	activitySubs   []chan ActivityNotification
 	closedSessions map[string]bool
 	deferAcks      bool
-	deferredAcks   map[string]AckParams
+	pendingAcks    map[string]AckParams
 }
+
+// ackFlushInterval bounds how long processed-event acknowledgements are
+// coalesced before an ack RPC is sent. One ack per streamed delta would queue
+// an RPC, spool rewrite and registry write for every token burst.
+const ackFlushInterval = 200 * time.Millisecond
 
 // Dial connects and completes daemon.hello.
 func Dial(ctx context.Context, address string, opts ClientOptions) (*Client, HelloResult, error) {
@@ -96,9 +101,10 @@ func Dial(ctx context.Context, address string, opts ClientOptions) (*Client, Hel
 		recent:         make(map[string][]Event),
 		subs:           make(map[string]map[*eventSub]struct{}),
 		closedSessions: make(map[string]bool),
-		deferredAcks:   make(map[string]AckParams),
+		pendingAcks:    make(map[string]AckParams),
 	}
 	go c.readLoop()
+	go c.ackLoop()
 	var hello HelloResult
 	err = c.Call(ctx, MethodHello, HelloParams{
 		Token: opts.Token, Client: opts.Client, ClientVersion: opts.ClientVersion,
@@ -435,47 +441,72 @@ func (s *eventSub) close() {
 func (c *Client) SetDeferAcks(deferAcks bool) {
 	c.mu.Lock()
 	c.deferAcks = deferAcks
-	if !deferAcks {
-		c.deferredAcks = make(map[string]AckParams)
-	}
 	c.mu.Unlock()
 }
 
-// Ack acknowledges processed chat events. During adoption it buffers the max
-// sequence until CommitAcks.
+// Ack acknowledges processed chat events. Acks are coalesced to the highest
+// sequence per session and flushed by ackLoop; during adoption they stay
+// buffered until CommitAcks.
 func (c *Client) Ack(sessionID, incarnationID string, throughSeq int64) {
 	if throughSeq <= 0 {
 		return
 	}
+	key := sessionID + "\x00" + incarnationID
 	c.mu.Lock()
-	if c.deferAcks {
-		key := sessionID + "\x00" + incarnationID
-		prev := c.deferredAcks[key]
+	if !c.closed {
+		prev := c.pendingAcks[key]
 		if throughSeq > prev.ThroughSeq {
-			c.deferredAcks[key] = AckParams{SessionID: sessionID, IncarnationID: incarnationID, ThroughSeq: throughSeq}
+			c.pendingAcks[key] = AckParams{SessionID: sessionID, IncarnationID: incarnationID, ThroughSeq: throughSeq}
 		}
-		c.mu.Unlock()
-		return
 	}
 	c.mu.Unlock()
-	go func() {
+}
+
+func (c *Client) ackLoop() {
+	ticker := time.NewTicker(ackFlushInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-ticker.C:
+			c.flushAcks()
+		}
+	}
+}
+
+func (c *Client) flushAcks() {
+	c.mu.Lock()
+	deferred := c.deferAcks
+	c.mu.Unlock()
+	if deferred {
+		return
+	}
+	for _, ack := range c.takePendingAcks() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = c.Call(ctx, MethodSessionAck, AckParams{SessionID: sessionID, IncarnationID: incarnationID, ThroughSeq: throughSeq}, nil)
-	}()
+		_ = c.Call(ctx, MethodSessionAck, ack, nil)
+		cancel()
+	}
+}
+
+func (c *Client) takePendingAcks() []AckParams {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.pendingAcks) == 0 {
+		return nil
+	}
+	acks := make([]AckParams, 0, len(c.pendingAcks))
+	for _, ack := range c.pendingAcks {
+		acks = append(acks, ack)
+	}
+	c.pendingAcks = make(map[string]AckParams)
+	return acks
 }
 
 // CommitAcks flushes deferred acks after a candidate host becomes healthy.
 func (c *Client) CommitAcks(ctx context.Context) error {
-	c.mu.Lock()
-	acks := make([]AckParams, 0, len(c.deferredAcks))
-	for _, ack := range c.deferredAcks {
-		acks = append(acks, ack)
-	}
-	c.deferredAcks = make(map[string]AckParams)
-	c.mu.Unlock()
 	var firstErr error
-	for _, ack := range acks {
+	for _, ack := range c.takePendingAcks() {
 		if err := c.Call(ctx, MethodSessionAck, ack, nil); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -483,10 +514,10 @@ func (c *Client) CommitAcks(ctx context.Context) error {
 	return firstErr
 }
 
-// DropAcks discards deferred acks (rollback path).
+// DropAcks discards buffered acks (rollback path).
 func (c *Client) DropAcks() {
 	c.mu.Lock()
-	c.deferredAcks = make(map[string]AckParams)
+	c.pendingAcks = make(map[string]AckParams)
 	c.mu.Unlock()
 }
 

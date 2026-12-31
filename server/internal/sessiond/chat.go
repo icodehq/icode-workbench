@@ -248,8 +248,32 @@ func (c *chatSession) rewriteSpoolLocked() {
 		b.WriteByte('\n')
 		bytes += int64(len(line) + 1)
 	}
-	_ = runtime.WriteFileAtomic(c.spoolPath, []byte(b.String()), 0o600)
+	_ = writeSpool(c.spoolPath, []byte(b.String()))
 	c.spoolBytes = bytes
+}
+
+// writeSpool replaces the session spool file without syncing it. Live replay
+// comes from the in-memory event list and the spool is rewritten on every ack
+// batch, so an fsync per rewrite only stalls the daemon's event loop.
+func writeSpool(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".spool-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
 }
 
 func (c *chatSession) markClosed(reason string) {
@@ -329,22 +353,34 @@ func (c *chatSession) attach(sinceSeq int64) AttachResult {
 
 func (c *chatSession) ack(throughSeq int64) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if throughSeq <= 0 {
+		c.mu.Unlock()
 		return nil
 	}
 	kept := c.events[:0]
+	var bytes int64
 	for _, event := range c.events {
 		if event.Seq > throughSeq {
 			kept = append(kept, event)
+			bytes += int64(len(event.Data) + len(event.Type) + len(event.TurnID) + 64)
 		}
 	}
+	for index := len(kept); index < len(c.events); index++ {
+		c.events[index] = Event{}
+	}
 	c.events = kept
+	c.spoolBytes = bytes
 	c.rewriteSpoolLocked()
-	go func() {
-		_ = c.d.writeRegistry()
-		c.d.scheduleIdle()
-	}()
+	closed := c.closed
+	c.mu.Unlock()
+	// A live chat always counts as active, so only a closed session can
+	// change the registry's session count when its spool drains.
+	if closed {
+		go func() {
+			_ = c.d.writeRegistry()
+			c.d.scheduleIdle()
+		}()
+	}
 	return nil
 }
 

@@ -90,6 +90,11 @@ func runHelperBridge() {
 				}})
 				continue
 			}
+			if strings.Contains(strings.ToLower(text), "burst") {
+				for index := 0; index < 3000; index++ {
+					event(sessionID, turnID, "message.delta", map[string]any{"text": "x"})
+				}
+			}
 			event(sessionID, turnID, "message.completed", map[string]any{"messageId": "msg-1", "text": "OK"})
 			event(sessionID, turnID, "turn.completed", map[string]any{"stopReason": "end_turn"})
 		case "session.setPermissionMode":
@@ -490,6 +495,88 @@ func TestChatPendingRequestSurvivesHostReconnect(t *testing.T) {
 	})
 	if err := clientB.RemoveSession(ctx, "ses_chat", "inc_chat"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestChatBurstDoesNotFailSession(t *testing.T) {
+	td := startTestDaemon(t, true, nil)
+	client, _ := td.dial(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	proxy, _, err := client.OpenChat(ctx, session.ChatOpenRequest{
+		SessionID: "ses_burst", IncarnationID: "inc_burst", WorktreePath: t.TempDir(),
+		Harness: "claude", PermissionMode: session.ChatPermissionFullAccess,
+	}, false, nil)
+	if err != nil {
+		t.Fatalf("open chat: %v", err)
+	}
+	if err := proxy.Prompt(ctx, session.ChatTurn{TurnID: "trn_burst", SessionID: "ses_burst", IncarnationID: "inc_burst", Prompt: "burst"}); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	deltas, completed := 0, 0
+	events := collectChatUntil(t, proxy.Events(), 15*time.Second, func(ev session.ChatEvent) bool {
+		if ev.OwnerSeq > 0 {
+			proxy.AckEvent(ev.OwnerSeq)
+		}
+		switch ev.Type {
+		case "session.exited":
+			t.Fatalf("burst failed session: %s", ev.Data)
+		case "message.delta":
+			deltas++
+		case "turn.completed":
+			completed++
+			return true
+		}
+		return false
+	})
+	if deltas != 3000 || completed != 1 {
+		t.Fatalf("deltas=%d completed=%d events=%d", deltas, completed, len(events))
+	}
+	info, err := client.ListSessions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sessionInfo := range info {
+		if sessionInfo.SessionID == "ses_burst" && sessionInfo.Closed {
+			t.Fatalf("session closed after burst: %+v", sessionInfo)
+		}
+	}
+}
+
+func TestChatAckFlushesWithoutCommit(t *testing.T) {
+	td := startTestDaemon(t, true, nil)
+	client, _ := td.dial(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	proxy, _, err := client.OpenChat(ctx, session.ChatOpenRequest{
+		SessionID: "ses_ack", IncarnationID: "inc_ack", WorktreePath: t.TempDir(),
+		Harness: "claude", PermissionMode: session.ChatPermissionFullAccess,
+	}, false, nil)
+	if err != nil {
+		t.Fatalf("open chat: %v", err)
+	}
+	if err := proxy.Prompt(ctx, session.ChatTurn{TurnID: "trn_ack", SessionID: "ses_ack", IncarnationID: "inc_ack", Prompt: "hello"}); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	collectChatUntil(t, proxy.Events(), 5*time.Second, func(ev session.ChatEvent) bool {
+		if ev.OwnerSeq > 0 {
+			proxy.AckEvent(ev.OwnerSeq)
+		}
+		return ev.Type == "turn.completed"
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		attach, err := client.AttachSession(ctx, "ses_ack", "inc_ack", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(attach.Replay) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("automatic ack flush did not trim replay: %d events", len(attach.Replay))
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

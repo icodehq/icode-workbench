@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.7] - 2026-12-31
+
+### Fixed
+
+- **Chat sessions failed with `chat event buffer full` during long or
+  high-rate streams.** The session daemon now acknowledges processed events in
+  batches instead of one ack round trip, spool rewrite and registry write per
+  streamed delta, and the bridge runtime queues events for a slow consumer
+  instead of terminating the session when its event buffer fills.
+
 ## [0.106.6] - 2026-12-31
 
 ### Fixed

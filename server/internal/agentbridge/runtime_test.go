@@ -58,35 +58,73 @@ func TestSupervisorExitFailsRuntimes(t *testing.T) {
 	}
 }
 
+func waitRuntimeEvent(t *testing.T, rt *chatRuntime) session.ChatEvent {
+	t.Helper()
+	select {
+	case event, ok := <-rt.events:
+		if !ok {
+			t.Fatal("runtime events closed unexpectedly")
+		}
+		return event
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for runtime event")
+		return session.ChatEvent{}
+	}
+}
+
 func TestChatRuntimeSequenceValidation(t *testing.T) {
 	supervisor := New(Options{})
 	rt := newChatRuntime(supervisor, nil, "ses_seq", "inc_1", session.ChatAdapterInfo{}, "")
 	rt.handleEvent(bridgewire.Event{SessionID: "ses_seq", Seq: 1, Type: "message.delta"})
 	rt.handleEvent(bridgewire.Event{SessionID: "ses_seq", Seq: 1, Type: "message.delta"})
-	if len(rt.events) != 1 {
-		t.Fatalf("duplicate event was forwarded: %d", len(rt.events))
+	if event := waitRuntimeEvent(t, rt); event.Type != "message.delta" {
+		t.Fatalf("first event = %q", event.Type)
 	}
 	select {
 	case event := <-rt.events:
-		if event.Type != "message.delta" {
-			t.Fatalf("first event = %q", event.Type)
-		}
-	default:
-		t.Fatal("first event was not forwarded")
+		t.Fatalf("duplicate event was forwarded: %q", event.Type)
+	case <-time.After(50 * time.Millisecond):
 	}
 	rt.handleEvent(bridgewire.Event{SessionID: "ses_seq", Seq: 3, Type: "message.delta"})
-	select {
-	case event := <-rt.events:
-		if event.Type != "session.exited" {
-			t.Fatalf("gap produced %q", event.Type)
-		}
-	default:
-		t.Fatal("gap did not fail the runtime")
+	if event := waitRuntimeEvent(t, rt); event.Type != "session.exited" {
+		t.Fatalf("gap produced %q", event.Type)
 	}
 	select {
 	case <-rt.done:
 	default:
 		t.Fatal("sequence gap did not close the runtime")
+	}
+}
+
+func TestChatRuntimeSlowConsumerQueuesInsteadOfFailing(t *testing.T) {
+	supervisor := New(Options{})
+	rt := newChatRuntime(supervisor, nil, "ses_burst", "inc_1", session.ChatAdapterInfo{}, "")
+	const burst = 5000
+	for index := 1; index <= burst; index++ {
+		rt.handleEvent(bridgewire.Event{SessionID: "ses_burst", Seq: uint64(index), Type: "message.delta",
+			Data: json.RawMessage(`{"text":"x"}`)})
+	}
+	rt.handleEvent(bridgewire.Event{SessionID: "ses_burst", Seq: burst + 1, Type: "turn.completed",
+		Data: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	select {
+	case <-rt.done:
+		t.Fatal("slow consumer failed the runtime")
+	default:
+	}
+	for index := 1; index <= burst+1; index++ {
+		event := waitRuntimeEvent(t, rt)
+		want := "message.delta"
+		if index == burst+1 {
+			want = "turn.completed"
+		}
+		if event.Type != want {
+			t.Fatalf("event %d = %q, want %q", index, event.Type, want)
+		}
+	}
+	select {
+	case event := <-rt.events:
+		t.Fatalf("unexpected extra event %q", event.Type)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

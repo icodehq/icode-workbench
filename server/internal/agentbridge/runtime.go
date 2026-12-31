@@ -21,6 +21,8 @@ type chatRuntime struct {
 	mu             sync.Mutex
 	providerHandle string
 	events         chan session.ChatEvent
+	queue          []session.ChatEvent
+	wake           chan struct{}
 	done           chan struct{}
 	pending        map[string]chan session.ChatResponse
 	lastSeq        uint64
@@ -37,7 +39,7 @@ func newChatRuntime(
 	info session.ChatAdapterInfo,
 	providerHandle string,
 ) *chatRuntime {
-	return &chatRuntime{
+	rt := &chatRuntime{
 		supervisor:     supervisor,
 		client:         client,
 		sessionID:      sessionID,
@@ -45,8 +47,36 @@ func newChatRuntime(
 		info:           info,
 		providerHandle: providerHandle,
 		events:         make(chan session.ChatEvent, 1024),
+		wake:           make(chan struct{}, 1),
 		done:           make(chan struct{}),
 		pending:        make(map[string]chan session.ChatResponse),
+	}
+	go rt.pump()
+	return rt
+}
+
+// pump forwards queued bridge events to the consumer. Streaming deltas can
+// burst far faster than the consumer persists them; queueing decouples the
+// shared bridge read loop from that consumer instead of failing the session.
+func (r *chatRuntime) pump() {
+	for range r.wake {
+		for {
+			r.mu.Lock()
+			if len(r.queue) == 0 {
+				closed := r.closed
+				r.mu.Unlock()
+				if closed {
+					close(r.events)
+					return
+				}
+				break
+			}
+			event := r.queue[0]
+			r.queue[0] = session.ChatEvent{}
+			r.queue = r.queue[1:]
+			r.mu.Unlock()
+			r.events <- event
+		}
 	}
 }
 
@@ -285,14 +315,15 @@ func (r *chatRuntime) send(event session.ChatEvent) {
 		r.mu.Unlock()
 		return
 	}
+	r.queue = append(r.queue, event)
+	r.mu.Unlock()
+	r.poke()
+}
+
+func (r *chatRuntime) poke() {
 	select {
-	case r.events <- event:
-		r.mu.Unlock()
-	case <-r.done:
-		r.mu.Unlock()
+	case r.wake <- struct{}{}:
 	default:
-		r.mu.Unlock()
-		r.fail(fmt.Errorf("chat event buffer full"))
 	}
 }
 
@@ -302,20 +333,7 @@ func (r *chatRuntime) fail(reason error) {
 	r.mu.Lock()
 	if !r.closed && !r.failing {
 		r.failing = true
-		// The buffer may be full (which is often why we are failing). Replace
-		// the oldest event so the terminal event is still delivered.
-		select {
-		case r.events <- exit:
-		default:
-			select {
-			case <-r.events:
-			default:
-			}
-			select {
-			case r.events <- exit:
-			default:
-			}
-		}
+		r.queue = append(r.queue, exit)
 	}
 	r.mu.Unlock()
 	r.closeLocal()
@@ -332,8 +350,8 @@ func (r *chatRuntime) closeLocal() error {
 	for requestID := range r.pending {
 		delete(r.pending, requestID)
 	}
-	close(r.events)
 	r.mu.Unlock()
+	r.poke()
 	r.supervisor.remove(r.sessionID)
 	return nil
 }
