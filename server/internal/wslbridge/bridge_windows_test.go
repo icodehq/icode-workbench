@@ -2,7 +2,19 @@
 
 package wslbridge
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestGuestHostDetachCommand(t *testing.T) {
+	cmd := guestHostDetachCommand(`"$HOME/.icode/runtime/versions/0.106.2/icodelet" wsl-host`)
+	for _, want := range []string{"setsid ", "nohup ", "sleep 1", "STARTED"} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("detach command missing %q:\n%s", want, cmd)
+		}
+	}
+}
 
 func TestNodePathFromLoginOutput(t *testing.T) {
 	output := "This message is shown once a day.\r\n/home/olive/.nvm/versions/node/v24.15.0/bin/node\r\n"

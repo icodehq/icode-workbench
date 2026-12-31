@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.2] - 2026-12-31
+
+### Fixed
+
+- **WSL hosts offline after upgrading, hiding repositories, worktrees and
+  sessions.** The detached WSL guest host was started without `setsid`, so WSL
+  tore the process down as soon as the `wsl.exe` invocation returned; the host
+  never published its registry and the workbench showed the WSL host as
+  offline with no repositories. The guest host now starts in its own session
+  with `setsid` (with a short launch-shell settle delay so it finishes
+  detaching), keeping the existing pidfile/args reuse rules. Existing guest
+  host data is untouched.
+
 ## [0.106.1] - 2026-12-31
 
 ### Fixed

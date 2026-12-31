@@ -788,6 +788,22 @@ func shellSingleQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
+// guestHostDetachCommand launches the guest host so it survives the wsl.exe
+// invocation exiting. WSL tears down processes left in the invocation's
+// session as soon as wsl.exe returns, so the host must start a new session
+// with setsid before the launcher shell exits. The shell stays alive briefly
+// after spawning so the child wins the race to setsid/exec; without this the
+// guest host dies before writing its registry and the WSL host stays offline.
+func guestHostDetachCommand(launch string) string {
+	return `if command -v setsid >/dev/null 2>&1; then
+  setsid ` + launch + ` > "$dir/wsl-host.log" 2>&1 < /dev/null &
+else
+  nohup ` + launch + ` > "$dir/wsl-host.log" 2>&1 < /dev/null &
+fi
+echo "STARTED $!"
+sleep 1`
+}
+
 // ensureGuestHost starts (or reuses) the independent guest host inside WSL.
 // The host is detached with setsid and records a stable registry port. A
 // version or launch-argument change stops the old host gracefully (host
@@ -895,8 +911,7 @@ if [ -f "$pidfile" ]; then
 fi
 rm -f "$dir/wsl-host.json"
 printf '%s' "$want_args" > "$argsfile"
-` + launch.String() + ` > "$dir/wsl-host.log" 2>&1 < /dev/null &
-echo "STARTED $!"`
+` + guestHostDetachCommand(launch.String())
 	cmd := wslShellCommand(ctx, distro, script)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
