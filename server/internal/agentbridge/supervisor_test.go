@@ -2,9 +2,12 @@ package agentbridge
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,6 +194,64 @@ func TestSupervisorOpenPromptAndPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextEvent(t, chat.Events(), "turn.completed")
+}
+
+func TestSupervisorHandleExitLogsReasonAndFailsRuntimes(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	supervisor := New(Options{Logger: logger})
+	first := newChatRuntime(supervisor, nil, "ses_a", "inc_1", session.ChatAdapterInfo{}, "")
+	second := newChatRuntime(supervisor, nil, "ses_b", "inc_1", session.ChatAdapterInfo{}, "")
+	supervisor.mu.Lock()
+	supervisor.runtime["ses_a"] = first
+	supervisor.runtime["ses_b"] = second
+	supervisor.mu.Unlock()
+
+	reason := errors.New("icode-bridge exited: exit status 7")
+	supervisor.handleExit(reason)
+
+	line := logs.String()
+	for _, want := range []string{"bridge exited", "icode-bridge exited: exit status 7", "sessions=2"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("log = %q, missing %q", line, want)
+		}
+	}
+	for name, rt := range map[string]*chatRuntime{"ses_a": first, "ses_b": second} {
+		select {
+		case <-rt.done:
+		case <-time.After(time.Second):
+			t.Fatalf("%s runtime was not closed", name)
+		}
+		var exit session.ChatEvent
+		for event := range rt.events {
+			if event.Type == "session.exited" {
+				exit = event
+			}
+		}
+		if exit.Type != "session.exited" {
+			t.Fatalf("%s exit event missing", name)
+		}
+		var data struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal(exit.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.Reason != reason.Error() {
+			t.Fatalf("%s reason = %q, want %q", name, data.Reason, reason.Error())
+		}
+	}
+
+	supervisor.mu.Lock()
+	failures := supervisor.failures
+	nextTry := supervisor.nextTry
+	supervisor.mu.Unlock()
+	if failures != 1 {
+		t.Fatalf("failures = %d, want 1", failures)
+	}
+	if wait := time.Until(nextTry); wait <= 0 || wait > time.Second+200*time.Millisecond {
+		t.Fatalf("backoff wait = %v, want ~1s", wait)
+	}
 }
 
 func TestSupervisorForwardsBotInstructionsAndCapability(t *testing.T) {

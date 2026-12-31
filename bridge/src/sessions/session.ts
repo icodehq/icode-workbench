@@ -286,6 +286,9 @@ export class Session {
       options: this.currentOptions,
       signal: this.abort.signal,
       emit: (event) => this.handleAdapterEvent(event),
+      log: (level, message, fields) => {
+        this.logger[level](message, fields)
+      },
       requestPermission: (params) => this.requestPermission(params),
       requestQuestion: (params) => this.requestQuestion(params),
       requestAuth: (message) => this.requestAuth(message),

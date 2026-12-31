@@ -33,6 +33,7 @@ export interface SessionContext {
   readonly options: Record<string, unknown>
   readonly signal: AbortSignal
   emit(event: AdapterEvent): void
+  log?(level: 'debug' | 'info' | 'warn' | 'error', message: string, fields?: Record<string, unknown>): void
   requestPermission(params: Omit<PermissionRequestParams, 'sessionId'>): Promise<PermissionDecision>
   requestQuestion(params: Omit<QuestionRequestParams, 'sessionId'>): Promise<QuestionAnswer>
   requestAuth(message: string): Promise<void>

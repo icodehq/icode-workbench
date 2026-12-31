@@ -338,8 +338,10 @@ func (s *Supervisor) handleExit(err error) {
 	}
 	s.mu.Unlock()
 	if closing {
+		s.logger.Debug("bridge closed", "sessions", len(runtimes))
 		return
 	}
+	s.logger.Warn("bridge exited", "error", err, "sessions", len(runtimes))
 	for _, rt := range runtimes {
 		rt.fail(err)
 	}

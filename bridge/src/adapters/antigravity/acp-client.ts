@@ -1,7 +1,13 @@
 import type { ChildProcess } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { closeChild } from '../../process/child'
 import { spawnCommand } from '../../process/command'
 import { onLines } from '../../process/lines'
+import {
+  OutputTail,
+  capReason,
+  formatAntigravityExitReason,
+} from './output-tail'
 
 /** A JSON-RPC error returned by the ACP server. */
 export class AcpRpcError extends Error {
@@ -16,6 +22,11 @@ export class AcpRpcError extends Error {
   }
 }
 
+export interface AcpExitInfo {
+  code: number | null
+  signal: NodeJS.Signals | null
+}
+
 export interface AcpClientOptions {
   program: string
   args: readonly string[]
@@ -24,7 +35,7 @@ export interface AcpClientOptions {
   onNotification(method: string, params: unknown): void
   onRequest(method: string, params: unknown): Promise<unknown>
   onLog?(stream: 'stdout' | 'stderr', text: string): void
-  onExit?(reason: string): void
+  onExit?(reason: string, info: AcpExitInfo): void
 }
 
 export interface AcpRequestOptions {
@@ -48,10 +59,16 @@ export class AcpClient {
   private readonly onNotification: (method: string, params: unknown) => void
   private readonly onRequest: (method: string, params: unknown) => Promise<unknown>
   private readonly onLog: ((stream: 'stdout' | 'stderr', text: string) => void) | undefined
-  private readonly onExit: ((reason: string) => void) | undefined
+  private readonly onExit: ((reason: string, info: AcpExitInfo) => void) | undefined
+  private readonly stderrTail = new OutputTail()
+  private readonly stdoutTail = new OutputTail()
+  private readonly stderrDecoder = new StringDecoder('utf8')
   private nextId = 1
   private closed = false
   private failed = false
+  private exited = false
+  private exitReason: string | null = null
+  private exitInfo: AcpExitInfo | null = null
 
   constructor(options: AcpClientOptions) {
     this.onNotification = options.onNotification
@@ -68,15 +85,33 @@ export class AcpClient {
     this.child.stdin?.on('error', () => undefined)
     onLines(this.child.stdout!, (line) => this.handleLine(line))
     this.child.stderr?.on('data', (chunk: Buffer) => {
+      this.stderrTail.push(this.stderrDecoder.write(chunk))
       this.onLog?.('stderr', chunk.toString())
     })
-    this.child.on('error', (error) => this.fail(error.message))
-    this.child.on('exit', (code, signal) => {
+    this.child.on('error', (error) => {
+      this.exited = true
+      this.fail(this.withTail(error.message), { code: null, signal: null })
+    })
+    this.child.on('close', (code, signal) => {
+      this.exited = true
       const detail = signal !== null
         ? `signal ${signal}`
         : `code ${code ?? 'unknown'}`
-      this.fail(`Antigravity exited with ${detail}`)
+      const reason = formatAntigravityExitReason(detail, this.outputTail())
+      this.fail(reason, { code: code ?? null, signal: signal ?? null })
     })
+  }
+
+  get alive(): boolean {
+    return !this.closed && !this.failed
+  }
+
+  get failureReason(): string | null {
+    return this.exitReason
+  }
+
+  get failureInfo(): AcpExitInfo | null {
+    return this.exitInfo
   }
 
   request(method: string, params?: unknown, options: AcpRequestOptions = {}): Promise<unknown> {
@@ -110,10 +145,13 @@ export class AcpClient {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
-    for (const [key, pending] of this.pending) {
-      if (pending.timer !== undefined) clearTimeout(pending.timer)
-      pending.reject(new Error('Antigravity ACP connection closed'))
-      this.pending.delete(key)
+    this.rejectPending(new Error('Antigravity ACP connection closed'))
+    if (
+      this.exited
+      || this.child.exitCode !== null
+      || this.child.signalCode !== null
+    ) {
+      return
     }
     await closeChild(this.child).catch(() => undefined)
   }
@@ -145,6 +183,7 @@ export class AcpClient {
     try {
       record = JSON.parse(line)
     } catch {
+      this.stdoutTail.push(`${line}\n`)
       this.onLog?.('stdout', line)
       return
     }
@@ -196,16 +235,34 @@ export class AcpClient {
     }
   }
 
-  private fail(reason: string): void {
+  private outputTail(): string {
+    this.stderrTail.push(this.stderrDecoder.end())
+    const stderr = this.stderrTail.text()
+    if (stderr !== '') return stderr
+    return this.stdoutTail.text()
+  }
+
+  private withTail(base: string): string {
+    const tail = this.outputTail()
+    return tail === '' ? base : capReason(`${base}: ${tail}`)
+  }
+
+  private rejectPending(error: Error): void {
+    for (const [key, pending] of this.pending) {
+      if (pending.timer !== undefined) clearTimeout(pending.timer)
+      pending.reject(error)
+      this.pending.delete(key)
+    }
+  }
+
+  private fail(reason: string, info: AcpExitInfo): void {
     if (this.closed || this.failed) return
     this.failed = true
     this.closed = true
-    this.onExit?.(reason)
-    for (const [key, pending] of this.pending) {
-      if (pending.timer !== undefined) clearTimeout(pending.timer)
-      pending.reject(new Error(reason))
-      this.pending.delete(key)
-    }
+    this.exitReason = reason
+    this.exitInfo = info
+    this.onExit?.(reason, info)
+    this.rejectPending(new Error(reason))
   }
 }
 
