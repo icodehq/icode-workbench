@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-31
+
 ### Added
 
 - **Bot management CLI — stage 2A (editing and daily collaboration).** Supervisor
