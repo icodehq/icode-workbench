@@ -165,7 +165,7 @@ test('renders a bot-authored room post with its author and the mentioned bot rep
         {
           id: 'gpost_bot', groupId: 'grp_team', seq: 1,
           text: '@Scout 8Q2K inspect the room and report back.',
-          handoffLimitReached: false, unasked: false,
+          unasked: false,
           author: { kind: 'bot', hostId: HOST_ID, botId: 'bot_yancy', name: 'Yancy' },
           attachments: [], createdAt: '2026-12-30T10:03:00.000Z',
           turns: [{
@@ -184,7 +184,7 @@ test('renders a bot-authored room post with its author and the mentioned bot rep
         {
           id: 'gpost_owner', groupId: 'grp_team', seq: 2,
           text: 'Owner note in the room.',
-          handoffLimitReached: false, unasked: true,
+          unasked: true,
           attachments: [], createdAt: '2026-12-30T10:04:00.000Z',
           turns: [], receipts: [],
         },

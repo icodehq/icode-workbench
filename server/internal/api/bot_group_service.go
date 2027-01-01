@@ -16,12 +16,9 @@ import (
 )
 
 const (
-	groupMaxNameRunes      = 120
-	groupMaxPostBytes      = 64 << 10
-	groupMaxReplyBytes     = 128 << 10
-	groupMaxTurnsPerPost   = 12
-	groupMaxTurnsPerMember = 3
-	groupMaxHandoffDepth   = 3
+	groupMaxNameRunes  = 120
+	groupMaxPostBytes  = 64 << 10
+	groupMaxReplyBytes = 128 << 10
 )
 
 // groupEventHub fans coalesced group change notifications out to WebSocket
@@ -807,7 +804,7 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 		}
 		postsOut = append(postsOut, BotGroupPostSnapshot{
 			ID: post.ID, GroupID: post.GroupID, Seq: post.Seq, Text: post.Text,
-			HandoffLimitReached: post.HandoffLimitReached, Author: postAuthor,
+			Author:  postAuthor,
 			Unasked: len(postTurns) == 0, Command: post.Command,
 			CreatedAt: post.CreatedAt, Attachments: postAttachments,
 			Turns: postTurns, Receipts: postReceipts,
@@ -1800,11 +1797,6 @@ func (g *botGroupService) createPostAuthored(
 		}
 		return BotGroupSnapshot{}, "", err
 	}
-	truncated := false
-	if len(targets) > groupMaxTurnsPerPost {
-		targets = targets[:groupMaxTurnsPerPost]
-		truncated = true
-	}
 	queueSeq := int64(0)
 	for _, member := range targets {
 		queueSeq++
@@ -1817,9 +1809,7 @@ func (g *botGroupService) createPostAuthored(
 			return BotGroupSnapshot{}, "", err
 		}
 	}
-	if truncated {
-		_ = g.s.store.setBotGroupPostHandoffLimit(ctx, post.ID)
-	}
+	g.logHandoffBeyondPreviousBudget(group.ID, post.ID, "", len(targets), len(targets), 0, 0)
 	snap, err := g.snapshotLocked(ctx, group, hosts)
 	if err != nil {
 		return BotGroupSnapshot{}, "", err

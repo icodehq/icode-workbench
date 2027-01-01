@@ -212,7 +212,7 @@ describe('BotGroupWorkspace', () => {
         joinedAt: '2026-12-01T10:00:00Z',
       }],
       posts: [{
-        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello',
         attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     }))
@@ -446,7 +446,7 @@ describe('BotGroupWorkspace', () => {
     groupsApi.createBotGroupPost.mockResolvedValueOnce({
       group: group({
         posts: [{
-          id: 'gpost_new', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+          id: 'gpost_new', groupId: 'grp_1', seq: 1, text: '@Nova hello',
           attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
         }],
       }),
@@ -494,7 +494,7 @@ describe('BotGroupWorkspace', () => {
       resolvePost({
         group: group({
           posts: [{
-            id: 'gpost_new', groupId: 'grp_1', seq: 1, text: '', handoffLimitReached: false,
+            id: 'gpost_new', groupId: 'grp_1', seq: 1, text: '',
             attachments: [{
               id: 'gatt_1', name: 'shot.png', mime: 'image/png', size: 4,
               path: '.icode/attachments/gatt_1-shot.png', createdAt: '2026-12-01T10:00:00Z',
@@ -570,7 +570,7 @@ describe('BotGroupWorkspace', () => {
   it('renders the unasked notice under a post with no turns', async () => {
     const host = await renderWorkspace(group({
       posts: [{
-        id: 'gpost_quiet', groupId: 'grp_1', seq: 1, text: 'unaddressed', handoffLimitReached: false,
+        id: 'gpost_quiet', groupId: 'grp_1', seq: 1, text: 'unaddressed',
         attachments: [], unasked: true, createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     }))
@@ -584,7 +584,7 @@ describe('BotGroupWorkspace', () => {
     const host = await renderWorkspace(group({
       posts: [{
         id: 'gpost_worker', groupId: 'grp_1', seq: 1, text: '@Nova start the worker',
-        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00Z',
         turns: [{
           id: 'gturn_worker', postId: 'gpost_worker', groupId: 'grp_1', memberId: 'gmem_nova',
           memberName: 'Nova', memberRole: 'Coordinator', avatarShape: 'orb', avatarColor: 'ink',
@@ -619,7 +619,7 @@ describe('BotGroupWorkspace', () => {
     }))
     const host = await renderWorkspace(group({
       posts: [{
-        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello',
         attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     }))
@@ -659,12 +659,12 @@ describe('BotGroupWorkspace', () => {
         group: group({
           posts: [
             {
-              id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello', handoffLimitReached: false,
+              id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova hello',
               attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
             },
             {
               id: 'gpost_2', groupId: 'grp_1', seq: 2, text: '@Nova pinned follow-up',
-              handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:01Z',
+              attachments: [], createdAt: '2026-12-01T10:00:01Z',
               turns: [], receipts: [],
             },
           ],
@@ -704,14 +704,14 @@ describe('BotGroupWorkspace', () => {
     const first = group({
       id: 'grp_1',
       posts: [{
-        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova first room', handoffLimitReached: false,
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova first room',
         attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     })
     const second = group({
       id: 'grp_2', name: 'Second room',
       posts: [{
-        id: 'gpost_2', groupId: 'grp_2', seq: 1, text: '@Nova second room', handoffLimitReached: false,
+        id: 'gpost_2', groupId: 'grp_2', seq: 1, text: '@Nova second room',
         attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
       }],
     })
@@ -760,7 +760,7 @@ describe('BotGroupWorkspace', () => {
             ...second.posts,
             {
               id: 'gpost_3', groupId: 'grp_2', seq: 2, text: '@Nova second room follow-up',
-              handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:01Z',
+              attachments: [], createdAt: '2026-12-01T10:00:01Z',
               turns: [], receipts: [],
             },
           ],

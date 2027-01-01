@@ -47,7 +47,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
 
 function postWithTurns(id: string, seq: number, text: string, turns: BotGroupTurn[]) {
   return {
-    id, groupId: 'grp_1', seq, text, handoffLimitReached: false, attachments: [],
+    id, groupId: 'grp_1', seq, text, attachments: [],
     createdAt: '2026-12-01T10:00:00.000Z', turns, receipts: [],
   }
 }

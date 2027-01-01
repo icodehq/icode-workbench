@@ -240,12 +240,11 @@ type BotGroupPostAuthorSnapshot struct {
 
 // BotGroupPostSnapshot is one room post with its turns and receipts.
 type BotGroupPostSnapshot struct {
-	ID                  string                      `json:"id"`
-	GroupID             string                      `json:"groupId"`
-	Seq                 int64                       `json:"seq"`
-	Text                string                      `json:"text"`
-	HandoffLimitReached bool                        `json:"handoffLimitReached"`
-	Author              *BotGroupPostAuthorSnapshot `json:"author,omitempty"`
+	ID      string                      `json:"id"`
+	GroupID string                      `json:"groupId"`
+	Seq     int64                       `json:"seq"`
+	Text    string                      `json:"text"`
+	Author  *BotGroupPostAuthorSnapshot `json:"author,omitempty"`
 	// Unasked is true when the post reached no bot (for example an
 	// unaddressed post in "only when mentioned" mode). Always sent so the UI
 	// can tell an intentionally quiet post from missing turn data.

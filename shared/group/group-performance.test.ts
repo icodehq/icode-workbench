@@ -63,7 +63,7 @@ describe('group turn projection scale smoke', () => {
     const turns = members.flatMap((_, index) => [turn(index, 0), turn(index, 1), turn(index, 2)])
     const posts = [0, 1, 2].map((turnIndex) => ({
       id: `gpost_${turnIndex}`, groupId: 'grp_1', seq: turnIndex + 1, text: `Post ${turnIndex}`,
-      handoffLimitReached: false, attachments: [], createdAt: STAMP, receipts: [],
+      attachments: [], createdAt: STAMP, receipts: [],
       turns: members.map((_, index) => turns[index * 3 + turnIndex]!),
     }))
     const group: BotGroup = {

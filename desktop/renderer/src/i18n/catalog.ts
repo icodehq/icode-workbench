@@ -1651,7 +1651,6 @@ export const zhCN: Record<string, string> = {
   "Group workspace": "群聊工作区",
   "Group workspace tabs": "群聊工作区标签",
   "Hand-off from {name}": "来自 {name} 的交接",
-  "Hand-off limit reached": "已达到交接上限",
   "Host offline — waiting to reconnect": "主机离线 — 等待重新连接",
   "Manage members…": "管理成员…",
   "Member actions": "成员操作",

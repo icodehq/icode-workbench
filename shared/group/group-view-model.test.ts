@@ -38,7 +38,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
       presence: 'idle', sessionId: 'ses_1', joinedAt: '2026-12-01T10:00:00.000Z',
     }],
     posts: [{
-      id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova plan', handoffLimitReached: false,
+      id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova plan',
       createdAt: '2026-12-01T10:00:00.000Z', attachments: [], turns: [turn()], receipts: [],
     }],
     pendingRequests: [], files: [],
@@ -203,7 +203,7 @@ describe('buildGroupQueueView', () => {
   it('groups queued turns per seat with busy/canSteer/paused flags', () => {
     const set = group({
       posts: [{
-        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova first', handoffLimitReached: false,
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova first',
         createdAt: '2026-12-01T10:00:00.000Z', attachments: [], receipts: [],
         turns: [
           turn({ id: 'gturn_active', status: 'running', endedAt: undefined }),
@@ -297,7 +297,7 @@ describe('buildGroupStatusView', () => {
 
     const working = buildGroupStatusView(group({
       posts: [{
-        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: 'x', handoffLimitReached: false,
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: 'x',
         createdAt: '2026-12-01T10:00:00.000Z', attachments: [], receipts: [],
         turns: [turn({ status: 'running', endedAt: undefined })],
       }],
