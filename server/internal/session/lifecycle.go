@@ -158,7 +158,7 @@ func (s *Service) Stop(ctx context.Context, id string) (Snapshot, error) {
 			return s.snapshot(rec), ErrChatUnavailable
 		}
 		s.markStopRequested(id, rec.IncarnationID)
-		_ = rt.chat.Close(ctx)
+		s.closeRuntimeChat(ctx, rt, rt.chat)
 		s.finishChatSession(id, rec.IncarnationID, hostdata.SessionStateExited, nil, true)
 		updated, getErr := s.get(ctx, id)
 		if getErr != nil {
@@ -230,7 +230,7 @@ func (s *Service) Archive(ctx context.Context, id string) (Snapshot, error) {
 			return snap, ErrChatUnavailable
 		}
 		s.markStopRequested(id, rec.IncarnationID)
-		_ = rt.chat.Close(ctx)
+		s.closeRuntimeChat(ctx, rt, rt.chat)
 		s.finishChatSession(id, rec.IncarnationID, hostdata.SessionStateExited, nil, true)
 	}
 	store, err := s.mustStore()
@@ -444,7 +444,9 @@ func (s *Service) relaunch(ctx context.Context, id string, resume bool) (LaunchR
 		if rt.pty != nil && oldIncarnation != "" {
 			s.removeTerminalProcess(ctx, id, oldIncarnation, rt)
 		}
-		s.setRuntime(id, nil)
+		s.clearRuntimeFor(id, rt.incarnationID)
+	} else if oldIncarnation != "" {
+		s.removeTerminalProcess(ctx, id, oldIncarnation, nil)
 	}
 	cols, rows := defaultDimensions(0, 0)
 	return s.launch(ctx, rec, target.Path, def, detection, providerCfg, providerPlan, extra, cols, rows)
@@ -531,13 +533,15 @@ func (s *Service) Remove(ctx context.Context, id string) (RemoveResult, error) {
 	}
 	if rt := s.runtimeFor(id); rt != nil {
 		if rt.chat != nil {
-			_ = rt.chat.Close(ctx)
+			s.closeRuntimeChat(ctx, rt, rt.chat)
 		}
 		s.closePrepared(rt)
 		if rt.pty != nil {
 			s.removeTerminalProcess(ctx, id, rt.incarnationID, rt)
 		}
-		s.setRuntime(id, nil)
+		s.clearRuntimeFor(id, rt.incarnationID)
+	} else if rec.Kind != KindChat && rec.IncarnationID != "" {
+		s.removeTerminalProcess(ctx, id, rec.IncarnationID, nil)
 	}
 	s.activity.Remove(id)
 	store, err := s.mustStore()
@@ -550,6 +554,7 @@ func (s *Service) Remove(ctx context.Context, id string) (RemoveResult, error) {
 		}
 		return RemoveResult{}, err
 	}
+	_ = store.SessionOwner().Delete(ctx, rec.ID)
 	s.removeAgentSessionDir(rec.ID)
 	s.removeChatAttachments(rec.ID)
 	s.publishRemoved(rec.ID)
@@ -610,12 +615,26 @@ func (s *Service) finalizeExit(sessionID, incarnationID string, status ptyx.Exit
 	}
 	ok, err := store.Sessions().MarkTerminal(context.Background(), sessionID, incarnationID,
 		state, code, requested, serr, s.now())
-	if err != nil || !ok {
+	if err != nil {
 		return
 	}
 	if rt != nil && rt.incarnationID == incarnationID {
 		s.closePrepared(rt)
-		_ = store.SessionOwner().Delete(context.Background(), sessionID)
+		deleteOwnerBindingForIncarnation(context.Background(), store, sessionID, incarnationID)
+		if rt.pty != nil {
+			// The child is already reaped (Terminate/exit); release the owner
+			// proxy subscription. A local exited pty stays available for
+			// scrollback attachment until Remove or relaunch removes it.
+			if s.opts.TerminalOwner != nil {
+				_ = rt.pty.Close()
+			} else {
+				_ = rt.pty.Terminate()
+			}
+		}
+		s.clearRuntimeFor(sessionID, incarnationID)
+	}
+	if !ok {
+		return
 	}
 	updated, err := store.Sessions().Get(context.Background(), sessionID)
 	if err != nil {

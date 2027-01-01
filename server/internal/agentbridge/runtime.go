@@ -11,6 +11,10 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/session"
 )
 
+// chatRuntimeCloseTimeout bounds the bridge session.close call made by
+// chatRuntime.Close.
+var chatRuntimeCloseTimeout = 5 * time.Second
+
 type chatRuntime struct {
 	supervisor  *Supervisor
 	client      *bridgewire.Client
@@ -18,18 +22,21 @@ type chatRuntime struct {
 	incarnation string
 	info        session.ChatAdapterInfo
 
-	mu             sync.Mutex
-	providerHandle string
-	events         chan session.ChatEvent
-	queue          []session.ChatEvent
-	wake           chan struct{}
-	done           chan struct{}
-	pending        map[string]chan session.ChatResponse
-	lastSeq        uint64
-	streamingTurn  string
-	streamingText  string
-	closed         bool
-	failing        bool
+	mu              sync.Mutex
+	providerHandle  string
+	events          chan session.ChatEvent
+	queue           []session.ChatEvent
+	wake            chan struct{}
+	done            chan struct{}
+	pending         map[string]chan session.ChatResponse
+	lastSeq         uint64
+	streamingTurn   string
+	streamingText   string
+	closed          bool
+	failing         bool
+	bridgeClosing   bool
+	bridgeClosed    bool
+	bridgeCloseDone chan struct{}
 }
 
 func newChatRuntime(
@@ -182,11 +189,39 @@ func (r *chatRuntime) SetPermissionMode(ctx context.Context, mode session.ChatPe
 }
 
 func (r *chatRuntime) Close(ctx context.Context) error {
-	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	_ = r.client.Call(closeCtx, "session.close", bridgewire.SessionCloseParams{SessionID: r.sessionID}, nil)
-	r.closeLocal()
-	return nil
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.mu.Lock()
+	if r.bridgeClosed {
+		r.mu.Unlock()
+		return r.closeLocal()
+	}
+	if r.bridgeClosing {
+		done := r.bridgeCloseDone
+		r.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		return r.closeLocal()
+	}
+	r.bridgeClosing = true
+	r.bridgeCloseDone = make(chan struct{})
+	done := r.bridgeCloseDone
+	client := r.client
+	r.mu.Unlock()
+	if client != nil {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatRuntimeCloseTimeout)
+		_ = client.Call(closeCtx, "session.close", bridgewire.SessionCloseParams{SessionID: r.sessionID}, nil)
+		cancel()
+	}
+	r.mu.Lock()
+	r.bridgeClosing = false
+	r.bridgeClosed = true
+	close(done)
+	r.mu.Unlock()
+	return r.closeLocal()
 }
 
 func (r *chatRuntime) Events() <-chan session.ChatEvent { return r.events }

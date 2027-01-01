@@ -41,11 +41,46 @@ type chatSession struct {
 	streamingTurn  string
 	streamingText  string
 	stopRequested  bool
+	chatClosed     bool
+	stopping       bool
+	stopDone       chan struct{}
+}
+
+// takeChatForReplacement removes an existing chat session for sessionID so a
+// new incarnation can be installed. A still-open chat with the same
+// incarnation is a duplicate spawn; every other old entry is retired.
+func (d *Daemon) takeChatForReplacement(sessionID, incarnationID string) (*chatSession, error) {
+	d.sessionsMu.Lock()
+	defer d.sessionsMu.Unlock()
+	old := d.chats[sessionID]
+	if old == nil {
+		return nil, nil
+	}
+	old.mu.Lock()
+	closed := old.closed
+	oldIncarnation := old.incarnationID
+	old.mu.Unlock()
+	if oldIncarnation == incarnationID && !closed {
+		return nil, protocol.Errorf("session_exists", "chat session already exists in this slot")
+	}
+	delete(d.chats, sessionID)
+	return old, nil
 }
 
 func (d *Daemon) spawnChat(params SpawnParams) (*chatSession, error) {
 	if d.chatRuntime == nil {
 		return nil, protocol.Errorf("chat_unavailable", "iCode bridge runtime is not configured")
+	}
+	// Retire the previous incarnation before opening the new one. The bridge
+	// keys sessions by ID, so a lingering old entry would reject the resume
+	// and could leave its bridge session and child process alive.
+	retired, err := d.takeChatForReplacement(params.SessionID, params.IncarnationID)
+	if err != nil {
+		return nil, err
+	}
+	if retired != nil {
+		retired.remove()
+		_ = d.writeRegistry()
 	}
 	spec := params.Chat
 	launch := session.ChatLaunchSpec{
@@ -60,7 +95,6 @@ func (d *Daemon) spawnChat(params SpawnParams) (*chatSession, error) {
 		ProviderHandle: spec.ProviderHandle, Instructions: spec.Instructions,
 	}
 	var chat session.ChatSession
-	var err error
 	if spec.ProviderHandle == "" {
 		chat, err = d.chatRuntime.Open(context.Background(), req)
 	} else {
@@ -85,6 +119,11 @@ func (d *Daemon) spawnChat(params SpawnParams) (*chatSession, error) {
 		c.providerHandle = h
 	}
 	d.sessionsMu.Lock()
+	if current := d.chats[params.SessionID]; current != nil {
+		d.sessionsMu.Unlock()
+		_ = chat.Close(context.Background())
+		return nil, protocol.Errorf("session_exists", "chat session already exists in this slot")
+	}
 	d.chats[params.SessionID] = c
 	d.sessionsMu.Unlock()
 	go c.readEvents()
@@ -385,14 +424,40 @@ func (c *chatSession) ack(throughSeq int64) error {
 }
 
 func (c *chatSession) stop(ctx context.Context, requested bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	c.mu.Lock()
-	c.stopRequested = requested
-	closed := c.closed
-	c.mu.Unlock()
-	if closed {
+	c.stopRequested = c.stopRequested || requested
+	if c.chatClosed {
+		c.mu.Unlock()
+		c.markClosed("")
 		return nil
 	}
+	if c.stopping {
+		done := c.stopDone
+		c.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		return nil
+	}
+	c.stopping = true
+	done := make(chan struct{})
+	c.stopDone = done
+	c.mu.Unlock()
+	// Close even when the event stream already ended locally (for example
+	// after a sequence-gap or provider failure): the bridge session and its
+	// CLI child can still be alive behind a closed chat.
 	err := c.chat.Close(ctx)
+	c.mu.Lock()
+	c.stopping = false
+	c.chatClosed = true
+	c.stopDone = nil
+	close(done)
+	c.mu.Unlock()
+	c.markClosed("")
 	return chatError(err)
 }
 

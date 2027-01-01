@@ -60,16 +60,25 @@ func (s *Service) Attach(ctx context.Context, id, clientID string) (*Terminal, e
 		return nil, ErrTerminalUnavailable
 	}
 	rt := s.runtimeFor(id)
-	if rt == nil || rt.pty == nil || rt.incarnationID != rec.IncarnationID {
+	var ptySession TerminalSession
+	if rt != nil && rt.incarnationID == rec.IncarnationID {
+		ptySession = rt.pty
+	}
+	if ptySession == nil && rec.IncarnationID != "" && s.pty != nil {
+		if exited, ok := s.pty.Get(rec.IncarnationID); ok {
+			ptySession = exited
+		}
+	}
+	if ptySession == nil {
 		return nil, ErrTerminalUnavailable
 	}
-	attachment, err := rt.pty.Attach(clientID)
+	attachment, err := ptySession.Attach(clientID)
 	if err != nil {
 		return nil, err
 	}
 	t := &Terminal{
 		service: s, sessionID: id, incarnationID: rec.IncarnationID,
-		clientID: clientID, pty: rt.pty, attachment: attachment,
+		clientID: clientID, pty: ptySession, attachment: attachment,
 		events: make(chan OutputEvent, 64), stop: make(chan struct{}),
 	}
 	go t.pump()

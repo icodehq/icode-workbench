@@ -93,8 +93,19 @@ func runSessiondHelperBridge() {
 			event(sessionID, "", "session.status", map[string]any{"state": "active", "providerHandle": "handle-1"})
 		case "session.prompt":
 			turnID, _ := params["turnId"].(string)
+			input, _ := params["input"].(map[string]any)
+			text, _ := input["text"].(string)
 			write(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"turnId": turnID}})
 			event(sessionID, turnID, "turn.started", map[string]any{})
+			if strings.Contains(text, "trigger-session-exit") {
+				event(sessionID, "", "session.exited", map[string]any{
+					"reason": "icode-bridge exited: exit status 1",
+				})
+				continue
+			}
+			if strings.Contains(text, "trigger-bridge-crash") {
+				os.Exit(1)
+			}
 			event(sessionID, turnID, "message.completed", map[string]any{"messageId": "msg-" + turnID, "text": "OK"})
 			event(sessionID, turnID, "turn.completed", map[string]any{"stopReason": "end_turn"})
 		case "session.setPermissionMode":
@@ -416,4 +427,191 @@ func TestServiceResumeFailureOverRealSessiondKeepsRealError(t *testing.T) {
 		t.Fatalf("resumed state = %s", resumed.Session.State)
 	}
 	env.promptAndComplete(t, sessionID, "after-failure")
+}
+
+func waitSessiondRowState(t *testing.T, env *sessiondTestEnv, sessionID string, state hostdata.SessionState) hostdata.Session {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	var last hostdata.Session
+	var lastErr error
+	for {
+		last, lastErr = env.store.Sessions().Get(context.Background(), sessionID)
+		if lastErr == nil && last.State == state {
+			return last
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session %s did not reach %s: row=%+v err=%v", sessionID, state, last, lastErr)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func waitDaemonChatClosed(t *testing.T, env *sessiondTestEnv, sessionID, incarnationID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		list, err := env.client.ListSessions(context.Background())
+		if err == nil {
+			found := false
+			closed := false
+			for _, info := range list {
+				if info.SessionID == sessionID && info.IncarnationID == incarnationID {
+					found = true
+					closed = info.Closed
+				}
+			}
+			if !found || closed {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("daemon chat %s/%s did not close", sessionID, incarnationID)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func waitTerminalChatCleanup(t *testing.T, env *sessiondTestEnv, sessionID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		ownerGone := false
+		if _, err := env.store.SessionOwner().Get(context.Background(), sessionID); err != nil {
+			ownerGone = true
+		}
+		daemonClosed := true
+		if list, err := env.client.ListSessions(context.Background()); err == nil {
+			for _, info := range list {
+				if info.SessionID == sessionID && !info.Closed {
+					daemonClosed = false
+					break
+				}
+			}
+		} else {
+			daemonClosed = false
+		}
+		if ownerGone && daemonClosed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("terminal chat cleanup incomplete for %s: ownerGone=%v daemonClosed=%v",
+				sessionID, ownerGone, daemonClosed)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+// A bridge-side session.exited event over the real sessiond must fail the row
+// with its real reason, close the daemon/bridge chat, clear runtime and owner
+// binding, and leave the session resumable.
+func TestServiceBridgeSessionExitedCleansUpAndResumesOverRealSessiond(t *testing.T) {
+	env := newSessiondTestEnv(t)
+	ctx := context.Background()
+	created := env.createChat(t)
+	sessionID := created.ID
+	env.promptAndComplete(t, sessionID, "first")
+
+	if _, err := env.service.PromptChat(ctx, sessionID, "trigger-session-exit"); err != nil {
+		t.Fatalf("trigger prompt: %v", err)
+	}
+	row := waitSessiondRowState(t, env, sessionID, hostdata.SessionStateFailed)
+	if row.Error == nil || row.Error.Code != "bridge_exited" ||
+		row.Error.Message != "icode-bridge exited: exit status 1" {
+		t.Fatalf("failed row = %+v error=%+v", row, row.Error)
+	}
+	if strings.Contains(row.Error.Message, "lost live transition") {
+		t.Fatalf("fabricated error stored: %+v", row.Error)
+	}
+	waitTerminalChatCleanup(t, env, sessionID)
+	waitDaemonChatClosed(t, env, sessionID, created.IncarnationID)
+
+	resumed, err := env.service.Resume(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("resume after session.exited: %v", err)
+	}
+	if resumed.Session.State != session.StateLive || resumed.Session.IncarnationID == created.IncarnationID {
+		t.Fatalf("resumed = %+v", resumed.Session)
+	}
+	if owner, err := env.store.SessionOwner().Get(ctx, sessionID); err != nil ||
+		owner.IncarnationID != resumed.Session.IncarnationID {
+		t.Fatalf("owner after resume = %+v err=%v", owner, err)
+	}
+	env.promptAndComplete(t, sessionID, "after-failure")
+}
+
+// A real bridge process exit (agentbridge fail path) leaves the row failed
+// with the bridge error, the daemon/bridge chat closed, and no runtime or
+// owner binding behind; a later resume works after the restart backoff.
+func TestServiceBridgeExitCleansUpAndResumesOverRealSessiond(t *testing.T) {
+	env := newSessiondTestEnv(t)
+	ctx := context.Background()
+	created := env.createChat(t)
+	sessionID := created.ID
+	env.promptAndComplete(t, sessionID, "first")
+
+	if _, err := env.service.PromptChat(ctx, sessionID, "trigger-bridge-crash"); err != nil {
+		t.Logf("trigger prompt ended with %v", err)
+	}
+	row := waitSessiondRowState(t, env, sessionID, hostdata.SessionStateFailed)
+	const wantReason = "icode-bridge exited: exit status 1"
+	if row.Error == nil || row.Error.Code != "bridge_exited" || row.Error.Message != wantReason {
+		t.Fatalf("failed row = %+v error=%+v, want reason %q", row, row.Error, wantReason)
+	}
+	waitTerminalChatCleanup(t, env, sessionID)
+	waitDaemonChatClosed(t, env, sessionID, created.IncarnationID)
+
+	// The supervisor backs off bridge restarts for one second after a crash.
+	time.Sleep(1200 * time.Millisecond)
+	resumed, err := env.service.Resume(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("resume after bridge exit: %v", err)
+	}
+	if resumed.Session.State != session.StateLive || resumed.Session.IncarnationID == created.IncarnationID {
+		t.Fatalf("resumed = %+v", resumed.Session)
+	}
+	if owner, err := env.store.SessionOwner().Get(ctx, sessionID); err != nil ||
+		owner.IncarnationID != resumed.Session.IncarnationID {
+		t.Fatalf("owner after resume = %+v err=%v", owner, err)
+	}
+	env.promptAndComplete(t, sessionID, "after-bridge-exit")
+}
+
+// Stopping a chat over the real daemon clears the runtime and owner binding,
+// is idempotent, and can be resumed afterwards.
+func TestServiceStopClearsRuntimeAndOwnerOverRealSessiond(t *testing.T) {
+	env := newSessiondTestEnv(t)
+	ctx := context.Background()
+	created := env.createChat(t)
+	sessionID := created.ID
+	env.promptAndComplete(t, sessionID, "first")
+
+	stopped, err := env.service.Stop(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if stopped.State != session.StateExited || !stopped.ExitRequested || stopped.Error != nil {
+		t.Fatalf("stopped = %+v", stopped)
+	}
+	waitTerminalChatCleanup(t, env, sessionID)
+	waitDaemonChatClosed(t, env, sessionID, created.IncarnationID)
+
+	again, err := env.service.Stop(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+	if again.State != session.StateExited || !again.ExitRequested || again.Error != nil {
+		t.Fatalf("second stop = %+v", again)
+	}
+	resumed, err := env.service.Resume(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("resume after stop: %v", err)
+	}
+	if resumed.Session.State != session.StateLive || resumed.Session.IncarnationID == created.IncarnationID {
+		t.Fatalf("resumed = %+v", resumed.Session)
+	}
+	if owner, err := env.store.SessionOwner().Get(ctx, sessionID); err != nil ||
+		owner.IncarnationID != resumed.Session.IncarnationID {
+		t.Fatalf("owner after resume = %+v err=%v", owner, err)
+	}
+	env.promptAndComplete(t, sessionID, "after-stop")
 }
