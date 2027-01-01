@@ -18,6 +18,9 @@ func TestMatch(t *testing.T) {
 		{"a?c", "ac", false},
 		{"build/", "build/out.js", true},
 		{"src", "src/main.go", false},
+		{"café/*.txt", "café/readme.txt", true},
+		{"日本/**", "日本/a.go", true},
+		{"café/*.txt", "cafe/readme.txt", false},
 	}
 	for _, tc := range cases {
 		if got := Match(tc.pattern, tc.path); got != tc.want {

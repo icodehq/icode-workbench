@@ -32,13 +32,17 @@ func compile(pattern string) *regexp.Regexp {
 func globToRegex(pattern string) string {
 	var builder strings.Builder
 	builder.WriteString("^")
-	for index := 0; index < len(pattern); index++ {
-		character := pattern[index]
+	// Iterate runes, not bytes: string(byte) converts the byte value to a
+	// rune, which mangles every multi-byte character in the pattern
+	// (the UTF-8 bytes of é would become Ã© in the expression).
+	runes := []rune(pattern)
+	for index := 0; index < len(runes); index++ {
+		character := runes[index]
 		switch character {
 		case '*':
-			if index+1 < len(pattern) && pattern[index+1] == '*' {
+			if index+1 < len(runes) && runes[index+1] == '*' {
 				index += 1
-				if index+1 < len(pattern) && pattern[index+1] == '/' {
+				if index+1 < len(runes) && runes[index+1] == '/' {
 					index += 1
 					builder.WriteString("(?:.*/)?")
 				} else {
