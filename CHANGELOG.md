@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.4] - 2027-01-02
+
+### Changed
+
+- **README v4.** The README was rewritten around Bots and group rooms with refreshed
+  workbench screenshots, and the Chinese translation was brought to full parity; the
+  German, Spanish, French, Japanese, Korean, and Brazilian Portuguese overviews were
+  synced with the new content.
+
+### Fixed
+
+- **Group room streaming no longer freezes the desktop app with React error #185.**
+  Streamed transcript updates rebuilt the seat controller's view model, giving
+  `useChatTaskStop` a fresh `tasks` array on every token; its effect then scheduled a
+  no-op `setStoppingKeys` state update each time. During consecutive sync-lane store
+  commits those pending updates accumulated React's nested update count until an
+  external update (the seat registry report) threw `Maximum update depth exceeded`
+  and left the room mounted on a stale frame. Skipping the no-op update when nothing
+  is stopping removes the loop while keeping stop/prune/timeout behavior, 5-second
+  polling, live group events, multi-seat streaming, and worker/file docks.
+- **Completed worker strip clearly reads as finished.** When no worker is active and
+  the room strip falls back to the most recent finished worker, it now shows
+  `Recently finished` / `Completed` instead of the active dispatch wording and stops
+  ticking an elapsed clock for the finished total duration.
+- **Non-ASCII glob patterns match again (PR #102).** `globx` iterated pattern bytes
+  and converted each byte to a rune, mangling multi-byte characters such as `é`;
+  patterns are now walked by rune so non-ASCII literals match. Regression tests cover
+  non-ASCII patterns.
+
 ## [0.107.3] - 2027-01-01
 
 ### Changed
