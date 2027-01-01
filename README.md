@@ -1,3 +1,7 @@
+<h1 align="center">
+  <a href="https://icodehq.vercel.app/"><img src=".github/assets/logo.svg" alt="iCode Workbench" width="48" valign="middle" /></a> iCode Workbench
+</h1>
+
 <p align="center">
   <strong>English</strong> ·
   <a href="README.zh-CN.md">简体中文</a> ·
@@ -9,23 +13,22 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-<p align="center">
-  <img src=".github/assets/branding/banner.png" alt="iCode Workbench — Run a fleet of agents. Keep the judgment. The open-source agent development environment for Claude Code, Codex, OpenCode, and Pi, with the desktop workbench and mobile companion." width="100%" />
-</p>
+<h2 align="center">Bots inside your agent workbench.</h2>
 
 <p align="center">
-  <strong>Run a fleet of agents. Keep the judgment.</strong><br/>
-  The open-source, cross-platform agent development environment for Claude Code, Codex, OpenCode, and Pi.<br/>
-  Windows, Linux (including WSL2/WSLg), and macOS — local, WSL, and remote hosts
-  in one workbench, with real terminals, Git worktrees, review in place, and a
-  preview mobile companion for approvals on the go.
+  Open source. Bring your own Claude Code, Codex, OpenCode, Pi, or Antigravity —
+  on this computer, in WSL, or on any enrolled host. Add Bots with roles,
+  instructions, and private workspaces; put several in a group room with one
+  shared timeline and workspace, where they hand work to each other and send
+  repository workers that report back. Then review every diff and keep the
+  final call.
 </p>
 
 <p align="center">
   <a href="https://github.com/icodehq/icode-workbench/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-workbench?style=flat&color=08C"></a>
   <a href="https://github.com/icodehq/icode-workbench/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/icodehq/icode-workbench/total?style=flat&color=08C"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-workbench?style=flat&color=08C"></a>
-  <img alt="Harnesses: Claude Code, Codex, OpenCode, Pi" src="https://img.shields.io/badge/harnesses-4-08C?style=flat">
+  <img alt="Harnesses: Claude Code, Codex, OpenCode, Pi, Antigravity" src="https://img.shields.io/badge/harnesses-5-08C?style=flat">
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="Mobile: preview" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
@@ -36,31 +39,26 @@
 <p align="center">
   <a href="#download"><strong>Download</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start"><strong>Quick start</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.vercel.app/mobile/"><strong>Mobile</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.vercel.app/guides/"><strong>Guides</strong></a> &nbsp;·&nbsp;
+  <a href="#bots-and-group-rooms"><strong>Bots</strong></a> &nbsp;·&nbsp;
   <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
   <a href="#supported-harnesses"><strong>Harnesses</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/mobile/"><strong>Mobile</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/"><strong>Guides</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>Install</strong></a> &nbsp;·&nbsp;
   <a href="#architecture"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
 
 <p align="center">
-  <sub><strong>Also from iCode</strong></sub><br/>
-  <a href="https://github.com/icodehq/icode-dive">
-    <strong>iCode Dive</strong>
-  </a> — Say it. Dive does it. The open-source, voice-first computer-use harness.<br/>
-  <a href="https://github.com/icodehq/icode-agent">
-    <strong>iCode Agent</strong>
-  </a> — The terminal coding agent that won't burn your context window.
+  <img src=".github/assets/workbench-bots-room.png" alt="iCode Workbench with the Bots sidebar, a group room where two Bot members reply and hand off work beside a repository worker card, and the Items, Members, and Files sidebar" width="960" />
 </p>
 
 <p align="center">
-  <img src=".github/assets/workbench-048-review.png" alt="The iCode Workbench with a host tree, a worktree's sessions in the sidebar, a source diff in the center, and the Changes inspector on the right" width="960" />
+  <sub>Bots with their own workspaces and chats, group rooms with shared files and approvals, and repository workers that report back — beside the worktrees, review, editor, and terminals your agents already use.</sub>
 </p>
 
 <p align="center">
-  <sub>A worktree's sessions in the sidebar, the diff under review, and Changes in the inspector.</sub>
+  <sub><strong>Also from iCode</strong> · <a href="https://github.com/icodehq/icode-dive"><strong>iCode Dive</strong></a> — Say it. Dive does it. The open-source, voice-first computer-use harness. · <a href="https://github.com/icodehq/icode-agent"><strong>iCode Agent</strong></a> — The terminal coding agent that won't burn your context window.</sub>
 </p>
 
 ## Download
@@ -84,27 +82,32 @@ and iOS preview builds are covered under
 
 ## Quick start
 
-1. **Install iCode Workbench** for Windows, Linux or macOS from the download above.
+1. **Install iCode Workbench** for Windows, Linux, or macOS from the download above.
    Optional: pair the preview mobile companion for approvals on the go.
 2. **Make sure a supported harness is available** on `PATH` — Claude Code,
-   Codex, OpenCode or Pi. Workbench runs the harness itself; it does not provide
-   model API keys or replace your harness's credentials.
+   Codex, OpenCode, Pi, or Antigravity. Workbench runs the harness itself; it
+   does not provide model API keys or replace your harness's credentials.
 3. **Open a repository** in Workbench and create or choose a Git worktree.
 4. **Start a session or task** in that worktree and pick your harness.
    Isolated sessions run on their own branch in their own worktree.
-5. **Work and review in place.** Use the real terminal, inspect Changes, Files
-   and History, and accept, reject or request changes without leaving the
+5. **Work and review in place.** Use the real terminal, inspect Changes, Files,
+   and History, and accept, reject, or request changes without leaving the
    workbench. Mobile preview can carry approvals while you are away.
+6. **Bring a team (optional).** Create a Bot with **New bot** (the **+** button
+   in the **Bots** sidebar) — it gets its own role, instructions, private
+   workspace, and chat — or start a group room with **New group chat**. From Bot
+   Chat or a room, a Bot can dispatch repository workers to any connected host
+   and report the result back into the conversation.
 
-New to multi-agent workflows? See the [Start here](#start-here) guides and the
-[Product tour](#product-tour) below.
+New to multi-agent workflows? Start with the [Features](#features) below and
+[Bots and group rooms](#bots-and-group-rooms).
 
 ## Voice-first front door: iCode Dive
 
 [iCode Dive](https://github.com/icodehq/icode-dive) is the voice-first
 computer-use harness and Orb for coding agents. Speak to your screen, let Dive
 capture the visuals and ground the prompt, confirm by voice, then hand the task
-to your coding agent. Workbench is the control room where the fleet runs and
+to your coding agent. Workbench is the control room where your agents run and
 where you keep the final review.
 
 - **See and speak:** active-window capture, policy checks, approvals, Confirm
@@ -114,7 +117,7 @@ where you keep the final review.
   agents.
 - **Separate products, same philosophy:** both are Apache-2.0, local-first and
   telemetry-free. Each works on its own; together they cover voice-first
-  capture through fleet review.
+  capture through final review.
 
 [Download Dive](https://github.com/icodehq/icode-dive/releases/latest) ·
 [Quick start](https://github.com/icodehq/icode-dive#quick-start) ·
@@ -122,19 +125,24 @@ where you keep the final review.
 
 ## What is iCode Workbench?
 
-**Run a fleet of agents. Keep the judgment.** iCode Workbench is an
-open-source agent development environment (ADE) that runs the CLI coding
-agents you already use — Claude Code, Codex, OpenCode, and Pi — as themselves,
-inside isolated Git worktrees, across every machine you work on.
+**Bots inside your agent workbench.** iCode Workbench is an open-source agent
+development environment (ADE) that runs the CLI coding agents you already use —
+Claude Code, Codex, OpenCode, Pi, and Antigravity — as themselves, inside
+isolated Git worktrees, across every machine you work on. It also gives you
+Bots: persistent teammates with roles, instructions, private workspaces, and
+their own chat; group rooms where several Bots share one timeline and one
+workspace and hand work to each other; and repository workers that a Bot can
+dispatch to any connected host and report back into the conversation.
 
 Open a repository, create a worktree on its own branch, and start one or more
 real harness sessions inside it. Each session is the agent's own TUI in a real
-PTY: it keeps its credentials, its prompts, and its terminal behavior. iCode
-adds the environment around it — one host tree for local, WSL, and remote
-machines; persistent terminals that outlive the window; a worktree-scoped
-inspector for Changes, Files, and History; a real editor and previews in the
-same checkout; and attention signals that come from the harness instead of
-screen scraping.
+PTY — or a structured Chat session where the harness supports it — and keeps its
+credentials, prompts, and terminal behavior. iCode adds the environment around
+it: one host tree for local, WSL, and remote machines; persistent terminals
+that outlive the window; a worktree-scoped inspector for Changes, Files, and
+History; a real editor and previews in the same checkout; Bots and group rooms
+that coordinate work across hosts; and attention signals that come from the
+harness instead of screen scraping.
 
 **Status: v0.107.3.** The desktop app is the primary client and runs on Windows,
 Linux (including WSL2/WSLg), and macOS x64/arm64. **iCode Mobile
@@ -147,10 +155,26 @@ build; signing is disabled for now. See
 
 **iCode is the environment, not the agent.** It does not call model APIs and
 does not replace the harness with a chat reimplementation. Your harness keeps
-its TUI, credentials, and prompts; you keep the decisions.
+its TUI, credentials, and prompts; you keep the decisions. Bots follow the same
+rule: they do not answer your sessions' permission prompts, do not merge
+changes on their own, and can allow a repository worker's permission request
+only when you turn on **Coordinator approvals** for that Bot (allowing for the
+whole session is always yours).
 
 ## Why iCode Workbench?
 
+- **Bots and group rooms.** Create persistent teammates with their own identity,
+  instructions, private workspace, and chat — then bring several of them into a
+  group room where owner posts and member replies share one timeline and one
+  workspace. `@` mentions hand work between members with no limit on replies or
+  hand-off depth, permission and question requests collect in one approval
+  dock, and the room's Files panel shows the shared workspace beside each
+  member's own.
+- **Workers that report back.** A Bot can dispatch repository work to any
+  repository on any connected host with `icodectl worker`. Each worker is a
+  normal chat session in its own managed Git worktree; when it finishes, fails,
+  or waits for input, its report wakes the Bot chat or room that dispatched it,
+  so you keep the final say without babysitting the task.
 - **Cross-platform desktop, one host tree.** iCode Workbench runs natively on
   Windows, Linux (including WSL2/WSLg), and macOS x64/arm64. A local host, a
   managed WSL guest, and other machines enrolled with `icodelet` share one
@@ -164,6 +188,10 @@ its TUI, credentials, and prompts; you keep the decisions.
   own TUI in a real PTY, with scrollback, colors, links, and permission prompts
   intact. A detached host owns the process, so closing the window or quitting
   the app does not stop an agent.
+- **Updates that don't drop sessions.** A detached per-user runtime manager and
+  versioned session daemons keep PTYs, chat bridges, and harness processes alive
+  across routine updates and host restarts; only an explicit **Stop & Quit**
+  ends sessions.
 - **Review where the agent worked.** The inspector holds Changes, Files, and
   History for the active worktree. A persistent **Notes** shelf appears at the
   top of Changes whenever threads exist, while line-anchored comments stay
@@ -178,40 +206,370 @@ its TUI, credentials, and prompts; you keep the decisions.
   next door.
 - **Attention without scraping.** Claude Code hooks, OpenCode's managed TUI
   plugin, and native OSC 7501 status from Codex and Pi feed the session row and
-  the needs-attention list. Activity never changes process state, and a restart
-  resets it instead of showing stale work.
+  the needs-attention list; Antigravity reports lifecycle state in terminal
+  sessions and streams structured chat turns over `agy acp`. Activity never
+  changes process state, and a restart resets it instead of showing stale work.
 - **Approvals when you are away from the desk.** The mobile companion mirrors
   the same attention rules into an Inbox, lets you answer permissions and
   questions inline, and carries a chat, Terminal, Changes, and Files surface
   over a certificate-pinned connection.
-- **Local-first, self-hosted.** State lives in SQLite on each host. There is no
+- **Local-first, self-hosted.** State lives locally on each host. There is no
   hosted service, no telemetry, and no model API call from iCode — your harness
   keeps its credentials and talks to the endpoint you configured.
 - **Desktop and remote hosts, same data.** The desktop app embeds the host and
   API. The same Go servers can run standalone for remote hosts, and all clients
   share the host's durable state.
 
-## Product tour
-
-<p align="center">
-  <img src=".github/assets/workbench-048-files.png" alt="The Files inspector and Monaco open on a TypeScript module in the worktree, beside a diff tab; the editor toolbar shows Blame, History, Save, and Copy path" width="960" />
-</p>
-
-<p align="center">
-  <sub>Files and Monaco in the same worktree, with the diff one tab away.</sub>
-</p>
-
-<p align="center">
-  <img src=".github/assets/mobile-inbox.png" alt="iCode Mobile preview: the Inbox with needs-you-now approval and question cards, Working now, and Done rows" width="280" />
-  &nbsp;&nbsp;&nbsp;
-  <img src=".github/assets/mobile-session.png" alt="iCode Mobile preview: a session chat with an inline needs-your-input approval card for running the checkout tests" width="280" />
-</p>
-
-<p align="center">
-  <sub>iCode Mobile preview: the attention Inbox and an inline approval inside a session. Captured from the web preview demo desktop.</sub>
-</p>
-
 ## Features
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### Bots &amp; group rooms
+
+Ask a Bot in plain language, or put several in a group room. Every Bot has its
+own role, instructions, private workspace, and chat; rooms share one timeline
+and one workspace, with `@` hand-offs, a shared approval dock, and repository
+workers that report back. A supervisor Bot you explicitly grant **Can manage
+bots** can recruit and manage other Bots and rooms through `icodectl`.
+
+[How Bots work ↓](#bots-and-group-rooms)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/workbench-bots-room.png" alt="A group room in iCode Workbench with several Bot members: an owner post, member replies, a worker card, and the Items, Members, and Files sidebar" width="100%" />
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Worktrees &amp; sessions
+
+Open a repository, cut a worktree on its own branch, and run real harness
+sessions inside it — as many in parallel as you need. Sessions run in real PTYs
+(or structured chat) where the code lives, on local, WSL, or remote hosts.
+
+[Worktrees and sessions ↓](#projects-worktrees-and-sessions)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/workbench-worktrees.png" alt="A worktree on its own branch with several live harness sessions in the sidebar and a terminal in the center" width="100%" />
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Review in place
+
+Review the diff beside the terminal, anchor notes to exact lines, and send one
+Request changes prompt to a live session in the same worktree. Stage, unstage,
+commit, amend, pull, push, and resolve conflicts without leaving the workbench.
+
+[Review in place ↓](#review-in-place)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/workbench-review.png" alt="iCode Workbench with a source diff in the center and the Changes inspector with the Notes shelf on the right" width="100%" />
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="middle">
+
+### A terminal that outlives the window
+
+A detached host owns every PTY, so closing the window, switching tabs, or
+updating iCode does not stop an agent. Reopen and reattach to the same running
+process with its scrollback intact.
+
+[Persistent terminals ↓](#a-terminal-that-outlives-the-window)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### A real editor &amp; previews
+
+Monaco edits files in place. Markdown, HTML Design Mode, CSV, Office, PDF,
+images, audio, and video preview without opening another app — all in the same
+checkout the agents work in.
+
+[Editor and previews ↓](#a-real-editor-in-the-same-checkout)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/workbench-editor.png" alt="The Files inspector and Monaco open on a TypeScript module, with a rendered README preview tab open beside it in the tab strip" width="100%" />
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Every host in one tree
+
+This computer, a managed WSL guest, and other machines enrolled with
+`icodelet` share one sidebar. Sessions run where the code lives; the app does
+not care which platform that is.
+
+[Hosts ↓](#one-workbench-every-host)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/workbench-hosts.png" alt="The sidebar showing a local host and a remote host enrolled with icodelet, with their projects, worktrees, and sessions" width="100%" />
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Mobile companion (preview)
+
+Pair a phone to follow attention across hosts, answer permission and question
+requests inline, chat natively, and open the host-delivered Terminal, Changes,
+and Files view over a pinned LAN connection — Changes and Files are read-only,
+and Terminal attaches to the active session.
+
+[Mobile companion ↓](#mobile-companion-preview)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/mobile-inbox.png" alt="iCode Mobile preview: the Inbox with needs-you-now approval and question cards, Working now, and Done rows" width="320" />
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="middle">
+
+### Providers, or your own login
+
+Run a session on the machine's own CLI login and settings, exactly as the CLI
+would — or override it with a provider for that session. Provider secrets stay
+on the host or API and never reach the window.
+
+[Providers ↓](#providers-or-the-machines-own-login)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Five first-class harnesses
+
+Claude Code, Codex, OpenCode, Pi, and Antigravity run as themselves — the real
+TUI with resume, or structured chat through each harness's bridge adapter;
+permission modes, activity signals where the harness reports them, and
+detection per host.
+
+[Supported harnesses ↓](#supported-harnesses)
+
+</td>
+<td width="50%">
+
+  <img src=".github/assets/workbench-harnesses.png" alt="The new-session dialog with the Agent list open, showing Claude Code, Codex, OpenCode, Pi, and Antigravity available on this host" width="100%" />
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="middle">
+
+### Attention you can act on
+
+Session rows show Working, Needs you, Needs permission, Finished, Stopped, or
+Failed from harness hooks, OSC 7501, and managed plugins — never by scraping the
+screen. One Attention list collects what needs you across projects.
+
+[Attention ↓](#attention-you-can-act-on)
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="middle">
+
+### Updates that don't drop sessions
+
+A detached runtime manager and versioned session daemons keep terminals, chat
+bridges, and harness processes alive across routine updates and host restarts.
+Only an explicit Stop &amp; Quit ends sessions.
+
+[Updates ↓](#updates-in-the-app-without-losing-sessions)
+
+</td>
+</tr>
+</table>
+
+**Also in the box:**
+
+- **[Bot management from the CLI (`icodectl`)](#bot-management-from-the-cli-icodectl)**: a supervisor Bot recruits and updates Bots, creates and manages rooms, posts, and answers member questions — within owner-set sub-Bot and depth limits and an audit log; every Bot can dispatch repository workers.
+- **[Hand-offs with no limit](#group-rooms)**: Bots can `@` each other to hand work over; mentions and hand-offs are always scheduled, with no limit on replies per post, replies per member, or hand-off depth.
+- **[Shared workspace & file index](#shared-workspace-files-and-approvals)**: every room gets a shared workspace on its host; the Files panel shows the shared workspace and each member's own, with writer-aware links and inline media previews.
+- **[Prompt Sprite identity](#bots)**: 12 terminal-glyph characters × 6 matte accents with deterministic defaults, a flat picker, and identity kept in sync across sidebar rows, reply headers, member lists, and group marks.
+- **Image paste in Bot and group chats**: paste a screenshot straight into Bot Chat or a room; it persists with the post and renders inline.
+- **[Approvals on the go](#mobile-companion-preview)**: the mobile Inbox mirrors needs-you requests across paired desktops, with inline answers; terminal items swipe to dismiss.
+- **[Notes shelf → Request changes](#review-in-place)**: collect diff-anchored notes and send one review prompt to a live session in the same worktree; threads stay as Pending, Sent, Outdated, or Resolved.
+- **[Rich previews](#a-real-editor-in-the-same-checkout)**: HTML Design Mode, Markdown with KaTeX and Mermaid, CSV with inline cell editing, Office viewers, PDF, and streaming audio/video.
+- **Drag-and-drop uploads**: drag files or folders from the OS into a worktree, with chunked upload, progress, cancel, retry, and one-step undo.
+- **Persistent terminals**: the detached host owns the PTYs; sessions survive window close, host restarts, and routine updates.
+- **Local, WSL, and remote hosts**: enroll more machines with `icodelet` and see them in one sidebar.
+- **Open source, no telemetry**: Apache-2.0, local-first; [PRIVACY.md](PRIVACY.md) lists every outbound call and CI blocks analytics SDKs.
+- **And many, many more**: we ship often, so the [changelog](CHANGELOG.md) is the real feature list.
+
+## Bots and group rooms
+
+Bots are persistent teammates inside Workbench. Each Bot has its own identity,
+instructions, harness settings, private workspace, and chat. Bring several Bots
+together in a group room and they share one timeline and one workspace: you
+post, Bots reply, and Bots can hand work to each other with `@` mentions. When
+a Bot needs code changed, it can dispatch repository workers to any connected
+host and report the result back into the conversation.
+
+### Bots
+
+A Bot is a teammate on a host with its own private workspace folder, separate
+from project worktrees. It runs on the host that owns its workspace, with a
+harness, provider, model, permission mode, and operating instructions that you
+choose in **Bot settings**. Instructions are appended to the agent's system
+prompt when the harness supports it. Model and instructions from Bot settings
+apply to new chats; each chat keeps the model it started with.
+
+- **Identity** — every Bot gets a Prompt Sprite (one of 12 terminal-glyph
+  characters with one of six matte accents), plus a name and a role. New Bot
+  suggests a deterministic sprite; you can pick another in the sprite picker,
+  and the same sprite follows the Bot across sidebar rows, reply headers,
+  member lists, and group marks.
+- **Home chat** — each Bot opens into Bot Chat, with the Bot's identity header
+  and its **Activity** and **Files** panels. Stop or Resume from the workspace header or
+  the sidebar row. Switching a Bot to another harness asks first, then stops
+  and archives the current chat and starts a fresh one on the new harness;
+  existing group-room seats keep the harness they already use.
+- **Private workspace** — the Bot's files live in a dedicated workspace folder
+  on its host. Browse and preview them in the **Files** panel; images, audio,
+  and video stream in place.
+- **Bots sidebar** — Bots and group rooms live in the **Bots** section of the
+  sidebar with live status, one level of folders (name, icon, folding, and
+  aggregated status dots), drag-and-drop ordering, and row menus.
+
+### Bot Chat
+
+Open a Bot to talk with it directly. Bot Chat and worktree Chat share the same
+transcript, composer, attachments, `@` mentions, request cards, queue controls,
+background-task dock, and file viewers; a Bot adds its identity header,
+**Activity** and **Files** panels, and worker cards.
+
+- Turns stream reasoning, tool calls, edits, and subagent rows; permission
+  requests and questions appear inline and leave durable receipts in the dock.
+- The composer supports attachments, image paste, `@` mention picking, and
+  queued prompts with **Steer**, **Send now**, edit, delete, and pause/resume.
+- Every Bot chat has the `icodectl` command line available through the
+  `ICODE_CLI_COMMAND` environment variable, plus a short usage guide, so you
+  can ask a Bot to dispatch coding work in plain language. Only a Bot you
+  explicitly grant **Can manage bots** also gets the Bot and room management
+  commands.
+
+### Group rooms
+
+A group room is one shared conversation with Bot members. Owner posts and
+member replies live on one timeline; each member has one seat session in the
+room, and every turn runs on that member's own harness, provider, model, and
+permission mode. A room can include Bots from other connected hosts, but needs
+at least one member on the room's host.
+
+- **Who replies** — choose a **Coordinator** (the default replier when a post
+  mentions no one), **All bots**, or **Only when mentioned**. The composer
+  shows the live audience and `@` picks; a quoted reply addresses the quoted
+  member automatically.
+- **Hand-offs** — any member can `@` another member to hand work over.
+  Mentions and hand-offs are always scheduled; there is no limit on replies
+  per post, replies per member per post, or hand-off depth.
+- **Commands** — a post that is `/compact [instructions]`, optionally preceded
+  by `@member` mentions, sends a compact command to those members; words after
+  the command steer the summary.
+- **Queue and stop** — stop a member to cancel its active turns while its
+  queued turns stay paused; stop the room to cancel active turns while queued
+  turns are kept, and new posts can still be added. Resume delivers queued
+  turns without losing history.
+- **Approvals** — permission requests and questions from members collect in a
+  multi-member approval dock with a member switcher; answers go straight to
+  the host and leave a durable receipt.
+
+### Shared workspace, files, and approvals
+
+Every room gets a shared workspace folder on the room host. The right sidebar
+has three tabs:
+
+- **Items** — needs-you requests, workers, background tasks, and recent
+  activity, with member filters.
+- **Members** — member sprites, roles, presence, coordinator selection, and
+  **Stop member**.
+- **Files** — the shared workspace and each member's own workspace, with
+  writer-aware links; images, audio, and video preview in place.
+
+The room header shows the room mark (up to three member sprites between `{ }`),
+status, and the reply mode. Repository workers dispatched from the room appear
+as cards under the turn that started them (and in the room's worker strip), and
+follow-up reports wake the room.
+
+### Repository workers
+
+A Bot can hand coding work to a repository worker instead of editing files
+itself. Workers are normal chat sessions in their own managed Git worktrees,
+running with the Bot's harness, provider, model, and permission mode.
+
+- `worker start` runs a task on any repository on any connected host. Give it a
+  complete brief; the worker works in a new worktree (or an existing one with
+  `--worktree`), on a readable `icode/<title-slug>` branch by default.
+- Up to four workers can be active per Bot. `worker list`, `show`, `read`,
+  `send`, `stop`, and `cleanup` follow up or finish them; follow-ups resume the
+  same session and worktree. `worker answer`, `approve`, `deny`, and `defer`
+  handle a waiting worker's question or permission request.
+- When a worker finishes, fails, or waits for input, its report wakes the Bot
+  chat or room that dispatched it, and the worker shows as a card in the
+  transcript. A worker started in a new worktree has that worktree cleaned up
+  automatically once the worker has been settled (completed, failed, or stopped)
+  for 24 hours — only when the host confirms the branch is merged, the checkout
+  is clean, and no live session uses it. Workers started in an existing worktree
+  are never auto-cleaned.
+- Workers authenticate with revocable, Bot-scoped CLI tokens; deleting a Bot or
+  removing its host stops its active workers and revokes its tokens.
+- Worker questions and permission requests are pinned for you and wake the
+  dispatching Bot. The Bot can answer a worker's question unless the request is
+  marked person-only, and it can deny a permission request; it can allow a
+  permission request once only when you turn on **Coordinator approvals** for
+  that Bot. Allowing for the whole session is always a person's call.
+
+### Bot management from the CLI (`icodectl`)
+
+Every Bot chat gets `icodectl` (with an `icodelet bot-cli` fallback for WSL
+and remote hosts), authenticated with that chat's Bot-scoped token.
+
+- **Supervisor capability** — only a Bot explicitly granted **Can manage bots**
+  in Bot settings can manage other Bots and rooms. The capability is off by
+  default, has limits on sub-Bots and depth, is not inherited by recruited
+  Bots, and every management write is recorded in an audit log. A
+  recruited Bot inherits its supervisor's harness, provider, and model, and can
+  only use its supervisor's permission mode or a stricter one;
+  **Coordinator approvals** always starts off, and a recruited Bot cannot
+  recruit further or manage bots.
+- **Commands** — `icodectl me` (capability, limits, lineage);
+  `bot list|show|create|update|chats|read` (`chats` and `read` are read-only
+  and limited to the supervisor's own host);
+  `group list|show|create|update|add-member|remove-member|post|turn retry|steer|send-now|respond --answer`.
+- **Ceilings** — a supervisor can only manage Bots and rooms on its own host
+  and within its own permissions. One-way-door actions — deleting a Bot,
+  stopping or deleting a room, approving or denying room-member permission
+  requests, and changing permission mode, harness, provider, workspace, or
+  coordinator approvals — stay in the owner's desktop UI.
+
+## In depth
 
 ### One workbench, every host
 
@@ -219,7 +577,8 @@ The sidebar is a tree: **hosts → projects → worktrees → sessions**. A host
 be this machine, a managed WSL distro, or another machine running `icodelet`.
 Host rows show online state; project rows show preparation state; worktree rows
 show branch and lifecycle; session rows show harness, title, live state, and
-agent activity.
+agent activity. The **Bots** section above Projects holds Bots and group rooms;
+see [Bots and group rooms](#bots-and-group-rooms).
 
 Hosts, projects, worktrees, and sessions can be reordered by dragging within
 their level, and the context menu's **Move up** / **Move down** covers keyboards
@@ -247,8 +606,7 @@ folder (including its first commit). Repositories can live on any enrolled host.
 A detached host owns every PTY, the terminal emulation, and the exit truth.
 Closing the window, switching tabs, or quitting the app does not stop an agent;
 reopening reattaches to the same running process. Sessions keep their own
-scrollback and alternate-screen state, and a per-client flow-control queue keeps
-a slow UI from blocking the agent. Links in terminal output are clickable:
+scrollback and alternate-screen state. Links in terminal output are clickable:
 HTTP(S) URLs, OSC 8 hyperlinks, and verified worktree file paths open through a
 compact action popover, with Cmd/Ctrl-click opening directly and file paths
 jumping to their line in the editor.
@@ -337,7 +695,10 @@ Session rows show a colored state dot and one status line: **Working · tool**,
 **Finished with errors**, **Stopped**, or **Failed** (with a real exit code).
 Unread activity is emphasized. The **Attention** list above the tree collects
 waiting, unread, and failed sessions across projects; opening a session marks it
-read, and failed or unexpected exits can be acknowledged and dismissed.
+read, and failed or unexpected exits can be acknowledged and dismissed. Bots and
+group rooms use their own status vocabulary — Working, Waiting, Idle, Stopped,
+Offline — with the same idea: state comes from the runtime, never from scraping
+the screen.
 
 The same activity vocabulary is used for every harness that reports it. Sources
 differ by harness:
@@ -348,6 +709,7 @@ differ by harness:
 | Codex | Native OSC 7501 + titles | Working / needs you / finished; no tool name |
 | OpenCode | Managed TUI plugin | Working, permission and question waits, turn outcomes |
 | Pi | Native OSC 7501 (1.1.0+, `PI_PROGRAM_STATUS=1`) | Working / needs you / finished; compaction is not a turn |
+| Antigravity | Lifecycle state; structured chat turns via `agy acp` | Terminal sessions report lifecycle state only; chat permission and question waits appear as approval cards |
 
 ### Mobile companion (preview)
 
@@ -357,8 +719,8 @@ a native client, not a shrunken web page:
 - **Pair once with a pinned key.** Enable **Settings → Mobile** on the desktop;
   it starts a separate TLS mobile listener (off by default; the admin API stays
   loopback-only) and shows a one-time QR code. The phone proves possession of
-  an Ed25519 device key, pins the desktop certificate, and stores its scoped
-  device token in Keychain / Android Keystore.
+  its device key, pins the desktop certificate, and stores its scoped device
+  token in Keychain / Android Keystore.
 - **Inbox across hosts.** The same attention rules as the desktop collect
   needs-permission, needs-answer, working, finished, failed, and dismissed
   states across every paired desktop. Permission and question requests can be
@@ -368,20 +730,19 @@ a native client, not a shrunken web page:
   with steer/send-now/remove and pause/resume, stop, attachments, `@` file
   mentions, and `/` commands.
 - **Host-delivered workbench shell.** Terminal, Changes, and Files open in a
-  hardened WebView (or sandboxed iframe in web preview). The host serves one
-  versioned single-file bundle at `GET /m/v1/shell`; `fetch` and `WebSocket`
-  calls are bridged back through the pinned transport and a read-only allowlist
-  scoped to the active worktree and session terminal. Changes shows git status
-  and unified diffs; Files browses and previews; Terminal reuses the shared
-  `TerminalPane` with a native key rail.
+  sandboxed view served by the host and bridged back through the pinned
+  connection under a read-only allowlist for the active worktree and session
+  terminal. Changes shows git status and unified diffs; Files browses and
+  previews; Terminal has a native key rail.
 - **Preview availability.** CI builds an Android APK/AAB and an unsigned iOS
   device app; signing is disabled for now. Android
   builds are **GMS-free** — no Google Play Services, Firebase, or ML Kit: QR
-  scanning uses ZXing, local notifications use a small native module, and CI
+  scanning and local notifications use small built-in modules, and CI
   rejects APKs that contain Google Android components. This keeps Huawei/EMUI,
   AOSP, and de-Googled phones working. Pairing is LAN-first, local notifications
-  are foreground-only, there is no remote relay yet, and the web shell is
-  read-only (no stage, commit, or edit actions).
+  are foreground-only, there is no remote relay yet, and the shell's Changes and
+  Files views are read-only (no stage, commit, or edit actions); Terminal
+  attaches to the active session.
 
 ### Providers, or the machine's own login
 
@@ -389,14 +750,15 @@ A session without a provider runs on the host machine's own CLI configuration �
 its login, settings, and environment — exactly as the CLI would. A provider is an
 explicit per-session override with a model endpoint and key, managed in Settings.
 Provider-backed sessions whose provider was removed fail with a clear message
-instead of a generic host error.
+instead of a generic host error. Bots choose their own harness, provider, model,
+permission mode, and instructions in **Bot settings**.
 
 ### Desktop and standalone servers
 
-The desktop app embeds `icode-api` and `icodelet`, adds native window chrome,
-language and appearance settings, update controls, and packaging. The same Go
-servers can run standalone for remote hosts; all clients go through the API and
-share the host's durable state.
+The desktop app embeds the host, the API, and the runtime manager, and adds
+native window chrome, language and appearance settings, update controls, and
+packaging. The same Go servers can run standalone for remote hosts; all clients
+go through the API and share the host's durable state.
 
 ### Sessions that can be managed without opening them
 
@@ -407,12 +769,20 @@ depending on its lifecycle, and a worktree offers **Open workspace**,
 worktree…**, and reordering. Removing a session stops a live PTY first; its
 worktree and files are kept.
 
-### Updates in the app
+### Updates in the app, without losing sessions
+
+A background `icode-runtime` manager owns the app's local services and
+versioned session daemons. Terminals, chat bridges, and harness processes stay
+alive across host, API, and runtime updates: a routine update or host restart
+hands live sessions over instead of stopping them. An explicit **Stop & Quit**
+is the action that ends sessions.
 
 Settings → Updates shows the current version and live status, an automatic-check
 toggle, **Check now**, **Download**, and **Restart & install** with download
 progress. An in-app banner offers the same when a release is pending. Windows
-updates install silently and relaunch iCode.
+updates install silently and relaunch iCode. After the first upgrade to the
+continuous runtime, a one-time summary shows what changed and where the
+pre-upgrade backup is; optional **Start the runtime at login** is off by default.
 
 ## Supported harnesses
 
@@ -425,6 +795,7 @@ permissions, and hooks keep working.
 | **Codex** | `codex` | OSC 7501, title | `resume` / `resume --last` |
 | **OpenCode** | `opencode` | Managed TUI plugin | `--session` / `--continue` |
 | **Pi** | `pi` | OSC 7501, title | `--session` |
+| **Antigravity** | `agy` | Structured chat via `agy acp`; lifecycle state in terminal sessions | `--conversation` / `--continue` |
 
 Detection is tri-state and target-aware: available, unavailable after a real
 probe, or a retryable detection failure. A CLI installed on Windows but missing
@@ -432,6 +803,16 @@ inside a WSL distro is reported correctly. A session you explicitly start with
 **Start without prompts** uses that harness's own non-interactive mode; iCode
 itself never answers a permission prompt. Claude Code terminal sessions start
 with their bypass flag; see [Security model](#security-model).
+
+**Antigravity** runs both as a terminal harness and as a structured Chat
+harness. Structured chats run `agy acp` (Antigravity's Agent Client Protocol
+server): text, reasoning, tool calls, plans, and usage stream into the Chat UI,
+permission requests and questions map to the usual approval cards, Bot
+instructions are appended through the ACP system-prompt extension, and models
+come from `agy models`. Chats require a signed-in Antigravity CLI (version
+1.5.5 or newer); an unsigned CLI reports `Antigravity CLI is not signed in. Run
+agy login on the host, then try again.` Terminal sessions support **Start
+without prompts** via `--dangerously-skip-permissions`.
 
 ## How it works
 
@@ -443,16 +824,20 @@ with their bypass flag; see [Security model](#security-model).
 3. **Create a worktree.** Pick a base ref and branch; the host creates the
    checkout and records it.
 4. **Start a session.** Choose a harness and either the machine configuration
-   or a provider. The harness runs in a real PTY inside that worktree.
+   or a provider. The harness runs in a real PTY (or a structured Chat session
+   for chat-capable agents) inside that worktree.
 5. **Review.** Watch the session row, open Changes, Files, or History in the
    inspector, and stage or send the diff where you want it. A change is only
    final when you commit it.
-6. **Close safely.** Quit the app and the agents keep running; reopen and
+6. **Bring a team (optional).** Create Bots and a group room; a Bot can dispatch
+   repository workers to any connected host and wake when they report back.
+7. **Close safely.** Quit the app and the agents keep running; reopen and
    reattach. Remove worktrees and sessions only after the preview names what
    would be lost.
-7. **Step away.** Pair the mobile companion from **Settings → Mobile** to follow
-   attention, answer approvals, chat, or open the read-only workbench shell from
-   the phone.
+8. **Step away.** Pair the mobile companion from **Settings → Mobile** to follow
+   attention, answer approvals, chat, or open the workbench shell from the
+   phone — Terminal attaches to the active session, and Changes and Files are
+   read-only.
 
 > **iCode is the environment, not the agent.** It does not call model APIs and
 > does not answer permission prompts. Your harness keeps its TUI, credentials,
@@ -472,9 +857,11 @@ file paths, and conversation IDs never leave your machine through iCode.
 | Mobile pairing and mobile app | When you pair a phone or use the mobile app | Session, worktree, and workspace data needed for the screen you opened | Your paired desktop, over the configured LAN/TLS endpoint |
 | Diagnostics | Only when you choose to copy or export | Exactly what the view shows | Wherever you send it |
 
-The Go host and API store state in SQLite on the machines you enroll. There is no
-iCode cloud in the data path. Mobile pairing and session traffic go directly to
-the desktop's mobile listener; there is no relay service.
+iCode stores its state locally on the machines you enroll. There is no iCode
+cloud in the data path. Mobile pairing and session traffic go directly to the
+desktop's mobile listener; there is no relay service. Bot CLI tokens, worker
+dispatches, and Bot management records stay in your local iCode databases, and
+the Bot CLI adds no outbound calls.
 
 **Verify it:** [PRIVACY.md](PRIVACY.md) lists every outbound call;
 `scripts/audit-telemetry.sh` runs in CI and fails if an analytics SDK or endpoint
@@ -485,111 +872,81 @@ opt-in, off by default, and announced in the changelog.
 
 ## Architecture
 
-The desktop app is a thin Electron shell. All runtime logic lives in two Go
-servers — `icode-api` as the single ingress, and `icodelet` on each host — and
-the mobile companion is another client of the same API.
+The desktop app is a thin Electron shell around local services: `icode-api`
+(the single entry point), `icodelet` on each host, a background `icode-runtime`
+manager, and the Node `icode-bridge` for structured chat.
 
 ```text
-Desktop window (Electron + React renderer)
-  hosts · worktrees · sessions · terminal · review · editor
-                         │
-                         │ HTTPS / WSS (loopback admin session + CSRF)
-                         ▼
-                    icode-api
-  accounts · providers · host registry · mobile gateway (/m/v1)
-                         │
-                         │ host token + TLS WebSocket (JSON-RPC)
-                         ▼
-                     icodelet  (one per host)
-  PTYs · terminal snapshot · Git · files · sessions · SQLite
-                         ▲
-                         │ pinned HTTPS / WSS (/m/v1), device token
-                         │
-                  iCode Mobile (Expo)
-  Inbox · chat · host-delivered workbench shell (WebView)
+Desktop window (Electron + React)
+  hosts · worktrees · sessions · Bots · group rooms · review · editor
+                    │ HTTPS / WSS              ▲ pinned HTTPS / WSS
+                    ▼                          │
+                icode-api  ◄──────────── iCode Mobile (Expo)
+                    │ host token + TLS WebSocket
+                    ▼
+                icodelet  (one per host)
+  terminals · Git · files · sessions · Bots · group rooms
+                    │
+                    ▼
+   harnesses: Claude Code · Codex · OpenCode · Pi · Antigravity
 ```
 
-### Hosts and the API
-
-`icode-api` is the only ingress every client uses. It owns accounts, sessions,
-providers, and the host registry, and forwards workspace and session RPCs over a
-TLS websocket to each enrolled `icodelet`. A single machine can run both: the
-desktop app embeds them, and the standalone servers use the same binaries and
-data model.
-
-`icodelet` owns terminal truth. Each session is a real PTY plus a headless
-terminal emulator; attaching returns a serialized snapshot with dimensions,
-cursor, alternate-screen state, and bounded scrollback. Writes, resizes, data,
-and exits carry both the durable session ID and a PTY incarnation, so a stale
-handle cannot touch a restarted process. The managed WSL guest runs the same
-host inside the distribution and is reached through a relay.
-
-State is SQLite per host: repositories, worktrees, sessions, attention
-acknowledgements, and schema migrations. The API's own database holds accounts,
-provider metadata, paired mobile devices, and migrations. There is no shared
-cloud database.
-
-### Git and worktrees
-
-Worktrees are first-class rows. The primary checkout is registered as
-`kind=primary`; managed worktrees are created on their own branches. Git
-operations run through the host, with bounded time budgets for reads, mutations,
-network, and fetch. A worktree with sessions cannot be removed until those
-sessions are stopped; removal with `removeSessions` stops live sessions, deletes
-their records, and then removes the checkout. The branch is kept unless deletion
-is explicitly requested.
-
-### Activity
-
-Claude Code gets an app-owned `--settings` overlay with HTTP hooks; OpenCode
-gets an app-owned TUI plugin through `OPENCODE_TUI_CONFIG`; Codex and Pi emit
-OSC 7501 program status natively. A ptyx output observer reads OSC 7501 and
-terminal titles without altering output, and answers the capability probe.
-Events from an old incarnation are rejected, stale events are dropped, and
-duplicate deliveries are idempotent. Activity is in memory and is never
-persisted; a host restart resets it to `unknown`.
-
-### Mobile companion
-
-The mobile gateway is mounted only on its own listener. It exposes pairing
-(`POST /m/pair/claim`), device-authenticated `/m/v1` session and read-only
-workbench routes, ticket-authenticated event/terminal sockets, and
-`GET /m/v1/shell`. Every request requires a scoped `mdt_` device token; admin
-routes are never mounted on the mobile listener. Pairing requires an Ed25519
-signature over a single-use ticket, and the native transport pins the desktop
-certificate for both HTTPS requests and WebSockets.
-
-The host-delivered shell is one versioned HTML document built from
-`desktop/renderer/src/mobile-shell`. It runs with no network origin of its own:
-`fetch` and `WebSocket` are replaced by a bridge to the native side, which
-checks a read-only allowlist for the configured worktree and opens only the
-active session's terminal socket. Changes and Files are read-only; Terminal
-reuses the shared `TerminalPane`.
+- **Hosts and the API.** `icode-api` is the only way in: accounts, providers,
+  the host registry, group rooms, worker dispatch, and Bot CLI tokens. It
+  forwards workspace and session calls to each enrolled `icodelet`. One machine
+  can run both; the standalone servers use the same binaries and data model.
+- **Session runtime and updates.** A background `icode-runtime` manager handles
+  versioned upgrades and hands live sessions over across updates and host
+  restarts, so terminals and agents keep running. An explicit **Stop & Quit**
+  ends them.
+- **Bots, groups, and workers.** Bots run on the host that owns their
+  workspace. Group rooms, worker dispatches, and Bot management records live
+  locally. Repository workers are chat sessions in managed Git worktrees.
+- **Activity.** Activity comes from the harness: hooks for Claude Code, a
+  managed plugin for OpenCode, native OSC 7501 status for Codex and Pi, and
+  lifecycle state plus chat turns for Antigravity. It is advisory and resets on
+  host restart.
+- **Mobile companion.** The mobile listener is separate and off by default. A
+  one-time pairing ticket and a pinned desktop certificate give the phone a
+  scoped device token; the host-delivered shell is limited to the active
+  worktree and the session terminal, and its Changes and Files views are
+  read-only (no stage, commit, or edit actions).
 
 ### Security model
 
-- The renderer is sandboxed with context isolation and Node disabled. The preload
+- The desktop UI is sandboxed: the renderer has no Node access, and the preload
   exposes named operations only.
-- The API authenticates users, issues sessions and CSRF tokens, and enforces
-  admin/member roles. Host connections use a host token and TLS; enrollment
-  tokens are one-time.
-- Provider secrets stay on the host or the API as configured; they are never
-  logged and never sent to the renderer beyond the fields the UI needs.
-- Mobile devices receive scoped bearer tokens; pairing tickets are single-use
-  and short-lived; revoking a device invalidates its token immediately. The
-  mobile listener is off by default and serves no admin endpoints.
-- The mobile shell bridge enforces a native read-only route allowlist (files,
-  file previews, file-index, git status/diff/log/blame/revision, and the active
-  terminal socket); shell requests cannot escape the configured worktree.
-- The bot/assistant control plane from the pre-rewrite app is **not** part of
-  this release: there is no model-facing shell, control socket, or automatic
-  review/merge.
+- The API authenticates users and enforces admin/member roles. Host connections
+  use a host token and TLS; enrollment tokens are one-time.
+- Provider secrets stay on the host or the API, are never logged, and are never
+  sent to the window beyond the fields the UI needs.
+- Mobile devices receive scoped tokens that can be revoked at any time; pairing
+  tickets are single-use and short-lived. The mobile listener is off by default,
+  serves no admin endpoints, and the mobile shell cannot leave the configured
+  worktree: its Changes and Files views are read-only (no stage, commit, or
+  edit actions), and Terminal attaches to the active session's terminal.
+- **Bots and group rooms stay local and scoped.** Bots run on the host that owns
+  their workspace with revocable, Bot-scoped CLI tokens; deleting a Bot or
+  removing its host stops its active workers and revokes its tokens. Only a Bot
+  explicitly granted **Can manage bots** (owner-enabled, off by default, with
+  limits on sub-Bots and depth, and not inherited) can manage other Bots and
+  rooms through `icodectl`, and only on its own host and within its own
+  permissions; every management write is recorded in an audit log. One-way-door
+  actions — deleting a Bot, stopping or deleting a room, changing permission
+  mode, harness, provider, workspace, or coordinator approvals, and approving
+  or denying room-member permission requests — stay in the owner's desktop UI.
+  Worker questions and permission requests are pinned for you and wake the
+  dispatching Bot: it can answer a worker's question (person-only requests stay
+  with you), deny a permission request, and allow a permission request once
+  only when you turn on **Coordinator approvals** for that Bot; allowing for the
+  whole session is always a person's call. There is no automatic review or
+  merge.
 - Claude Code terminal sessions always start with
   `--dangerously-skip-permissions`; this is not configurable. For Codex,
-  OpenCode, and Pi, an explicit **Start without prompts** session uses that
-  harness's own non-interactive mode. iCode never clicks through a permission
-  prompt. Chat sessions use the harness's structured permission modes and
-  surface permission and question requests in the transcript and Inbox.
+  OpenCode, Pi, and Antigravity, an explicit **Start without prompts** session
+  uses that harness's own non-interactive mode. iCode never clicks through a
+  permission prompt. Chat sessions use the harness's structured permission modes
+  and surface permission and question requests in the transcript and Inbox.
 
 ## Install
 
@@ -726,8 +1083,9 @@ secrets and release artifacts are unsigned.
 | Path | Responsibility |
 |---|---|
 | `desktop/` | Electron shell: windows, embedded runtime, updater, packaging |
-| `desktop/renderer` | Desktop workbench UI (hosts, worktrees, sessions, tabs, inspector, mobile shell source) |
-| `server/` | Go host (`icodelet`) and API (`icode-api`): PTYs, Git, files, sessions, mobile gateway |
+| `desktop/renderer` | Desktop workbench UI (hosts, worktrees, sessions, tabs, inspector, Bots and group rooms, mobile shell source) |
+| `bridge/` | Node bridge (`icode-bridge.mjs`) and harness adapters (Claude Code, Codex, OpenCode, Pi, Antigravity) for structured chat sessions |
+| `server/` | Go runtime: API (`icode-api`), host (`icodelet`), session daemon (`icode-sessiond`), runtime manager (`icode-runtime`), Bot and worker CLI (`icodectl`) — PTYs, Git, files, sessions, bots, group rooms, mobile gateway |
 | `shared/` | Shared UI, typed client API, terminal, chat store, workbench logic, and i18n |
 | `mobile/` | Expo React Native companion app, native transport module, shell bridge, web preview |
 | `resources/build` | Installer icons and NSIS include |
@@ -754,14 +1112,32 @@ repository layout, CI, packaging, and the versioning convention.
   validation on physical iOS/Android hardware.
 - **Mobile workbench write actions** — stage, discard, commit, and file editing
   inside the host-delivered shell while keeping the allowlist explicit.
-- **Harness catalog** — promote more CLI agents beyond the four first-class
+- **Harness catalog** — promote more CLI agents beyond the five first-class
   harnesses without losing per-harness activity coverage.
+- **Bot management, stage 2B** — an owner-approval flow for one-way-door actions
+  (deleting a Bot, stopping or deleting a room, approving or denying room-member
+  permission requests) through `icodectl`, while those actions stay owner-only
+  until then.
 - **Signed installers** — signing and notarization for every desktop platform.
 
 ## Known limitations
 
-- Four harnesses are first-class: Claude Code, Codex, OpenCode, and Pi. Activity
-  detail varies by harness; rows without activity show lifecycle state only.
+- Five harnesses are first-class: Claude Code, Codex, OpenCode, Pi, and
+  Antigravity. Activity detail varies by harness: Antigravity terminal sessions
+  report lifecycle state only (structured chats show turns and approval cards),
+  and rows without activity show lifecycle state only.
+- Bots and group rooms are pre-1.0: a Bot is a global teammate with a private
+  workspace on one host (not project-scoped); a group room is one timeline with
+  one seat session per member, and the room and its shared workspace live on the
+  room's host (a room needs at least one Bot on that host). Removing a member
+  keeps the former seat's history read-only.
+- The Bot management CLI is limited to supervisor Bots explicitly granted
+  **Can manage bots** (own host, limits on sub-Bots and depth, not inherited).
+  One-way-door actions such as deleting a Bot, stopping or deleting a room, and
+  approving or denying room-member permission requests are not available through
+  `icodectl` yet.
+- A Bot can have up to four active repository workers at a time; workers run on
+  the repository's host in managed Git worktrees.
 - iCode Workbench is pre-1.0; storage schemas, features, and packaging may change
   between releases.
 - The mobile companion is a preview: pairing is LAN-first, there is no remote
@@ -769,8 +1145,9 @@ repository layout, CI, packaging, and the versioning convention.
   signing is disabled for now, so Android packages use the template debug
   signing key and iOS builds are unsigned device apps. No app store packages
   are published yet.
-- The host-delivered mobile shell is read-only: Terminal, Changes, and Files;
-  no stage, commit, discard, or edit actions yet.
+- The host-delivered mobile shell's Changes and Files views are read-only (no
+  stage, commit, discard, or edit actions yet); Terminal attaches to the active
+  session and accepts input.
 - The desktop app and mobile companion are the UI clients; `icode-api` is a
   headless API. The old browser Web client was removed in 0.78.0.
 - Claude Code terminal sessions always start with
@@ -782,18 +1159,18 @@ repository layout, CI, packaging, and the versioning convention.
 ## iCode Workbench compared
 
 iCode Workbench makes a different bet from a broad agent IDE: the worktree is
-the unit of work, hosts are first-class, activity comes from the harness, and no
-assistant owns the decision.
+the unit of work, hosts are first-class, activity comes from the harness, and
+Bots work in rooms you supervise — the final call stays yours.
 
 | | iCode Workbench | Orca (broad agent IDE) |
 |---|---|---|
-| Best for | Worktrees and review across local, WSL, and remote hosts | A broad agent IDE with chat, terminal, bots, remote, and mobile |
+| Best for | Worktrees, review, Bots, and group rooms across local, WSL, and remote hosts | A broad agent IDE with chat, terminal, bots, remote, and mobile |
 | License | Apache-2.0 | MIT |
-| Agents | Four first-class harnesses: Claude Code, Codex, OpenCode, Pi | Any CLI agent; named integrations include Claude Code, Codex, Cursor CLI, Copilot, Gemini, and OpenCode |
+| Agents | Five first-class harnesses: Claude Code, Codex, OpenCode, Pi, Antigravity | Any CLI agent; named integrations include Claude Code, Codex, Cursor CLI, Copilot, Gemini, and OpenCode |
 | Isolation | Primary checkout plus managed Git worktrees; sessions, files, and diffs are worktree-scoped | One Git worktree per task, with its own terminal and browser tab |
 | Review | Changes, Files, History, editor and previews in the worktree; stage, discard, commit, amend, fetch, pull, push, publish, merge, conflicts | Annotated diff review; draft commits and PRs; send review feedback or failed checks back to agents |
 | Hosts | Local, managed WSL, and remote hosts enrolled with `icodelet`, in one tree | Remote Orca Servers (beta), SSH worktrees, experimental cloud VMs |
-| Mobile | Native Expo companion preview: Inbox, chat, approvals, read-only workbench shell | Native mobile companion apps |
+| Mobile | Native Expo companion preview: Inbox, chat, approvals, workbench shell (Terminal attaches to the active session; Changes and Files are read-only) | Native mobile companion apps |
 | Pricing | Free; bring your own agent subscriptions | Free; bring your own agent subscriptions; enterprise contact for org features |
 | Maturity | Pre-1.0 | 1.4.x public releases |
 
@@ -838,9 +1215,10 @@ Thanks to everyone who contributed code, docs, reviews, and issue reports.
 
 - Replacing the coding agents themselves. iCode runs the harness; it does not
   call model APIs on its own.
-- Answering permission prompts for you or merging changes automatically.
+- Answering your permission prompts for you or merging changes automatically.
 - A hosted account service or cloud database in the data path.
-- Shipping a browser IDE or a bot/assistant control plane.
+- Shipping a browser IDE or a hosted bot/assistant control plane. Bots, group
+  rooms, and repository workers are part of the local workbench.
 - Hidden telemetry or vendor lock-in.
 
 ## License
