@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.3] - 2027-01-01
+
+### Changed
+
+- **Group hand-off limits removed.** Rooms no longer cap replies per post, replies per member per
+  post, or hand-off depth, and the “hand-off limit reached” state, API field, and banner are gone;
+  bot mentions and hand-offs are always scheduled. A non-blocking info log is still written when a
+  hand-off goes beyond the old thresholds (no behaviour change).
+
+### Fixed
+
+- **Deleting a room is retry-safe and leaves no half-deleted state.** Deleting now stops seats
+  (keeping history), removes the workspace with a bounded transient retry, and only then removes
+  seat history and the room row. If the workspace folder cannot be removed (in use, permission
+  denied, no space), the delete fails with the typed reason, relative path, and request ID, the
+  room and its messages stay intact, and the dialog stays open with Retry.
+- **Failed, cancelled, stopped, removed, archived, or relaunched sessions now clean up bridge and
+  agent processes and keep state consistent.** A single bounded once-per-runtime cleanup closes the
+  runtime chat, clears the owner binding, cleans terminal/shell PTYs, makes sessiond stop
+  idempotent and isolates late `markClosed` events, closes agentbridge sessions once, and makes
+  the bridge await child-process exit (bounded `taskkill /T /F` on Windows, SIGKILL on Unix),
+  preventing “UI says failed while the background process is still alive”. A hard-killed bridge
+  process cannot run its own shutdown, and its CLI child has no process-tree ownership yet.
+
 ## [0.107.2] - 2027-01-01
 
 ### Fixed
