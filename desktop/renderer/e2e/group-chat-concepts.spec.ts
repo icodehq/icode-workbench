@@ -86,7 +86,6 @@ function post(
     groupId: GROUP_ID,
     seq,
     text,
-    handoffLimitReached: false,
     unasked: false,
     attachments: [],
     createdAt: STAMP,

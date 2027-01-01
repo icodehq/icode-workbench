@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -273,7 +276,46 @@ func TestGroupPostMentionsDeliveryAndHandoffs(t *testing.T) {
 	}
 }
 
-func TestGroupHandoffBudgetsAndLimit(t *testing.T) {
+// driveGroupTurn runs a room tick so the post's active turn is running,
+// completes that member's seat session with reply, and ticks again so the API
+// records the completion and queues any mentions.
+func driveGroupTurn(t *testing.T, env *groupTestEnv, host *fakeGroupHost, groupID, postID, reply string) BotGroupTurnSnapshot {
+	t.Helper()
+	env.tick(t)
+	post := findPost(env.getGroup(t, groupID), postID)
+	if post == nil {
+		t.Fatalf("post %s not found", postID)
+	}
+	var active *BotGroupTurnSnapshot
+	for index := range post.Turns {
+		if post.Turns[index].Status == groupTurnRunning {
+			active = &post.Turns[index]
+			break
+		}
+	}
+	if active == nil {
+		t.Fatalf("no running turn for post %s: %+v", postID, post.Turns)
+	}
+	seat := host.seatSessionByID(active.SessionID)
+	if seat == nil {
+		t.Fatalf("missing seat session %q for turn %+v", active.SessionID, *active)
+	}
+	host.completeSeat(seat.ID, reply)
+	env.tick(t)
+	return *active
+}
+
+func groupHandoffBudgetLogLines(logged string) []string {
+	var lines []string
+	for _, line := range strings.Split(logged, "\n") {
+		if strings.Contains(line, `msg="group handoff beyond previous budget"`) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func TestGroupHandoffSelfLoopBeyondOldPostAndMemberBudgets(t *testing.T) {
 	env := newGroupTestEnv(t)
 	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
 	snap := env.createRoom(t, roomHost.hostID, "Loop room",
@@ -282,43 +324,314 @@ func TestGroupHandoffBudgetsAndLimit(t *testing.T) {
 	groupID := snap.ID
 	posted := env.post(t, groupID, "@Nova start")
 	postID := posted.Posts[0].ID
-	// Owner turn + two self hand-offs use Nova's three-turn budget; the fourth mention hits the limit.
-	for step := 0; step < 4; step++ {
-		env.tick(t)
-		current := env.getGroup(t, groupID)
-		post := findPost(current, postID)
-		if post.HandoffLimitReached && step < 3 {
-			t.Fatalf("limit reached too early at step %d", step)
+
+	const totalTurns = 15
+	completed := make([]BotGroupTurnSnapshot, 0, totalTurns)
+	for step := 0; step < totalTurns; step++ {
+		reply := "@Nova continue"
+		if step == totalTurns-1 {
+			reply = "Loop finished."
 		}
-		if step == 3 {
-			if !post.HandoffLimitReached {
-				t.Fatalf("handoff limit not reached: %+v", post.Turns)
+		turn := driveGroupTurn(t, env, roomHost, groupID, postID, reply)
+		if turn.MemberName != "Nova" || turn.Depth != step || turn.Status != groupTurnRunning {
+			t.Fatalf("turn %d = %+v", step, turn)
+		}
+		if step == 0 {
+			if turn.ParentTurnID != "" || turn.TriggerKind != groupTriggerMention {
+				t.Fatalf("root turn = %+v", turn)
 			}
-			break
+		} else if turn.ParentTurnID != completed[step-1].ID || turn.TriggerKind != "handoff" || !turn.Handoff {
+			t.Fatalf("handoff turn %d = %+v", step, turn)
 		}
-		seat := roomHost.seatSession(groupID, "bot_nova")
-		if seat == nil {
-			t.Fatalf("missing seat at step %d", step)
-		}
-		roomHost.completeSeat(seat.ID, "@Nova continue")
+		completed = append(completed, turn)
 	}
 	final := env.getGroup(t, groupID)
 	post := findPost(final, postID)
-	if !post.HandoffLimitReached {
-		t.Fatalf("final post = %+v", post)
+	if post == nil || len(post.Turns) != totalTurns {
+		t.Fatalf("final post = %+v, want %d turns", post, totalTurns)
 	}
-	if len(post.Turns) != 3 {
-		t.Fatalf("turn count = %d, want 3: %+v", len(post.Turns), post.Turns)
+	novaTurns := 0
+	for index, turn := range post.Turns {
+		if turn.MemberName != "Nova" || turn.Status != groupTurnCompleted || turn.Depth != index {
+			t.Fatalf("turn %d = %+v", index, turn)
+		}
+		novaTurns++
 	}
-	for _, turn := range post.Turns {
-		if turn.MemberName != "Nova" {
-			t.Fatalf("turn = %+v", turn)
+	if novaTurns <= 3 {
+		t.Fatalf("nova turns = %d, want > 3", novaTurns)
+	}
+	// An idle tick after the loop must not change the turn count.
+	env.tick(t)
+	if got := len(findPost(env.getGroup(t, groupID), postID).Turns); got != totalTurns {
+		t.Fatalf("turns after idle tick = %d, want %d", got, totalTurns)
+	}
+}
+
+func TestGroupHandoffChainBeyondOldDepthBudget(t *testing.T) {
+	env := newGroupTestEnv(t)
+	names := []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"}
+	bots := make([]protocol.BotSnapshot, 0, len(names))
+	members := make([]map[string]string, 0, len(names))
+	for index, name := range names {
+		botID := fmt.Sprintf("bot_chain_%d", index)
+		bots = append(bots, testGroupBot(botID, name, "Member"))
+		members = append(members, map[string]string{"hostId": "", "botId": botID})
+	}
+	roomHost := env.enrollHost(t, "room-host", bots...)
+	for index := range members {
+		members[index]["hostId"] = roomHost.hostID
+	}
+	snap := env.createRoom(t, roomHost.hostID, "Chain room", members...)
+	groupID := snap.ID
+	posted := env.post(t, groupID, "@Alpha start the chain")
+	postID := posted.Posts[0].ID
+
+	const hops = 5
+	for step := 0; step <= hops; step++ {
+		reply := "Chain complete."
+		if step < hops {
+			reply = fmt.Sprintf("@%s continue the chain", names[step+1])
+		}
+		turn := driveGroupTurn(t, env, roomHost, groupID, postID, reply)
+		if turn.MemberName != names[step] || turn.Depth != step || turn.Status != groupTurnRunning {
+			t.Fatalf("turn %d = %+v, want %s", step, turn, names[step])
 		}
 	}
-	// No further turn is queued after the limit.
-	env.tick(t)
-	if got := len(findPost(env.getGroup(t, groupID), postID).Turns); got != 3 {
-		t.Fatalf("turns after limit = %d", got)
+	final := env.getGroup(t, groupID)
+	post := findPost(final, postID)
+	if post == nil || len(post.Turns) != hops+1 {
+		t.Fatalf("final post = %+v, want %d turns", post, hops+1)
+	}
+	for index, turn := range post.Turns {
+		if turn.MemberName != names[index] || turn.Depth != index || turn.Status != groupTurnCompleted {
+			t.Fatalf("turn %d = %+v", index, turn)
+		}
+		if index > 0 && (!turn.Handoff || turn.ParentTurnID != post.Turns[index-1].ID) {
+			t.Fatalf("turn %d parent = %q, want %q", index, turn.ParentTurnID, post.Turns[index-1].ID)
+		}
+	}
+	if post.Turns[hops].Depth <= 3 {
+		t.Fatalf("final depth = %d, want > 3", post.Turns[hops].Depth)
+	}
+}
+
+func TestGroupHandoffPingPongBeyondAllOldBudgets(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host",
+		testGroupBot("bot_alpha", "Alpha", "Member"),
+		testGroupBot("bot_bravo", "Bravo", "Member"),
+	)
+	snap := env.createRoom(t, roomHost.hostID, "Ping-pong room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_alpha"},
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_bravo"},
+	)
+	groupID := snap.ID
+	posted := env.post(t, groupID, "@Alpha start ping-pong")
+	postID := posted.Posts[0].ID
+
+	const totalTurns = 16
+	memberTurns := map[string]int{}
+	for step := 0; step < totalTurns; step++ {
+		want, next := "Alpha", "Bravo"
+		if step%2 == 1 {
+			want, next = "Bravo", "Alpha"
+		}
+		reply := fmt.Sprintf("@%s your turn", next)
+		if step == totalTurns-1 {
+			reply = "Ping-pong complete."
+		}
+		turn := driveGroupTurn(t, env, roomHost, groupID, postID, reply)
+		if turn.MemberName != want || turn.Depth != step || turn.Status != groupTurnRunning {
+			t.Fatalf("turn %d = %+v, want %s", step, turn, want)
+		}
+		memberTurns[want]++
+	}
+	final := env.getGroup(t, groupID)
+	post := findPost(final, postID)
+	if post == nil || len(post.Turns) != totalTurns {
+		t.Fatalf("final post = %+v, want %d turns", post, totalTurns)
+	}
+	for index, turn := range post.Turns {
+		if turn.Status != groupTurnCompleted || turn.Depth != index {
+			t.Fatalf("turn %d = %+v", index, turn)
+		}
+		if index > 0 && (!turn.Handoff || turn.ParentTurnID != post.Turns[index-1].ID) {
+			t.Fatalf("turn %d = %+v", index, turn)
+		}
+	}
+	if memberTurns["Alpha"] <= 3 || memberTurns["Bravo"] <= 3 {
+		t.Fatalf("member turns = %+v, want both > 3", memberTurns)
+	}
+	if len(post.Turns) <= 12 {
+		t.Fatalf("post turns = %d, want > 12", len(post.Turns))
+	}
+	if post.Turns[len(post.Turns)-1].Depth <= 3 {
+		t.Fatalf("final depth = %d, want > 3", post.Turns[len(post.Turns)-1].Depth)
+	}
+}
+
+func TestGroupPostAudienceBeyondOldTurnBudget(t *testing.T) {
+	var logBuf bytes.Buffer
+	env := newGroupTestEnvWithLogger(t, testTextLogger(&logBuf))
+	const memberCount = 14
+	bots := make([]protocol.BotSnapshot, 0, memberCount)
+	members := make([]map[string]string, 0, memberCount)
+	for index := 0; index < memberCount; index++ {
+		botID := fmt.Sprintf("bot_member_%02d", index)
+		bots = append(bots, testGroupBot(botID, fmt.Sprintf("Member %02d", index), "Member"))
+		members = append(members, map[string]string{"hostId": "", "botId": botID})
+	}
+	roomHost := env.enrollHost(t, "room-host", bots...)
+	for index := range members {
+		members[index]["hostId"] = roomHost.hostID
+	}
+	snap := env.createRoom(t, roomHost.hostID, "Audience room", members...)
+	posted := env.post(t, snap.ID, "@everyone roll call")
+	post := posted.Posts[0]
+	if len(post.Turns) != memberCount {
+		t.Fatalf("audience turns = %d, want %d: %+v", len(post.Turns), memberCount, post.Turns)
+	}
+	seen := make(map[string]bool, memberCount)
+	for index, turn := range post.Turns {
+		if turn.Status != groupTurnQueued || turn.Depth != 0 || turn.TriggerKind != groupTriggerEveryone {
+			t.Fatalf("turn %d = %+v", index, turn)
+		}
+		if turn.MemberID == "" || seen[turn.MemberID] {
+			t.Fatalf("turn %d duplicate/empty member: %+v", index, turn)
+		}
+		seen[turn.MemberID] = true
+	}
+	if len(seen) != memberCount {
+		t.Fatalf("distinct members = %d, want %d", len(seen), memberCount)
+	}
+	lines := groupHandoffBudgetLogLines(logBuf.String())
+	var fanoutLine string
+	for _, line := range lines {
+		if strings.Contains(line, "postId="+post.ID) && strings.Contains(line, "memberCount=14") {
+			fanoutLine = line
+			break
+		}
+	}
+	if fanoutLine == "" {
+		t.Fatalf("missing beyond-budget audience log: %q", logBuf.String())
+	}
+	for _, want := range []string{"total=14", "memberTurns=0", "depth=0"} {
+		if !strings.Contains(fanoutLine, want) {
+			t.Fatalf("fanout log %q missing %q", fanoutLine, want)
+		}
+	}
+}
+
+func TestGroupPostSnapshotHasNoHandoffLimitReached(t *testing.T) {
+	env := newGroupTestEnv(t)
+	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	snap := env.createRoom(t, roomHost.hostID, "Snapshot room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+	)
+	env.post(t, snap.ID, "@Nova hello")
+	status, body := groupHTTP(t, env, http.MethodGet, "/v1/groups/"+snap.ID, nil)
+	if status != http.StatusOK {
+		t.Fatalf("get group: %d %s", status, body)
+	}
+	if strings.Contains(string(body), "handoffLimitReached") {
+		t.Fatalf("snapshot JSON still exposes handoffLimitReached: %s", body)
+	}
+	var raw struct {
+		Group struct {
+			Posts []map[string]any `json:"posts"`
+		} `json:"group"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatalf("decode raw snapshot: %v (%s)", err, body)
+	}
+	if len(raw.Group.Posts) != 1 {
+		t.Fatalf("raw posts = %+v", raw.Group.Posts)
+	}
+	if _, ok := raw.Group.Posts[0]["handoffLimitReached"]; ok {
+		t.Fatalf("post JSON has handoffLimitReached: %+v", raw.Group.Posts[0])
+	}
+	if _, ok := raw.Group.Posts[0]["unasked"]; !ok {
+		t.Fatalf("post JSON missing expected unasked key: %+v", raw.Group.Posts[0])
+	}
+	if _, ok := reflect.TypeOf(BotGroupPostSnapshot{}).FieldByName("HandoffLimitReached"); ok {
+		t.Fatal("BotGroupPostSnapshot still has HandoffLimitReached field")
+	}
+	if _, ok := reflect.TypeOf(BotGroupPost{}).FieldByName("HandoffLimitReached"); ok {
+		t.Fatal("BotGroupPost still has HandoffLimitReached field")
+	}
+}
+
+func TestGroupHandoffBeyondPreviousBudgetLogsWithoutBlocking(t *testing.T) {
+	var logBuf bytes.Buffer
+	env := newGroupTestEnvWithLogger(t, testTextLogger(&logBuf))
+	roomHost := env.enrollHost(t, "room-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	snap := env.createRoom(t, roomHost.hostID, "Log room",
+		map[string]string{"hostId": roomHost.hostID, "botId": "bot_nova"},
+	)
+	groupID := snap.ID
+	posted := env.post(t, groupID, "@Nova start")
+	postID := posted.Posts[0].ID
+	nova := findMember(env.getGroup(t, groupID), "bot_nova")
+	if nova == nil {
+		t.Fatal("missing Nova member")
+	}
+
+	// The first two hand-offs stay within the removed budget and must not log.
+	for step := 0; step < 2; step++ {
+		driveGroupTurn(t, env, roomHost, groupID, postID, "@Nova continue")
+	}
+	if lines := groupHandoffBudgetLogLines(logBuf.String()); len(lines) != 0 {
+		t.Fatalf("logged beyond-budget hand-off before crossing old thresholds: %v", lines)
+	}
+
+	const totalTurns = 14
+	for step := 2; step < totalTurns; step++ {
+		reply := "@Nova continue"
+		if step == totalTurns-1 {
+			reply = "Log loop finished."
+		}
+		driveGroupTurn(t, env, roomHost, groupID, postID, reply)
+	}
+	final := env.getGroup(t, groupID)
+	post := findPost(final, postID)
+	if post == nil || len(post.Turns) != totalTurns {
+		t.Fatalf("final post = %+v, want %d turns", post, totalTurns)
+	}
+	for index, turn := range post.Turns {
+		if turn.Status != groupTurnCompleted || turn.Depth != index {
+			t.Fatalf("turn %d = %+v", index, turn)
+		}
+	}
+	lines := groupHandoffBudgetLogLines(logBuf.String())
+	if len(lines) == 0 {
+		t.Fatal("expected a beyond-previous-budget log line")
+	}
+	var memberBudget, depthBudget, postBudget bool
+	for _, line := range lines {
+		if !strings.Contains(line, "level=INFO") ||
+			!strings.Contains(line, "postId="+postID) ||
+			!strings.Contains(line, "memberId="+nova.ID) {
+			t.Fatalf("log line missing base fields: %q", line)
+		}
+		for _, want := range []string{"total=", "memberTurns=", "depth="} {
+			if !strings.Contains(line, want) {
+				t.Fatalf("log line %q missing %q", line, want)
+			}
+		}
+		if strings.Contains(line, "total=4") && strings.Contains(line, "memberTurns=4") &&
+			strings.Contains(line, "depth=3") {
+			memberBudget = true
+		}
+		if strings.Contains(line, "depth=4") {
+			depthBudget = true
+		}
+		if strings.Contains(line, "total=13") {
+			postBudget = true
+		}
+	}
+	if !memberBudget || !depthBudget || !postBudget {
+		t.Fatalf("beyond-budget log lines missing member/depth/post cases: member=%v depth=%v post=%v (%v)",
+			memberBudget, depthBudget, postBudget, lines)
 	}
 }
 

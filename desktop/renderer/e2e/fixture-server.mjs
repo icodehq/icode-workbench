@@ -223,7 +223,6 @@ function freshGroupState() {
     groupId,
     seq: 1,
     text: postText,
-    handoffLimitReached: false,
     unasked: false,
     attachments: [],
     createdAt: GROUP_T0,
@@ -725,7 +724,6 @@ function createGroupPost(group, rawText, attachments = [], compact = null) {
     groupId: group.id,
     seq: groupState.seq,
     text,
-    handoffLimitReached: /handoff[- ]limit/i.test(text),
     unasked: false,
     ...(compact === null ? {} : { command: compact.command }),
     attachments: attachments.map((attachment) => ({

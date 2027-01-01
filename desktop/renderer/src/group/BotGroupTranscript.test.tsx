@@ -42,7 +42,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
     posts: [{
       id: 'gpost_1', groupId: 'grp_1', seq: 1,
       text: '@Nova prepare the notes',
-      handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+      attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
       turns: [turn()], receipts: [],
     }],
     pendingRequests: [], files: [],
@@ -81,7 +81,7 @@ describe('BotGroupTranscript', () => {
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1,
         text: 'Hi @Nova and `@Nova` inside code',
-        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         turns: [turn({ replyText: 'See `notes/tag-check.md` and @everyone for details.' })],
         receipts: [],
       }],
@@ -97,12 +97,12 @@ describe('BotGroupTranscript', () => {
     expect(onOpenFileLink).toHaveBeenCalledWith('notes/tag-check.md', 'gmem_nova')
   })
 
-  it('shows hand-off attribution, receipts and the hand-off limit line', async () => {
+  it('shows hand-off attribution and receipts', async () => {
     const groupValue = group({
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1,
         text: '@Nova start',
-        handoffLimitReached: true, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         turns: [
           turn(),
           turn({
@@ -122,7 +122,6 @@ describe('BotGroupTranscript', () => {
     expect(host.textContent).toContain('Hand-off from Nova')
     // Approval receipts live in the approval dock, not the transcript.
     expect(host.querySelector('.chat-receipt[data-receipt-id]')).toBeNull()
-    expect(host.textContent).toContain('Hand-off limit reached')
     expect(host.textContent).toContain('Queued')
   })
 
@@ -135,7 +134,7 @@ describe('BotGroupTranscript', () => {
     const groupValue = group({
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova plan',
-        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         turns: [
           running,
           turn({ id: 'gturn_done', memberName: 'Nova', replyText: 'Done.', handoffTo: ['Patch'] }),
@@ -185,7 +184,7 @@ describe('BotGroupTranscript', () => {
       group: group({
         posts: [{
           id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova prepare the notes',
-          handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+          attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
           turns: [turn({ operationId: 'trn_1', hostTurnId: 'trn_1' })], receipts: [],
         }],
       }),
@@ -206,7 +205,7 @@ describe('BotGroupTranscript', () => {
     const groupValue = group({
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Forge build the prototype',
-        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         turns: [turn({
           memberName: 'Forge', memberId: 'gmem_forge',
           workers: [
@@ -252,7 +251,7 @@ describe('BotGroupTranscript', () => {
     const groupValue = group({
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova go',
-        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         turns: [
           failed,
           turn({ id: 'gturn_wait', status: 'waiting', replyText: '', pendingRequest: { requestId: 'req_1', kind: 'permission' } }),
@@ -292,7 +291,6 @@ describe('BotGroupTranscript', () => {
     const groupValue = group({
       posts: [{
         id: 'gpost_img', groupId: 'grp_1', seq: 1, text: 'look at the screenshot',
-        handoffLimitReached: false,
         attachments: [{
           id: 'gatt_1', name: 'shot.png', mime: 'image/png', size: 123,
           path: '.icode/attachments/gatt_1-shot.png', createdAt: '2026-12-01T10:00:00.000Z',
@@ -333,7 +331,7 @@ describe('BotGroupTranscript', () => {
       group: group({
         posts: [{
           id: 'gpost_1', groupId: 'grp_1', seq: 1, text: 'nobody was mentioned',
-          handoffLimitReached: false, attachments: [], unasked: true, createdAt: '2026-12-01T10:00:00.000Z',
+          attachments: [], unasked: true, createdAt: '2026-12-01T10:00:00.000Z',
           turns: [], receipts: [],
         }],
       }),
@@ -348,7 +346,7 @@ describe('BotGroupTranscript', () => {
       group: group({
         posts: [{
           id: 'gpost_2', groupId: 'grp_1', seq: 1, text: 'data still loading',
-          handoffLimitReached: false, attachments: [], unasked: false, createdAt: '2026-12-01T10:00:00.000Z',
+          attachments: [], unasked: false, createdAt: '2026-12-01T10:00:00.000Z',
           turns: [], receipts: [],
         }],
       }),
@@ -372,7 +370,7 @@ describe('BotGroupTranscript bot-authored posts', () => {
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1,
         text: '@Scout 8Q2K inspect the room',
-        handoffLimitReached: false, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
         author: { kind: 'bot', hostId: 'hst_1', botId: 'bot_nova', name: 'Nova' },
         turns: [turn({ memberName: 'Scout 8Q2K', memberId: 'gmem_scout', replyText: 'Looking now.' })],
         receipts: [],

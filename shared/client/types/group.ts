@@ -163,7 +163,6 @@ export interface BotGroupPost {
   groupId: string
   seq: number
   text: string
-  handoffLimitReached: boolean
   /** True when the post reached no bot, e.g. unaddressed in mentions-only mode. */
   unasked?: boolean
   /** Present when a supervisor Bot authored the post; owner posts omit it. */

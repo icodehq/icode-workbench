@@ -845,7 +845,7 @@ func (g *botGroupService) queueHandoffsLocked(ctx context.Context, group BotGrou
 	}
 	total, err := g.s.store.countGroupPostTurns(ctx, post.ID)
 	if err != nil {
-		return
+		total = len(postTurns)
 	}
 	queueSeq, err := g.s.store.maxGroupPostQueueSeq(ctx, post.ID)
 	if err != nil {
@@ -865,24 +865,12 @@ func (g *botGroupService) queueHandoffsLocked(ctx context.Context, group BotGrou
 		if activeTargets[member.ID] {
 			continue
 		}
-		if total >= groupMaxTurnsPerPost {
-			_ = g.s.store.setBotGroupPostHandoffLimit(ctx, post.ID)
-			changed = true
-			break
-		}
-		memberTurns, countErr := g.s.store.countGroupMemberPostTurns(ctx, post.ID, member.ID)
-		if countErr != nil {
-			continue
-		}
-		if memberTurns >= groupMaxTurnsPerMember || parent.Depth+1 > groupMaxHandoffDepth {
-			_ = g.s.store.setBotGroupPostHandoffLimit(ctx, post.ID)
-			changed = true
-			continue
-		}
+		memberTurns, _ := g.s.store.countGroupMemberPostTurns(ctx, post.ID, member.ID)
+		depth := parent.Depth + 1
 		queueSeq++
 		turn := BotGroupTurn{
 			ID: "gturn_" + randomHex(12), PostID: post.ID, GroupID: group.ID,
-			MemberID: member.ID, ParentTurnID: parent.ID, Depth: parent.Depth + 1,
+			MemberID: member.ID, ParentTurnID: parent.ID, Depth: depth,
 			Attempt: 1, QueueSeq: queueSeq, Status: groupTurnQueued,
 			TriggerKind: "handoff", CreatedAt: now, UpdatedAt: now,
 		}
@@ -892,6 +880,7 @@ func (g *botGroupService) queueHandoffsLocked(ctx context.Context, group BotGrou
 		total++
 		activeTargets[member.ID] = true
 		changed = true
+		g.logHandoffBeyondPreviousBudget(group.ID, post.ID, member.ID, 0, total, memberTurns+1, depth)
 	}
 	if len(reserved) > 0 {
 		all := make([]string, 0, len(handedOff))
@@ -907,6 +896,31 @@ func (g *botGroupService) queueHandoffsLocked(ctx context.Context, group BotGrou
 		g.hub.markAll()
 		g.hub.markGroup(group.ID)
 	}
+}
+
+// logHandoffBeyondPreviousBudget records hand-off fan-out that the removed
+// 12-per-post / 3-per-member / depth-3 budget would previously have blocked.
+// It is observability only: the values never gate scheduling or persisted state.
+func (g *botGroupService) logHandoffBeyondPreviousBudget(
+	groupID, postID, memberID string, memberCount, total, memberTurns, depth int,
+) {
+	if total <= 12 && memberTurns <= 3 && depth <= 3 {
+		return
+	}
+	attrs := []any{
+		"groupId", groupID,
+		"postId", postID,
+		"total", total,
+		"memberTurns", memberTurns,
+		"depth", depth,
+	}
+	if memberID != "" {
+		attrs = append(attrs, "memberId", memberID)
+	}
+	if memberCount > 0 {
+		attrs = append(attrs, "memberCount", memberCount)
+	}
+	g.s.logger.Info("group handoff beyond previous budget", attrs...)
 }
 
 func decodeGroupHandedOff(raw string) []string {

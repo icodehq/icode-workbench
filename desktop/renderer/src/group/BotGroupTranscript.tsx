@@ -725,12 +725,6 @@ function GroupPostBlock({
               />
             </div>
           ))}
-          {post.handoffLimitReached ? (
-            <div className="chat-receipt" data-tone="warning">
-              <span aria-hidden="true">!</span>
-              <span>{t('Hand-off limit reached')}</span>
-            </div>
-          ) : null}
         </div>
       ) : null}
     </>

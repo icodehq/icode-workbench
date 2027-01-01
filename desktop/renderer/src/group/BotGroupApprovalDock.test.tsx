@@ -98,7 +98,7 @@ describe('BotGroupApprovalDock', () => {
             },
           ],
           posts: [{
-            id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Forge build', handoffLimitReached: false,
+            id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Forge build',
             attachments: [], createdAt: '2026-12-01T10:00:00.000Z', turns: [],
             receipts: [{
               id: 'grct_old', postId: 'gpost_1', turnId: 'gturn_0', requestId: 'req_old',
