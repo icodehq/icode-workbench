@@ -169,7 +169,6 @@ func (s *Service) launchShell(
 	if err != nil {
 		return LaunchResult{}, err
 	}
-	s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
 	s.publishState(updated)
 	return LaunchResult{Session: s.snapshot(updated)}, nil
 }
@@ -220,7 +219,9 @@ func (s *Service) relaunchShell(
 		if rt.pty != nil && oldIncarnation != "" {
 			s.removeTerminalProcess(ctx, rec.ID, oldIncarnation, rt)
 		}
-		s.setRuntime(rec.ID, nil)
+		s.clearRuntimeFor(rec.ID, rt.incarnationID)
+	} else if oldIncarnation != "" {
+		s.removeTerminalProcess(ctx, rec.ID, oldIncarnation, nil)
 	}
 	cols, rows := defaultDimensions(0, 0)
 	return s.launchShell(ctx, rec, dir, argv, cols, rows)

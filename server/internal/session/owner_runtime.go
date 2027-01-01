@@ -60,6 +60,25 @@ func (s *Service) recordOwnerRuntime(ctx context.Context, sessionID, incarnation
 	})
 }
 
+// reconcileOwnerBindings deletes owner bindings that no longer match a live
+// session incarnation, such as rows recovered as unavailable on host restart.
+func (s *Service) reconcileOwnerBindings(ctx context.Context) {
+	store, err := s.mustStore()
+	if err != nil {
+		return
+	}
+	owners, err := store.SessionOwner().List(ctx)
+	if err != nil {
+		return
+	}
+	for _, owner := range owners {
+		rec, err := store.Sessions().Get(ctx, owner.SessionID)
+		if err != nil || rec.State.Terminal() || rec.IncarnationID != owner.IncarnationID {
+			_ = store.SessionOwner().Delete(ctx, owner.SessionID)
+		}
+	}
+}
+
 func (s *Service) consumeOwnerActivity(ch <-chan OwnerActivityUpdate) {
 	for {
 		select {
@@ -112,6 +131,8 @@ func (s *Service) adoptSessions(ctx context.Context) error {
 			}
 			s.setRuntime(rec.ID, rt)
 			s.reconcileAdoptedRequests(ctx, rec.ID, rec.IncarnationID, ad.PendingRequests)
+			s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
+			s.publishState(rec)
 			go s.watchChat(rec.ID, rec.IncarnationID, ad.Chat)
 		case rec.Kind != KindChat && ad.Terminal != nil:
 			rt.pty = ad.Terminal
@@ -119,12 +140,12 @@ func (s *Service) adoptSessions(ctx context.Context) error {
 				s.activity.ApplyProjection(rec.ID, rec.IncarnationID, rec.Harness, *ad.Activity, "")
 			}
 			s.setRuntime(rec.ID, rt)
+			s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
+			s.publishState(rec)
 			go s.watchExit(rec.ID, rec.IncarnationID, ad.Terminal)
 		default:
 			continue
 		}
-		s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
-		s.publishState(rec)
 	}
 	return nil
 }

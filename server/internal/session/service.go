@@ -30,6 +30,7 @@ type sessionRuntime struct {
 	preparedClosed bool
 	providerClean  func() error
 	providerClosed bool
+	chatClosed     bool
 	chatWork       *chatWorkState
 }
 
@@ -394,6 +395,7 @@ func (s *Service) Start(ctx context.Context) error {
 	if err := s.adoptSessions(ctx); err != nil {
 		return err
 	}
+	s.reconcileOwnerBindings(ctx)
 	return nil
 }
 

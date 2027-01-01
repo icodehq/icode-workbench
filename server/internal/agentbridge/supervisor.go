@@ -6,6 +6,7 @@ package agentbridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -14,6 +15,8 @@ import (
 	"github.com/icodehq/icode-workbench/server/internal/bridgewire"
 	"github.com/icodehq/icode-workbench/server/internal/session"
 )
+
+const bridgeSessionExistsCode = -32004
 
 type Options struct {
 	Command []string
@@ -237,18 +240,13 @@ func (s *Supervisor) create(
 		Instructions:   req.Instructions,
 	}
 	var result bridgewire.SessionCreatedResult
-	if resume {
-		payload := bridgewire.SessionResumeParams{
-			SessionCreateParams: params,
-			ProviderHandle:      req.ProviderHandle,
-		}
-		if err := client.Call(ctx, "session.resume", payload, &result); err != nil {
-			return nil, err
-		}
-	} else if err := client.Call(ctx, "session.create", params, &result); err != nil {
+	if err := s.callCreate(ctx, client, params, resume, req.ProviderHandle, &result); err != nil {
 		return nil, err
 	}
 	rt := newChatRuntime(s, client, req.SessionID, req.IncarnationID, info, result.ProviderHandle)
+	if old := s.runtimeFor(req.SessionID); old != nil && old != rt {
+		_ = old.closeLocal()
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -258,6 +256,34 @@ func (s *Supervisor) create(
 	s.runtime[req.SessionID] = rt
 	s.mu.Unlock()
 	return rt, nil
+}
+
+// callCreate opens the bridge session, self-healing once when the bridge still
+// holds a stale session for this ID (for example after a bounded close
+// timeout): close the stale session and retry the create/resume.
+func (s *Supervisor) callCreate(ctx context.Context, client *bridgewire.Client, params bridgewire.SessionCreateParams, resume bool, providerHandle string, result *bridgewire.SessionCreatedResult) error {
+	call := func() error {
+		if resume {
+			return client.Call(ctx, "session.resume", bridgewire.SessionResumeParams{
+				SessionCreateParams: params,
+				ProviderHandle:      providerHandle,
+			}, result)
+		}
+		return client.Call(ctx, "session.create", params, result)
+	}
+	err := call()
+	if !isBridgeSessionExists(err) {
+		return err
+	}
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatRuntimeCloseTimeout)
+	_ = client.Call(closeCtx, "session.close", bridgewire.SessionCloseParams{SessionID: params.SessionID}, nil)
+	cancel()
+	return call()
+}
+
+func isBridgeSessionExists(err error) bool {
+	var rpc *bridgewire.RPCError
+	return errors.As(err, &rpc) && rpc.Code == bridgeSessionExistsCode
 }
 
 func (s *Supervisor) Close(ctx context.Context) error {

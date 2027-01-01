@@ -268,7 +268,6 @@ func (s *Service) launch(ctx context.Context, rec hostdata.Session, worktreePath
 		if err != nil {
 			return LaunchResult{}, err
 		}
-		s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
 		s.publishState(updated)
 		return LaunchResult{Session: s.snapshot(updated)}, nil
 	}
@@ -348,6 +347,9 @@ func (s *Service) launchTerminalLive(ctx context.Context, rec hostdata.Session, 
 		return false, s.failTerminalLaunch(ctx, rec, rt, nil)
 	default:
 	}
+	// Record the owner binding before the watcher starts so an exit that races
+	// the launch cannot delete the binding and then have it re-created.
+	s.recordOwnerRuntime(ctx, rec.ID, rec.IncarnationID, rt)
 	go s.watchExit(rec.ID, rec.IncarnationID, ptySession)
 	return true, nil
 }

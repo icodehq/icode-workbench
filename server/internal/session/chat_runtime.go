@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/icodehq/icode-workbench/server/internal/activity"
 	"github.com/icodehq/icode-workbench/server/internal/harness"
@@ -19,6 +20,10 @@ import (
 // maxChatPayloadBytes bounds durable prompt and item payloads. Tool output can
 // be arbitrarily large; the live stream still carries the full event.
 const maxChatPayloadBytes = 1 << 20
+
+// chatCleanupTimeout bounds the daemon/bridge close performed on terminal chat
+// paths so a stuck bridge cannot block session finalization indefinitely.
+var chatCleanupTimeout = 8 * time.Second
 
 func (s *Service) chatAdapter(harnessID string) (ChatAdapterInfo, bool) {
 	if s.chat == nil {
@@ -104,13 +109,13 @@ func (s *Service) relaunchChat(ctx context.Context, rec hostdata.Session, resume
 	rec.Error = nil
 	if rt := s.runtimeFor(rec.ID); rt != nil {
 		if rt.chat != nil {
-			_ = rt.chat.Close(context.Background())
+			s.closeRuntimeChat(ctx, rt, rt.chat)
 		}
 		s.closePrepared(rt)
 		if rt.pty != nil && oldIncarnation != "" {
 			s.removeTerminalProcess(ctx, rec.ID, oldIncarnation, rt)
 		}
-		s.setRuntime(rec.ID, nil)
+		s.clearRuntimeFor(rec.ID, rt.incarnationID)
 	}
 	model := strings.TrimSpace(chatSession.Model)
 	if model == "" && rec.ProviderID != "" {
@@ -234,12 +239,8 @@ func (s *Service) launchChat(
 	}
 	s.setRuntime(rec.ID, rt)
 
-	var closeChatOnce sync.Once
-	closeChat := func() {
-		closeChatOnce.Do(func() { _ = chat.Close(context.Background()) })
-	}
 	fail := func(transitionErr error) (LaunchResult, error) {
-		closeChat()
+		s.closeRuntimeChat(ctx, rt, chat)
 		s.clearRuntimeFor(rec.ID, rec.IncarnationID)
 		s.closePrepared(rt)
 		return s.failLaunch(ctx, rec, stageSpawn, s.launchFailureCause(ctx, rec, transitionErr))
@@ -256,7 +257,7 @@ func (s *Service) launchChat(
 		_ = s.store.Chat().SetProviderHandle(ctx, rec.ID, handle)
 	}
 
-	launch := &chatWatchLaunch{ready: make(chan struct{}), done: make(chan struct{}), closeChat: closeChat}
+	launch := &chatWatchLaunch{ready: make(chan struct{}), done: make(chan struct{})}
 	go s.watchChat(rec.ID, rec.IncarnationID, chat, launch)
 	<-launch.ready
 
@@ -298,11 +299,10 @@ func (s *Service) launchChat(
 // dead; done closes when the watcher returns; mu serializes the launch's live
 // transition with event handling and the fallback termination.
 type chatWatchLaunch struct {
-	mu        sync.Mutex
-	ready     chan struct{}
-	done      chan struct{}
-	closeChat func()
-	ended     bool
+	mu    sync.Mutex
+	ready chan struct{}
+	done  chan struct{}
+	ended bool
 }
 
 func (s *Service) watchChat(sessionID, incarnationID string, chat ChatSession, launches ...*chatWatchLaunch) {
@@ -391,14 +391,6 @@ func (s *Service) finishChatWatch(sessionID, incarnationID string, chat ChatSess
 		activity.TerminalError, nil, nil, &reason, false, outcomePtr(activity.OutcomeFailed))
 	s.finishChatSession(sessionID, incarnationID, hostdata.SessionStateFailed,
 		&SessionError{Code: "bridge_exited", Message: reason}, false)
-	if launch != nil {
-		// A failed launch must not leave the daemon/bridge session alive
-		// behind a failed row.
-		if launch.closeChat != nil {
-			launch.closeChat()
-		}
-		s.clearRuntimeFor(sessionID, incarnationID)
-	}
 }
 
 // clearRuntimeFor removes the registered runtime for sessionID when it still
@@ -409,6 +401,48 @@ func (s *Service) clearRuntimeFor(sessionID, incarnationID string) {
 		delete(s.runtimes, sessionID)
 	}
 	s.mu.Unlock()
+}
+
+// closeRuntimeChat closes the daemon/bridge chat behind rt at most once. The
+// close is best-effort and bounded so a stuck bridge cannot block session
+// finalization indefinitely; the runtime-local latch makes terminal events,
+// watcher fallbacks, stop, and remove cleanup idempotent.
+func (s *Service) closeRuntimeChat(ctx context.Context, rt *sessionRuntime, chat ChatSession) {
+	if rt == nil || chat == nil {
+		return
+	}
+	rt.mu.Lock()
+	if rt.chatClosed {
+		rt.mu.Unlock()
+		return
+	}
+	rt.chatClosed = true
+	rt.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatCleanupTimeout)
+	defer cancel()
+	_ = chat.Close(closeCtx)
+}
+
+func (s *Service) stopRequestedFor(sessionID, incarnationID string) bool {
+	rt := s.runtimeFor(sessionID)
+	if rt == nil || rt.incarnationID != incarnationID {
+		return false
+	}
+	return s.stopWasRequested(rt)
+}
+
+// deleteOwnerBindingForIncarnation deletes the owner binding only when it still
+// belongs to incarnationID, so a late cleanup from an old incarnation cannot
+// remove the binding of a newer one.
+func deleteOwnerBindingForIncarnation(ctx context.Context, store *hostdata.Store, sessionID, incarnationID string) {
+	owner, err := store.SessionOwner().Get(ctx, sessionID)
+	if err != nil || owner.IncarnationID != incarnationID {
+		return
+	}
+	_ = store.SessionOwner().Delete(ctx, sessionID)
 }
 
 func (s *Service) handleChatEvent(sessionID, incarnationID string, chat ChatSession, event ChatEvent) {
@@ -652,6 +686,10 @@ func (s *Service) handleChatQuestionRequested(sessionID, incarnationID string, e
 }
 
 func (s *Service) finalizeChatExit(sessionID, incarnationID string, data map[string]any) {
+	if s.stopRequestedFor(sessionID, incarnationID) {
+		s.finishChatSession(sessionID, incarnationID, hostdata.SessionStateExited, nil, true)
+		return
+	}
 	state := hostdata.SessionStateExited
 	var sessionErr *SessionError
 	reason, _ := data["reason"].(string)
@@ -673,7 +711,20 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 		return
 	}
 	ok, err := store.Sessions().MarkTerminal(context.Background(), sessionID, incarnationID, state, nil, requested, sessionErr, s.now())
-	if err != nil || !ok {
+	if err != nil {
+		return
+	}
+	if !ok {
+		// A concurrent path (for example a Stop racing session.exited) may
+		// have finalized this incarnation already; still finish its runtime
+		// cleanup so a terminal row never leaves a registered runtime, owner
+		// binding, or live chat behind.
+		if rt := s.runtimeFor(sessionID); rt != nil && rt.incarnationID == incarnationID {
+			s.closePrepared(rt)
+			s.closeRuntimeChat(context.Background(), rt, rt.chat)
+			deleteOwnerBindingForIncarnation(context.Background(), store, sessionID, incarnationID)
+			s.clearRuntimeFor(sessionID, incarnationID)
+		}
 		return
 	}
 	// The bridge can no longer answer requests from this incarnation.
@@ -695,7 +746,7 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 	if requested {
 		taskState, subagentState = "idle", "stopped"
 	}
-	_ = store.SessionOwner().Delete(context.Background(), sessionID)
+	deleteOwnerBindingForIncarnation(context.Background(), store, sessionID, incarnationID)
 	settled, settleErr := store.Chat().SettleIncarnationWork(
 		context.Background(), sessionID, incarnationID, taskState, subagentState, s.now())
 	if settleErr == nil {
@@ -721,6 +772,8 @@ func (s *Service) finishChatSession(sessionID, incarnationID string, state hostd
 			}
 		}
 		s.closePrepared(rt)
+		s.closeRuntimeChat(context.Background(), rt, rt.chat)
+		s.clearRuntimeFor(sessionID, incarnationID)
 	}
 	updated, err := store.Sessions().Get(context.Background(), sessionID)
 	if err != nil {

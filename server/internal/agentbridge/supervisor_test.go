@@ -47,6 +47,23 @@ func runFakeBridge() {
 	var pendingPermission string
 	var pendingSession string
 	var pendingTurn string
+	logPath := os.Getenv("GO_WANT_HELPER_BRIDGE_LOG")
+	wantExists := os.Getenv("GO_WANT_HELPER_BRIDGE_EXISTS_ONCE")
+	hangClose := os.Getenv("GO_WANT_HELPER_BRIDGE_HANG_CLOSE") == "1"
+	sessionExistsRejected := false
+	logMethod := func(method string, params map[string]any) {
+		if logPath == "" || method == "" {
+			return
+		}
+		sessionID, _ := params["sessionId"].(string)
+		data, _ := json.Marshal(map[string]any{"method": method, "sessionId": sessionID})
+		file, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return
+		}
+		_, _ = file.Write(append(data, '\n'))
+		_ = file.Close()
+	}
 	for scanner.Scan() {
 		var frame map[string]any
 		if json.Unmarshal(scanner.Bytes(), &frame) != nil {
@@ -56,6 +73,7 @@ func runFakeBridge() {
 		id := frame["id"]
 		params, _ := frame["params"].(map[string]any)
 		sessionID, _ := params["sessionId"].(string)
+		logMethod(method, params)
 		switch method {
 		case "initialize":
 			write(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{
@@ -68,6 +86,13 @@ func runFakeBridge() {
 				}},
 			}})
 		case "session.create", "session.resume":
+			if wantExists != "" && wantExists == sessionID && !sessionExistsRejected {
+				sessionExistsRejected = true
+				write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{
+					"code": -32004, "message": "session already exists: " + sessionID,
+				}})
+				continue
+			}
 			if out := os.Getenv("GO_WANT_HELPER_BRIDGE_OUT"); out != "" {
 				data, _ := json.Marshal(map[string]any{"method": method, "params": params})
 				_ = os.WriteFile(out, data, 0o600)
@@ -97,7 +122,13 @@ func runFakeBridge() {
 		case "session.setPermissionMode":
 			mode, _ := params["mode"].(string)
 			write(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"mode": mode, "applied": true}})
-		case "turn.cancel", "session.close":
+		case "turn.cancel":
+			write(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{}})
+		case "session.close":
+			if hangClose {
+				go func() { select {} }()
+				continue
+			}
 			write(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{}})
 		default:
 			if id == pendingPermission {
