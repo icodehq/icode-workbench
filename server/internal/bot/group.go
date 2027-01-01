@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -175,7 +176,7 @@ func (s *Service) DeleteGroupWorkspace(ctx context.Context, groupID string) erro
 	case !info.IsDir():
 		return fmt.Errorf("%w: group workspace path is not a directory", ErrInvalidRequest)
 	default:
-		if err := os.RemoveAll(cleanPath); err != nil {
+		if err := s.removeGroupWorkspaceFolder(ctx, cleanPath); err != nil {
 			return &GroupWorkspaceError{
 				Operation: "group workspace folder could not be removed",
 				Path:      failedWorkspacePath(err, cleanRoot, rel),
@@ -190,6 +191,47 @@ func (s *Service) DeleteGroupWorkspace(ctx context.Context, groupID string) erro
 		return err
 	}
 	return nil
+}
+
+// groupWorkspaceRemoveRetryDelays bounds the retries for transient sharing or
+// lock failures (Windows sharing violations while seat processes finish
+// exiting, Unix EBUSY/ENOTEMPTY). The first try runs immediately; each delay
+// sleeps before the next try, so at most three attempts and ~1 s of waiting.
+var groupWorkspaceRemoveRetryDelays = []time.Duration{
+	300 * time.Millisecond,
+	700 * time.Millisecond,
+}
+
+// removeGroupWorkspaceFolder removes the room folder and briefly retries
+// transient sharing/lock errors. Permanent errors are returned immediately so
+// the caller can surface the typed reason.
+func (s *Service) removeGroupWorkspaceFolder(ctx context.Context, path string) error {
+	removeAll := s.removeAll
+	if removeAll == nil {
+		removeAll = os.RemoveAll
+	}
+	sleep := s.retrySleep
+	if sleep == nil {
+		sleep = time.Sleep
+	}
+	attempts := len(groupWorkspaceRemoveRetryDelays) + 1
+	var err error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return err
+			}
+			sleep(groupWorkspaceRemoveRetryDelays[attempt-1])
+		}
+		err = removeAll(path)
+		if err == nil {
+			return nil
+		}
+		if !groupWorkspaceTransientRemoveError(err) {
+			return err
+		}
+	}
+	return err
 }
 
 // ResolveGroupWorkspace implements session.GroupWorkspaceResolver. Room-host

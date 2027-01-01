@@ -1213,11 +1213,16 @@ func (g *botGroupService) enqueueCleanup(
 		raw = string(data)
 	}
 	now := g.now().UTC()
-	return g.s.store.insertBotGroupCleanup(ctx, BotGroupCleanup{
+	if err := g.s.store.insertBotGroupCleanup(ctx, BotGroupCleanup{
 		ID: "gcln_" + randomHex(12), GroupID: groupID, HostID: hostID, BotID: botID,
 		Kind: kind, Folder: folder, MembersJSON: raw, KeepHistory: keepHistory,
 		CreatedAt: now, UpdatedAt: now,
-	})
+	}); err != nil {
+		return err
+	}
+	g.s.logger.Info("group cleanup enqueued", "kind", kind, "groupId", groupID, "hostId", hostID,
+		"botId", botID, "keepHistory", keepHistory)
+	return nil
 }
 
 func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error {
@@ -1244,54 +1249,40 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 			roomHostMembers = append(roomHostMembers, member.BotID)
 		}
 	}
-	if roomHostOnline {
-		for _, member := range members {
-			if member.BotHostID != group.HostID {
-				continue
-			}
-			closeErr := g.closeMemberSeat(ctx, member.BotHostID, group.ID, member.BotID, false)
-			if closeErr != nil {
-				code := rpcErrorCode(closeErr)
-				if code == protocol.ErrHostOffline {
-					roomHostOnline = false
-					continue
-				}
-				if code != protocol.ErrGroupNotFound && code != protocol.ErrBotNotFound && code != protocol.ErrSessionNotFound {
-					g.s.logger.Error("group delete step failed", "step", "close-seat", "groupId", group.ID,
-						"hostId", member.BotHostID, "botId", member.BotID, "memberCount", len(members), "error", closeErr)
-					return closeErr
-				}
-			}
-		}
-	}
+
+	// Step 1: stop every reachable seat reversibly. Seat rows and chat
+	// transcripts stay in place so a failed workspace delete leaves the room
+	// intact and the next post or resume restarts the seats.
+	stoppedMembers := make(map[string]bool, len(members))
 	for _, member := range members {
 		if member.BotHostID == group.HostID {
+			if !roomHostOnline {
+				continue
+			}
+		} else if !hostOnlineOf(hosts, member.BotHostID) {
 			continue
 		}
-		if hostOnlineOf(hosts, member.BotHostID) {
-			closeErr := g.closeMemberSeat(ctx, member.BotHostID, group.ID, member.BotID, false)
-			if closeErr != nil {
-				code := rpcErrorCode(closeErr)
-				if code == protocol.ErrHostOffline {
-					if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, false); err != nil {
-						g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
-							"hostId", member.BotHostID, "memberCount", len(members), "error", err)
-						return err
-					}
-					continue
+		closeErr := g.closeMemberSeat(ctx, member.BotHostID, group.ID, member.BotID, true)
+		if closeErr != nil {
+			code := rpcErrorCode(closeErr)
+			if code == protocol.ErrHostOffline {
+				if member.BotHostID == group.HostID {
+					roomHostOnline = false
 				}
-				if code != protocol.ErrGroupNotFound && code != protocol.ErrBotNotFound && code != protocol.ErrSessionNotFound {
-					g.s.logger.Error("group delete step failed", "step", "close-seat", "groupId", group.ID,
-						"hostId", member.BotHostID, "botId", member.BotID, "memberCount", len(members), "error", closeErr)
-					return closeErr
-				}
+				continue
 			}
-		} else if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, false); err != nil {
-			g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
-				"hostId", member.BotHostID, "memberCount", len(members), "error", err)
-			return err
+			if code != protocol.ErrGroupNotFound && code != protocol.ErrBotNotFound && code != protocol.ErrSessionNotFound {
+				g.s.logger.Error("group delete step failed", "step", "close-seat", "groupId", group.ID,
+					"hostId", member.BotHostID, "botId", member.BotID, "memberCount", len(members), "error", closeErr)
+				return closeErr
+			}
 		}
+		stoppedMembers[member.ID] = true
 	}
+
+	// Step 2: remove the shared workspace folder. Nothing irreversible has
+	// happened yet; on failure the typed error is returned with the room,
+	// posts, members and seat history intact (seats only stopped).
 	if roomHostOnline {
 		var result map[string]any
 		workspaceErr := g.callHost(ctx, group.HostID, protocol.MethodGroupWorkspaceDelete,
@@ -1310,10 +1301,37 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 			}
 		}
 	}
-	if !roomHostOnline {
-		if err := g.enqueueCleanup(ctx, group.ID, group.HostID, "", "workspace", group.Folder, roomHostMembers, false); err != nil {
-			g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
-				"hostId", group.HostID, "memberCount", len(members), "error", err)
+
+	// Step 3: the folder is gone (or its host is offline and a cleanup job
+	// finishes the host side). Remove seat rows/history, queue offline
+	// cleanups, then delete the API room row.
+	if roomHostOnline {
+		for _, member := range members {
+			if member.BotHostID != group.HostID {
+				continue
+			}
+			if err := g.removeMemberSeatAfterDelete(ctx, group.ID, member, len(members)); err != nil {
+				return err
+			}
+		}
+	} else if err := g.enqueueCleanup(ctx, group.ID, group.HostID, "", "workspace", group.Folder, roomHostMembers, false); err != nil {
+		g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
+			"hostId", group.HostID, "memberCount", len(members), "error", err)
+		return err
+	}
+	for _, member := range members {
+		if member.BotHostID == group.HostID {
+			continue
+		}
+		if !stoppedMembers[member.ID] {
+			if err := g.enqueueCleanup(ctx, group.ID, member.BotHostID, member.BotID, "seat", "", nil, false); err != nil {
+				g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", group.ID,
+					"hostId", member.BotHostID, "memberCount", len(members), "error", err)
+				return err
+			}
+			continue
+		}
+		if err := g.removeMemberSeatAfterDelete(ctx, group.ID, member, len(members)); err != nil {
 			return err
 		}
 	}
@@ -1327,15 +1345,70 @@ func (g *botGroupService) deleteGroup(ctx context.Context, groupID string) error
 	return nil
 }
 
+// removeMemberSeatAfterDelete removes a seat row and its history once the
+// shared workspace is gone. A host that went offline is queued for cleanup.
+func (g *botGroupService) removeMemberSeatAfterDelete(ctx context.Context, groupID string, member BotGroupMember, memberCount int) error {
+	closeErr := g.closeMemberSeat(ctx, member.BotHostID, groupID, member.BotID, false)
+	if closeErr == nil {
+		return nil
+	}
+	code := rpcErrorCode(closeErr)
+	if code == protocol.ErrHostOffline {
+		if err := g.enqueueCleanup(ctx, groupID, member.BotHostID, member.BotID, "seat", "", nil, false); err != nil {
+			g.s.logger.Error("group delete step failed", "step", "enqueue-cleanup", "groupId", groupID,
+				"hostId", member.BotHostID, "memberCount", memberCount, "error", err)
+			return err
+		}
+		return nil
+	}
+	if code == protocol.ErrGroupNotFound || code == protocol.ErrBotNotFound || code == protocol.ErrSessionNotFound {
+		return nil
+	}
+	g.s.logger.Error("group delete step failed", "step", "remove-seat", "groupId", groupID,
+		"hostId", member.BotHostID, "botId", member.BotID, "memberCount", memberCount, "error", closeErr)
+	return closeErr
+}
+
+const (
+	cleanupRetryBaseBackoff = 2 * time.Second
+	cleanupRetryMaxBackoff  = time.Minute
+)
+
+// cleanupRetryBackoff grows the delay between cleanup attempts so a stale
+// workspace cleanup backs off instead of spinning every tick.
+func cleanupRetryBackoff(attempts int) time.Duration {
+	if attempts <= 0 {
+		return 0
+	}
+	delay := cleanupRetryBaseBackoff
+	for step := 1; step < attempts; step++ {
+		if delay >= cleanupRetryMaxBackoff {
+			return cleanupRetryMaxBackoff
+		}
+		delay *= 2
+	}
+	if delay > cleanupRetryMaxBackoff {
+		return cleanupRetryMaxBackoff
+	}
+	return delay
+}
+
 func (g *botGroupService) retryCleanupsLocked(ctx context.Context) {
 	cleanups, err := g.s.store.listBotGroupCleanups(ctx, 50)
-	if err != nil || len(cleanups) == 0 {
+	if err != nil {
+		g.s.logger.Warn("group cleanup list failed", "error", err)
+		return
+	}
+	if len(cleanups) == 0 {
 		return
 	}
 	now := g.now().UTC()
 	for _, job := range cleanups {
 		if ctx.Err() != nil {
 			return
+		}
+		if backoff := cleanupRetryBackoff(job.Attempts); backoff > 0 && now.Before(job.UpdatedAt.Add(backoff)) {
+			continue
 		}
 		if !g.s.hosts.IsOnline(job.HostID) {
 			continue
@@ -1344,33 +1417,65 @@ func (g *botGroupService) retryCleanupsLocked(ctx context.Context) {
 		case "seat":
 			closeErr := g.closeMemberSeat(ctx, job.HostID, job.GroupID, job.BotID, job.KeepHistory)
 			if closeErr == nil || cleanupHostGone(closeErr) {
-				_ = g.s.store.deleteBotGroupCleanup(ctx, job.ID)
+				g.completeGroupCleanup(ctx, job)
 			} else if rpcErrorCode(closeErr) != protocol.ErrHostOffline {
-				_ = g.s.store.markBotGroupCleanupAttempt(ctx, job.ID, now)
+				g.failGroupCleanupAttempt(ctx, job, now, closeErr)
 			}
 		case "workspace":
 			var botIDs []string
 			if job.MembersJSON != "" {
 				_ = json.Unmarshal([]byte(job.MembersJSON), &botIDs)
 			}
+			hostOffline := false
 			for _, botID := range botIDs {
 				closeErr := g.closeMemberSeat(ctx, job.HostID, job.GroupID, botID, false)
-				if closeErr != nil && rpcErrorCode(closeErr) == protocol.ErrHostOffline {
+				if closeErr == nil || cleanupHostGone(closeErr) {
+					continue
+				}
+				if rpcErrorCode(closeErr) == protocol.ErrHostOffline {
+					hostOffline = true
 					break
 				}
+				g.s.logger.Warn("group cleanup step failed", "step", "close-seat", "kind", job.Kind,
+					"hostId", job.HostID, "groupId", job.GroupID, "botId", botID,
+					"attempts", job.Attempts+1, "lastError", closeErr)
+			}
+			if hostOffline {
+				continue
 			}
 			var result map[string]any
 			workspaceErr := g.callHost(ctx, job.HostID, protocol.MethodGroupWorkspaceDelete,
 				protocol.GroupWorkspaceDeleteParams{GroupID: job.GroupID}, &result, 30*time.Second)
 			if workspaceErr == nil || cleanupHostGone(workspaceErr) {
-				_ = g.s.store.deleteBotGroupCleanup(ctx, job.ID)
+				g.completeGroupCleanup(ctx, job)
 			} else if rpcErrorCode(workspaceErr) != protocol.ErrHostOffline {
-				_ = g.s.store.markBotGroupCleanupAttempt(ctx, job.ID, now)
+				g.failGroupCleanupAttempt(ctx, job, now, workspaceErr)
 			}
 		default:
 			_ = g.s.store.deleteBotGroupCleanup(ctx, job.ID)
 		}
 	}
+}
+
+func (g *botGroupService) completeGroupCleanup(ctx context.Context, job BotGroupCleanup) {
+	if err := g.s.store.deleteBotGroupCleanup(ctx, job.ID); err != nil {
+		g.s.logger.Warn("group cleanup completion update failed", "kind", job.Kind, "hostId", job.HostID,
+			"groupId", job.GroupID, "attempts", job.Attempts, "error", err)
+		return
+	}
+	g.s.logger.Info("group cleanup completed", "kind", job.Kind, "hostId", job.HostID,
+		"groupId", job.GroupID, "botId", job.BotID, "attempts", job.Attempts)
+}
+
+func (g *botGroupService) failGroupCleanupAttempt(ctx context.Context, job BotGroupCleanup, now time.Time, cause error) {
+	attempts := job.Attempts + 1
+	if err := g.s.store.markBotGroupCleanupAttempt(ctx, job.ID, now); err != nil {
+		g.s.logger.Warn("group cleanup attempt update failed", "kind", job.Kind, "hostId", job.HostID,
+			"groupId", job.GroupID, "attempts", attempts, "error", err)
+	}
+	g.s.logger.Warn("group cleanup attempt failed", "kind", job.Kind, "hostId", job.HostID,
+		"groupId", job.GroupID, "botId", job.BotID, "attempts", attempts,
+		"backoff", cleanupRetryBackoff(attempts).String(), "lastError", cause)
 }
 
 func cleanupHostGone(err error) bool {

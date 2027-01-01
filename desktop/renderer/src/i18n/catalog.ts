@@ -1736,6 +1736,7 @@ export const zhCN: Record<string, string> = {
   "The bot stops receiving posts in this room.": "该 Bot 将停止接收此房间的帖子。",
   "The group chat could not be created.": "无法创建群聊。",
   "The group could not be deleted.": "无法删除群聊。",
+  "The room and its messages are still intact. Fix the problem and retry.": "房间及其消息仍然保留。请解决问题后重试。",
   "{reason} (request ID: {id})": "{reason}（请求 ID：{id}）",
   "The folder or a file in it is in use.": "文件夹或其中的文件正在被使用。",
   "Permission denied.": "权限被拒绝。",

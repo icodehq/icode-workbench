@@ -29,7 +29,7 @@ const target: GroupNameTarget = {
   folder: 'group-errproof-7q2z',
 }
 
-async function renderDialog(error: string | null) {
+async function renderDialog(error: string | null, onConfirm: () => void = vi.fn()) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -39,9 +39,14 @@ async function renderDialog(error: string | null) {
       busy: false,
       error,
       onClose: vi.fn(),
-      onConfirm: vi.fn(),
+      onConfirm,
     }))
   })
+}
+
+function dialogButton(name: string): HTMLButtonElement | undefined {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+    .find((button) => button.textContent?.trim() === name)
 }
 
 describe('DeleteGroupDialog', () => {
@@ -63,10 +68,28 @@ describe('DeleteGroupDialog', () => {
     )
     expect(alert?.textContent).toContain('request ID: req_7q2z')
     expect(alert?.textContent).not.toContain('host operation failed')
+    expect(document.body.textContent).toContain(
+      'The room and its messages are still intact. Fix the problem and retry.',
+    )
+  })
+
+  it('turns the confirm button into Retry and keeps the dialog open after a failure', async () => {
+    const onConfirm = vi.fn()
+    await renderDialog('permission denied (request ID: req_retry)', onConfirm)
+    expect(dialogButton('Delete group')).toBeUndefined()
+    const retry = dialogButton('Retry')
+    expect(retry).not.toBeUndefined()
+    await act(async () => { retry?.click() })
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('permission denied')
   })
 
   it('renders without an error alert when no failure is shown', async () => {
     await renderDialog(null)
     expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(dialogButton('Delete group')).not.toBeUndefined()
+    expect(dialogButton('Retry')).toBeUndefined()
+    expect(document.body.textContent).toContain('This cannot be undone.')
   })
 })
