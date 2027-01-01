@@ -32,7 +32,27 @@ func rpcDetails(t *testing.T, rpc *protocol.RPCError) map[string]any {
 	return details
 }
 
+// filesystemTestErrno returns the errno value the product's per-platform
+// filesystem classification table expects: Win32 error numbers on Windows
+// (see oserr_windows.go) and POSIX errnos elsewhere (see oserr_other.go), so
+// the same category is exercised through the real platform table on every OS.
+func filesystemTestErrno(windowsCode uint32, unixErrno syscall.Errno) error {
+	if runtime.GOOS == "windows" {
+		return syscall.Errno(windowsCode)
+	}
+	return unixErrno
+}
+
 func TestHostRPCErrorClassifiesFilesystemErrors(t *testing.T) {
+	// Build fixture paths from a real absolute temp directory so the
+	// below-"/bots/" re-relativization in displaySafePath works identically on
+	// Windows and POSIX; the leak checks use this fixture's own absolute prefix.
+	secretRoot := filepath.Join(t.TempDir(), "secret")
+	botPath := func(elem ...string) string {
+		return filepath.Join(append([]string{secretRoot, ".icode", "bots"}, elem...)...)
+	}
+	leakMarkers := []string{secretRoot, filepath.ToSlash(secretRoot)}
+
 	for _, tc := range []struct {
 		name    string
 		err     error
@@ -45,13 +65,13 @@ func TestHostRPCErrorClassifiesFilesystemErrors(t *testing.T) {
 			name: "wrapped_path_error_busy",
 			err: fmt.Errorf("group workspace folder could not be removed: %w", &os.PathError{
 				Op:   "remove",
-				Path: "/home/secret/.icode/bots/group-room/sub/file.txt",
-				Err:  syscall.EBUSY,
+				Path: botPath("group-room", "sub", "file.txt"),
+				Err:  filesystemTestErrno(32, syscall.EBUSY), // ERROR_SHARING_VIOLATION
 			}),
 			code:    fsCategoryPathBusy,
 			message: []string{"remove failed: the folder or a file in it is in use", "(group-room/sub/file.txt)"},
 			details: map[string]string{"operation": "remove", "path": "group-room/sub/file.txt", "cause": "path_busy"},
-			absent:  []string{"/home/secret"},
+			absent:  leakMarkers,
 		},
 		{
 			name: "group_workspace_forbidden",
@@ -60,37 +80,42 @@ func TestHostRPCErrorClassifiesFilesystemErrors(t *testing.T) {
 				Path:      "group-room/locked/file.txt",
 				Err: &os.PathError{
 					Op:   "remove",
-					Path: "/home/secret/.icode/bots/group-room/locked/file.txt",
-					Err:  syscall.EACCES,
+					Path: botPath("group-room", "locked", "file.txt"),
+					Err:  filesystemTestErrno(5, syscall.EACCES), // ERROR_ACCESS_DENIED
 				},
 			},
 			code:    protocol.ErrForbidden,
 			message: []string{"group workspace folder could not be removed: permission denied", "(group-room/locked/file.txt)"},
 			details: map[string]string{"operation": "group workspace folder could not be removed", "path": "group-room/locked/file.txt", "cause": "forbidden"},
-			absent:  []string{"/home/secret"},
+			absent:  leakMarkers,
 		},
 		{
 			name: "group_workspace_no_space",
 			err: &bot.GroupWorkspaceError{
 				Operation: "group workspace folder could not be removed",
 				Path:      "group-room",
-				Err:       &os.PathError{Op: "remove", Path: "/data/bots/group-room", Err: syscall.ENOSPC},
+				Err: &os.PathError{
+					Op:   "remove",
+					Path: botPath("group-room"),
+					Err:  filesystemTestErrno(112, syscall.ENOSPC), // ERROR_DISK_FULL
+				},
 			},
 			code:    protocol.ErrStorageNoSpace,
 			message: []string{"group workspace folder could not be removed: not enough disk space", "(group-room)"},
 			details: map[string]string{"operation": "group workspace folder could not be removed", "path": "group-room", "cause": "storage_no_space"},
+			absent:  leakMarkers,
 		},
 		{
 			name: "path_error_not_found",
 			err: &os.PathError{
 				Op:   "open",
-				Path: "/home/secret/.icode/bots/group-room/notes.md",
-				Err:  syscall.ENOENT,
+				Path: botPath("group-room", "notes.md"),
+				Err:  filesystemTestErrno(2, syscall.ENOENT), // ERROR_FILE_NOT_FOUND
 			},
 			code:    protocol.ErrNotFound,
 			message: []string{"open failed: the path was not found", "(group-room/notes.md)"},
 			details: map[string]string{"operation": "open", "path": "group-room/notes.md", "cause": "not_found"},
-			absent:  []string{"/home/secret"},
+			absent:  leakMarkers,
 		},
 		{
 			name: "group_workspace_unknown_cause",
