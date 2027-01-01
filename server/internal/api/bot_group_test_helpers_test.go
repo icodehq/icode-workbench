@@ -72,6 +72,7 @@ type fakeGroupHost struct {
 	workspaceCreateCalls  []protocol.GroupWorkspaceCreateParams
 	workspaceDeleteCalls  []string
 	closeCalls            []protocol.GroupMemberCloseParams
+	events                []string
 	turnFilesCalls        []protocol.GroupMemberTurnFilesParams
 	deleteWorkspaceErr    error
 	closeErr              error
@@ -165,6 +166,16 @@ func (h *fakeGroupHost) seatSessionByID(sessionID string) *fakeGroupSession {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.sessions[sessionID]
+}
+
+func (h *fakeGroupHost) seatState(sessionID string) (state, reply string, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sess, found := h.sessions[sessionID]
+	if !found {
+		return "", "", false
+	}
+	return sess.State, sess.Reply, true
 }
 
 func (h *fakeGroupHost) completeSeat(sessionID, reply string) {
@@ -269,6 +280,24 @@ func (h *fakeGroupHost) workspace(hostID string) (protocol.GroupWorkspaceSnapsho
 	defer h.mu.Unlock()
 	ws, ok := h.workspaces[hostID]
 	return ws, ok
+}
+
+func (h *fakeGroupHost) eventLog() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.events...)
+}
+
+func (h *fakeGroupHost) clearEvents() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = nil
+}
+
+func (h *fakeGroupHost) closeCallsSnapshot() []protocol.GroupMemberCloseParams {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]protocol.GroupMemberCloseParams(nil), h.closeCalls...)
 }
 
 var fakeGroupAttachmentSeq atomic.Int64
@@ -510,6 +539,7 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			return nil, protocol.InvalidParamsError("invalid workspace delete")
 		}
 		h.workspaceDeleteCalls = append(h.workspaceDeleteCalls, req.GroupID)
+		h.events = append(h.events, "workspace-delete:"+req.GroupID)
 		if h.deleteWorkspaceErr != nil {
 			return nil, h.deleteWorkspaceErr
 		}
@@ -560,6 +590,7 @@ func (h *fakeGroupHost) handler(_ context.Context, method string, params json.Ra
 			return nil, protocol.InvalidParamsError("invalid member close")
 		}
 		h.closeCalls = append(h.closeCalls, req)
+		h.events = append(h.events, fmt.Sprintf("close:%s:keepHistory=%t", req.BotID, req.KeepHistory))
 		if h.closeErr != nil {
 			return nil, h.closeErr
 		}

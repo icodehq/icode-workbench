@@ -169,6 +169,11 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions SessionControl
+
+	// removeAll and retrySleep are seams for the group workspace delete retry
+	// tests. Production uses os.RemoveAll and time.Sleep.
+	removeAll  func(string) error
+	retrySleep func(time.Duration)
 }
 
 func New(opts Options) (*Service, error) {
@@ -191,7 +196,7 @@ func New(opts Options) (*Service, error) {
 	if opts.NewID == nil {
 		opts.NewID = randomID
 	}
-	return &Service{opts: opts}, nil
+	return &Service{opts: opts, removeAll: os.RemoveAll, retrySleep: time.Sleep}, nil
 }
 
 // AttachSessions connects the session service after construction (the session

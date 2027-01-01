@@ -99,7 +99,9 @@ export function DeleteGroupDialog({ target, busy, error, onClose, onConfirm }: D
       footer={(
         <>
           <Button variant="ghost" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
-          <Button tone="danger" loading={busy} onClick={onConfirm}>{t('Delete group')}</Button>
+          <Button tone="danger" loading={busy} onClick={onConfirm}>
+            {error !== null ? t('Retry') : t('Delete group')}
+          </Button>
         </>
       )}
     >
@@ -112,8 +114,16 @@ export function DeleteGroupDialog({ target, busy, error, onClose, onConfirm }: D
               })
             : t('Deleting this room removes its posts and shared workspace folder. Member bots keep their own chats, files, and settings.')}
         </div>
-        <p className="text-[11px] text-muted">{t('This cannot be undone.')}</p>
-        {error !== null ? <Alert type="error" showIcon message={error} /> : null}
+        {error !== null ? (
+          <>
+            <Alert type="error" showIcon message={error} />
+            <p className="text-[11px] text-muted">
+              {t('The room and its messages are still intact. Fix the problem and retry.')}
+            </p>
+          </>
+        ) : (
+          <p className="text-[11px] text-muted">{t('This cannot be undone.')}</p>
+        )}
       </div>
     </Dialog>
   )

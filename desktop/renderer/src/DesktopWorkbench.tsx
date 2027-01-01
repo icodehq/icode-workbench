@@ -903,7 +903,6 @@ export function DesktopWorkbench() {
     if (groupRemoval === null || groupRemoving) return
     const target = groupRemoval
     setGroupRemoving(true)
-    setGroupRemovalError(null)
     try {
       await deleteBotGroup(target.id)
     } catch (cause) {
@@ -916,6 +915,7 @@ export function DesktopWorkbench() {
     bots.removeGroup(target.id)
     if (groupView !== null && groupView.groupId === target.id) setGroupView(null)
     if (groupRename !== null && groupRename.id === target.id) setGroupRename(null)
+    setGroupRemovalError(null)
     setGroupRemoving(false)
     setGroupRemoval(null)
   }

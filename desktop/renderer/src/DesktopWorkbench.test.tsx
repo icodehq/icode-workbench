@@ -2,6 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '@shared/client/types/bot'
+import { ApiError } from '@shared/client/api/client'
 import type { Host } from '@shared/client/types/host'
 import type { Repo } from '@shared/client/types/repo'
 import type { Session } from '@shared/client/types/session'
@@ -28,6 +29,7 @@ const captured = vi.hoisted(() => ({
   botSidebar: null as null | {
     entries: BotEntry[]
     onSelectBot: (entry: BotEntry) => void
+    onRequestDeleteGroup: (group: { id: string; name: string; hostName?: string; folder?: string }) => void
   },
 }))
 
@@ -95,6 +97,12 @@ vi.mock('@shared/client/api/hosts', () => ({
   revokeHost: apiMocks.revokeHost,
 }))
 vi.mock('@shared/client/api/bots', () => ({ deleteBot: apiMocks.deleteBot }))
+const groupApiMocks = vi.hoisted(() => ({
+  deleteBotGroup: vi.fn(),
+  renameBotGroup: vi.fn(),
+  stopBotGroup: vi.fn(),
+}))
+vi.mock('@shared/client/api/groups', () => groupApiMocks)
 vi.mock('@shared/client/api/sessions', () => ({ removeSession: apiMocks.removeSession }))
 vi.mock('@shared/session/session-lifecycle', () => ({
   describeSessionActionError: () => 'error',
@@ -118,7 +126,11 @@ vi.mock('./use-bot-directory', () => ({
 }))
 
 vi.mock('./BotSidebar', () => ({
-  BotSidebar: (props: { entries: BotEntry[]; onSelectBot: (entry: BotEntry) => void }) => {
+  BotSidebar: (props: {
+    entries: BotEntry[]
+    onSelectBot: (entry: BotEntry) => void
+    onRequestDeleteGroup: (group: { id: string; name: string; hostName?: string; folder?: string }) => void
+  }) => {
     captured.botSidebar = props
     return null
   },
@@ -354,6 +366,9 @@ beforeEach(() => {
   hotExitMocks.saveHotExit.mockResolvedValue(true)
   apiMocks.listProviders.mockResolvedValue({ providers: [] })
   apiMocks.listHosts.mockResolvedValue({ hosts: [] })
+  groupApiMocks.deleteBotGroup.mockReset()
+  groupApiMocks.renameBotGroup.mockReset()
+  groupApiMocks.stopBotGroup.mockReset()
 })
 
 afterEach(async () => {
@@ -470,5 +485,69 @@ describe('DesktopWorkbench hot-exit restore', () => {
     expect(captured.hostTree?.selectedKey).toBe(clickedSessionKey)
     expect(captured.workspace?.activeWorktreeKey).toBe(icodeWorktreeKey)
     expect(hotExitMocks.loadHotExit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('DesktopWorkbench group delete retry', () => {
+  async function flush(): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await Promise.resolve()
+    })
+  }
+
+  function dialog(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[role="dialog"]')
+  }
+
+  function buttonNamed(name: string): HTMLButtonElement | undefined {
+    return Array.from(dialog()?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((button) => button.textContent?.trim() === name)
+  }
+
+  it('shows the typed error and request id, keeps the room, and retries from the same dialog', async () => {
+    hotExitMocks.loadHotExit.mockResolvedValue(null)
+    const removeGroup = vi.fn()
+    const directory = botDirectoryFor(botEntry())
+    directory.removeGroup = removeGroup
+    botDirectory.current = directory
+    groupApiMocks.deleteBotGroup.mockReset()
+    groupApiMocks.deleteBotGroup.mockRejectedValueOnce(new ApiError(
+      409,
+      'path_busy',
+      'group workspace folder could not be removed: the folder or a file in it is in use (group-delretry-room/locked/proof.txt)',
+      'req_retry_7q2z',
+    ))
+    groupApiMocks.deleteBotGroup.mockResolvedValueOnce({ deleted: true })
+
+    await renderWorkbench()
+    await act(async () => {
+      captured.botSidebar?.onRequestDeleteGroup({
+        id: 'grp_retry', name: 'DelRetry 7Q2Z', hostName: 'dev', folder: 'group-delretry-7q2z',
+      })
+    })
+    expect(dialog()).not.toBeNull()
+    expect(buttonNamed('Delete group')).not.toBeUndefined()
+
+    await act(async () => { buttonNamed('Delete group')?.click() })
+    await flush()
+    expect(groupApiMocks.deleteBotGroup).toHaveBeenCalledTimes(1)
+    expect(groupApiMocks.deleteBotGroup).toHaveBeenCalledWith('grp_retry')
+    expect(dialog()).not.toBeNull()
+    const alert = dialog()?.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain(
+      'group workspace folder could not be removed: the folder or a file in it is in use (group-delretry-room/locked/proof.txt)',
+    )
+    expect(alert?.textContent).toContain('request ID: req_retry_7q2z')
+    expect(removeGroup).not.toHaveBeenCalled()
+
+    const retry = buttonNamed('Retry')
+    expect(retry).not.toBeUndefined()
+    expect(buttonNamed('Delete group')).toBeUndefined()
+    await act(async () => { retry?.click() })
+    await flush()
+    expect(groupApiMocks.deleteBotGroup).toHaveBeenCalledTimes(2)
+    expect(removeGroup).toHaveBeenCalledWith('grp_retry')
+    expect(dialog()).toBeNull()
   })
 })
