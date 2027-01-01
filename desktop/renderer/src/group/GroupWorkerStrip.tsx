@@ -51,7 +51,9 @@ export function GroupWorkerStrip({
     const active = list.filter(({ worker }) => ACTIVE_WORKER_STATUSES.includes(normalizeWorkerStatus(worker.status)))
     return active.length > 0 ? active : list.slice(0, 1)
   }, [group.members, group.posts])
-  const now = useNow(rows.length > 0)
+  const hasActive = rows.some(({ worker }) =>
+    ACTIVE_WORKER_STATUSES.includes(normalizeWorkerStatus(worker.status)))
+  const now = useNow(hasActive)
   if (rows.length === 0) return null
   return (
     <div className="chat-worker-strip" data-group-worker-strip="">
@@ -78,6 +80,7 @@ export function GroupWorkerStrip({
               key={worker.id}
               className="flex min-w-0 items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5 text-[11.5px]"
               data-group-worker-strip-row={worker.id}
+              data-group-worker-strip-state={active ? 'active' : 'recent'}
             >
               {member !== undefined ? (
                 <BotAvatar sprite={member.avatarSprite} accent={member.avatarAccent} shape={member.avatarShape} color={member.avatarColor} name={member.name} role={member.role} seed={member.botId} variant="compact" className="h-4 w-4 shrink-0" />
@@ -87,7 +90,11 @@ export function GroupWorkerStrip({
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium text-ink" title={title}>{title}</span>
                 <span className="block truncate text-[10px] text-faint" title={meta}>
-                  {t('Worker dispatch · {detail} · separate Session', { detail: meta })}
+                  {active
+                    ? t('Worker dispatch · {detail} · separate Session', { detail: meta })
+                    : t('Recently finished · {detail}', {
+                        detail: [statusLabel, meta].filter((part) => part !== '').join(' · '),
+                      })}
                 </span>
                 {report !== '' ? (
                   <span className="block truncate text-[10px] text-muted" title={report}>

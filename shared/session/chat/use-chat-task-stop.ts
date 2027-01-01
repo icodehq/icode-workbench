@@ -33,19 +33,33 @@ export function useChatTaskStop(
   tasksRef.current = tasks
   const stopRequestRef = useRef(stopRequest)
   stopRequestRef.current = stopRequest
+  const stoppingKeysRef = useRef<ReadonlySet<string>>(stoppingKeys)
+  stoppingKeysRef.current = stoppingKeys
+  const stoppingAllRef = useRef(stoppingAll)
+  stoppingAllRef.current = stoppingAll
 
   useEffect(() => {
+    // `tasks` is a fresh array on every transcript update (including streamed
+    // tokens). Avoid scheduling a no-op state update on each one: inside a
+    // commit-triggered passive flush that leaves a DefaultLane update pending
+    // and lets subsequent streamed store commits pile up nested updates.
+    const current = stoppingKeysRef.current
+    if (current.size === 0 && !stoppingAllRef.current) return
     const activeKeys = new Set(tasks.filter(isTaskActive).map(stopTaskKey))
-    setStoppingKeys((previous) => {
-      let changed = false
+    if (current.size > 0) {
       const next = new Set<string>()
-      for (const key of previous) {
+      for (const key of current) {
         if (activeKeys.has(key)) next.add(key)
-        else changed = true
       }
-      return changed ? next : previous
-    })
-    if (stoppingAll && activeKeys.size === 0) setStoppingAll(false)
+      if (next.size !== current.size) {
+        stoppingKeysRef.current = next
+        setStoppingKeys(next)
+      }
+    }
+    if (stoppingAllRef.current && activeKeys.size === 0) {
+      stoppingAllRef.current = false
+      setStoppingAll(false)
+    }
   }, [tasks, stoppingAll])
 
   useEffect(() => {
