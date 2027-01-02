@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import { gitCommitDetail, gitLog } from '@shared/client/api/git'
 import { cherryPickCommit, resetToCommit, revertCommit } from '@shared/client/api/scm'
@@ -7,6 +7,8 @@ import type { GitResetMode } from '@shared/client/types/scm'
 import { Alert, Button, Dialog, Input, Select } from '@shared/ui'
 import { CloseIcon, SearchIcon } from '@shared/workbench/icons'
 import { EMPTY_TREE_OID, shortRevision } from './git-revisions'
+import { useVirtualWindow } from './use-virtual-window'
+import { inspectorHistoryRowHeight } from './virtual-window'
 import type { OpenDiffInput, WorktreeTabIdentity } from '../workspace-tabs'
 import { useT } from '@shared/i18n'
 
@@ -82,6 +84,68 @@ function statusLetter(status: string): string {
   }
 }
 
+const HistoryCommitRow = memo(function HistoryCommitRow({
+  commit,
+  last,
+  rowHeight,
+  onSelect,
+}: {
+  commit: GitLogEntry
+  last: boolean
+  rowHeight: number
+  onSelect: (commit: GitLogEntry) => void
+}) {
+  const t = useT()
+  const merge = commit.parents !== undefined && commit.parents.length > 1
+  return (
+    <li className="relative" style={{ height: `${String(rowHeight)}px` }}>
+      <button
+        type="button"
+        data-history-commit={commit.shortOid}
+        className="ic-history-row flex h-full w-full gap-2 px-3 text-left transition-colors duration-100 ease-out hover:bg-panel-raised/60 active:bg-panel-raised/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
+        onClick={() => onSelect(commit)}
+      >
+        <span aria-hidden="true" className="relative w-3 shrink-0">
+          {!last ? (
+            <span className="absolute left-[5px] top-[13px] bottom-0 w-px bg-line" />
+          ) : null}
+          <span className="absolute left-[2px] top-[5px] h-1.5 w-1.5 rounded-full border border-accent bg-panel" />
+        </span>
+        <span className="min-w-0 flex-1 py-1.5">
+          <span className="flex items-center gap-1">
+            <span className="ic-history-subject min-w-0 flex-1 truncate text-[11px] text-ink" dir="auto">
+              {commit.subject}
+            </span>
+            {merge ? (
+              <span className="ic-chip shrink-0 rounded border border-line px-1 text-[8.5px] uppercase text-muted">
+                merge
+              </span>
+            ) : null}
+          </span>
+          <span className="ic-history-meta mt-0.5 flex min-w-0 items-center gap-1.5 text-[9.5px] text-muted">
+            <span className="font-mono">{commit.shortOid}</span>
+            <span className="min-w-0 truncate">{commit.author}</span>
+            <span className="ml-auto shrink-0">{formatAge(commit.authoredAt, t)}</span>
+          </span>
+          {commit.refs !== undefined && commit.refs.length > 0 ? (
+            <span className="ic-history-refs mt-1 flex min-w-0 items-center gap-1 overflow-hidden">
+              {commit.refs.slice(0, 2).map((ref) => (
+                <span
+                  key={ref}
+                  className="ic-chip min-w-0 max-w-[150px] shrink truncate rounded border border-accent/30 bg-accent/5 px-1 py-px font-mono text-[8.5px] text-accent"
+                  title={ref}
+                >
+                  {ref}
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    </li>
+  )
+})
+
 /**
  * Inspector history: paged commit log, commit detail, and read-only diff tabs.
  * It never mutates the repository; the path filter scopes `git log -- path`.
@@ -120,6 +184,18 @@ export function HistoryPanel({
   const listSequence = useRef(0)
   const detailSequence = useRef(0)
   const appliedFocus = useRef(0)
+  const rowHeight = inspectorHistoryRowHeight()
+  const virtual = useVirtualWindow({ rowCount: commits.length, rowHeight })
+  const visibleCommits = useMemo(
+    () => commits.slice(virtual.start, virtual.end),
+    [commits, virtual.end, virtual.start],
+  )
+  const selectCommitRef = useRef<(commit: GitLogEntry) => void>(() => undefined)
+  selectCommitRef.current = selectCommit
+  const onSelectCommit = useMemo(
+    () => (commit: GitLogEntry) => selectCommitRef.current(commit),
+    [],
+  )
 
   useEffect(() => {
     if (focus === null || focus.nonce === appliedFocus.current) return
@@ -477,7 +553,7 @@ export function HistoryPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 space-y-2 border-b border-line px-3 py-2">
+      <div className="ic-history-toolbar shrink-0 space-y-2 border-b border-line">
         <div className="flex items-center gap-1">
           <div className="flex items-center gap-0.5 rounded-md border border-line/60 bg-canvas/70 p-0.5">
             {(['all', 'base'] as const).map((entry) => (
@@ -545,7 +621,11 @@ export function HistoryPanel({
         </form>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={virtual.scrollRef}
+        onScroll={virtual.onScroll}
+        className="ic-history-list min-h-0 flex-1 overflow-y-auto"
+      >
         {loading && commits.length === 0 ? (
           <div className="space-y-3 p-4" aria-busy="true" aria-label={t('Loading…')}>
             {[0, 1, 2, 3, 4, 5].map((row) => (
@@ -571,55 +651,17 @@ export function HistoryPanel({
             </p>
           </div>
         ) : (
-          <ul>
-            {commits.map((commit, index) => {
-              const merge = commit.parents !== undefined && commit.parents.length > 1
+          <ul style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }}>
+            {visibleCommits.map((commit, offset) => {
+              const index = virtual.start + offset
               return (
-                <li key={commit.oid} className="relative">
-                  <button
-                    type="button"
-                    data-history-commit={commit.shortOid}
-                    className="flex w-full gap-2 px-3 py-2 text-left transition-colors duration-100 ease-out hover:bg-panel-raised/60 active:bg-panel-raised/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
-                    onClick={() => selectCommit(commit)}
-                  >
-                    <span aria-hidden="true" className="relative w-3 shrink-0">
-                      {index < commits.length - 1 ? (
-                        <span className="absolute left-[5px] top-2 bottom-[-10px] w-px bg-line" />
-                      ) : null}
-                      <span className="absolute left-[2px] top-[5px] h-1.5 w-1.5 rounded-full border border-accent bg-panel" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1">
-                        <span className="min-w-0 flex-1 truncate text-[11px] text-ink" dir="auto">
-                          {commit.subject}
-                        </span>
-                        {merge ? (
-                          <span className="shrink-0 rounded border border-line px-1 text-[8.5px] uppercase text-muted">
-                            merge
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[9.5px] text-muted">
-                        <span className="font-mono">{commit.shortOid}</span>
-                        <span className="min-w-0 truncate">{commit.author}</span>
-                        <span className="ml-auto shrink-0">{formatAge(commit.authoredAt, t)}</span>
-                      </span>
-                      {commit.refs !== undefined && commit.refs.length > 0 ? (
-                        <span className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden">
-                          {commit.refs.slice(0, 2).map((ref) => (
-                            <span
-                              key={ref}
-                              className="min-w-0 max-w-[150px] shrink truncate rounded border border-accent/30 bg-accent/5 px-1 py-px font-mono text-[8.5px] text-accent"
-                              title={ref}
-                            >
-                              {ref}
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                </li>
+                <HistoryCommitRow
+                  key={commit.oid}
+                  commit={commit}
+                  last={index === commits.length - 1}
+                  rowHeight={rowHeight}
+                  onSelect={onSelectCommit}
+                />
               )
             })}
           </ul>

@@ -3,6 +3,9 @@ import { createFilesTicket, type TerminalTicket } from '@shared/client/api/ws-ti
 
 export type FilesLiveState = 'off' | 'connecting' | 'watch' | 'poll'
 
+/** `connect` is the first ready on a socket; `reconnect` follows a dropped stream. */
+export type FilesSyncReason = 'connect' | 'reconnect'
+
 export interface FilesWatchBatch {
   paths: string[]
   rescan: boolean
@@ -21,8 +24,13 @@ export interface FilesWatchControllerOptions {
   hostId: string
   worktreeId: string
   onEvent: (batch: FilesWatchBatch) => void
-  /** Re-read everything visible after a connect, rescan, or dropped socket. */
-  onSync: () => void
+  /** Full reconcile after the first ready or after a dropped stream recovers. */
+  onSync: (reason: FilesSyncReason) => void
+  /**
+   * Polling fallback tick when the socket is unavailable. Callers that omit it
+   * keep the legacy behaviour of treating each tick as a full sync.
+   */
+  onPoll?: () => void
   onState?: (state: FilesLiveState) => void
   requestTicket?: (signal: AbortSignal) => Promise<TerminalTicket>
   createSocket?: (url: string) => FilesWatchSocketLike
@@ -76,6 +84,7 @@ export class FilesWatchController {
   private ticketAbort: AbortController | null = null
   private roots: string[] = []
   private ready = false
+  private hadReady = false
   private stopped = false
   private attempt = 0
   private retryTimer: number | null = null
@@ -92,6 +101,7 @@ export class FilesWatchController {
 
   start(): void {
     this.stopped = false
+    this.hadReady = false
     this.connect()
   }
 
@@ -105,6 +115,7 @@ export class FilesWatchController {
   stop(): void {
     this.stopped = true
     this.ready = false
+    this.hadReady = false
     this.ticketAbort?.abort()
     this.ticketAbort = null
     if (this.retryTimer !== null) window.clearTimeout(this.retryTimer)
@@ -139,9 +150,12 @@ export class FilesWatchController {
         socket.onopen = () => {
           if (this.stopped) return
         }
-        socket.onmessage = (event) => this.handleFrame(event.data)
-        socket.onerror = () => this.disconnected()
-        socket.onclose = () => this.disconnected()
+        socket.onmessage = (event) => {
+          if (this.socket !== socket) return
+          this.handleFrame(event.data)
+        }
+        socket.onerror = () => this.disconnected(socket)
+        socket.onclose = () => this.disconnected(socket)
       })
       .catch(() => {
         if (this.stopped) return
@@ -155,14 +169,16 @@ export class FilesWatchController {
     if (frame === null || this.stopped) return
     switch (frame.type) {
       case 'ready': {
+        const reason: FilesSyncReason = this.hadReady ? 'reconnect' : 'connect'
         this.ready = true
+        this.hadReady = true
         this.attempt = 0
         this.stopPolling()
         this.setState(frame.mode === 'poll' ? 'poll' : 'watch')
         if (this.socket !== null) {
           this.socket.send(JSON.stringify({ type: 'roots', roots: this.roots }))
         }
-        this.options.onSync()
+        this.options.onSync(reason)
         return
       }
       case 'event': {
@@ -189,8 +205,8 @@ export class FilesWatchController {
     }
   }
 
-  private disconnected(): void {
-    if (this.stopped) return
+  private disconnected(socket: FilesWatchSocketLike): void {
+    if (this.stopped || this.socket !== socket) return
     this.ready = false
     this.socket = null
     this.setState('poll')
@@ -212,7 +228,9 @@ export class FilesWatchController {
     if (this.stopped || this.pollTimer !== null) return
     this.setState('poll')
     this.pollTimer = window.setInterval(() => {
-      if (!this.stopped) this.options.onSync()
+      if (this.stopped) return
+      if (this.options.onPoll !== undefined) this.options.onPoll()
+      else this.options.onSync('reconnect')
     }, this.pollInterval)
   }
 

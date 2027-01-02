@@ -1,7 +1,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SearchPanel } from './SearchPanel'
+import { SearchPanel, highlightSearchHit } from './SearchPanel'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -34,5 +35,30 @@ describe('SearchPanel scope', () => {
     await act(async () => { clear?.click() })
     expect(onClearScope).toHaveBeenCalledTimes(1)
     expect(include?.value).toBe('')
+  })
+
+  it('highlights literal and regular-expression search hits', () => {
+    const literal = renderToStaticMarkup(createElement(
+      'span',
+      null,
+      highlightSearchHit('Session session', 'session', false, false),
+    ))
+    expect(literal.match(/<mark/g)).toHaveLength(2)
+    expect(literal).toContain('Session')
+
+    const regex = renderToStaticMarkup(createElement(
+      'span',
+      null,
+      highlightSearchHit('token=abc123 token=def456', 'token=(\\w+)', false, true),
+    ))
+    expect(regex.match(/<mark/g)).toHaveLength(2)
+
+    const invalid = renderToStaticMarkup(createElement(
+      'span',
+      null,
+      highlightSearchHit('plain text', '(', false, true),
+    ))
+    expect(invalid).toContain('plain text')
+    expect(invalid).not.toContain('<mark')
   })
 })

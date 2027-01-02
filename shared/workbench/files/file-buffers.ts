@@ -361,15 +361,30 @@ class FileBufferStore {
   /**
    * Reconciles open buffers after a watch batch or poll tick. Clean buffers
    * reload silently; dirty buffers are marked changed instead of clobbered.
+   * Supplying `paths` limits the work to buffers under those changed paths.
    */
-  async reconcile(hostId: string, repoId: string, worktreeId: string): Promise<void> {
+  async reconcile(
+    hostId: string,
+    repoId: string,
+    worktreeId: string,
+    options: { paths?: readonly string[] } = {},
+  ): Promise<void> {
     if (this.reconciling) return
     this.reconciling = true
+    const changedPaths = options.paths
     try {
-      const entries = [...this.buffers.entries()].filter(([, buffer]) =>
-        buffer.hostId === hostId && buffer.repoId === repoId &&
-        buffer.worktreeId === worktreeId && buffer.load === 'ready' &&
-        (isStatOnlyPreview(buffer.path) || (!buffer.binary && !buffer.tooLarge)))
+      const entries = [...this.buffers.entries()].filter(([, buffer]) => {
+        if (
+          buffer.hostId !== hostId || buffer.repoId !== repoId ||
+          buffer.worktreeId !== worktreeId || buffer.load !== 'ready' ||
+          !(isStatOnlyPreview(buffer.path) || (!buffer.binary && !buffer.tooLarge))
+        ) {
+          return false
+        }
+        if (changedPaths === undefined) return true
+        return changedPaths.some((path) =>
+          path === '' || buffer.path === path || buffer.path.startsWith(`${path}/`))
+      })
       await Promise.all(entries.map(async ([key, buffer]) => {
         try {
           const stat = await statFile(hostId, worktreeId, buffer.path)

@@ -4,6 +4,7 @@
 @import '../../../shared/ui/theme.css';
 @import '../../../shared/ui/components.css';
 @import '../../../shared/workbench/sidebar.css';
+@import '../../../shared/workbench/inspector.css';
 
 :root {
   background: transparent;

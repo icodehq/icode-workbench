@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import {
   cancelFileSearch,
@@ -39,6 +39,59 @@ function searchID(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `search_${String(Date.now())}_${Math.random().toString(36).slice(2)}`
+}
+
+/** Highlights literal or regex query hits inside one match line. */
+export function highlightSearchHit(
+  text: string,
+  query: string,
+  caseSensitive: boolean,
+  regex: boolean,
+): ReactNode {
+  const needle = query.trim()
+  if (needle === '' || text === '') return text
+  const ranges: Array<[number, number]> = []
+  if (regex) {
+    try {
+      const pattern = new RegExp(needle, caseSensitive ? 'gu' : 'giu')
+      let match: RegExpExecArray | null
+      let guard = 0
+      while ((match = pattern.exec(text)) !== null && guard < 200) {
+        guard += 1
+        if (match[0].length === 0) {
+          pattern.lastIndex += 1
+          continue
+        }
+        ranges.push([match.index, match.index + match[0].length])
+      }
+    } catch {
+      return text
+    }
+  } else {
+    const haystack = caseSensitive ? text : text.toLowerCase()
+    const target = caseSensitive ? needle : needle.toLowerCase()
+    let from = 0
+    while (from < haystack.length && ranges.length < 200) {
+      const at = haystack.indexOf(target, from)
+      if (at === -1) break
+      ranges.push([at, at + target.length])
+      from = at + Math.max(1, target.length)
+    }
+  }
+  if (ranges.length === 0) return text
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const [start, end] of ranges) {
+    if (start > cursor) parts.push(text.slice(cursor, start))
+    parts.push(
+      <mark key={`${String(start)}:${String(end)}`} className="ic-search-hit rounded-[2px]">
+        {text.slice(start, end)}
+      </mark>,
+    )
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts
 }
 
 /** Inspector search mode with literal/regex search and literal replace. */
@@ -178,8 +231,8 @@ export function SearchPanel({
       aria-pressed={pressed}
       title={title}
       onClick={onToggle}
-      className={`inline-flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
-        pressed ? 'bg-accent/20 text-accent' : 'text-muted hover:bg-panel-raised hover:text-ink'
+      className={`ic-search-toggle inline-flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+        pressed ? 'ic-search-toggle-active bg-accent/20 text-accent' : 'text-muted hover:bg-panel-raised hover:text-ink'
       }`}
     >
       {label}
@@ -187,10 +240,10 @@ export function SearchPanel({
   )
 
   return (
-    <section aria-label={t('Search files')} className="flex min-h-0 flex-1 flex-col">
-      <div className="space-y-1.5 border-b border-line px-2 py-2">
+    <section aria-label={t('Search files')} className="ic-search-panel flex min-h-0 flex-1 flex-col">
+      <div className="ic-search-controls space-y-1.5 border-b border-line px-2 py-2">
         {scopePath !== null ? (
-          <div className="flex items-center gap-1.5 rounded border border-line bg-panel-raised/50 px-2 py-1 text-[10.5px] text-muted">
+          <div className="ic-search-scope flex items-center gap-1.5 rounded border border-line bg-panel-raised/50 px-2 py-1 text-[10.5px] text-muted">
             <span className="min-w-0 flex-1 truncate" title={scopePath}>
               {t('Searching in {path}', { path: scopePath })}
             </span>
@@ -227,7 +280,7 @@ export function SearchPanel({
             <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => void runSearch()}>{t('Search')}</Button>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="ic-search-toggles flex items-center gap-1">
           {toggle('Aa', t('Match case'), caseSensitive, () => setCaseSensitive((value) => !value))}
           {toggle('W', t('Whole word'), wholeWord, () => setWholeWord((value) => !value))}
           {toggle('.*', t('Use regular expression'), regex, () => setRegex((value) => !value))}
@@ -294,25 +347,25 @@ export function SearchPanel({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="ic-search-results min-h-0 flex-1 overflow-y-auto">
         {result === null && !loading ? (
-          <p className="px-3 py-4 text-[11px] text-muted">
+          <p className="ic-inspector-empty px-3 py-4 text-[11px] text-muted">
             {t('Search this worktree for text. Regex uses RE2 syntax; regex replace is not supported.')}
           </p>
         ) : result !== null && result.matches.length === 0 && !loading ? (
-          <p className="px-3 py-4 text-[11px] text-muted">{t('No matches.')}</p>
+          <p className="ic-inspector-empty px-3 py-4 text-[11px] text-muted">{t('No matches.')}</p>
         ) : (
           groups.map((group) => (
-            <div key={group.path} className="border-b border-line/60">
+            <div key={group.path} className="ic-search-result border-b border-line/60">
               <button
                 type="button"
-                className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-panel-raised/60"
+                className="ic-search-result-head flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-panel-raised/60"
                 onClick={() => onOpenFile(identity, group.path, group.matches[0]?.line ?? 1)}
               >
-                <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink">
+                <span className="ic-search-path min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink">
                   {group.path}
                 </span>
-                <span className="shrink-0 rounded bg-panel-raised px-1 text-[9px] tabular-nums text-muted">
+                <span className="ic-chip shrink-0 rounded bg-panel-raised px-1 text-[9px] tabular-nums text-muted">
                   {group.matches.length}
                 </span>
               </button>
@@ -320,15 +373,15 @@ export function SearchPanel({
                 <button
                   key={`${match.path}:${String(match.line)}:${String(match.column)}`}
                   type="button"
-                  className="flex w-full items-start gap-2 px-2 py-0.5 pl-5 text-left hover:bg-panel-raised/60"
+                  className="ic-search-match flex w-full items-start gap-2 px-2 py-0.5 pl-5 text-left hover:bg-panel-raised/60"
                   title={t('Line {line}, column {column}', { line: match.line, column: match.column })}
                   onClick={() => onOpenFile(identity, match.path, match.line)}
                 >
-                  <span className="w-8 shrink-0 text-right font-mono text-[9.5px] tabular-nums text-muted">
+                  <span className="ic-search-line w-8 shrink-0 text-right font-mono text-[9.5px] tabular-nums text-muted">
                     {match.line}
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-muted">
-                    {match.text}
+                  <span className="ic-search-text min-w-0 flex-1 truncate font-mono text-[10.5px] text-muted">
+                    {highlightSearchHit(match.text, query, caseSensitive, regex)}
                   </span>
                 </button>
               ))}
@@ -336,7 +389,7 @@ export function SearchPanel({
           ))
         )}
         {result !== null ? (
-          <p className="px-2 py-1.5 text-[9.5px] text-muted">
+          <p className="ic-search-summary px-2 py-1.5 text-[9.5px] text-muted">
             {t('{matches} matches · {files} files scanned', { matches: result.matches.length, files: result.scannedFiles })}
             {result.truncated ? t(' · results truncated') : ''}
             {result.cancelled ? t(' · cancelled') : ''}

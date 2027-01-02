@@ -125,8 +125,19 @@ export function FileTypeIcon({
 }: FileTypeIconProps) {
   if (kind === 'directory') {
     const FolderIcon = open ? FolderOpen : Folder
-    return <FolderIcon className={`${className} text-accent/80`} aria-hidden="true" />
+    return (
+      <FolderIcon
+        className={`${className} ic-file-icon ic-file-icon-folder ${open ? 'is-open' : ''}`}
+        aria-hidden="true"
+      />
+    )
   }
-  const Icon = ICON_BY_CATEGORY[fileIconCategory(path)]
-  return <Icon className={`${className} text-muted`} aria-hidden="true" />
+  const category = fileIconCategory(path)
+  const Icon = ICON_BY_CATEGORY[category]
+  return (
+    <Icon
+      className={`${className} ic-file-icon ic-file-icon-${category}`}
+      aria-hidden="true"
+    />
+  )
 }

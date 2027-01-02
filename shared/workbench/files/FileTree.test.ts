@@ -21,14 +21,25 @@ const filesApi = vi.hoisted(() => ({
   uploadFileChunk: vi.fn(),
 }))
 const gitApi = vi.hoisted(() => ({ gitStatus: vi.fn() }))
+const iconRenderCounts = vi.hoisted(() => new Map<string, number>())
 
 vi.mock('@shared/client/api/files', () => filesApi)
 vi.mock('@shared/client/api/git', () => gitApi)
+vi.mock('./FileTypeIcon', async () => {
+  const React = await import('react')
+  return {
+    FileTypeIcon: ({ path, kind }: { path: string; kind: string }) => {
+      iconRenderCounts.set(path, (iconRenderCounts.get(path) ?? 0) + 1)
+      return React.createElement('span', { 'data-test-icon': path, 'data-kind': kind })
+    },
+  }
+})
 
 import { FileTree, isWithinScope, normalizeScopePath, pruneExpandedPath } from './FileTree'
 import { FileImportController } from './file-import-controller'
 import { fileClipboardStore, type NativeClipboardBridge } from './file-clipboard'
 import type { FileTreeSync } from './file-tree-sync'
+import { resetFileTreeCacheForTests } from './file-tree-cache'
 import { updateWorkbenchPreferences } from '../preferences'
 import { resetWorktreeStatusStore } from '@shared/workbench/worktree-status-store'
 
@@ -191,6 +202,8 @@ function fakeClipboardBridge(
 beforeEach(() => {
   vi.clearAllMocks()
   resetWorktreeStatusStore()
+  resetFileTreeCacheForTests()
+  iconRenderCounts.clear()
   fileClipboardStore.clear()
   updateWorkbenchPreferences({
     compactFolders: true,
@@ -972,6 +985,272 @@ describe('FileTree', () => {
     await flush()
     expect(tree.textContent).toContain('main.ts')
     expect(tree.textContent).not.toContain('Button.tsx')
+  })
+
+  it('does not prefetch sibling directories when compact folders are on', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => {
+      if (path === '') {
+        return {
+          path,
+          entries: [directory('src'), directory('docs'), directory('tests'), file('README.md')],
+          truncated: false,
+          total: 4,
+        }
+      }
+      if (path === 'src') {
+        return {
+          path,
+          entries: [directory('nested', 'src/nested'), file('main.ts', 'src/main.ts')],
+          truncated: false,
+          total: 2,
+        }
+      }
+      return { path, entries: [], truncated: false, total: 0 }
+    })
+    const tree = await renderTree()
+    expect(filesApi.listFiles.mock.calls.map((call) => call[2])).toEqual([''])
+    expect(tree.querySelector('[data-file-row="src"]')).not.toBeNull()
+    expect(tree.querySelector('[data-file-row="docs"]')).not.toBeNull()
+
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src"]')?.click()
+    })
+    await flush()
+    // Expanding src reads src itself, never its collapsed child or siblings.
+    expect(filesApi.listFiles.mock.calls.map((call) => call[2]).sort()).toEqual(['', 'src'])
+    expect(tree.querySelector('[data-file-row="src/nested"]')).not.toBeNull()
+  })
+
+  it('follows a unary root chain without fanning out to sibling folders', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => {
+      if (path === '') {
+        return { path, entries: [directory('src')], truncated: false, total: 1 }
+      }
+      if (path === 'src') {
+        return {
+          path,
+          entries: [directory('features', 'src/features')],
+          truncated: false,
+          total: 1,
+        }
+      }
+      if (path === 'src/features') {
+        return {
+          path,
+          entries: [file('main.ts', 'src/features/main.ts')],
+          truncated: false,
+          total: 1,
+        }
+      }
+      return { path, entries: [], truncated: false, total: 0 }
+    })
+    const tree = await renderTree()
+    await waitUntil(() => tree.querySelector('[data-file-row="src/features"]') !== null)
+    expect(filesApi.listFiles.mock.calls.map((call) => call[2]).sort())
+      .toEqual(['', 'src', 'src/features'])
+    expect(tree.textContent).toContain('src/features')
+  })
+
+  it('reuses cached directories and restores selection when switching worktrees', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      worktreeId: string,
+      path: string,
+    ) => {
+      if (path === '') return { path, entries: [directory('src'), file('README.md')], truncated: false, total: 2 }
+      if (path === 'src') return { path, entries: [file('main.ts', 'src/main.ts')], truncated: false, total: 1 }
+      return { path, entries: [], truncated: false, total: 0 }
+    })
+    // Worktree A: load root and expand src.
+    localStorage.setItem('icode.web.files.expanded.wt_a', JSON.stringify(['src']))
+    const treeA = await renderTree({ worktreeId: 'wt_a' })
+    await waitUntil(() => treeA.querySelector('[data-file-row="src/main.ts"]') !== null)
+    await act(async () => { treeA.querySelector<HTMLElement>('[data-file-row="src/main.ts"]')?.click() })
+    await flush()
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    container = null
+
+    // Worktree B loads its own root.
+    const treeB = await renderTree({ worktreeId: 'wt_b' })
+    await waitUntil(() => treeB.querySelector('[data-file-row="src"]') !== null)
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    container = null
+
+    filesApi.listFiles.mockClear()
+    const treeA2 = await renderTree({ worktreeId: 'wt_a' })
+    await flush()
+    expect(filesApi.listFiles).not.toHaveBeenCalled()
+    expect(treeA2.querySelector('[data-file-row="src/main.ts"]')).not.toBeNull()
+    expect(treeA2.querySelector('[data-file-row="src/main.ts"]')?.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('restores the scroll offset when returning to a cached worktree', async () => {
+    const entries = Array.from({ length: 40 }, (_, index) => file(`row-${String(index).padStart(2, '0')}.txt`))
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => ({ path, entries: path === '' ? entries : [], truncated: false, total: entries.length }))
+    const tree = await renderTree({ worktreeId: 'wt_scroll' })
+    await waitUntil(() => tree.querySelector('[data-file-row="row-00.txt"]') !== null)
+    const treeEl = tree.querySelector<HTMLElement>('[role="tree"]') as HTMLElement
+    Object.defineProperty(treeEl, 'clientHeight', { configurable: true, value: 200 })
+    treeEl.scrollTop = 252
+    await act(async () => {
+      treeEl.dispatchEvent(new Event('scroll', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    await act(async () => { root?.unmount() })
+    root = null
+    container?.remove()
+    container = null
+
+    filesApi.listFiles.mockClear()
+    const restored = await renderTree({ worktreeId: 'wt_scroll' })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    expect(filesApi.listFiles).not.toHaveBeenCalled()
+    const restoredEl = restored.querySelector<HTMLElement>('[role="tree"]') as HTMLElement
+    expect(restoredEl.scrollTop).toBe(252)
+  })
+
+  it('refreshes sibling directories without scanning collapsed folders on a watch event', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => {
+      if (path === '') {
+        return {
+          path,
+          entries: [directory('src'), directory('docs'), file('README.md')],
+          truncated: false,
+          total: 3,
+        }
+      }
+      if (path === 'src') {
+        return {
+          path,
+          entries: [directory('nested', 'src/nested'), file('main.ts', 'src/main.ts')],
+          truncated: false,
+          total: 2,
+        }
+      }
+      return { path, entries: [], truncated: false, total: 0 }
+    })
+    let sync: FileTreeSync | null = null
+    const tree = await renderTree({ onSyncReady: (value) => { sync = value } })
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src"]')?.click()
+    })
+    await flush()
+    filesApi.listFiles.mockClear()
+    await act(async () => {
+      sync?.applyWatchBatch({ paths: ['src/main.ts'], rescan: false })
+    })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)) })
+    expect(filesApi.listFiles.mock.calls.map((call) => call[2])).toEqual(['src'])
+    expect(tree.querySelector('[data-file-row="src/nested"]')).not.toBeNull()
+  })
+
+  it('polls the scope root without a full refresh or git status read when unchanged', async () => {
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => ({
+      path,
+      entries: path === '' ? [directory('src'), file('README.md')] : [file('main.ts', 'src/main.ts')],
+      truncated: false,
+      total: path === '' ? 2 : 1,
+    }))
+    let sync: FileTreeSync | null = null
+    const tree = await renderTree({ onSyncReady: (value) => { sync = value } })
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="src"]')?.click()
+    })
+    await flush()
+    await waitUntil(() => gitApi.gitStatus.mock.calls.length > 0)
+    filesApi.listFiles.mockClear()
+    gitApi.gitStatus.mockClear()
+    let changed: string[] = ['unexpected']
+    await act(async () => {
+      changed = (await sync?.pollReconcile()) ?? []
+    })
+    expect(changed).toEqual([])
+    expect(filesApi.listFiles.mock.calls.map((call) => call[2])).toEqual([''])
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 260)) })
+    expect(gitApi.gitStatus).not.toHaveBeenCalled()
+
+    // A real root change is applied and reports the changed paths.
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => ({
+      path,
+      entries: path === ''
+        ? [directory('src'), file('README.md'), file('new.txt')]
+        : [file('main.ts', 'src/main.ts')],
+      truncated: false,
+      total: path === '' ? 3 : 1,
+    }))
+    await act(async () => {
+      changed = (await sync?.pollReconcile()) ?? []
+    })
+    expect(changed).toContain('new.txt')
+    expect(tree.querySelector('[data-file-row="new.txt"]')).not.toBeNull()
+    await waitUntil(() => gitApi.gitStatus.mock.calls.length > 0)
+  })
+
+  it('re-renders only changed rows when selecting or scrolling', async () => {
+    const entries = Array.from({ length: 60 }, (_, index) => file(`file-${String(index).padStart(2, '0')}.txt`))
+    filesApi.listFiles.mockImplementation(async (
+      _hostId: string,
+      _worktreeId: string,
+      path: string,
+    ) => ({ path, entries: path === '' ? entries : [], truncated: false, total: 0 }))
+    const tree = await renderTree()
+    await waitUntil(() => tree.querySelector('[data-file-row="file-00.txt"]') !== null)
+    const initialRows = [...tree.querySelectorAll('[data-file-row]')]
+      .map((node) => node.getAttribute('data-file-row') ?? '')
+    expect(initialRows.length).toBeLessThan(60)
+    const renderedBefore = iconRenderCounts.size
+
+    await act(async () => {
+      tree.querySelector<HTMLElement>('[data-file-row="file-00.txt"]')?.click()
+    })
+    await flush()
+    expect(iconRenderCounts.get('file-00.txt')).toBeGreaterThanOrEqual(1)
+    expect(iconRenderCounts.get('file-30.txt')).toBeUndefined()
+
+    iconRenderCounts.clear()
+    const treeEl = tree.querySelector<HTMLElement>('[role="tree"]') as HTMLElement
+    Object.defineProperty(treeEl, 'clientHeight', { configurable: true, value: 240 })
+    await act(async () => {
+      treeEl.dispatchEvent(new Event('scroll', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    // Growing the window keeps every pre-existing row mounted and only mounts
+    // the rows newly inside the fixed-height window.
+    for (const path of initialRows) {
+      expect(iconRenderCounts.get(path)).toBeUndefined()
+    }
+    const newlyRendered = [...iconRenderCounts.values()]
+      .reduce((sum, count) => sum + count, 0)
+    expect(newlyRendered).toBeGreaterThan(0)
+    expect(newlyRendered).toBeLessThan(renderedBefore)
   })
 })
 
