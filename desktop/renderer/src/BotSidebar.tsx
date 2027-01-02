@@ -57,6 +57,18 @@ import {
   type BotFolderLayout,
   type FolderAggregate,
 } from './bot-folders'
+import type { WorkbenchLayoutOp } from '@shared/client/types/workbench-layout'
+import {
+  opForCreateFolder,
+  opForDeleteFolder,
+  opForDrop,
+  opForFolderUpDown,
+  opForKeyUpDown,
+  opForMoveKeyToFolder,
+  opForRenameFolder,
+  opForSetFolderIcon,
+  opForSetFolderMembers,
+} from './bot-folder-ops'
 import { useBotFolders } from './use-bot-folders'
 import { useBotFolderDrag } from './use-bot-folder-drag'
 import { BotFolderRow, dropHintStyle } from './BotFolderRow'
@@ -140,11 +152,16 @@ export function BotSidebar({
   const [notice, setNotice] = useState<string | null>(null)
   const [folderDialog, setFolderDialog] = useState<BotFolderDialogState | null>(null)
 
-  const { layout: storedLayout, update: updateFolders } = useBotFolders()
   const knownKeys = useMemo(() => [
     ...entries.map((entry) => entry.key),
     ...groups.map((group) => groupRoomKey(group)),
   ], [entries, groups])
+  const {
+    layout: storedLayout,
+    update: updateFolders,
+    syncError: foldersSyncError,
+    dismissSyncError,
+  } = useBotFolders(knownKeys)
   const layout = useMemo(() => reconcileLayout(storedLayout, knownKeys), [storedLayout, knownKeys])
 
   const entryByKey = useMemo(() => new Map(entries.map((entry) => [entry.key, entry])), [entries])
@@ -158,19 +175,27 @@ export function BotSidebar({
   )
   const dialogItems = useMemo(() => folderDialogItems(entries, groups), [entries, groups])
 
-  const updateLayout = useCallback((mutator: (current: BotFolderLayout) => BotFolderLayout) => {
+  const updateLayout = useCallback((
+    mutator: (current: BotFolderLayout) => BotFolderLayout,
+    op?: WorkbenchLayoutOp,
+    tempFolderId?: string,
+  ) => {
     updateFolders((current) => {
       const base = reconcileLayout(current, knownKeys)
       return mutator(base)
+    }, op === undefined ? undefined : {
+      op,
+      ...(tempFolderId !== undefined ? { tempFolderId } : {}),
     })
   }, [knownKeys, updateFolders])
 
   const onDropLayout = useCallback((source: BotFolderDragSource, target: BotFolderDropTarget) => {
+    const op = opForDrop(layout, source, target)
     updateFolders((current) => {
       const base = reconcileLayout(current, knownKeys)
       return applyFolderDrop(base, source, target) ?? current
-    })
-  }, [knownKeys, updateFolders])
+    }, op === null ? undefined : { op })
+  }, [knownKeys, layout, updateFolders])
   const drag = useBotFolderDrag(layout, onDropLayout)
 
   const menuEntry = menu === null || menu.kind !== 'bot'
@@ -274,11 +299,13 @@ export function BotSidebar({
   }
 
   function moveKeyBy(key: string, direction: -1 | 1): void {
-    updateLayout((current) => moveKeyUpDown(current, key, direction, isKnownKey))
+    const op = opForKeyUpDown(layout, key, direction, isKnownKey)
+    updateLayout((current) => moveKeyUpDown(current, key, direction, isKnownKey), op ?? undefined)
   }
 
   function moveFolderBy(folderId: string, direction: -1 | 1): void {
-    updateLayout((current) => moveFolderUpDown(current, folderId, direction, isKnownKey))
+    const op = opForFolderUpDown(layout, folderId, direction, isKnownKey)
+    updateLayout((current) => moveFolderUpDown(current, folderId, direction, isKnownKey), op ?? undefined)
   }
 
   function menuItemsFor(entry: BotEntry): MenuItem[] {
@@ -742,37 +769,51 @@ export function BotSidebar({
   }
 
   function handleCreateFolder(input: { name: string; icon?: string; keys: string[] }): void {
+    const tempFolderId = newFolderId(layout)
     updateLayout((current) => createFolder(current, {
-      id: newFolderId(current),
+      id: tempFolderId,
       name: input.name,
       icon: input.icon,
       keys: input.keys,
-    }))
+    }), opForCreateFolder(input), tempFolderId)
     setFolderDialog(null)
   }
 
   function handleRenameFolder(folderId: string, name: string): void {
-    updateLayout((current) => renameFolder(current, folderId, name))
+    updateLayout(
+      (current) => renameFolder(current, folderId, name),
+      opForRenameFolder(folderId, name),
+    )
     setFolderDialog(null)
   }
 
   function handleSetFolderIcon(folderId: string, icon: string | undefined): void {
-    updateLayout((current) => setFolderIcon(current, folderId, icon))
+    updateLayout(
+      (current) => setFolderIcon(current, folderId, icon),
+      opForSetFolderIcon(folderId, icon),
+    )
     setFolderDialog(null)
   }
 
   function handleSetFolderMembers(folderId: string, keys: string[]): void {
-    updateLayout((current) => setFolderMembers(current, folderId, keys))
+    updateLayout(
+      (current) => setFolderMembers(current, folderId, keys),
+      opForSetFolderMembers(folderId, keys),
+    )
     setFolderDialog(null)
   }
 
   function handleDeleteFolder(folderId: string): void {
-    updateLayout((current) => deleteFolder(current, folderId))
+    updateLayout((current) => deleteFolder(current, folderId), opForDeleteFolder(folderId))
     setFolderDialog(null)
   }
 
   function handleMoveKey(key: string, folderId: string | null): void {
-    updateLayout((current) => moveKeyToFolder(current, key, folderId))
+    const op = opForMoveKeyToFolder(layout, key, folderId)
+    updateLayout(
+      (current) => moveKeyToFolder(current, key, folderId),
+      op ?? undefined,
+    )
     setFolderDialog(null)
   }
 
@@ -862,6 +903,17 @@ export function BotSidebar({
             closable
             message={actionError}
             onClose={() => setActionError(null)}
+          />
+        </div>
+      ) : null}
+      {foldersSyncError !== null ? (
+        <div className="px-1 pb-1">
+          <Alert
+            type="error"
+            showIcon
+            closable
+            message={foldersSyncError}
+            onClose={dismissSyncError}
           />
         </div>
       ) : null}

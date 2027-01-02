@@ -48,6 +48,7 @@ export class ApiError extends Error {
   readonly code: string
   readonly requestId?: string
   readonly details?: Record<string, unknown>
+  readonly body?: unknown
 
   constructor(
     status: number,
@@ -55,6 +56,7 @@ export class ApiError extends Error {
     message: string,
     requestId?: string,
     details?: Record<string, unknown>,
+    body?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -62,6 +64,7 @@ export class ApiError extends Error {
     this.code = code
     this.requestId = requestId
     this.details = details
+    this.body = body
   }
 }
 
@@ -151,6 +154,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         errorPayload?.message ?? (hasJsonErrorBody ? `Request failed (HTTP ${response.status})` : fallback.message),
         errorPayload?.requestId,
         errorPayload?.details,
+        payload,
       )
       if (response.status === 401 && errorPayload?.code === 'unauthorized' && !options.skipAuthEvent) {
         window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))

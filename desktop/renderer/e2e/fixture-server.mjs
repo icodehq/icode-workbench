@@ -117,8 +117,23 @@ function freshBotState() {
     lastWorkerRespond: null,
     lastWorkerCleanup: null,
     botAudit: [],
+    workbenchLayout: freshWorkbenchLayout(),
     seq: 0,
   }
+}
+
+function freshWorkbenchLayout(override = null) {
+  const base = {
+    layout: { version: 1, folders: [], root: [] },
+    revision: 0,
+    appliedOps: [],
+    folderSeq: 0,
+  }
+  if (override === null || typeof override !== 'object') return base
+  if (override.layout !== undefined) base.layout = override.layout
+  if (typeof override.revision === 'number') base.revision = override.revision
+  if (Array.isArray(override.appliedOps)) base.appliedOps = [...override.appliedOps]
+  return base
 }
 
 let botState = freshBotState()
@@ -2154,6 +2169,288 @@ function createBotHomeChat(botId, bot) {
   return home
 }
 
+
+function fixtureLayoutNormalizeName(name) {
+  return String(name ?? '').trim().normalize('NFKC').toLowerCase()
+}
+
+function fixtureLayoutClone(layout) {
+  return JSON.parse(JSON.stringify(layout))
+}
+
+function fixtureFolderSlot(folderId) {
+  return `folder:${folderId}`
+}
+
+function fixtureLayoutKeyLocation(layout, key) {
+  for (const folder of layout.folders) {
+    const index = folder.keys.indexOf(key)
+    if (index !== -1) return { kind: 'folder', folderId: folder.id, index }
+  }
+  if (key.startsWith('folder:')) return null
+  const index = layout.root.indexOf(key)
+  return index === -1 ? null : { kind: 'root', index }
+}
+
+function fixtureLayoutRemoveKey(layout, key) {
+  for (const folder of layout.folders) {
+    folder.keys = folder.keys.filter((entry) => entry !== key)
+  }
+  layout.root = layout.root.filter((entry) => entry !== key)
+}
+
+function fixtureLayoutPlacement(placement) {
+  const kind = placement?.kind ?? 'last'
+  if (kind === 'first' || kind === 'last') return { kind }
+  if (kind === 'before' || kind === 'after') {
+    if (!placement?.ref) throw new Error('placement.ref is required')
+    return { kind, ref: String(placement.ref) }
+  }
+  throw new Error(`unknown placement kind ${kind}`)
+}
+
+function fixtureApplyLayoutOp(ws, op) {
+  const layout = fixtureLayoutClone(ws.layout)
+  const placement = fixtureLayoutPlacement(op.placement)
+  const insertAt = (entries, index, value) => {
+    const next = [...entries]
+    next.splice(Math.max(0, Math.min(index, next.length)), 0, value)
+    return next
+  }
+  switch (op.type) {
+    case 'move_key': {
+      const key = String(op.key ?? '')
+      if (key === '' || key.startsWith('folder:')) throw new Error('key must be a non-empty bot or group key')
+      const target = op.target
+      if (!target || (target.kind !== 'folder' && target.kind !== 'root')) throw new Error('target is required')
+      if (target.kind === 'folder') {
+        const folder = layout.folders.find((entry) => entry.id === target.folderId)
+        if (!folder) throw new Error(`folder ${target.folderId} not found`)
+        fixtureLayoutRemoveKey(layout, key)
+        if (placement.kind === 'first') folder.keys = insertAt(folder.keys, 0, key)
+        else if (placement.kind === 'last') folder.keys.push(key)
+        else {
+          const index = folder.keys.indexOf(placement.ref)
+          if (index === -1) throw new Error(`placement reference ${placement.ref} is not in folder`)
+          folder.keys = insertAt(folder.keys, index + (placement.kind === 'after' ? 1 : 0), key)
+        }
+      } else {
+        fixtureLayoutRemoveKey(layout, key)
+        if (placement.kind === 'first') layout.root = insertAt(layout.root, 0, key)
+        else if (placement.kind === 'last') layout.root.push(key)
+        else {
+          const index = layout.root.indexOf(placement.ref)
+          if (index === -1) throw new Error(`placement reference ${placement.ref} is not in root`)
+          layout.root = insertAt(layout.root, index + (placement.kind === 'after' ? 1 : 0), key)
+        }
+      }
+      return layout
+    }
+    case 'move_folder': {
+      const folder = layout.folders.find((entry) => entry.id === op.folderId)
+      if (!folder) throw new Error(`folder ${op.folderId} not found`)
+      const slot = fixtureFolderSlot(folder.id)
+      const root = layout.root.filter((entry) => entry !== slot)
+      if (placement.kind === 'first') layout.root = insertAt(root, 0, slot)
+      else if (placement.kind === 'last') layout.root = [...root, slot]
+      else {
+        const index = root.indexOf(placement.ref)
+        if (index === -1) throw new Error(`placement reference ${placement.ref} is not in root`)
+        layout.root = insertAt(root, index + (placement.kind === 'after' ? 1 : 0), slot)
+      }
+      return layout
+    }
+    case 'create_folder': {
+      const name = String(op.name ?? '').trim()
+      if (name === '') throw new Error('folder name is required')
+      const normalized = fixtureLayoutNormalizeName(name)
+      if (layout.folders.some((entry) => fixtureLayoutNormalizeName(entry.name) === normalized)) {
+        throw new Error(`a folder named "${name}" already exists`)
+      }
+      const keys = []
+      const seen = new Set()
+      for (const key of Array.isArray(op.keys) ? op.keys : []) {
+        if (typeof key !== 'string' || key === '' || key.startsWith('folder:')) throw new Error('invalid member key')
+        if (seen.has(key)) throw new Error('duplicate member key')
+        if (fixtureLayoutKeyLocation(layout, key)?.kind === 'folder') {
+          throw new Error(`key ${key} already belongs to another folder`)
+        }
+        seen.add(key)
+        keys.push(key)
+      }
+      ws.folderSeq += 1
+      const id = `fld_${ws.folderSeq.toString(16).padStart(10, '0')}`
+      const folder = { id, name, keys }
+      if (typeof op.icon === 'string' && op.icon !== '') folder.icon = op.icon
+      layout.folders.push(folder)
+      layout.root = layout.root.filter((entry) => !seen.has(entry))
+      layout.root.push(fixtureFolderSlot(id))
+      return layout
+    }
+    case 'rename_folder': {
+      const folder = layout.folders.find((entry) => entry.id === op.folderId)
+      if (!folder) throw new Error(`folder ${op.folderId} not found`)
+      const name = String(op.name ?? '').trim()
+      if (name === '') throw new Error('folder name is required')
+      const normalized = fixtureLayoutNormalizeName(name)
+      if (layout.folders.some((entry) => entry.id !== folder.id && fixtureLayoutNormalizeName(entry.name) === normalized)) {
+        throw new Error(`a folder named "${name}" already exists`)
+      }
+      folder.name = name
+      return layout
+    }
+    case 'set_folder_icon': {
+      const folder = layout.folders.find((entry) => entry.id === op.folderId)
+      if (!folder) throw new Error(`folder ${op.folderId} not found`)
+      if (typeof op.icon === 'string' && op.icon !== '') folder.icon = op.icon
+      else delete folder.icon
+      return layout
+    }
+    case 'delete_folder': {
+      const index = layout.folders.findIndex((entry) => entry.id === op.folderId)
+      if (index === -1) throw new Error(`folder ${op.folderId} not found`)
+      const folder = layout.folders[index]
+      const slot = fixtureFolderSlot(folder.id)
+      const slotIndex = layout.root.indexOf(slot)
+      if (slotIndex === -1) layout.root.push(...folder.keys)
+      else layout.root.splice(slotIndex, 1, ...folder.keys)
+      layout.folders.splice(index, 1)
+      return layout
+    }
+    case 'set_folder_members': {
+      const folder = layout.folders.find((entry) => entry.id === op.folderId)
+      if (!folder) throw new Error(`folder ${op.folderId} not found`)
+      if (!Array.isArray(op.keys)) throw new Error('keys is required')
+      const blocked = new Set()
+      for (const other of layout.folders) {
+        if (other.id === folder.id) continue
+        for (const key of other.keys) blocked.add(key)
+      }
+      const keys = []
+      const seen = new Set()
+      for (const key of op.keys) {
+        if (typeof key !== 'string' || key === '' || key.startsWith('folder:')) continue
+        if (blocked.has(key) || seen.has(key)) continue
+        seen.add(key)
+        keys.push(key)
+      }
+      const current = folder.keys
+      const nextSet = new Set(keys)
+      const currentSet = new Set(current)
+      const removed = current.filter((key) => !nextSet.has(key))
+      const added = new Set(keys.filter((key) => !currentSet.has(key)))
+      folder.keys = keys
+      layout.root = layout.root.filter((entry) => !added.has(entry))
+      layout.root.push(...removed)
+      return layout
+    }
+    default:
+      throw new Error(`unknown layout op ${op.type}`)
+  }
+}
+
+function fixtureLayoutConflict(response, ws) {
+  json(response, 409, {
+    error: {
+      code: 'layout_conflict',
+      message: 'the sidebar layout changed since it was loaded',
+      details: { layout: ws.layout, revision: ws.revision },
+    },
+    layout: ws.layout,
+    revision: ws.revision,
+  })
+}
+
+async function handleWorkbenchLayoutRequest(request, response, url, path, method) {
+  const ws = botState.workbenchLayout
+  if (path === '/v1/workbench/layout' && method === 'GET') {
+    json(response, 200, { layout: ws.layout, revision: ws.revision })
+    return true
+  }
+  if (path === '/v1/workbench/layout' && method === 'PUT') {
+    const text = (await readBody(request)).toString('utf8')
+    const body = text.trim() === '' ? {} : JSON.parse(text)
+    const layout = body.layout
+    if (!layout || layout.version !== 1 || !Array.isArray(layout.folders) || !Array.isArray(layout.root)) {
+      groupError(response, 400, 'invalid_request', 'invalid layout')
+      return true
+    }
+    if (ws.revision === 0) {
+      if (body.baseRevision !== undefined && body.baseRevision !== 0) {
+        fixtureLayoutConflict(response, ws)
+        return true
+      }
+      ws.layout = fixtureLayoutClone(layout)
+      ws.revision = 1
+      json(response, 200, { layout: ws.layout, revision: ws.revision })
+      broadcastGroupEvent({ type: 'workbench.layout.changed', revision: ws.revision })
+      return true
+    }
+    if (body.baseRevision !== ws.revision) {
+      fixtureLayoutConflict(response, ws)
+      return true
+    }
+    ws.layout = fixtureLayoutClone(layout)
+    ws.revision += 1
+    json(response, 200, { layout: ws.layout, revision: ws.revision })
+    broadcastGroupEvent({ type: 'workbench.layout.changed', revision: ws.revision })
+    return true
+  }
+  if (path === '/v1/workbench/layout/ops' && method === 'POST') {
+    const text = (await readBody(request)).toString('utf8')
+    const body = text.trim() === '' ? {} : JSON.parse(text)
+    const ops = body.op ? [body.op] : (Array.isArray(body.ops) ? body.ops : [])
+    if (ops.length === 0) {
+      groupError(response, 400, 'invalid_request', 'op or ops is required')
+      return true
+    }
+    if (typeof body.baseRevision !== 'number') {
+      groupError(response, 400, 'invalid_request', 'baseRevision is required')
+      return true
+    }
+    const applied = new Set(ws.appliedOps)
+    const allApplied = ops.every((op) => typeof op.opId === 'string' && op.opId !== '' && applied.has(op.opId))
+    if (body.baseRevision !== ws.revision) {
+      if (allApplied) {
+        json(response, 200, { layout: ws.layout, revision: ws.revision })
+        return true
+      }
+      fixtureLayoutConflict(response, ws)
+      return true
+    }
+    let revision = ws.revision
+    let layout = fixtureLayoutClone(ws.layout)
+    const newApplied = [...ws.appliedOps]
+    try {
+      for (const op of ops) {
+        if (typeof op.opId === 'string' && op.opId !== '') {
+          if (newApplied.includes(op.opId)) continue
+        }
+        const scratch = { ...ws, layout, folderSeq: ws.folderSeq }
+        const next = fixtureApplyLayoutOp(scratch, op)
+        ws.folderSeq = scratch.folderSeq
+        if (JSON.stringify(next) !== JSON.stringify(layout)) {
+          layout = next
+          revision += 1
+        }
+        if (typeof op.opId === 'string' && op.opId !== '') newApplied.push(op.opId)
+      }
+    } catch (error) {
+      groupError(response, 400, 'invalid_request', error instanceof Error ? error.message : 'invalid layout op')
+      return true
+    }
+    ws.layout = layout
+    ws.appliedOps = newApplied
+    if (revision !== ws.revision) {
+      ws.revision = revision
+      broadcastGroupEvent({ type: 'workbench.layout.changed', revision: ws.revision })
+    }
+    json(response, 200, { layout: ws.layout, revision: ws.revision })
+    return true
+  }
+  return false
+}
+
 function freshState() {
   seq = 0
   ordinal = 100
@@ -2397,6 +2694,9 @@ const server = createServer(async (request, response) => {
     if (Array.isArray(override.botAudit)) {
       botState.botAudit = override.botAudit
     }
+    if (override.workbenchLayout !== undefined) {
+      botState.workbenchLayout = freshWorkbenchLayout(override.workbenchLayout)
+    }
     if (override.botChats !== undefined) {
       botState.chatsByBot = override.botChats
       botState.sessions = Object.values(override.botChats).flat()
@@ -2465,6 +2765,10 @@ const server = createServer(async (request, response) => {
 
   if (path === '/v1/hosts' && method === 'GET') {
     json(response, 200, { hosts: [botState.host, ...extraHosts()] })
+    return
+  }
+
+  if (await handleWorkbenchLayoutRequest(request, response, url, path, method)) {
     return
   }
 
