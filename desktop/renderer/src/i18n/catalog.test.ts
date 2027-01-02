@@ -49,6 +49,55 @@ const SIDEBAR_STATUS_KEYS = [
   'Actions for {label}',
 ] as const
 
+const VOICE_KEYS = [
+  'Voice input',
+  'Enable voice input',
+  'Input device',
+  'System default',
+  'Microphone {index}',
+  'Test input device',
+  'Stop test',
+  'Listening…',
+  'Recognition language',
+  'Auto',
+  'Chinese',
+  'English',
+  'Voice model',
+  'Not downloaded (about {size})',
+  'Downloading {percent}%',
+  'Ready ({size})',
+  'Update required',
+  'Download failed',
+  'Download model',
+  'Update model',
+  'Cancel download',
+  'Delete model',
+  'Test voice model',
+  'Download the model first to test recognition.',
+  'Another voice session is already running.',
+  'Stop recording',
+  'Starting microphone…',
+  'Recording…',
+  'Recognizing…',
+  'Transcribing…',
+  'Transcript',
+  'Copy transcript',
+  'Test again',
+  'Voice model ({size}) is needed for local recognition.',
+  'Download and enable',
+  'Model ready. Tap the microphone to record.',
+  'Voice model download failed.',
+  'Wait for voice input to finish',
+  'Change input device in Settings',
+  'No speech was detected.',
+  'Microphone access was denied. Allow microphone access in system settings and try again.',
+  'No microphone was found. Connect one and try again.',
+  'The microphone is in use by another application. Close it and try again.',
+  'The voice model could not be loaded.',
+  'Speech recognition failed.',
+  'Speech recognition timed out. Try again.',
+] as const
+
 describe('sidebar status catalog', () => {
   it('translates every sidebar status and chrome string to zh-CN', () => {
     const missing = SIDEBAR_STATUS_KEYS.filter((key) => {
@@ -69,5 +118,24 @@ describe('sidebar status catalog', () => {
     expect(zhCN['Working']).toBe('工作中')
     expect(zhCN['Needs you']).toBe('需要你')
     expect(zhCN['Primary']).toBe('主检出')
+  })
+})
+
+describe('voice input catalog', () => {
+  it('translates every new voice input string to zh-CN', () => {
+    const missing = VOICE_KEYS.filter((key) => {
+      const value = zhCN[key]
+      return typeof value !== 'string' || value.trim() === '' || value === key
+    })
+    expect(missing).toEqual([])
+  })
+
+  it('keeps the key voice labels and states in Chinese', () => {
+    expect(zhCN['Voice input']).toBe('语音输入')
+    expect(zhCN['Auto']).toBe('自动')
+    expect(zhCN['Chinese']).toBe('中文')
+    expect(zhCN['Recognizing…']).toBe('识别中…')
+    expect(zhCN['Transcribing…']).toBe('转写中…')
+    expect(zhCN['Update required']).toBe('需要更新模型')
   })
 })

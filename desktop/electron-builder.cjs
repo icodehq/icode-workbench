@@ -35,6 +35,7 @@ module.exports = {
     'preview-preload.cjs',
     'preview-origin.cjs',
     'clipboard-files.cjs',
+    'voice-models.cjs',
     'wsl-manager.cjs',
     'runtime-keepalive.cjs',
     'runtime-guard.cjs',
@@ -98,6 +99,9 @@ module.exports = {
     category: 'public.app-category.developer-tools',
     icon: path.join(root, 'resources', 'build', 'icon.icns'),
     minimumSystemVersion: '12.0',
+    extendInfo: {
+      NSMicrophoneUsageDescription: 'iCode uses the microphone to transcribe speech locally for voice input. Audio is never uploaded or saved.',
+    },
     // Signing and notarization are disabled for now; builds are unsigned.
     artifactName: '${productName}-${version}-mac-${arch}.${ext}',
   },

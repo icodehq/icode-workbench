@@ -1,3 +1,5 @@
+import type { VoiceBridge } from '@shared/voice/types'
+
 export {}
 
 export type WslBridgeState = 'starting' | 'running' | 'retrying' | 'error' | 'stopped'
@@ -84,6 +86,7 @@ declare global {
         node: string
       }
       appVersion: () => Promise<string>
+      voice?: VoiceBridge
       openExternalUrl: (url: string) => Promise<{ ok: boolean; reason?: string }>
       updates: {
         state: () => Promise<UpdateState | null>

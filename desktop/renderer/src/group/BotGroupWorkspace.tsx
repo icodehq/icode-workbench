@@ -1844,6 +1844,7 @@ export function BotGroupWorkspace({
                 />
                 <BotGroupRoomComposer
                   ref={composerRef}
+                  visible={activeTab === null && !subagentOpen}
                   groupId={group.id}
                   roomName={group.name}
                   members={group.members}

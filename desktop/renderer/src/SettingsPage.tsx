@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { listHarnesses } from '@shared/client/api/harnesses'
 import { listHosts } from '@shared/client/api/hosts'
 import { listProviders } from '@shared/client/api/providers'
@@ -9,7 +9,9 @@ import type { Host } from '@shared/client/types/host'
 import type { Provider } from '@shared/client/types/provider'
 import type { StorageInfo } from '@shared/client/types/storage'
 import { Button, Checkbox, Select } from './components/ui'
+import { Card, Row } from './components/SettingsPrimitives'
 import { GearIcon } from './components/GearIcon'
+import { VoiceCard } from './VoiceCard'
 import { WslHostsCard } from './WslHostsCard'
 import { MobileCard } from './MobileCard'
 import { setLocale, useLocale, useT, type Locale, type Translator } from './i18n'
@@ -61,42 +63,6 @@ function updateStatusText(state: UpdateState | null, t: Translator): string {
     case 'error': return state.message ?? t('iCode could not check for updates.')
     default: return t('Not checked yet')
   }
-}
-
-function Card({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: string
-  description?: string
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <section className="rounded-[12px] border border-line bg-panel-raised/35 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-[13px] font-semibold tracking-[-0.005em] text-ink">{title}</h2>
-          {description !== undefined ? (
-            <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{description}</p>
-          ) : null}
-        </div>
-        {action}
-      </div>
-      <div className="mt-3">{children}</div>
-    </section>
-  )
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-line/50 py-1.5 text-[11.5px] last:border-b-0">
-      <span className="shrink-0 text-muted">{label}</span>
-      <span className="min-w-0 truncate text-right text-ink">{children}</span>
-    </div>
-  )
 }
 
 function readBlamePreference(): boolean {
@@ -495,6 +461,8 @@ export function SettingsPage({
                 ))}
               </Select>
             </Card>
+
+            <VoiceCard />
 
             <Card
               title={t('Agents & Providers')}

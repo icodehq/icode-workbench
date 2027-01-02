@@ -35,7 +35,7 @@ function cleanIpcError(error) {
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }
 
-async function invokeWsl(channel, ...args) {
+async function invokeIpc(channel, ...args) {
   try {
     return await ipcRenderer.invoke(channel, ...args);
   } catch (error) {
@@ -68,6 +68,17 @@ contextBridge.exposeInMainWorld(
     }),
     window: windowControls,
     appVersion: () => ipcRenderer.invoke('app:version'),
+    voice: Object.freeze({
+      status: () => invokeIpc('voice:status'),
+      download: () => invokeIpc('voice:download'),
+      cancelDownload: () => invokeIpc('voice:cancel-download'),
+      remove: () => invokeIpc('voice:remove'),
+      onState: (callback) => {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('voice:state', listener);
+        return () => ipcRenderer.removeListener('voice:state', listener);
+      },
+    }),
     updates: Object.freeze({
       state: () => ipcRenderer.invoke('updates:state'),
       check: () => ipcRenderer.invoke('updates:check'),
@@ -89,12 +100,12 @@ contextBridge.exposeInMainWorld(
       stopAndQuit: () => ipcRenderer.invoke('runtime:stop-and-quit'),
     }),
     wsl: Object.freeze({
-      snapshot: () => invokeWsl('wsl:snapshot'),
-      refresh: () => invokeWsl('wsl:refresh'),
-      add: (distro) => invokeWsl('wsl:add', distro),
-      remove: (distro) => invokeWsl('wsl:remove', distro),
-      retry: (distro) => invokeWsl('wsl:retry', distro),
-      removeByHostId: (hostId) => invokeWsl('wsl:remove-by-host-id', hostId),
+      snapshot: () => invokeIpc('wsl:snapshot'),
+      refresh: () => invokeIpc('wsl:refresh'),
+      add: (distro) => invokeIpc('wsl:add', distro),
+      remove: (distro) => invokeIpc('wsl:remove', distro),
+      retry: (distro) => invokeIpc('wsl:retry', distro),
+      removeByHostId: (hostId) => invokeIpc('wsl:remove-by-host-id', hostId),
       onChanged: (callback) => {
         const listener = (_event, snapshot) => callback(snapshot);
         ipcRenderer.on('wsl:changed', listener);

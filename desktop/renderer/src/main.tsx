@@ -5,6 +5,7 @@ import { applyMotionPreference } from '@shared/motion/motion-preference'
 import { App } from './App'
 import { DesktopWorkbench } from './DesktopWorkbench'
 import { applyThemePreference, readThemePreference } from './theme'
+import { DesktopVoiceProvider } from './voice/DesktopVoiceProvider'
 import 'katex/dist/katex.min.css'
 import './styles.css'
 
@@ -25,9 +26,11 @@ async function bootstrap(): Promise<void> {
   }
   createRoot(container!).render(
     <StrictMode>
-      <div className="app-frame h-full overflow-hidden bg-canvas">
-        {preview ? <App /> : <DesktopWorkbench />}
-      </div>
+      <DesktopVoiceProvider>
+        <div className="app-frame h-full overflow-hidden bg-canvas">
+          {preview ? <App /> : <DesktopWorkbench />}
+        </div>
+      </DesktopVoiceProvider>
     </StrictMode>,
   )
 }

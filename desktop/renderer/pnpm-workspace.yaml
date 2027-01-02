@@ -1,2 +1,5 @@
+allowBuilds:
+  onnxruntime-node: false
+  protobufjs: false
 patchedDependencies:
   pdfjs-dist@6.3.289: ../../shared/build/patches/pdfjs-dist@6.3.289.patch

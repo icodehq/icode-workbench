@@ -219,6 +219,17 @@ export function DesktopWorkbench() {
   }, [])
 
   useEffect(() => () => { importController.dispose() }, [importController])
+  useEffect(() => {
+    const openVoiceSettings = (): void => {
+      setCommandOpen(false)
+      setProvidersOpen(false)
+      setBotView(null)
+      setGroupView(null)
+      setSettingsOpen(true)
+    }
+    window.addEventListener('icode:open-voice-settings', openVoiceSettings)
+    return () => window.removeEventListener('icode:open-voice-settings', openVoiceSettings)
+  }, [])
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
   const attentionActionsRef = useRef<AttentionActions | null>(null)
   const railDrag = useRef<{ startX: number; startWidth: number } | null>(null)
