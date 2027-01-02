@@ -1093,10 +1093,9 @@ export function BotGroupTranscript({
                 className="group-virtual-row"
                 style={{
                   position: 'absolute',
-                  top: 0,
+                  top: Math.round(item.start),
                   left: 0,
                   width: '100%',
-                  transform: `translateY(${item.start}px)`,
                 }}
               >
                 {renderRow(row)}

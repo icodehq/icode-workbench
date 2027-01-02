@@ -540,7 +540,6 @@ html[data-motion='reduced'] .group-toast { animation: none; }
   white-space: nowrap;
 }
 /* Virtualized group timeline rows keep the per-turn bracket look. */
-.group-virtual-row { will-change: transform; }
 .group-virtual-row[data-virtual-row='handoff'] .group-replies { margin-bottom: 0; }
 .group-virtual-row[data-virtual-row='turn'] .group-replies { margin-bottom: 4px; }
 .group-virtual-row[data-virtual-row='workers'] .group-replies {
