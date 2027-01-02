@@ -62,6 +62,14 @@ import { ArrowDown, Ellipsis, Folder, Users } from '@shared/ui/icons'
 import { ActivityIcon, PanelRightIcon, PencilIcon, RemoveIcon, StopIcon } from '@shared/workbench/icons'
 import { RightSidebar } from '@shared/workbench/RightSidebar'
 import { BotFileViewer } from '../bot/BotFileViewer'
+import {
+  readGroupWorkspaceState,
+  reconcileGroupFileTabs,
+  writeGroupWorkspaceState,
+  type GroupFileTab,
+  type GroupSidePanel,
+  type GroupWorkspaceFileTabs,
+} from '../bot-workspace-state'
 import { BotWorkspaceTabs, type BotWorkspaceFileTab } from '../BotWorkspaceTabs'
 import { useT } from '../i18n'
 import type { BotEntry } from '../use-bot-directory'
@@ -113,20 +121,6 @@ function mergedGroup(shell: BotGroupShell, transcriptPosts: BotGroup['posts'], h
     ...(beforeSequence === undefined ? {} : { beforeSequence }),
   }
 }
-
-type GroupSidePanel = 'items' | 'members' | 'files'
-
-type GroupFileTab =
-  | { kind: 'group'; key: string; path: string }
-  | {
-      kind: 'member'
-      key: string
-      path: string
-      memberId: string
-      memberName: string
-      hostId: string
-      botId: string
-    }
 
 export interface BotGroupWorkspaceProps {
   groupId: string
@@ -198,11 +192,9 @@ export function BotGroupWorkspace({
   )
   const [loadNonce, setLoadNonce] = useState(0)
   const [snapshotVersion, setSnapshotVersion] = useState(0)
-  const [sidePanel, setSidePanel] = useState<GroupSidePanel | null>('items')
-  const [fileTabs, setFileTabs] = useState<{ open: GroupFileTab[]; activeKey: string | null }>({
-    open: [],
-    activeKey: null,
-  })
+  const [initialWorkspaceState] = useState(() => readGroupWorkspaceState(groupId))
+  const [sidePanel, setSidePanel] = useState<GroupSidePanel | null>(initialWorkspaceState.sidePanel)
+  const [fileTabs, setFileTabs] = useState<GroupWorkspaceFileTabs>(initialWorkspaceState.fileTabs)
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
   const [fileIndex, setFileIndex] = useState<{
     files: BotGroupFileEntry[]
@@ -245,6 +237,8 @@ export function BotGroupWorkspace({
   itemsMemberFilterRef.current = itemsMemberFilter
   const sidePanelRef = useRef<GroupSidePanel | null>(sidePanel)
   sidePanelRef.current = sidePanel
+  const fileTabsRef = useRef<GroupWorkspaceFileTabs>(fileTabs)
+  fileTabsRef.current = fileTabs
   const fetchSeqRef = useRef(0)
   const fileFetchSeqRef = useRef(0)
   const itemsFetchSeqRef = useRef(0)
@@ -265,7 +259,7 @@ export function BotGroupWorkspace({
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const openMembersHandledRef = useRef(0)
-  const lastSidePanelRef = useRef<GroupSidePanel>('items')
+  const lastSidePanelRef = useRef<GroupSidePanel>(initialWorkspaceState.sidePanel ?? 'items')
   const postSeqRef = useRef(0)
   const eventDebounceRef = useRef<number | null>(null)
   const auxDebounceRef = useRef<number | null>(null)
@@ -290,6 +284,39 @@ export function BotGroupWorkspace({
   ), [shell, transcript.posts, transcript.hasEarlier, transcript.beforeSequence])
   groupRef.current = group
   if (shell !== null) shellRef.current = shell
+
+  const persistWorkspace = useCallback(
+    (tabs: GroupWorkspaceFileTabs, panel: GroupSidePanel | null): void => {
+      writeGroupWorkspaceState(groupIdRef.current, { fileTabs: tabs, sidePanel: panel })
+    },
+    [],
+  )
+
+  const updateFileTabs = useCallback((
+    updater: (current: GroupWorkspaceFileTabs) => GroupWorkspaceFileTabs,
+  ): void => {
+    const current = fileTabsRef.current
+    const next = updater(current)
+    if (next === current) return
+    fileTabsRef.current = next
+    setFileTabs(next)
+    persistWorkspace(next, sidePanelRef.current)
+  }, [persistWorkspace])
+
+  const setSidePanelValue = useCallback((panel: GroupSidePanel | null): void => {
+    if (panel !== null) lastSidePanelRef.current = panel
+    const changed = sidePanelRef.current !== panel
+    sidePanelRef.current = panel
+    setSidePanel(panel)
+    if (changed) persistWorkspace(fileTabsRef.current, panel)
+  }, [persistWorkspace])
+
+  const reconcileTabsForMembers = useCallback((members: readonly BotGroupMember[]): void => {
+    const current = fileTabsRef.current
+    const result = reconcileGroupFileTabs(current.open, current.activeKey, members)
+    if (!result.changed) return
+    updateFileTabs(() => ({ open: result.open, activeKey: result.activeKey }))
+  }, [updateFileTabs])
 
   // Pinning scrollTop programmatically can fire a scroll event after virtual
   // rows re-measure; remember the layout size so that event is not mistaken
@@ -334,18 +361,13 @@ export function BotGroupWorkspace({
   }, [])
 
   const showSidePanel = useCallback((panel: GroupSidePanel): void => {
-    lastSidePanelRef.current = panel
-    sidePanelRef.current = panel
-    setSidePanel(panel)
-  }, [])
+    setSidePanelValue(panel)
+  }, [setSidePanelValue])
 
   const toggleSidePanel = useCallback((): void => {
-    setSidePanel((current) => {
-      const next = current === null ? lastSidePanelRef.current : null
-      sidePanelRef.current = next
-      return next
-    })
-  }, [])
+    const current = sidePanelRef.current
+    setSidePanelValue(current === null ? lastSidePanelRef.current : null)
+  }, [setSidePanelValue])
 
   const loadFileIndex = useCallback((options: { force?: boolean } = {}): Promise<BotGroupFileEntry[]> => {
     const inFlight = fileIndexPromiseRef.current
@@ -553,15 +575,7 @@ export function BotGroupWorkspace({
       shellRef.current = nextShell
       setShell(nextShell)
       setSnapshotVersion((value) => value + 1)
-      const activeMembers = new Set(nextShell.members.map((member) => member.id))
-      setFileTabs((current) => {
-        const open = current.open.filter((tab) => tab.kind === 'group' || activeMembers.has(tab.memberId))
-        const activeKey = current.activeKey !== null && open.some((tab) => tab.key === current.activeKey)
-          ? current.activeKey
-          : null
-        if (open.length === current.open.length && activeKey === current.activeKey) return current
-        return { open, activeKey }
-      })
+      reconcileTabsForMembers(nextShell.members)
     }
     if (options.shellOnly !== true) {
       const meta: GroupTranscriptMeta = {
@@ -609,7 +623,7 @@ export function BotGroupWorkspace({
     setMissing(false)
     setLoadError(null)
     return shellChanged
-  }, [])
+  }, [reconcileTabsForMembers])
 
   const requestRoom = useCallback((options: { shellOnly?: boolean } = {}): void => {
     const targetGroupId = groupId
@@ -673,10 +687,12 @@ export function BotGroupWorkspace({
     setPhase('loading')
     setMissing(false)
     setLoadError(null)
-    lastSidePanelRef.current = 'items'
-    sidePanelRef.current = 'items'
-    setSidePanel('items')
-    setFileTabs({ open: [], activeKey: null })
+    const restoredWorkspace = readGroupWorkspaceState(groupId)
+    lastSidePanelRef.current = restoredWorkspace.sidePanel ?? 'items'
+    sidePanelRef.current = restoredWorkspace.sidePanel
+    setSidePanel(restoredWorkspace.sidePanel)
+    fileTabsRef.current = restoredWorkspace.fileTabs
+    setFileTabs(restoredWorkspace.fileTabs)
     setFeedback(null)
     setRetryingTurnId(null)
     setStoppingMemberId(null)
@@ -729,6 +745,14 @@ export function BotGroupWorkspace({
     const scroll = scrollRef.current
     if (scroll !== null) scrollToLatest(scroll)
   }, [groupId])
+
+  // Drop member tabs for members who left the room and refresh surviving
+  // member tabs from the latest member identity (name, host, bot).
+  const groupMembers = group === null ? null : group.members
+  useEffect(() => {
+    if (groupMembers === null) return
+    reconcileTabsForMembers(groupMembers)
+  }, [groupMembers, reconcileTabsForMembers])
 
   // Initial load and manual retry.
   useEffect(() => {
@@ -853,13 +877,17 @@ export function BotGroupWorkspace({
       return
     }
     const key = `group:${path}`
-    setFileTabs((current) => ({
-      open: current.open.some((tab) => tab.key === key)
-        ? current.open
-        : [...current.open, { kind: 'group', key, path }],
-      activeKey: key,
-    }))
-  }, [t])
+    updateFileTabs((current) => {
+      const exists = current.open.some((tab) => tab.key === key)
+      if (exists && current.activeKey === key) return current
+      return {
+        open: exists
+          ? current.open
+          : [...current.open, { kind: 'group', key, path }],
+        activeKey: key,
+      }
+    })
+  }, [t, updateFileTabs])
 
   const openMemberTab = useCallback((
     member: { id: string; name: string; hostId: string; botId: string },
@@ -874,21 +902,26 @@ export function BotGroupWorkspace({
       return
     }
     const key = `member:${member.id}:${path}`
-    setFileTabs((current) => ({
-      open: current.open.some((tab) => tab.key === key)
-        ? current.open
-        : [...current.open, {
-            kind: 'member',
-            key,
-            path,
-            memberId: member.id,
-            memberName: member.name,
-            hostId: member.hostId,
-            botId: member.botId,
-          }],
-      activeKey: key,
-    }))
-  }, [t])
+    updateFileTabs((current) => {
+      const existing = current.open.find((tab) => tab.key === key)
+      if (existing !== undefined) {
+        if (current.activeKey === key) return current
+        return { open: current.open, activeKey: key }
+      }
+      return {
+        open: [...current.open, {
+          kind: 'member',
+          key,
+          path,
+          memberId: member.id,
+          memberName: member.name,
+          hostId: member.hostId,
+          botId: member.botId,
+        }],
+        activeKey: key,
+      }
+    })
+  }, [t, updateFileTabs])
 
   const openMemberFile = useCallback((member: BotGroupMember, path: string): void => {
     openMemberTab({ id: member.id, name: member.name, hostId: member.botHostId, botId: member.botId }, path)
@@ -959,7 +992,8 @@ export function BotGroupWorkspace({
   }, [t])
 
   function closeFileTab(key: string): void {
-    setFileTabs((current) => {
+    updateFileTabs((current) => {
+      if (!current.open.some((tab) => tab.key === key)) return current
       const open = current.open.filter((tab) => tab.key !== key)
       // Closing the active file returns to Room Chat; other file tabs stay open.
       const activeKey = current.activeKey === key ? null : current.activeKey
@@ -1258,7 +1292,7 @@ export function BotGroupWorkspace({
   }
 
   function mentionMember(member: BotGroupMember): void {
-    setFileTabs((current) => ({ ...current, activeKey: null }))
+    updateFileTabs((current) => (current.activeKey === null ? current : { ...current, activeKey: null }))
     window.requestAnimationFrame(() => {
       composerRef.current?.insertMention?.(member.name)
       composerRef.current?.focus()
@@ -1725,8 +1759,12 @@ export function BotGroupWorkspace({
             ariaLabel={t('Group workspace tabs')}
             fileTabs={tabItems}
             activeTabKey={activeTab?.key ?? null}
-            onSelectChat={() => setFileTabs((current) => ({ ...current, activeKey: null }))}
-            onSelectTab={(key) => setFileTabs((current) => ({ ...current, activeKey: key }))}
+            onSelectChat={() => updateFileTabs((current) => (
+              current.activeKey === null ? current : { ...current, activeKey: null }
+            ))}
+            onSelectTab={(key) => updateFileTabs((current) => (
+              current.activeKey === key ? current : { ...current, activeKey: key }
+            ))}
             onCloseTab={closeFileTab}
           />
         ) : null}
@@ -1939,7 +1977,7 @@ export function BotGroupWorkspace({
           ]}
           active={sidePanel}
           onSelect={(key) => showSidePanel(key === 'items' ? 'items' : key === 'members' ? 'members' : 'files')}
-          onClose={() => setSidePanel(null)}
+          onClose={() => setSidePanelValue(null)}
           closeLabel={t('Close side panel')}
           resizeLabel={t('Resize sidebar')}
           widthKey="icode.group.sidebarWidth"

@@ -697,3 +697,113 @@ test('edits a bot sprite in settings and syncs the sidebar row, group mark and r
   await expect(replyAvatar).toHaveAttribute('data-sprite', 'at')
   await expect(replyAvatar).toHaveAttribute('data-accent', 'rosewood')
 })
+
+test('restores group file tabs, active file and Files panel after view switches, settings and reload', async ({ page }) => {
+  await gotoGroupWorkbench(page)
+  const workspace = await openReleaseRoom(page)
+  const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await sidebar.getByRole('tab', { name: 'Files' }).click()
+  await sidebar.getByRole('button', { name: 'notes', exact: true }).click()
+  await sidebar.locator('button[title^="notes/plan.md"]').click()
+  const tabs = workspace.getByRole('tablist', { name: 'Group workspace tabs' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md'])
+  await workspace.getByRole('link', { name: 'checklist' }).click()
+  await expect(tabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'checklist.md'])
+  await sidebar.locator('.group-remote-file-row').click()
+  await expect(tabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'checklist.md', 'Scribe · outline.md'])
+  await expect(workspace.getByText('Draft copy for the release notes.')).toBeVisible()
+  await tabs.getByRole('tab', { name: 'plan.md' }).click()
+  await expect(workspace.getByRole('heading', { name: 'Release plan' })).toBeVisible()
+
+  // Leave to another view (a Bot chat) and come back.
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  await expect(page.locator('section[aria-label="Bot workspace"]')).toBeVisible()
+  await page.getByRole('button', { name: 'Release room, Idle' }).click()
+  const restored = page.locator('section[aria-label="Group workspace"]')
+  const restoredTabs = restored.getByRole('tablist', { name: 'Group workspace tabs' })
+  await expect(restoredTabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'checklist.md', 'Scribe · outline.md'])
+  await expect(restoredTabs.getByRole('tab', { name: 'plan.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(restored.getByRole('heading', { name: 'Release plan' })).toBeVisible()
+  await expect(restored.getByText('group-release-room / notes / plan.md')).toBeVisible()
+  const restoredSidebar = restored.getByRole('complementary', { name: 'Group sidebar' })
+  await expect(restoredSidebar.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
+
+  // Settings unmounts the room too; returning keeps the same state.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(restoredTabs.getByRole('tab', { name: 'plan.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(restored.getByRole('heading', { name: 'Release plan' })).toBeVisible()
+
+  // Close an inactive tab; it stays closed after leaving and returning.
+  await restoredTabs.getByRole('tab', { name: 'checklist.md' }).hover()
+  await restoredTabs.getByRole('button', { name: 'Close checklist.md' }).click()
+  await expect(restoredTabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'Scribe · outline.md'])
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  await page.getByRole('button', { name: 'Release room, Idle' }).click()
+  const afterClose = page.locator('section[aria-label="Group workspace"]')
+  const afterCloseTabs = afterClose.getByRole('tablist', { name: 'Group workspace tabs' })
+  await expect(afterCloseTabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'Scribe · outline.md'])
+  await expect(afterCloseTabs.getByRole('tab', { name: 'plan.md' })).toHaveAttribute('aria-selected', 'true')
+
+  // Home Chat returns to Room Chat; leaving and returning keeps Room Chat active.
+  await afterCloseTabs.getByRole('tab', { name: 'Room Chat' }).click()
+  await expect(afterCloseTabs.getByRole('tab', { name: 'Room Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(afterClose.locator('textarea')).toBeVisible()
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  await page.getByRole('button', { name: 'Release room, Idle' }).click()
+  const afterChat = page.locator('section[aria-label="Group workspace"]')
+  const afterChatTabs = afterChat.getByRole('tablist', { name: 'Group workspace tabs' })
+  await expect(afterChatTabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'Scribe · outline.md'])
+  await expect(afterChatTabs.getByRole('tab', { name: 'Room Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(afterChat.locator('textarea')).toBeVisible()
+  await expect(
+    afterChat.getByRole('complementary', { name: 'Group sidebar' }).getByRole('tab', { name: 'Files' }),
+  ).toHaveAttribute('aria-selected', 'true')
+
+  // Reload the app; entering the room restores the same state from localStorage.
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Release room, Idle' })).toBeVisible()
+  await page.getByRole('button', { name: 'Release room, Idle' }).click()
+  const reloaded = page.locator('section[aria-label="Group workspace"]')
+  const reloadedTabs = reloaded.getByRole('tablist', { name: 'Group workspace tabs' })
+  await expect(reloadedTabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'Scribe · outline.md'])
+  await expect(reloadedTabs.getByRole('tab', { name: 'Room Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(reloaded.locator('textarea')).toBeVisible()
+  await expect(
+    reloaded.getByRole('complementary', { name: 'Group sidebar' }).getByRole('tab', { name: 'Files' }),
+  ).toHaveAttribute('aria-selected', 'true')
+})
+
+test('drops a removed member file tab and persists the cleanup', async ({ page }) => {
+  await gotoGroupWorkbench(page)
+  const workspace = await openReleaseRoom(page)
+  const sidebar = workspace.getByRole('complementary', { name: 'Group sidebar' })
+  await sidebar.getByRole('tab', { name: 'Files' }).click()
+  await sidebar.getByRole('button', { name: 'notes', exact: true }).click()
+  await sidebar.locator('button[title^="notes/plan.md"]').click()
+  await sidebar.locator('.group-remote-file-row').click()
+  const tabs = workspace.getByRole('tablist', { name: 'Group workspace tabs' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md', 'Scribe · outline.md'])
+  await expect(tabs.getByRole('tab', { name: 'Scribe · outline.md' })).toHaveAttribute('aria-selected', 'true')
+
+  await sidebar.getByRole('tab', { name: 'Members' }).click()
+  await sidebar.getByRole('button', { name: 'Add or remove members' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Manage members' })
+  await dialog.getByRole('checkbox', { name: /Scribe/ }).uncheck()
+  await dialog.getByRole('button', { name: 'Apply changes' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // The removed member's tab disappears; the previous surviving tab becomes active.
+  await expect(tabs.getByRole('tab')).toHaveText(['Room Chat', 'plan.md'])
+  await expect(tabs.getByRole('tab', { name: 'plan.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('heading', { name: 'Release plan' })).toBeVisible()
+
+  // The cleanup is persisted across leaving and returning.
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  await page.getByRole('button', { name: 'Release room, Idle' }).click()
+  const restored = page.locator('section[aria-label="Group workspace"]')
+  await expect(
+    restored.getByRole('tablist', { name: 'Group workspace tabs' }).getByRole('tab'),
+  ).toHaveText(['Room Chat', 'plan.md'])
+})

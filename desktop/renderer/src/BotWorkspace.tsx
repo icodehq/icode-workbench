@@ -41,6 +41,12 @@ import { BotWorkerRequestStack } from './bot/BotWorkerRequestStack'
 import { BotHarnessMismatchNotice } from './bot/BotHarnessMismatchNotice'
 import { describeBotError } from './bot/form'
 import { BotWorkspaceTabs } from './BotWorkspaceTabs'
+import {
+  readBotWorkspaceState,
+  writeBotWorkspaceState,
+  type BotSidePanel,
+  type BotWorkspaceFileTabs,
+} from './bot-workspace-state'
 import { BotWorkersBody } from './BotWorkersDock'
 import { BotFilesPanel } from './bot/BotFilesPanel'
 import { BotFileViewer } from './bot/BotFileViewer'
@@ -116,11 +122,9 @@ export function BotWorkspace({
   const [session, setSession] = useState<Session | null>(null)
   const [pending, setPending] = useState<'stop' | 'resume' | null>(null)
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
-  const [sidePanel, setSidePanel] = useState<'activity' | 'files' | null>(null)
-  const [fileTabs, setFileTabs] = useState<{ open: string[]; active: string | null }>({
-    open: [],
-    active: null,
-  })
+  const [initialWorkspaceState] = useState(() => readBotWorkspaceState(host.id, bot.id))
+  const [sidePanel, setSidePanel] = useState<BotSidePanel | null>(initialWorkspaceState.sidePanel)
+  const [fileTabs, setFileTabs] = useState<BotWorkspaceFileTabs>(initialWorkspaceState.fileTabs)
   const [workersError, setWorkersError] = useState<string | null>(null)
   const [workerRefreshNonce, setWorkerRefreshNonce] = useState(0)
   const [stoppingWorkerId, setStoppingWorkerId] = useState<string | null>(null)
@@ -140,6 +144,52 @@ export function BotWorkspace({
   workersRef.current = workers
   const onWorkersChangedRef = useRef(onWorkersChanged)
   onWorkersChangedRef.current = onWorkersChanged
+  const sidePanelRef = useRef<BotSidePanel | null>(sidePanel)
+  sidePanelRef.current = sidePanel
+  const fileTabsRef = useRef<BotWorkspaceFileTabs>(fileTabs)
+  fileTabsRef.current = fileTabs
+  const hostIdRef = useRef(host.id)
+  hostIdRef.current = host.id
+  const botIdRef = useRef(bot.id)
+  botIdRef.current = bot.id
+
+  const persistWorkspace = useCallback(
+    (tabs: BotWorkspaceFileTabs, panel: BotSidePanel | null): void => {
+      writeBotWorkspaceState(hostIdRef.current, botIdRef.current, { fileTabs: tabs, sidePanel: panel })
+    },
+    [],
+  )
+
+  const updateFileTabs = useCallback((
+    updater: (current: BotWorkspaceFileTabs) => BotWorkspaceFileTabs,
+  ): void => {
+    const current = fileTabsRef.current
+    const next = updater(current)
+    if (next === current) return
+    fileTabsRef.current = next
+    setFileTabs(next)
+    persistWorkspace(next, sidePanelRef.current)
+  }, [persistWorkspace])
+
+  const updateSidePanel = useCallback((panel: BotSidePanel | null): void => {
+    const changed = sidePanelRef.current !== panel
+    sidePanelRef.current = panel
+    setSidePanel(panel)
+    if (changed) persistWorkspace(fileTabsRef.current, panel)
+  }, [persistWorkspace])
+
+  const workspaceIdentityRef = useRef({ hostId: host.id, botId: bot.id })
+  useEffect(() => {
+    const previous = workspaceIdentityRef.current
+    if (previous.hostId === host.id && previous.botId === bot.id) return
+    workspaceIdentityRef.current = { hostId: host.id, botId: bot.id }
+    const restored = readBotWorkspaceState(host.id, bot.id)
+    fileTabsRef.current = restored.fileTabs
+    setFileTabs(restored.fileTabs)
+    sidePanelRef.current = restored.sidePanel
+    setSidePanel(restored.sidePanel)
+  }, [host.id, bot.id])
+
   const activeWorkers = activeWorkerCount(workers)
   const waitingWorkers = workers.filter(isWaitingWorker).length
 
@@ -280,7 +330,7 @@ export function BotWorkspace({
   function applyReplacedSession(next: Session): void {
     sessionRef.current = next
     setSession(next)
-    setFileTabs((current) => ({ ...current, active: null }))
+    updateFileTabs((current) => (current.active === null ? current : { ...current, active: null }))
     onChatsChanged(host.id, bot.id, [next])
     onSessionUpdated(host.id, bot.id, next)
     setWorkerRefreshNonce((value) => value + 1)
@@ -375,19 +425,24 @@ export function BotWorkspace({
     }
   }
 
-  function toggleSidePanel(panel: 'activity' | 'files'): void {
-    setSidePanel((current) => (current === panel ? null : panel))
+  function toggleSidePanel(panel: BotSidePanel): void {
+    updateSidePanel(sidePanelRef.current === panel ? null : panel)
   }
 
   const openBotFile = useCallback((path: string): void => {
-    setFileTabs((current) => ({
-      open: current.open.includes(path) ? current.open : [...current.open, path],
-      active: path,
-    }))
-  }, [])
+    updateFileTabs((current) => {
+      const exists = current.open.includes(path)
+      if (exists && current.active === path) return current
+      return {
+        open: exists ? current.open : [...current.open, path],
+        active: path,
+      }
+    })
+  }, [updateFileTabs])
 
   const closeBotFile = useCallback((path: string): void => {
-    setFileTabs((current) => {
+    updateFileTabs((current) => {
+      if (!current.open.includes(path)) return current
       const open = current.open.filter((entry) => entry !== path)
       let active = current.active
       if (active === path) {
@@ -400,11 +455,11 @@ export function BotWorkspace({
       }
       return { open, active }
     })
-  }, [])
+  }, [updateFileTabs])
 
   const showBotChat = useCallback((): void => {
-    setFileTabs((current) => ({ ...current, active: null }))
-  }, [])
+    updateFileTabs((current) => (current.active === null ? current : { ...current, active: null }))
+  }, [updateFileTabs])
 
   const botFileLinks = useMemo(() => ({
     openFile: openBotFile,
@@ -692,8 +747,8 @@ export function BotWorkspace({
             { key: 'files', label: t('Files'), icon: <FilesIcon className="h-3.5 w-3.5" /> },
           ]}
           active={sidePanel}
-          onSelect={(key) => setSidePanel(key === 'activity' ? 'activity' : 'files')}
-          onClose={() => setSidePanel(null)}
+          onSelect={(key) => updateSidePanel(key === 'activity' ? 'activity' : 'files')}
+          onClose={() => updateSidePanel(null)}
           closeLabel={t('Close side panel')}
           resizeLabel={t('Resize sidebar')}
           widthKey="icode.bot.sidebarWidth"

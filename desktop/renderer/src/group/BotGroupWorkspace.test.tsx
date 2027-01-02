@@ -29,6 +29,7 @@ vi.mock('@shared/client/api/workers', () => workersApi)
 vi.mock('./use-group-events', () => ({ useGroupEvents: () => false }))
 
 import { BotGroupWorkspace } from './BotGroupWorkspace'
+import { BOT_WORKSPACE_STATE_STORAGE_KEY } from '../bot-workspace-state'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -197,6 +198,7 @@ async function scrollTo(element: HTMLElement, scrollTop: number): Promise<void> 
 
 describe('BotGroupWorkspace', () => {
   beforeEach(() => {
+    window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
     for (const fn of Object.values(groupsApi)) fn.mockReset()
     workersApi.stopBotWorker.mockReset()
     groupsApi.createGroupFileSource.mockImplementation(() => fakeSource())

@@ -32,6 +32,7 @@ const captured = vi.hoisted(() => ({
   botSidebar: null as null | {
     entries: BotEntry[]
     onSelectBot: (entry: BotEntry) => void
+    onRequestDelete: (entry: BotEntry) => void
     onRequestDeleteGroup: (group: { id: string; name: string; hostName?: string; folder?: string }) => void
   },
 }))
@@ -138,6 +139,7 @@ vi.mock('./BotSidebar', () => ({
   BotSidebar: (props: {
     entries: BotEntry[]
     onSelectBot: (entry: BotEntry) => void
+    onRequestDelete: (entry: BotEntry) => void
     onRequestDeleteGroup: (group: { id: string; name: string; hostName?: string; folder?: string }) => void
   }) => {
     captured.botSidebar = props
@@ -160,9 +162,29 @@ vi.mock('./SettingsPage', async () => {
 vi.mock('./ProvidersDialog', () => ({ ProvidersDialog: () => null }))
 vi.mock('./CommandPalette', () => ({ CommandPalette: () => null }))
 vi.mock('./NewBotDialog', () => ({ NewBotDialog: () => null }))
-vi.mock('./DeleteBotDialog', () => ({ DeleteBotDialog: () => null }))
+vi.mock('./DeleteBotDialog', async () => {
+  const { createElement: h } = await import('react')
+  return {
+    DeleteBotDialog: (props: { entry: unknown; busy: boolean; onConfirm: () => void }) =>
+      props.entry === null || props.entry === undefined
+        ? null
+        : h('button', {
+          type: 'button',
+          'data-testid': 'confirm-delete-bot',
+          disabled: props.busy,
+          onClick: props.onConfirm,
+        }, 'Delete bot'),
+  }
+})
 
 import { DesktopWorkbench } from './DesktopWorkbench'
+import {
+  BOT_WORKSPACE_STATE_STORAGE_KEY,
+  readBotWorkspaceState,
+  readGroupWorkspaceState,
+  writeBotWorkspaceState,
+  writeGroupWorkspaceState,
+} from './bot-workspace-state'
 
 const host: Host = {
   id: 'hst_1',
@@ -365,6 +387,7 @@ let root: Root | null = null
 let container: HTMLDivElement | null = null
 
 beforeEach(() => {
+  window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
   fileBuffers.resetForTests()
   captured.hostTree = null
   captured.workspace = null
@@ -589,6 +612,14 @@ describe('DesktopWorkbench group delete retry', () => {
     ))
     groupApiMocks.deleteBotGroup.mockResolvedValueOnce({ deleted: true })
 
+    writeGroupWorkspaceState('grp_retry', {
+      fileTabs: { open: [{ kind: 'group', key: 'group:notes/plan.md', path: 'notes/plan.md' }], activeKey: null },
+      sidePanel: 'files',
+    })
+    writeGroupWorkspaceState('grp_keep', {
+      fileTabs: { open: [{ kind: 'group', key: 'group:keep.md', path: 'keep.md' }], activeKey: null },
+      sidePanel: 'members',
+    })
     await renderWorkbench()
     await act(async () => {
       captured.botSidebar?.onRequestDeleteGroup({
@@ -609,6 +640,9 @@ describe('DesktopWorkbench group delete retry', () => {
     )
     expect(alert?.textContent).toContain('request ID: req_retry_7q2z')
     expect(removeGroup).not.toHaveBeenCalled()
+    // A failed delete keeps the room's local workspace state (and other rooms').
+    expect(readGroupWorkspaceState('grp_retry').fileTabs.open).toHaveLength(1)
+    expect(readGroupWorkspaceState('grp_keep').sidePanel).toBe('members')
 
     const retry = buttonNamed('Retry')
     expect(retry).not.toBeUndefined()
@@ -618,5 +652,50 @@ describe('DesktopWorkbench group delete retry', () => {
     expect(groupApiMocks.deleteBotGroup).toHaveBeenCalledTimes(2)
     expect(removeGroup).toHaveBeenCalledWith('grp_retry')
     expect(dialog()).toBeNull()
+    expect(readGroupWorkspaceState('grp_retry').fileTabs).toEqual({ open: [], activeKey: null })
+    expect(readGroupWorkspaceState('grp_keep').fileTabs.open).toHaveLength(1)
+    expect(readGroupWorkspaceState('grp_keep').sidePanel).toBe('members')
+  })
+})
+
+describe('DesktopWorkbench bot delete cleanup', () => {
+  it('removes only the deleted bot workspace state and keeps it on failure', async () => {
+    hotExitMocks.loadHotExit.mockResolvedValue(null)
+    const entry = botEntry()
+    const directory = botDirectoryFor(entry)
+    botDirectory.current = directory
+    writeBotWorkspaceState(entry.host.id, entry.bot.id, {
+      fileTabs: { open: ['notes/plan.md'], active: 'notes/plan.md' },
+      sidePanel: 'files',
+    })
+    writeBotWorkspaceState(entry.host.id, 'bot_keep', {
+      fileTabs: { open: ['keep.md'], active: 'keep.md' },
+      sidePanel: 'activity',
+    })
+    await renderWorkbench()
+    await act(async () => { captured.botSidebar?.onRequestDelete(entry) })
+    expect(container?.querySelector('[data-testid="confirm-delete-bot"]')).not.toBeNull()
+
+    apiMocks.deleteBot.mockRejectedValueOnce(new Error('Network down'))
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="confirm-delete-bot"]')?.click()
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(readBotWorkspaceState(entry.host.id, entry.bot.id).fileTabs.open).toEqual(['notes/plan.md'])
+    expect(readBotWorkspaceState(entry.host.id, 'bot_keep').fileTabs.open).toEqual(['keep.md'])
+
+    apiMocks.deleteBot.mockResolvedValueOnce({ deleted: true })
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="confirm-delete-bot"]')?.click()
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(apiMocks.deleteBot).toHaveBeenCalledWith(entry.host.id, entry.bot.id)
+    expect(directory.removeBot).toHaveBeenCalledWith(entry.host.id, entry.bot.id)
+    expect(readBotWorkspaceState(entry.host.id, entry.bot.id)).toEqual({
+      fileTabs: { open: [], active: null },
+      sidePanel: null,
+    })
+    expect(readBotWorkspaceState(entry.host.id, 'bot_keep').fileTabs.open).toEqual(['keep.md'])
+    expect(readBotWorkspaceState(entry.host.id, 'bot_keep').sidePanel).toBe('activity')
   })
 })
