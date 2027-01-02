@@ -11,6 +11,7 @@ import type {
   BotGroupMember,
   BotGroupPost,
   BotGroupPostAuthor,
+  BotGroupReceipt,
   BotGroupTurn,
   BotGroupWorker,
 } from '@shared/client/types/group'
@@ -37,6 +38,12 @@ import { Badge, Button, Dialog } from '@shared/ui'
 import { Copy, ImageOff } from '@shared/ui/icons'
 import { useT } from '../i18n'
 import { groupTurnTimeLabel } from './format'
+import { GroupReceipts } from './GroupReceipts'
+import {
+  EMPTY_GROUP_RECEIPTS,
+  groupReceiptsEqual,
+  indexGroupReceipts,
+} from './group-receipts'
 import { GroupTurnRowsCache, useGroupTurnRows } from './group-turn-rows-cache'
 import type { OptimisticGroupAttachment } from './optimistic-attachments'
 
@@ -479,6 +486,7 @@ interface GroupTurnRowProps {
   groupId: string
   workspaceRoot: string
   turn: BotGroupTurn
+  receipts: readonly BotGroupReceipt[]
   seat: GroupSeatView | undefined
   retrying: boolean
   stopping: boolean
@@ -537,6 +545,7 @@ function areTurnRowPropsEqual(previous: GroupTurnRowProps, next: GroupTurnRowPro
   return previous.groupId === next.groupId &&
     previous.workspaceRoot === next.workspaceRoot &&
     previous.turn === next.turn &&
+    groupReceiptsEqual(previous.receipts, next.receipts) &&
     previous.retrying === next.retrying &&
     previous.stopping === next.stopping &&
     previous.onRetryTurn === next.onRetryTurn &&
@@ -553,6 +562,7 @@ const GroupTurnRow = memo(function GroupTurnRow({
   groupId,
   workspaceRoot,
   turn,
+  receipts,
   seat,
   retrying,
   stopping,
@@ -699,6 +709,7 @@ const GroupTurnRow = memo(function GroupTurnRow({
               ↪ {t('Handed off to {names}', { names: handoffTo.join(', ') })}
             </div>
           ) : null}
+          {receipts.length > 0 ? <GroupReceipts receipts={receipts} /> : null}
         </article>
       </div>
     </div>
@@ -791,17 +802,32 @@ const GroupWorkersRow = memo(function GroupWorkersRow({
   )
 })
 
-const GroupPostBlockRow = memo(function GroupPostBlockRow({
-  post,
-  groupId,
-  members,
-  groupMembers,
-}: {
+interface GroupPostBlockRowProps {
   post: BotGroupPost
+  receipts: readonly BotGroupReceipt[]
   groupId: string
   members: readonly GroupMentionMember[]
   groupMembers: readonly BotGroupMember[]
-}) {
+}
+
+function arePostBlockPropsEqual(
+  previous: GroupPostBlockRowProps,
+  next: GroupPostBlockRowProps,
+): boolean {
+  return previous.post === next.post &&
+    previous.groupId === next.groupId &&
+    previous.members === next.members &&
+    previous.groupMembers === next.groupMembers &&
+    groupReceiptsEqual(previous.receipts, next.receipts)
+}
+
+const GroupPostBlockRow = memo(function GroupPostBlockRow({
+  post,
+  receipts,
+  groupId,
+  members,
+  groupMembers,
+}: GroupPostBlockRowProps) {
   const t = useT()
   const unasked = post.unasked ?? post.turns.length === 0
   const authorMember = post.author === undefined
@@ -832,14 +858,15 @@ const GroupPostBlockRow = memo(function GroupPostBlockRow({
           {t('No bot was asked. Mention one with @Name or change Replies.')}
         </p>
       ) : null}
+      {receipts.length > 0 ? <GroupReceipts receipts={receipts} /> : null}
     </div>
   )
-})
+}, arePostBlockPropsEqual)
 
 type TranscriptRow =
-  | { kind: 'post'; key: string; post: BotGroupPost }
+  | { kind: 'post'; key: string; post: BotGroupPost; receipts: readonly BotGroupReceipt[] }
   | { kind: 'handoff'; key: string; turn: BotGroupTurn }
-  | { kind: 'turn'; key: string; turn: BotGroupTurn }
+  | { kind: 'turn'; key: string; turn: BotGroupTurn; receipts: readonly BotGroupReceipt[] }
   | { kind: 'workers'; key: string; turn: BotGroupTurn }
   | { kind: 'optimistic'; key: string; post: BotGroupOptimisticPost }
 
@@ -847,14 +874,25 @@ function buildTranscriptRows(
   posts: readonly BotGroupPost[],
   optimisticPosts: readonly BotGroupOptimisticPost[],
 ): TranscriptRow[] {
+  const receipts = indexGroupReceipts(posts)
   const rows: TranscriptRow[] = []
   for (const post of posts) {
-    rows.push({ kind: 'post', key: `post:${post.id}`, post })
+    rows.push({
+      kind: 'post',
+      key: `post:${post.id}`,
+      post,
+      receipts: receipts.byPost.get(post.id) ?? EMPTY_GROUP_RECEIPTS,
+    })
     for (const turn of post.turns) {
       if (turn.handoff === true && turn.parentMemberName !== undefined && turn.parentMemberName !== '') {
         rows.push({ kind: 'handoff', key: `handoff:${turn.id}`, turn })
       }
-      rows.push({ kind: 'turn', key: `turn:${turn.id}`, turn })
+      rows.push({
+        kind: 'turn',
+        key: `turn:${turn.id}`,
+        turn,
+        receipts: receipts.byTurn.get(turn.id) ?? EMPTY_GROUP_RECEIPTS,
+      })
       if ((turn.workers?.length ?? 0) > 0) {
         rows.push({ kind: 'workers', key: `workers:${turn.id}`, turn })
       }
@@ -870,12 +908,12 @@ function estimateRowHeight(row: TranscriptRow | undefined): number {
   if (row === undefined) return 120
   switch (row.kind) {
     case 'post':
-      return row.post.author === undefined ? 84 : 130
+      return (row.post.author === undefined ? 84 : 130) + (row.receipts.length > 0 ? 26 : 0)
     case 'handoff':
       return 36
     case 'turn': {
       const reply = row.turn.replyText ?? row.turn.streamingText ?? ''
-      return 150 + Math.min(360, Math.ceil(reply.length / 3))
+      return 150 + Math.min(360, Math.ceil(reply.length / 3)) + (row.receipts.length > 0 ? 26 : 0)
     }
     case 'workers':
       return 76 + (row.turn.workers?.length ?? 0) * 64
@@ -989,6 +1027,7 @@ export function BotGroupTranscript({
         return (
           <GroupPostBlockRow
             post={row.post}
+            receipts={row.receipts}
             groupId={group.id}
             members={members}
             groupMembers={group.members}
@@ -1002,6 +1041,7 @@ export function BotGroupTranscript({
             groupId={group.id}
             workspaceRoot={group.workspacePath}
             turn={row.turn}
+            receipts={row.receipts}
             seat={seatViewFor(seats, row.turn.memberId)}
             retrying={retryingTurnId === row.turn.id}
             stopping={stoppingTurnId === row.turn.memberId}

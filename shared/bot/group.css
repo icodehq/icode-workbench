@@ -130,6 +130,83 @@
   color: var(--ic-muted);
   font-size: 10.5px;
 }
+/* Processed receipts stay inside their member reply (or fallback post block)
+   as a flat hairline section instead of a nested card or a dock stack. */
+.group-receipts {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--ic-border);
+}
+.group-receipts .chat-receipt {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+  gap: 5px;
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+.group-receipts .group-receipt-summary {
+  min-height: 18px;
+  gap: 5px;
+  padding: 0;
+  color: var(--ic-muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+.group-receipts .group-receipt-summary:hover { color: var(--ic-text); }
+.group-receipts .group-receipt-summary-line {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+.group-receipts .chat-disclosure-chevron { font-size: 10px; }
+.group-receipts .chat-disclosure-inner { padding-top: 3px; }
+.group-receipt-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.group-receipt .group-receipt-icon,
+.group-receipt .group-receipt-kind,
+.group-receipt .group-receipt-sep,
+.group-receipt .chat-receipt-by { flex: none; }
+.group-receipt .group-receipt-sep { color: var(--ic-faint); }
+.group-receipt.is-compact .group-receipt-detail,
+.group-receipt.is-compact .group-receipt-decision {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-receipt.is-compact .group-receipt-detail { flex: 1 1 0; }
+.group-receipt.is-compact .group-receipt-decision { flex: 0 1 auto; }
+.group-receipt.is-detail { align-items: flex-start; }
+.group-receipt .group-receipt-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 5px;
+  min-width: 0;
+}
+.group-receipt .group-receipt-body .group-receipt-detail,
+.group-receipt .group-receipt-body .group-receipt-decision {
+  min-width: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .group-turn-workers {
   display: flex;
   flex-direction: column;
@@ -511,10 +588,6 @@ html[data-motion='reduced'] .group-toast { animation: none; }
   border-radius: 50%;
   background: var(--ic-orange);
 }
-.group-request-receipts .chat-receipt {
-  width: min(800px, 100%);
-  margin: 0 auto 4px;
-}
 .group-audience {
   display: inline-flex;
   align-items: center;
@@ -564,7 +637,6 @@ html[data-motion='reduced'] .group-toast { animation: none; }
 @media (min-width: 2000px) {
   .group-header-replies { max-width: 18rem; font-size: 11px; }
   .group-status-note { font-size: 11.5px; }
-  .group-request-switcher,
-  .group-request-receipts .chat-receipt { width: min(1120px, 100%); }
+  .group-request-switcher { width: min(1120px, 100%); }
   .group-turn-rows { gap: 5px; }
 }
