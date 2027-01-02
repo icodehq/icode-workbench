@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.5] - 2027-01-02
+
+### Added
+
+- **Repository settings dialog.** Repository rows now offer **Repository settings…**
+  in their context menu, opening a dialog with the repository name, copyable path,
+  owning host, default-branch picker over local and remote-tracking branches, and
+  repository removal. Name and default-branch changes are validated on the host and
+  saved atomically; a name-only save never rewrites or revalidates the stored default
+  branch. The server rejects default-branch updates for hosts that do not advertise
+  the new `repoDefaultBranch` capability with an upgrade hint (before calling an old
+  host, so a combined save cannot partially apply), verifies that the host applied
+  the change, warns when the current default branch is absent from the branch list,
+  clears that warning once a branch is chosen, and reloads the branch list
+  automatically after a `branch_not_found` save error. Selecting a host or repository
+  row now shows its context in the Inspector instead of an empty worktree tab and
+  returns to Changes when a worktree or session is selected.
+
+### Changed
+
+- **Group chat performance and paged room API (breaking).** Room loads are bounded and
+  incremental. `GET /v1/groups/{id}` returns a room shell plus the newest transcript
+  page (at most 40 posts and 1 MiB of serialized posts, always keeping the newest
+  post), with `hasEarlier`/`beforeSequence` cursors; a new `/transcript` endpoint pages
+  older posts by sequence, and new lazy endpoints return one turn's frozen rows
+  (`/turns/{turnId}/rows`), the SQL-paginated file index (`/file-index`, default 1000
+  and max 5000 entries, with `hasMore`), and Items panel data (`/items`, recent 8 turns
+  optionally filtered by `memberId`, room workers capped at 100 with
+  `workersTruncated`). The room snapshot no longer embeds `files` and turn snapshots
+  no longer embed `frozen`; shell and Items payloads cap derived previews (queue post
+  summaries 200 B, active streaming text 4 KiB, recent reply previews 2 KiB, worker
+  reports 600 B). **The desktop client and server must be upgraded together because
+  the room payload contract changed.** On the client, the group timeline is
+  virtualized (with drag selections pinned into the mounted range), loaded pages and
+  optimistic posts share one transcript reducer that reuses unchanged post and turn
+  references, visible terminal turns fetch frozen rows through a bounded LRU cache
+  (64 entries, 4 concurrent loads, cancelled when no longer visible), the Files panel
+  loads on demand (15 s TTL, aborted when the panel closes), and the Items panel
+  reloads from the server when its member filter changes.
+- **Left sidebar redesign.** Bots and Projects now share one sidebar visual system:
+  consistent row heights, type scale, radii, hover/selected surfaces, hairlines,
+  focus rings, reduced-motion handling, a 320px default rail on 2000px+ windows, and
+  larger metrics on 1800px+ displays. Bots rows are two-line (name plus role and host,
+  or member count and host) with status moved to an avatar corner badge (working,
+  needs you, offline), an orange needs-you count badge, calm single-line folder rows
+  with a guide line for members, and group rooms drawn as overlapping member faces
+  (up to three inside one avatar slot) with a `+N` badge. A single `+` button opens
+  New bot, New group chat, and New folder. Projects rows gain repo icon tiles with the
+  default branch as secondary text, a simpler Primary chip, hierarchy guide lines,
+  multiline worktree and session rows only when a status line is shown, quiet
+  session/worktree states reduced to a dot with accessible text, and harness marks
+  unified on one neutral rounded-square tile. New sidebar strings are translated in
+  Chinese.
+- **Session Chat polish.** Worktree Chat and Bot Chat (leaving group rooms unchanged)
+  now use a wider responsive reading column — 800px, 896px from 1536px, and near-full
+  width with 32px gutters from 1920px (2K) — with larger, higher-contrast type; a
+  restyled header and activity pills; user bubbles capped at 82% / 680px; roomier
+  markdown (headings, lists, blockquotes, inline code, links, images, and horizontally
+  scrollable tables with a shaded header); clearer foldable reasoning, tool, work, and
+  subagent rows; consistent styling for the task dock, queue, cards, receipts, diffs,
+  files, notices, worker reports, and subagent bar; and a larger composer textarea,
+  focus ring, 32px primary button, and quieter picker hints. Surfaces and syntax
+  colors follow light and dark theme tokens.
+- **Chat code blocks share one header and syntax palette.** Every fenced code block
+  now renders a header — the language name, or “Code” when no language is set — with
+  wrap and copy actions in the same place instead of floating controls on bare blocks.
+  Highlighting uses the same light/dark hljs colors as the markdown renderer, with
+  consistent copy/wrap states and wrapped-line styling.
+
+### Fixed
+
+- **Group rooms stay contiguous and converge after missed events.** Live updates are
+  coalesced (150 ms) instead of refetching per event; connected clients poll only the
+  lightweight shell every 15 s and compare `transcriptVersion` to recover a lost
+  `group.changed` event, while disconnected clients poll the bounded latest page every
+  10 s. The transcript reducer rejects stale revisions and non-contiguous older pages,
+  keeps loaded earlier history on overlapping or adjacent updates, refreshes the
+  already-loaded earlier range after changes, and replaces a window with the latest
+  page when a burst jumps past it so “Load earlier messages” can never leave a
+  permanent hole. File-index failures are not cached so the next click or refresh
+  retries, the Files panel cancels in-flight walks when closed, and file links fall
+  back to the shared room workspace when attribution cannot be loaded.
+- **Queued group turns re-notify subscribers when delivery falls back to waiting.**
+  Host-offline or busy/waiting wake results now mark group changes so the queue
+  refreshes even if the event hub flushed while the wake call was in flight.
+
 ## [0.107.4] - 2027-01-02
 
 ### Changed
