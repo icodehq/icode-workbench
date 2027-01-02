@@ -105,14 +105,90 @@ describe('reduceGroupTranscript', () => {
     expect(next.posts[0]!.turns[1]!.replyText).toBe('new')
   })
 
-  it('keeps loaded history when a burst of new posts moves the latest page past it', () => {
+  it('adopts the latest page when a burst jumps past the loaded window instead of leaving a hole', () => {
     const state = recent(emptyGroupTranscript('grp_1'), [post(1), post(2)], { hasEarlier: true })
     const kept = state.posts[0]!
-    const merged = recent(state, [post(20), post(21)], { hasEarlier: true })
-    expect(merged.posts.map((entry) => entry.seq)).toEqual([1, 2, 20, 21])
-    expect(merged.posts[0]).toBe(kept)
-    expect(merged.hasEarlier).toBe(true)
-    expect(merged.beforeSequence).toBe(1)
+    const replaced = recent(state, [post(20), post(21)], { hasEarlier: true })
+    expect(replaced.posts.map((entry) => entry.seq)).toEqual([20, 21])
+    expect(replaced.posts[0]).not.toBe(kept)
+    expect(replaced.hasEarlier).toBe(true)
+    expect(replaced.beforeSequence).toBe(20)
+    expect(replaced.earlierLoaded).toBe(false)
+
+    // The server's hasEarlier value wins on a reset (including false).
+    const noEarlier = recent(state, [post(20), post(21)], { hasEarlier: false })
+    expect(noEarlier.posts.map((entry) => entry.seq)).toEqual([20, 21])
+    expect(noEarlier.hasEarlier).toBe(false)
+    expect(noEarlier.beforeSequence).toBe(20)
+  })
+
+  it('discards previously loaded earlier pages on a non-joining burst and clears load state', () => {
+    let state = recent(emptyGroupTranscript('grp_1'), [post(1), post(2)], { hasEarlier: true })
+    state = reduceGroupTranscript(state, {
+      type: 'earlier', meta, cursor: 1, posts: [post(0)], hasEarlier: false, beforeSequence: 0,
+    })
+    expect(state.earlierLoaded).toBe(true)
+    state = reduceGroupTranscript(state, { type: 'earlier-start', meta, cursor: 0 })
+    expect(state.loadingEarlier).toBe(true)
+
+    const replaced = recent(state, [post(20), post(21)], { hasEarlier: true })
+    expect(replaced.posts.map((entry) => entry.seq)).toEqual([20, 21])
+    expect(replaced.earlierLoaded).toBe(false)
+    expect(replaced.loadingEarlier).toBe(false)
+    expect(replaced.earlierError).toBeNull()
+    expect(replaced.hasEarlier).toBe(true)
+    expect(replaced.beforeSequence).toBe(20)
+  })
+
+  it('merges adjacent latest pages without dropping loaded history', () => {
+    let state = recent(emptyGroupTranscript('grp_1'), [post(1), post(2)], { hasEarlier: true })
+    state = reduceGroupTranscript(state, {
+      type: 'earlier', meta, cursor: 1, posts: [post(0)], hasEarlier: false, beforeSequence: 0,
+    })
+    const kept = state.posts[0]!
+    const adjacent = recent(state, [post(3), post(4)], { hasEarlier: false })
+    expect(adjacent.posts.map((entry) => entry.seq)).toEqual([0, 1, 2, 3, 4])
+    expect(adjacent.posts[0]).toBe(kept)
+    expect(adjacent.hasEarlier).toBe(false)
+    expect(adjacent.earlierLoaded).toBe(true)
+    expect(adjacent.beforeSequence).toBe(0)
+  })
+
+  it('handles an empty first page and preserves optimistic posts across resets', () => {
+    const empty = recent(emptyGroupTranscript('grp_1'), [], { hasEarlier: false })
+    expect(empty.posts).toEqual([])
+    expect(empty.hasEarlier).toBe(false)
+    expect(empty.earlierLoaded).toBe(false)
+
+    const optimistic = { id: 'temp_1', text: 'Sending', createdAt: STAMP, state: 'sending' as const }
+    let state = recent(emptyGroupTranscript('grp_1'), [post(1), post(2)], { hasEarlier: true })
+    state = reduceGroupTranscript(state, { type: 'optimistic-add', post: optimistic })
+    const replaced = recent(state, [post(20), post(21)], { hasEarlier: true })
+    expect(replaced.posts.map((entry) => entry.seq)).toEqual([20, 21])
+    expect(replaced.optimistic).toEqual([optimistic])
+
+    const switched = recent(replaced, [], {
+      meta: { groupId: 'grp_2', revision: 1, membersKey: meta.membersKey },
+    })
+    expect(switched.optimistic).toEqual([])
+
+    // A same-room first load after an optimistic add keeps the optimistic post.
+    let cold = emptyGroupTranscript('grp_1')
+    cold = reduceGroupTranscript(cold, { type: 'optimistic-add', post: optimistic })
+    const firstPage = recent(cold, [post(1)], { hasEarlier: false })
+    expect(firstPage.posts.map((entry) => entry.seq)).toEqual([1])
+    expect(firstPage.optimistic).toEqual([optimistic])
+  })
+
+  it('rejects an older page that would leave a hole below the loaded window', () => {
+    let state = recent(emptyGroupTranscript('grp_1'), [post(5), post(6)], { hasEarlier: true })
+    state = reduceGroupTranscript(state, { type: 'earlier-start', meta, cursor: 5 })
+    const rejected = reduceGroupTranscript(state, {
+      type: 'earlier', meta, cursor: 5, posts: [post(3)], hasEarlier: true, beforeSequence: 3,
+    })
+    expect(rejected.posts.map((entry) => entry.seq)).toEqual([5, 6])
+    expect(rejected.loadingEarlier).toBe(false)
+    expect(rejected.earlierLoaded).toBe(false)
   })
 
   it('merges refreshed earlier pages in place and preserves unchanged references', () => {
@@ -147,6 +223,13 @@ describe('reduceGroupTranscript', () => {
     })
     expect(again).toBe(merged)
     expect(again.posts[0]).toBe(merged.posts[0])
+
+    // Out-of-window posts never introduce a gap through merge.
+    const outside = reduceGroupTranscript(merged, {
+      type: 'merge', meta, posts: [post(99)],
+    })
+    expect(outside).toBe(merged)
+    expect(outside.posts.map((entry) => entry.seq)).toEqual([1, 2])
 
     // Stale revisions and changed membership are ignored.
     expect(reduceGroupTranscript(merged, {

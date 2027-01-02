@@ -308,6 +308,81 @@ function installEarlierFixture(): EarlierFixture {
   }
 }
 
+function renderedPostSeqs(host: HTMLElement): number[] {
+  const seqs: number[] = []
+  for (const row of host.querySelectorAll<HTMLElement>('[data-virtual-row="post"]')) {
+    const match = /server post (\d+)\./u.exec(row.textContent ?? '')
+    if (match !== null) seqs.push(Number(match[1]))
+  }
+  return seqs
+}
+
+function expectContinuous(seqs: number[]): void {
+  expect(seqs.length).toBeGreaterThan(0)
+  for (let index = 1; index < seqs.length; index += 1) {
+    expect(seqs[index]).toBe((seqs[index - 1] ?? 0) + 1)
+  }
+}
+
+function installPagedRoom(initialCount: number) {
+  let nextSeq = initialCount
+  let version = 1
+  let fullCalls = 0
+  const serverPosts: BotGroupPost[] = Array.from({ length: initialCount }, (_, index) => (
+    makePost(index + 1, [], `server post ${index + 1}.`)
+  ))
+  const pageBefore = (cursor?: number, limit = 40) => {
+    const eligible = serverPosts
+      .filter((post) => cursor === undefined || post.seq < cursor)
+      .sort((left, right) => left.seq - right.seq)
+    const selected = eligible.slice(-limit)
+    return {
+      posts: selected.slice(),
+      hasEarlier: eligible.length > selected.length,
+      ...(selected[0] === undefined ? {} : { beforeSequence: selected[0].seq }),
+    }
+  }
+  const currentGroup = (): BotGroup => {
+    const page = pageBefore()
+    return makeGroup({
+      posts: page.posts,
+      hasEarlier: page.hasEarlier,
+      ...(page.beforeSequence === undefined ? {} : { beforeSequence: page.beforeSequence }),
+      transcriptVersion: `gap-v${version}`,
+      latestPostSeq: nextSeq,
+    })
+  }
+  groupsApi.getBotGroup.mockImplementation((_groupId: string, options?: { shell?: boolean }) => {
+    if (options?.shell === true) return Promise.resolve({ group: shellOf(currentGroup()) })
+    fullCalls += 1
+    return Promise.resolve({ group: currentGroup() })
+  })
+  const transcriptCalls: Array<{ beforeSequence?: number; limit?: number }> = []
+  groupsApi.getBotGroupTranscript.mockImplementation((_groupId: string, options: { beforeSequence?: number; limit?: number } = {}) => {
+    transcriptCalls.push({ ...options })
+    return Promise.resolve(pageBefore(options.beforeSequence, options.limit ?? 40))
+  })
+  return {
+    addPosts(count: number) {
+      for (let index = 0; index < count; index += 1) {
+        nextSeq += 1
+        serverPosts.push(makePost(nextSeq, [], `server post ${nextSeq}.`))
+      }
+      version += 1
+    },
+    currentGroup,
+    fullCalls: () => fullCalls,
+    transcriptCalls,
+  }
+}
+
+async function clickLoadEarlier(host: HTMLElement): Promise<void> {
+  const button = host.querySelector<HTMLButtonElement>('[data-group-load-earlier] button')
+  expect(button).not.toBeNull()
+  await act(async () => { button?.click() })
+  await flush()
+}
+
 describe('BotGroupWorkspace refresh', () => {
   it('refreshes loaded earlier pages after coalesced group.changed without resetting history or scroll', async () => {
     const fixture = installEarlierFixture()
@@ -471,7 +546,8 @@ describe('BotGroupWorkspace refresh', () => {
       recent: Array.from({ length: 8 }, (_, index) => ({
         turn: makeTurn({
           id: `gturn_${prefix}_${index}`, postId: `gpost_${prefix}_${index}`,
-          memberId: member.id, memberName: member.name, replyText: `${prefix} reply ${index}`,
+          memberId: member.id, memberName: member.name,
+          replyText: `${prefix} reply ${index} ${'x'.repeat(3000)}`,
           createdAt: STAMP, updatedAt: STAMP_END,
         }),
         postSummary: `${prefix} recent ${index}`,
@@ -560,13 +636,14 @@ describe('BotGroupWorkspace refresh', () => {
       id: 'gturn_link', postId: 'gpost_1', replyText: 'See `notes/remote.md`.',
     })
     const linkGroup = makeGroup({ posts: [makePost(1, [linkTurn], '@Nova link')] })
+    const remoteFiles: BotGroupFileEntry[] = [{
+      groupId: GROUP_ID, memberId: NOVA.id, memberName: NOVA.name, workspaceKind: 'bot',
+      hostId: 'hst_local', botId: 'bot_nova', path: 'notes/remote.md', change: 'created',
+      updatedAt: STAMP,
+    }]
     groupsApi.getBotGroup.mockResolvedValue({ group: linkGroup })
     groupsApi.getBotGroupFileIndex.mockResolvedValue({
-      files: [{
-        groupId: GROUP_ID, memberId: NOVA.id, memberName: NOVA.name, workspaceKind: 'bot',
-        hostId: 'hst_local', botId: 'bot_nova', path: 'notes/remote.md', change: 'created',
-        updatedAt: STAMP,
-      }],
+      files: remoteFiles,
       hasMore: false,
     })
     const host = await renderWorkspace(linkGroup)
@@ -586,7 +663,9 @@ describe('BotGroupWorkspace refresh', () => {
     container?.remove()
     container = null
     groupsApi.getBotGroupFileIndex.mockReset()
-    groupsApi.getBotGroupFileIndex.mockRejectedValue(new Error('index unavailable'))
+    groupsApi.getBotGroupFileIndex
+      .mockRejectedValueOnce(new Error('index unavailable'))
+      .mockResolvedValueOnce({ files: remoteFiles, hasMore: false })
     const fallbackHost = await renderWorkspace(linkGroup)
     const fallbackLink = fallbackHost.querySelector<HTMLButtonElement>('button.chat-file-link')
     await act(async () => { fallbackLink?.click() })
@@ -595,6 +674,95 @@ describe('BotGroupWorkspace refresh', () => {
     const fallbackTabs = fallbackHost.querySelector('[role="tablist"][aria-label="Group workspace tabs"]')
     expect(fallbackTabs?.textContent).toContain('remote.md')
     expect(fallbackTabs?.textContent).not.toContain('Nova · remote.md')
+    // A failed index load does not count toward the 15s TTL: clicking again
+    // retries and can now resolve the remote-member workspace.
+    await act(async () => { fallbackLink?.click() })
+    await flush(30)
+    expect(groupsApi.getBotGroupFileIndex).toHaveBeenCalledTimes(2)
+    expect(fallbackHost.querySelector('[role="tablist"][aria-label="Group workspace tabs"]')?.textContent)
+      .toContain('Nova · remote.md')
+  })
+
+  it('resets to a contiguous latest page when a refresh jumps past the loaded window', async () => {
+    const room = installPagedRoom(40)
+    const host = await renderWorkspace(room.currentGroup())
+    expect(renderedPostSeqs(host)).toEqual(Array.from({ length: 40 }, (_, index) => index + 1))
+    const scroll = host.querySelector<HTMLDivElement>('.chat-scroll')!
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => 1000 })
+
+    // 80 new posts arrive (> 1 page); the latest page is now 81..120 and no
+    // longer touches the previously loaded 1..40 window.
+    room.addPosts(80)
+    await act(async () => { eventsState.options?.onGroupChanged(GROUP_ID) })
+    await flush(450)
+
+    expect(room.fullCalls()).toBe(2)
+    expect(room.transcriptCalls).toEqual([])
+    const afterGap = renderedPostSeqs(host)
+    expect(afterGap).toEqual(Array.from({ length: 40 }, (_, index) => 81 + index))
+    expectContinuous(afterGap)
+    expect(host.querySelector('[data-group-load-earlier] button')?.textContent)
+      .toContain('Load earlier messages')
+
+    // Load earlier resumes from the new earliest loaded seq (81), never
+    // skipping the missing 41..80 middle.
+    await clickLoadEarlier(host)
+    let seqs = renderedPostSeqs(host)
+    expect(seqs[0]).toBe(41)
+    expect(seqs[seqs.length - 1]).toBe(120)
+    expectContinuous(seqs)
+    await clickLoadEarlier(host)
+    seqs = renderedPostSeqs(host)
+    expect(seqs[0]).toBe(1)
+    expect(seqs[seqs.length - 1]).toBe(120)
+    expectContinuous(seqs)
+    expect(host.querySelector('[data-group-load-earlier]')).toBeNull()
+    expect(room.transcriptCalls.map((call) => call.beforeSequence)).toEqual([81, 41])
+    expect(room.fullCalls()).toBe(2)
+    expect(Number.isFinite(scroll.scrollTop)).toBe(true)
+  })
+
+  it('replaces loaded earlier pages on a reconnect gap and reloads older pages contiguously', async () => {
+    const room = installPagedRoom(80)
+    const host = await renderWorkspace(room.currentGroup())
+    expect(renderedPostSeqs(host)).toEqual(Array.from({ length: 40 }, (_, index) => 41 + index))
+    await clickLoadEarlier(host)
+    expect(renderedPostSeqs(host)).toEqual(Array.from({ length: 80 }, (_, index) => index + 1))
+    expect(host.querySelector('[data-group-load-earlier]')).toBeNull()
+    expect(room.transcriptCalls.map((call) => call.beforeSequence)).toEqual([41])
+
+    // Reconnect after 45 new posts (81..125): latest page is 86..125, which is
+    // not adjacent to the old 1..80 window (old max+1 = 81 < 86).
+    room.addPosts(45)
+    await act(async () => { eventsState.options?.onSync() })
+    await flush(450)
+
+    expect(room.fullCalls()).toBe(2)
+    // The non-joining refresh resets to the contiguous latest page; it must
+    // not fire an earlier-range refresh for the discarded window.
+    expect(room.transcriptCalls).toHaveLength(1)
+    let seqs = renderedPostSeqs(host)
+    expect(seqs).toEqual(Array.from({ length: 40 }, (_, index) => 86 + index))
+    expectContinuous(seqs)
+    expect(host.querySelector('[data-group-load-earlier] button')).not.toBeNull()
+
+    await clickLoadEarlier(host)
+    seqs = renderedPostSeqs(host)
+    expect(seqs[0]).toBe(46)
+    expect(seqs[seqs.length - 1]).toBe(125)
+    expectContinuous(seqs)
+    await clickLoadEarlier(host)
+    seqs = renderedPostSeqs(host)
+    expect(seqs[0]).toBe(6)
+    expect(seqs[seqs.length - 1]).toBe(125)
+    expectContinuous(seqs)
+    await clickLoadEarlier(host)
+    seqs = renderedPostSeqs(host)
+    expect(seqs).toEqual(Array.from({ length: 125 }, (_, index) => index + 1))
+    expectContinuous(seqs)
+    expect(host.querySelector('[data-group-load-earlier]')).toBeNull()
+    expect(room.transcriptCalls.map((call) => call.beforeSequence)).toEqual([41, 86, 46, 6])
+    expect(room.fullCalls()).toBe(2)
   })
 
   it('aborts an in-flight file-index load when the Files panel closes', async () => {

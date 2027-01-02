@@ -175,6 +175,70 @@ function currentBeforeSequence(posts: readonly BotGroupPost[], fallback?: number
   return posts[0]?.seq ?? fallback
 }
 
+function sortedPosts(posts: readonly BotGroupPost[]): BotGroupPost[] {
+  return sortPosts([...posts])
+}
+
+/**
+ * A latest page joins the loaded window only when it overlaps or is directly
+ * adjacent at the high end (`incoming[0].seq <= currentMaxSeq + 1`) without
+ * leaving a hole at the low end. Room post sequences are allocated as max+1
+ * and posts are never deleted individually, so overlapping/adjacent pages
+ * form one contiguous `seq` interval. A page that jumped past the window must
+ * not be merged (otherwise the missing middle can never be loaded by the
+ * Load-earlier cursor, which starts at `posts[0].seq`).
+ */
+export function latestPageJoinsWindow(current: readonly BotGroupPost[], incoming: readonly BotGroupPost[]): boolean {
+  if (current.length === 0 || incoming.length === 0) return true
+  const currentFirst = current[0]!.seq
+  const currentLast = current[current.length - 1]!.seq
+  const incomingFirst = incoming[0]!.seq
+  const incomingLast = incoming[incoming.length - 1]!.seq
+  return incomingFirst <= currentLast + 1 && incomingLast >= currentFirst - 1
+}
+
+/** An older page must end at cursor-1 and stay contiguous so it cannot leave a hole. */
+function olderPageJoinsCursor(posts: readonly BotGroupPost[], cursor: number): boolean {
+  if (posts.length === 0) return true
+  if (posts[posts.length - 1]!.seq !== cursor - 1) return false
+  for (let index = 1; index < posts.length; index += 1) {
+    if (posts[index]!.seq !== posts[index - 1]!.seq + 1) return false
+  }
+  return true
+}
+
+/** Replace the loaded window with a new latest page (no implicit gaps). */
+function adoptLatestPage(
+  state: GroupTranscriptState,
+  revision: number,
+  membersKey: string,
+  posts: BotGroupPost[],
+  hasEarlier: boolean,
+  beforeSequence: number | undefined,
+): GroupTranscriptState {
+  const { beforeSequence: _previousBeforeSequence, ...rest } = state
+  const changed = posts !== state.posts ||
+    state.revision !== revision ||
+    state.membersKey !== membersKey ||
+    state.hasEarlier !== hasEarlier ||
+    state.beforeSequence !== beforeSequence ||
+    state.loadingEarlier ||
+    state.earlierError !== null ||
+    state.earlierLoaded
+  if (!changed) return state
+  return {
+    ...rest,
+    revision,
+    membersKey,
+    posts,
+    hasEarlier,
+    ...(beforeSequence === undefined ? {} : { beforeSequence }),
+    loadingEarlier: false,
+    earlierError: null,
+    earlierLoaded: false,
+  }
+}
+
 /**
  * Shared room transcript reducer (desktop and future mobile). Mirrors the
  * Orca group transcript behavior: a latest page joins the loaded window when
@@ -192,7 +256,11 @@ export function reduceGroupTranscript(
       if (state.groupId !== action.meta.groupId) return state
       if (isStaleRevision(state.revision, action.meta)) return state
       if (state.membersKey !== action.meta.membersKey) return state
-      const posts = upsertPosts(state.posts, action.posts)
+      // Merge only refreshes already-loaded posts; inserting an arbitrary
+      // out-of-window post could reintroduce a hole in the loaded interval.
+      const existing = new Set(state.posts.map((post) => post.id))
+      const updates = action.posts.filter((post) => existing.has(post.id))
+      const posts = upsertPosts(state.posts, updates)
       const revision = metaRevision(action.meta) ?? state.revision
       if (posts === state.posts && state.revision === revision) return state
       const beforeSequence = currentBeforeSequence(posts, state.beforeSequence)
@@ -231,14 +299,16 @@ export function reduceGroupTranscript(
     }
     case 'earlier': {
       if (state.groupId !== action.meta.groupId) return state
+      const sortedOlder = sortedPosts(action.posts)
       const rejected = isStaleRevision(state.revision, action.meta) ||
         state.membersKey !== action.meta.membersKey ||
         state.posts[0]?.seq !== action.cursor ||
-        action.posts.some((post) => post.seq >= action.cursor)
+        action.posts.some((post) => post.seq >= action.cursor) ||
+        !olderPageJoinsCursor(sortedOlder, action.cursor)
       if (rejected) {
         return state.loadingEarlier ? { ...state, loadingEarlier: false } : state
       }
-      const posts = prependPosts(state.posts, action.posts)
+      const posts = prependPosts(state.posts, sortedOlder)
       const beforeSequence = currentBeforeSequence(posts, state.beforeSequence)
       if (
         posts === state.posts &&
@@ -287,37 +357,37 @@ export function reduceGroupTranscript(
       const memberChanged = state.membersKey !== '' && membersKey !== '' &&
         state.membersKey !== membersKey
       if (memberChanged) {
-        const posts = [...action.posts].sort((left, right) => (
-          left.seq !== right.seq ? left.seq - right.seq : left.id.localeCompare(right.id)
-        ))
-        const beforeSequence = action.beforeSequence ?? posts[0]?.seq
-        return {
-          ...state,
-          revision,
-          membersKey,
-          posts,
-          hasEarlier: action.hasEarlier,
-          ...(beforeSequence === undefined ? {} : { beforeSequence }),
-          loadingEarlier: false,
-          earlierError: null,
-          earlierLoaded: false,
-        }
+        const posts = sortedPosts(action.posts)
+        return adoptLatestPage(
+          state, revision, membersKey, posts, action.hasEarlier,
+          action.beforeSequence ?? posts[0]?.seq,
+        )
       }
-      // Preserve already-loaded older pages even when a burst of new posts
-      // moves the latest page past the previously loaded window. The upsert
-      // keeps unchanged post/turn references and keeps history contiguous.
       const firstLoad = state.posts.length === 0
-      const sortedIncoming = action.posts.length === 0
-        ? state.posts
-        : [...action.posts].sort((left, right) => (
-            left.seq !== right.seq ? left.seq - right.seq : left.id.localeCompare(right.id)
-          ))
-      const posts = firstLoad ? sortedIncoming : upsertPosts(state.posts, action.posts)
-      const beforeSequence = firstLoad
-        ? (action.beforeSequence ?? posts[0]?.seq)
-        : currentBeforeSequence(posts, state.beforeSequence)
-      const hasEarlier = firstLoad ? action.hasEarlier : state.hasEarlier
+      const sortedIncoming = action.posts.length === 0 ? [] : sortedPosts(action.posts)
+      // A latest page that does not join the loaded window (for example after
+      // a disconnect during which more than one page of posts arrived) must
+      // not be upserted beside older history: that would leave a permanent
+      // middle hole Load earlier (cursor = posts[0].seq) can never fill. Adopt
+      // the latest page instead for first loads and non-joining bursts; the
+      // user can load earlier pages again from a contiguous cursor.
+      const adoptLatest = firstLoad ||
+        (sortedIncoming.length > 0 && !latestPageJoinsWindow(state.posts, sortedIncoming))
+      if (adoptLatest) {
+        const posts = sortedIncoming.length === 0 ? state.posts : sortedIncoming
+        return adoptLatestPage(
+          state, revision, membersKey, posts, action.hasEarlier,
+          action.beforeSequence ?? posts[0]?.seq,
+        )
+      }
+      // Overlapping or adjacent latest pages keep loaded earlier history,
+      // unchanged references and the existing Load-earlier frontier.
       const changedMembers = state.membersKey !== membersKey
+      const posts = sortedIncoming.length === 0
+        ? state.posts
+        : upsertPosts(state.posts, action.posts)
+      const beforeSequence = currentBeforeSequence(posts, state.beforeSequence)
+      const hasEarlier = state.hasEarlier
       if (
         posts === state.posts &&
         state.revision === revision &&

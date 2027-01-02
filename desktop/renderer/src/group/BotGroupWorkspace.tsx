@@ -41,6 +41,7 @@ import type { ChatRow } from '@shared/chat/projection'
 import {
   emptyGroupTranscript,
   groupMembersKey,
+  latestPageJoinsWindow,
   reduceGroupTranscript,
   type GroupTranscriptMeta,
 } from '@shared/group/group-transcript'
@@ -409,7 +410,8 @@ export function BotGroupWorkspace({
           error: describeGroupError(cause, t('The file index could not be loaded.'), t),
         }
         fileIndexRef.current = next
-        fileIndexLoadedAtRef.current = Date.now()
+        // Failures do not start the TTL window: the next click/refresh retries.
+        fileIndexLoadedAtRef.current = 0
         setFileIndex(next)
         return next.files
       },
@@ -468,7 +470,10 @@ export function BotGroupWorkspace({
     const oldestSequence = currentTranscript.posts[0]?.seq
     if (currentGroup === null || !currentTranscript.earlierLoaded ||
       beforeSequence === undefined || oldestSequence === undefined ||
-      beforeSequence <= oldestSequence) return
+      beforeSequence <= oldestSequence) {
+      earlierRefreshPendingRef.current = false
+      return
+    }
     if (earlierRefreshRunningRef.current) {
       earlierRefreshQueuedRef.current = true
       return
@@ -494,7 +499,11 @@ export function BotGroupWorkspace({
         })
         if (controller.signal.aborted || groupIdRef.current !== targetGroupId) return
         if (page.posts.length === 0) break
-        dispatchTranscript({ type: 'merge', meta, posts: page.posts })
+        // Only refresh the already-loaded range; the page may reach past its
+        // oldest edge when boundaries shift, and those older posts must not be
+        // silently inserted ahead of the retained Load-earlier frontier.
+        const inRange = page.posts.filter((post) => post.seq >= oldestSequence)
+        if (inRange.length > 0) dispatchTranscript({ type: 'merge', meta, posts: inRange })
         const nextCursor = page.beforeSequence ?? page.posts[0]?.seq
         if (nextCursor === undefined || nextCursor >= cursor) break
         cursor = nextCursor
@@ -565,6 +574,12 @@ export function BotGroupWorkspace({
       const beforeSequence = next.beforeSequence ?? posts[0]?.seq
       latestPageBeforeSeqRef.current = beforeSequence
       transcriptSyncedVersionRef.current = next.transcriptVersion
+      const previousTranscript = transcriptRef.current
+      const nextMembersKey = groupMembersKey(nextShell.members)
+      const membersChanged = previousTranscript.membersKey !== '' &&
+        previousTranscript.membersKey !== nextMembersKey
+      const windowReset = previousTranscript.posts.length > 0 && posts.length > 0 &&
+        (membersChanged || !latestPageJoinsWindow(previousTranscript.posts, posts))
       dispatchTranscript({
         type: 'recent',
         meta,
@@ -572,9 +587,12 @@ export function BotGroupWorkspace({
         hasEarlier,
         ...(beforeSequence === undefined ? {} : { beforeSequence }),
       })
-      if (transcriptRef.current.earlierLoaded) {
+      if (previousTranscript.earlierLoaded && !windowReset && posts.length > 0) {
         earlierRefreshPendingRef.current = true
         scheduleEarlierRefreshRef.current?.()
+      } else if (!previousTranscript.earlierLoaded || windowReset || posts.length === 0) {
+        // A gap reset discards older pages; no earlier-range refresh is needed.
+        earlierRefreshPendingRef.current = false
       }
     }
     if (shellChanged) {
