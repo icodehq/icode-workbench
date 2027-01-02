@@ -1001,3 +1001,81 @@ test('renders prompt sprites, picks sprite + accent in the flat picker, and sync
   await relayRow.click()
   await expect(workspace.locator('header').first().locator('.bot-avatar')).toHaveAttribute('data-sprite', 'percent')
 })
+
+test('restores Bot workspace file tabs, active file and side panel after leaving, reloading and closing all tabs', async ({ page }) => {
+  await gotoBotWorkbench(page)
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const workspace = page.locator('section[aria-label="Bot workspace"]')
+  await workspace.getByRole('button', { name: 'Files', exact: true }).click()
+  const dock = workspace.locator('aside[aria-label="Bot sidebar"]')
+  await expect(dock.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await dock.getByRole('button', { name: 'notes', exact: true }).click()
+  await dock.getByRole('button', { name: 'audit-pagination-rollout.md' }).click()
+  const tabs = workspace.getByRole('tablist', { name: 'Bot workspace tabs' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Home Chat', 'audit-pagination-rollout.md'])
+  await expect(tabs.getByRole('tab', { name: 'audit-pagination-rollout.md' })).toHaveAttribute('aria-selected', 'true')
+  await workspace.getByRole('link', { name: 'checklist' }).click()
+  await expect(tabs.getByRole('tab')).toHaveText(['Home Chat', 'audit-pagination-rollout.md', 'checklist.md'])
+  await expect(tabs.getByRole('tab', { name: 'checklist.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('heading', { name: 'Checklist' })).toBeVisible()
+
+  // Switch the dock to Activity, leave to another bot and return.
+  await workspace.getByRole('button', { name: 'Activity', exact: true }).click()
+  await expect(dock.getByRole('tab', { name: 'Activity', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: 'Patch, Idle' }).click()
+  await expect(page.locator('section[aria-label="Bot workspace"] header').first()).toContainText('Patch')
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const restored = page.locator('section[aria-label="Bot workspace"]')
+  const restoredTabs = restored.getByRole('tablist', { name: 'Bot workspace tabs' })
+  await expect(restoredTabs.getByRole('tab')).toHaveText(['Home Chat', 'audit-pagination-rollout.md', 'checklist.md'])
+  await expect(restoredTabs.getByRole('tab', { name: 'checklist.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(restored.getByRole('heading', { name: 'Checklist' })).toBeVisible()
+  const restoredDock = restored.locator('aside[aria-label="Bot sidebar"]')
+  await expect(restoredDock.getByRole('tab', { name: 'Activity', exact: true })).toHaveAttribute('aria-selected', 'true')
+
+  // Close an inactive tab, return to Home Chat, leave and return: both persist.
+  await restoredTabs.getByRole('tab', { name: 'audit-pagination-rollout.md' }).hover()
+  await restoredTabs.getByRole('button', { name: 'Close audit-pagination-rollout.md' }).click()
+  await expect(restoredTabs.getByRole('tab')).toHaveText(['Home Chat', 'checklist.md'])
+  await restoredTabs.getByRole('tab', { name: 'Home Chat' }).click()
+  await expect(restoredTabs.getByRole('tab', { name: 'Home Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(restored.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Patch, Idle' }).click()
+  await expect(page.locator('section[aria-label="Bot workspace"] header').first()).toContainText('Patch')
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const afterChat = page.locator('section[aria-label="Bot workspace"]')
+  const afterChatTabs = afterChat.getByRole('tablist', { name: 'Bot workspace tabs' })
+  await expect(afterChatTabs.getByRole('tab')).toHaveText(['Home Chat', 'checklist.md'])
+  await expect(afterChatTabs.getByRole('tab', { name: 'Home Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(afterChat.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  await expect(
+    afterChat.locator('aside[aria-label="Bot sidebar"]').getByRole('tab', { name: 'Activity', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
+
+  // Reload the app; entering Nova restores the same state from localStorage.
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const reloaded = page.locator('section[aria-label="Bot workspace"]')
+  const reloadedTabs = reloaded.getByRole('tablist', { name: 'Bot workspace tabs' })
+  await expect(reloadedTabs.getByRole('tab')).toHaveText(['Home Chat', 'checklist.md'])
+  await expect(reloadedTabs.getByRole('tab', { name: 'Home Chat' })).toHaveAttribute('aria-selected', 'true')
+  await expect(reloaded.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  await expect(
+    reloaded.locator('aside[aria-label="Bot sidebar"]').getByRole('tab', { name: 'Activity', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
+
+  // Closing the last tab persists an empty tab list across another reload.
+  await reloadedTabs.getByRole('tab', { name: 'checklist.md' }).hover()
+  await reloadedTabs.getByRole('button', { name: 'Close checklist.md' }).click()
+  await expect(reloaded.getByRole('tablist', { name: 'Bot workspace tabs' })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Nova, Idle' })).toBeVisible()
+  await page.getByRole('button', { name: 'Nova, Idle' }).click()
+  const afterCloseAll = page.locator('section[aria-label="Bot workspace"]')
+  await expect(afterCloseAll.getByRole('tablist', { name: 'Bot workspace tabs' })).toHaveCount(0)
+  await expect(afterCloseAll.getByRole('heading', { name: 'What should Nova work on?' })).toBeVisible()
+  await expect(
+    afterCloseAll.locator('aside[aria-label="Bot sidebar"]').getByRole('tab', { name: 'Activity', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
+})

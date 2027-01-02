@@ -70,6 +70,7 @@ import {
 } from '@shared/client/api/continuity'
 import { BotSidebar } from './BotSidebar'
 import { BotWorkspace } from './BotWorkspace'
+import { removeBotWorkspaceState, removeGroupWorkspaceState } from './bot-workspace-state'
 import { BotSettingsPage } from './BotSettingsPage'
 import { NewBotDialog } from './NewBotDialog'
 import { DeleteBotDialog } from './DeleteBotDialog'
@@ -219,6 +220,17 @@ export function DesktopWorkbench() {
   }, [])
 
   useEffect(() => () => { importController.dispose() }, [importController])
+  useEffect(() => {
+    const openVoiceSettings = (): void => {
+      setCommandOpen(false)
+      setProvidersOpen(false)
+      setBotView(null)
+      setGroupView(null)
+      setSettingsOpen(true)
+    }
+    window.addEventListener('icode:open-voice-settings', openVoiceSettings)
+    return () => window.removeEventListener('icode:open-voice-settings', openVoiceSettings)
+  }, [])
   const hostTreeApiRef = useRef<HostTreeApi | null>(null)
   const attentionActionsRef = useRef<AttentionActions | null>(null)
   const railDrag = useRef<{ startX: number; startWidth: number } | null>(null)
@@ -1015,6 +1027,7 @@ export function DesktopWorkbench() {
       }
     }
     bots.removeGroup(target.id)
+    removeGroupWorkspaceState(target.id)
     if (groupView !== null && groupView.groupId === target.id) setGroupView(null)
     if (groupRename !== null && groupRename.id === target.id) setGroupRename(null)
     setGroupRemovalError(null)
@@ -1082,6 +1095,7 @@ export function DesktopWorkbench() {
       }
     }
     bots.removeBot(target.host.id, target.bot.id)
+    removeBotWorkspaceState(target.host.id, target.bot.id)
     if (botView !== null && botView.hostId === target.host.id && botView.botId === target.bot.id) {
       setBotView(null)
     }

@@ -551,6 +551,7 @@ export function useSessionChatComposer({
     stop,
     appendQuote,
     appendDraft,
+    insertDraftText,
     changeMode,
     onEditorChange,
     onEditorSelect,

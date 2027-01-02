@@ -106,6 +106,7 @@ import { resetChatPacedText } from '@shared/session/chat/use-chat-paced-text'
 import { resetChatDisclosures } from '@shared/session/chat/chat-disclosure-store'
 import { translate } from '../i18n'
 import { BotGroupWorkspace } from './BotGroupWorkspace'
+import { BOT_WORKSPACE_STATE_STORAGE_KEY } from '../bot-workspace-state'
 import { groupSummaryFromSnapshot } from './format'
 
 const GROUP_ID = 'grp_scale'
@@ -538,6 +539,7 @@ function mountedTurnIds(host: HTMLElement): string[] {
 
 describe('large group room rendering', () => {
   beforeEach(() => {
+    window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
     for (const fn of Object.values(groupsApi)) fn.mockReset()
     for (const fn of Object.values(workersApi)) fn.mockReset()
     for (const fn of Object.values(sessionApi)) fn.mockReset()

@@ -68,6 +68,7 @@ import { resetChatDisclosures } from '@shared/session/chat/chat-disclosure-store
 import { deriveGroupRoomStatus, groupRoomStatusLabel } from '@shared/bot/group-status'
 import { translate } from '../i18n'
 import { BotGroupWorkspace } from './BotGroupWorkspace'
+import { BOT_WORKSPACE_STATE_STORAGE_KEY } from '../bot-workspace-state'
 import { groupSummaryFromSnapshot } from './format'
 
 let root: Root | null = null
@@ -364,6 +365,7 @@ async function flushFake(ms = 0): Promise<void> {
 
 describe('group room streaming regression', () => {
   beforeEach(() => {
+    window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
     for (const fn of Object.values(groupsApi)) fn.mockReset()
     sessionApi.getSession.mockReset()
     harnessApi.listHarnesses.mockReset()
