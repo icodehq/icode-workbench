@@ -445,13 +445,39 @@ const GROUP_PAGE_LIMIT = 40
 const GROUP_PAGE_BUDGET = 1 << 20
 
 function groupPostSummaryText(post) {
+  let summary = ''
   if (post.command !== undefined && post.command !== null) {
     const instructions = String(post.command.instructions ?? '').trim()
-    return instructions === '' ? `/${post.command.name}` : `/${post.command.name} ${instructions}`
+    summary = instructions === '' ? `/${post.command.name}` : `/${post.command.name} ${instructions}`
+  } else {
+    const text = String(post.text ?? '').trim()
+    summary = text !== '' ? text : (post.attachments ?? []).map((attachment) => attachment.name).join(', ')
   }
-  const text = String(post.text ?? '').trim()
-  if (text !== '') return text
-  return (post.attachments ?? []).map((attachment) => attachment.name).join(', ')
+  return summary.length > 200 ? `${summary.slice(0, 200)}…` : summary
+}
+
+function hashGroupText(value) {
+  let hash = 0
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (Math.imul(hash, 31) + value.charCodeAt(index)) | 0
+  }
+  return hash >>> 0
+}
+
+function groupTranscriptVersion(group) {
+  let latestSeq = 0
+  let turnCount = 0
+  const parts = []
+  for (const post of group.posts ?? []) {
+    latestSeq = Math.max(latestSeq, Number(post.seq) || 0)
+    for (const turn of post.turns ?? []) {
+      turnCount += 1
+      parts.push(turn.id, turn.status ?? '', turn.replyText ?? '', turn.error ?? '', turn.queueText ?? '',
+        turn.updatedAt ?? '', turn.queueRemoved === true ? '1' : '0',
+        ...(turn.workers ?? []).map((worker) => `${worker.id}:${worker.status}:${worker.updatedAt ?? ''}`))
+    }
+  }
+  return `${latestSeq}:${(group.posts ?? []).length}:${turnCount}:${hashGroupText(parts.join('|'))}`
 }
 
 function stripFrozenTurn(turn) {
@@ -532,6 +558,8 @@ function groupPage(group, options = {}) {
     pendingRequests,
     queue,
     activeTurns,
+    transcriptVersion: groupTranscriptVersion(group),
+    latestPostSeq: Math.max(0, ...(group.posts ?? []).map((post) => Number(post.seq) || 0)),
   }
 }
 
@@ -555,7 +583,7 @@ function groupTurnRows(group, turnId) {
   return null
 }
 
-function groupItems(group) {
+function groupItems(group, memberId = '') {
   syncGroup(group)
   const workerById = new Map()
   for (const member of group.members ?? []) {
@@ -580,6 +608,7 @@ function groupItems(group) {
   for (const post of group.posts ?? []) {
     for (const turn of post.turns ?? []) {
       if (!['completed', 'failed', 'cancelled'].includes(turn.status)) continue
+      if (memberId !== '' && turn.memberId !== memberId) continue
       recent.push({
         turn: stripFrozenTurn(turn),
         postSummary: groupPostSummaryText(post),
@@ -589,8 +618,9 @@ function groupItems(group) {
   }
   recent.sort((left, right) => String(right.endedAt ?? '').localeCompare(String(left.endedAt ?? '')))
   return {
-    workers,
+    workers: workers.slice(0, 100),
     recent: recent.slice(0, 8).map(({ endedAt: _endedAt, ...rest }) => rest),
+    ...(workers.length > 100 ? { workersTruncated: true } : {}),
   }
 }
 
@@ -1247,7 +1277,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     return true
   }
   if (tail === '/items' && method === 'GET') {
-    json(response, 200, groupItems(group))
+    json(response, 200, groupItems(group, String(url.searchParams.get('memberId') ?? '').trim()))
     return true
   }
   const rowsMatch = tail.match(/^\/turns\/([^/]+)\/rows$/)

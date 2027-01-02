@@ -91,9 +91,17 @@ export function getBotGroupFileIndex(
 /** Room-wide workers and recent turns for the Items panel. */
 export function getBotGroupItems(
   groupId: string,
-  signal?: AbortSignal,
+  options: { memberId?: string | null; signal?: AbortSignal } = {},
 ): Promise<BotGroupItems> {
-  return request<BotGroupItems>(groupPath(groupId, '/items'), { signal })
+  const query = new URLSearchParams()
+  if (options.memberId !== undefined && options.memberId !== null && options.memberId !== '') {
+    query.set('memberId', options.memberId)
+  }
+  const suffix = query.toString()
+  return request<BotGroupItems>(
+    groupPath(groupId, suffix === '' ? '/items' : `/items?${suffix}`),
+    { signal: options.signal },
+  )
 }
 
 export function updateBotGroup(

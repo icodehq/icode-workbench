@@ -34,6 +34,8 @@ export interface GroupTranscriptState {
   optimistic: GroupOptimisticPost[]
   loadingEarlier: boolean
   earlierError: string | null
+  /** True once at least one older page was merged below the latest page. */
+  earlierLoaded: boolean
 }
 
 export type GroupTranscriptAction =
@@ -55,6 +57,7 @@ export type GroupTranscriptAction =
       beforeSequence?: number
     }
   | { type: 'earlier-error'; meta: GroupTranscriptMeta; cursor: number; error: string }
+  | { type: 'merge'; meta: GroupTranscriptMeta; posts: BotGroupPost[] }
   | { type: 'optimistic-add'; post: GroupOptimisticPost }
   | { type: 'optimistic-update'; id: string; patch: Partial<GroupOptimisticPost> }
   | { type: 'optimistic-remove'; id: string }
@@ -76,6 +79,7 @@ export function emptyGroupTranscript(groupId: string | null = null): GroupTransc
     optimistic: [],
     loadingEarlier: false,
     earlierError: null,
+    earlierLoaded: false,
   }
 }
 
@@ -88,12 +92,6 @@ function metaRevision(meta: GroupTranscriptMeta): number | undefined {
 function isStaleRevision(current: number, meta: GroupTranscriptMeta): boolean {
   const revision = metaRevision(meta)
   return revision !== undefined && revision < current
-}
-
-function joinsPage(current: readonly BotGroupPost[], incoming: readonly BotGroupPost[]): boolean {
-  const first = incoming[0]
-  if (first === undefined) return current.length === 0
-  return current.some((post) => post.id === first.id && post.seq === first.seq)
 }
 
 function reuseTurns(previous: readonly BotGroupTurn[], next: readonly BotGroupTurn[]): BotGroupTurn[] {
@@ -190,6 +188,21 @@ export function reduceGroupTranscript(
   switch (action.type) {
     case 'reset':
       return emptyGroupTranscript(action.groupId)
+    case 'merge': {
+      if (state.groupId !== action.meta.groupId) return state
+      if (isStaleRevision(state.revision, action.meta)) return state
+      if (state.membersKey !== action.meta.membersKey) return state
+      const posts = upsertPosts(state.posts, action.posts)
+      const revision = metaRevision(action.meta) ?? state.revision
+      if (posts === state.posts && state.revision === revision) return state
+      const beforeSequence = currentBeforeSequence(posts, state.beforeSequence)
+      return {
+        ...state,
+        revision,
+        posts,
+        ...(beforeSequence === undefined ? {} : { beforeSequence }),
+      }
+    }
     case 'optimistic-add':
       return { ...state, optimistic: [...state.optimistic, action.post] }
     case 'optimistic-update':
@@ -232,7 +245,8 @@ export function reduceGroupTranscript(
         state.hasEarlier === action.hasEarlier &&
         state.beforeSequence === beforeSequence &&
         state.loadingEarlier === false &&
-        state.earlierError === null
+        state.earlierError === null &&
+        state.earlierLoaded
       ) {
         return state
       }
@@ -243,6 +257,7 @@ export function reduceGroupTranscript(
         ...(beforeSequence === undefined ? {} : { beforeSequence }),
         loadingEarlier: false,
         earlierError: null,
+        earlierLoaded: true,
       }
     }
     case 'recent': {
@@ -265,6 +280,7 @@ export function reduceGroupTranscript(
           optimistic: [],
           loadingEarlier: false,
           earlierError: null,
+          earlierLoaded: false,
         }
       }
       const membersKey = action.meta.membersKey
@@ -284,36 +300,23 @@ export function reduceGroupTranscript(
           ...(beforeSequence === undefined ? {} : { beforeSequence }),
           loadingEarlier: false,
           earlierError: null,
+          earlierLoaded: false,
         }
       }
-      const joins = joinsPage(state.posts, action.posts)
-      if (!joins) {
-        const posts = [...action.posts].sort((left, right) => (
-          left.seq !== right.seq ? left.seq - right.seq : left.id.localeCompare(right.id)
-        ))
-        if (
-          state.posts.length === 0 &&
-          posts.length === 0 &&
-          state.hasEarlier === action.hasEarlier &&
-          state.membersKey === membersKey &&
-          state.revision === revision
-        ) {
-          return state
-        }
-        const beforeSequence = action.beforeSequence ?? posts[0]?.seq
-        return {
-          ...state,
-          revision,
-          membersKey,
-          posts,
-          hasEarlier: action.hasEarlier,
-          ...(beforeSequence === undefined ? {} : { beforeSequence }),
-          loadingEarlier: false,
-          earlierError: null,
-        }
-      }
-      const posts = upsertPosts(state.posts, action.posts)
-      const beforeSequence = currentBeforeSequence(posts, state.beforeSequence)
+      // Preserve already-loaded older pages even when a burst of new posts
+      // moves the latest page past the previously loaded window. The upsert
+      // keeps unchanged post/turn references and keeps history contiguous.
+      const firstLoad = state.posts.length === 0
+      const sortedIncoming = action.posts.length === 0
+        ? state.posts
+        : [...action.posts].sort((left, right) => (
+            left.seq !== right.seq ? left.seq - right.seq : left.id.localeCompare(right.id)
+          ))
+      const posts = firstLoad ? sortedIncoming : upsertPosts(state.posts, action.posts)
+      const beforeSequence = firstLoad
+        ? (action.beforeSequence ?? posts[0]?.seq)
+        : currentBeforeSequence(posts, state.beforeSequence)
+      const hasEarlier = firstLoad ? action.hasEarlier : state.hasEarlier
       const changedMembers = state.membersKey !== membersKey
       if (
         posts === state.posts &&
@@ -321,7 +324,8 @@ export function reduceGroupTranscript(
         !changedMembers &&
         state.loadingEarlier === false &&
         state.earlierError === null &&
-        state.beforeSequence === beforeSequence
+        state.beforeSequence === beforeSequence &&
+        state.hasEarlier === hasEarlier
       ) {
         return state
       }
@@ -330,6 +334,7 @@ export function reduceGroupTranscript(
         revision,
         membersKey,
         posts,
+        hasEarlier,
         ...(beforeSequence === undefined ? {} : { beforeSequence }),
         loadingEarlier: false,
         earlierError: null,

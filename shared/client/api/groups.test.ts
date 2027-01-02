@@ -202,5 +202,9 @@ describe('groups api', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { workers: [], recent: [] }))
     await getBotGroupItems('grp_1')
     expect(call(5)[0]).toBe('/v1/groups/grp_1/items')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { workers: [], recent: [] }))
+    await getBotGroupItems('grp_1', { memberId: 'gmem_nova' })
+    expect(call(6)[0]).toBe('/v1/groups/grp_1/items?memberId=gmem_nova')
   })
 })

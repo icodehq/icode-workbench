@@ -105,12 +105,57 @@ describe('reduceGroupTranscript', () => {
     expect(next.posts[0]!.turns[1]!.replyText).toBe('new')
   })
 
-  it('resets to the latest page when the pages do not join', () => {
+  it('keeps loaded history when a burst of new posts moves the latest page past it', () => {
     const state = recent(emptyGroupTranscript('grp_1'), [post(1), post(2)], { hasEarlier: true })
-    const reset = recent(state, [post(20), post(21)], { hasEarlier: false })
-    expect(reset.posts.map((entry) => entry.seq)).toEqual([20, 21])
-    expect(reset.hasEarlier).toBe(false)
-    expect(reset.beforeSequence).toBe(20)
+    const kept = state.posts[0]!
+    const merged = recent(state, [post(20), post(21)], { hasEarlier: true })
+    expect(merged.posts.map((entry) => entry.seq)).toEqual([1, 2, 20, 21])
+    expect(merged.posts[0]).toBe(kept)
+    expect(merged.hasEarlier).toBe(true)
+    expect(merged.beforeSequence).toBe(1)
+  })
+
+  it('merges refreshed earlier pages in place and preserves unchanged references', () => {
+    const firstTurn = turn('gturn_1')
+    const first = post(1, [firstTurn])
+    const second = post(2)
+    let state = recent(emptyGroupTranscript('grp_1'), [second], { hasEarlier: true, beforeSequence: 2 })
+    state = reduceGroupTranscript(state, {
+      type: 'earlier', meta, cursor: 2, posts: [first], hasEarlier: true, beforeSequence: 1,
+    })
+    expect(state.earlierLoaded).toBe(true)
+    const keptFirst = state.posts[0]!
+    const keptSecond = state.posts[1]!
+
+    // A refreshed older page updates only the changed turn; the unchanged post
+    // and turn keep their identity, and no loaded history is reset.
+    const runningTurn = turn('gturn_1', { status: 'running', replyText: '' })
+    const merged = reduceGroupTranscript(state, {
+      type: 'merge', meta,
+      posts: [post(1, [runningTurn]), post(2)],
+    })
+    expect(merged.posts.map((entry) => entry.seq)).toEqual([1, 2])
+    expect(merged.posts[0]).not.toBe(keptFirst)
+    expect(merged.posts[0]!.turns[0]).toBe(runningTurn)
+    expect(merged.posts[1]).toBe(keptSecond)
+    expect(merged.earlierLoaded).toBe(true)
+
+    // Merging an identical page returns the same state.
+    const again = reduceGroupTranscript(merged, {
+      type: 'merge', meta,
+      posts: [post(1, [runningTurn]), post(2)],
+    })
+    expect(again).toBe(merged)
+    expect(again.posts[0]).toBe(merged.posts[0])
+
+    // Stale revisions and changed membership are ignored.
+    expect(reduceGroupTranscript(merged, {
+      type: 'merge', meta: { ...meta, revision: 0 }, posts: [post(1)],
+    })).toBe(merged)
+    expect(reduceGroupTranscript(merged, {
+      type: 'merge', meta: { ...meta, membersKey: groupMembersKey([{ ...member, sessionId: 'ses_other' }]) },
+      posts: [post(1)],
+    })).toBe(merged)
   })
 
   it('prepends earlier pages, rejects stale cursors, membership changes and revisions', () => {
@@ -150,6 +195,7 @@ describe('reduceGroupTranscript', () => {
     expect(prepended.hasEarlier).toBe(true)
     expect(prepended.beforeSequence).toBe(3)
     expect(prepended.loadingEarlier).toBe(false)
+    expect(prepended.earlierLoaded).toBe(true)
   })
 
   it('sets an earlier error without dropping loaded posts', () => {

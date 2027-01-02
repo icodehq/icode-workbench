@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BotGroup, BotGroupTurn } from '@shared/client/types/group'
 import { EMPTY_CHAT_STATE } from '@shared/chat/types'
-import { BotGroupTranscript } from './BotGroupTranscript'
+import { BotGroupTranscript, pinSelectedRows, selectionRowRange } from './BotGroupTranscript'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -74,6 +74,134 @@ async function renderTranscript(
 }
 
 describe('BotGroupTranscript', () => {
+  it('extracts and pins selected row ranges for virtualized cross-row selection', () => {
+    const root = document.createElement('div')
+    const rowA = document.createElement('div')
+    rowA.dataset.index = '3'
+    const textA = document.createTextNode('alpha')
+    rowA.appendChild(textA)
+    const rowB = document.createElement('div')
+    rowB.dataset.index = '7'
+    const textB = document.createTextNode('beta')
+    rowB.appendChild(textB)
+    const outside = document.createElement('span')
+    outside.textContent = 'outside'
+    root.append(rowA, rowB)
+    document.body.appendChild(root)
+    try {
+      expect(selectionRowRange(root, textB, textA, 10)).toEqual({ start: 3, end: 7 })
+      expect(selectionRowRange(root, textA, null, 10)).toBeNull()
+      expect(selectionRowRange(root, outside, textA, 10)).toBeNull()
+      expect(selectionRowRange(root, textA, textA, 2)).toBeNull()
+      expect(pinSelectedRows([2, 4], { start: 3, end: 7 }, 10)).toEqual([2, 3, 4, 5, 6, 7])
+      expect(pinSelectedRows([2, 4], null, 10)).toEqual([2, 4])
+      expect(pinSelectedRows([0], { start: 3, end: 7 }, 2)).toEqual([0])
+    } finally {
+      root.remove()
+    }
+  })
+
+  it('keeps selected virtual rows mounted after scrolling away', async () => {
+    const originalRect = Element.prototype.getBoundingClientRect
+    const clientHeightDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+    Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: Element) {
+      if (this instanceof HTMLElement && this.classList.contains('chat-scroll')) {
+        return {
+          x: 0, y: 0, top: 0, left: 0, width: 800, height: 600, right: 800, bottom: 600,
+          toJSON: () => ({}),
+        } as DOMRect
+      }
+      return originalRect.call(this)
+    }
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('chat-scroll') ? 600 : 0
+      },
+    })
+    const scroll = document.createElement('div')
+    scroll.className = 'chat-scroll'
+    document.body.appendChild(scroll)
+    let scrollTop = 0
+    Object.defineProperty(scroll, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => { scrollTop = value },
+    })
+    const posts = Array.from({ length: 40 }, (_, index) => ({
+      id: `gpost_${index + 1}`, groupId: 'grp_1', seq: index + 1,
+      text: `post ${index + 1}`, attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+      turns: [], receipts: [],
+    }))
+    let fakeSelection = {
+      isCollapsed: true,
+      rangeCount: 0,
+      getRangeAt: () => { throw new Error('no range') },
+    }
+    const selectionSpy = vi.spyOn(window, 'getSelection').mockImplementation(
+      () => fakeSelection as unknown as Selection,
+    )
+    const textIn = (element: Element | null): Node | null => {
+      if (element === null) return null
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      return walker.nextNode()
+    }
+    try {
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      await act(async () => {
+        root?.render(createElement(BotGroupTranscript, {
+          group: group({ posts }),
+          optimisticPosts: [],
+          retryingTurnId: null,
+          scrollElement: scroll,
+          onRetryTurn: vi.fn(),
+          onStopTurn: vi.fn(),
+          onReplyToTurn: vi.fn(),
+          onOpenFileLink: vi.fn(),
+          onRefuseFileLink: vi.fn(),
+        }))
+      })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+      const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-index]'))
+      expect(rows.length).toBeGreaterThan(4)
+      const selected = rows.slice(0, 2)
+      const firstIndex = Number(selected[0]?.dataset.index)
+      const lastIndex = Number(selected[1]?.dataset.index)
+      const startText = textIn(selected[0] ?? null)
+      const endText = textIn(selected[1] ?? null)
+      expect(startText).not.toBeNull()
+      expect(endText).not.toBeNull()
+      fakeSelection = {
+        isCollapsed: false,
+        rangeCount: 1,
+        getRangeAt: () => ({ startContainer: startText!, endContainer: endText! }),
+      } as unknown as typeof fakeSelection
+      await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
+      await act(async () => {
+        scroll.scrollTop = 2500
+        scroll.dispatchEvent(new Event('scroll'))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+      expect(container.querySelector(`[data-index="${firstIndex}"]`)).not.toBeNull()
+      expect(container.querySelector(`[data-index="${lastIndex}"]`)).not.toBeNull()
+      fakeSelection = { isCollapsed: true, rangeCount: 0, getRangeAt: () => { throw new Error('no range') } }
+      await act(async () => {
+        document.dispatchEvent(new Event('selectionchange'))
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      expect(container.querySelector(`[data-index="${firstIndex}"]`)).toBeNull()
+    } finally {
+      selectionSpy.mockRestore()
+      Element.prototype.getBoundingClientRect = originalRect
+      if (clientHeightDescriptor !== undefined) {
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeightDescriptor)
+      }
+      scroll.remove()
+    }
+  })
+
   it('renders owner mentions as chips and reply markdown file links as links', async () => {
     const onOpenFileLink = vi.fn()
     const groupValue = group({

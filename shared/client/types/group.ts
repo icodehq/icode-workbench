@@ -241,6 +241,8 @@ export interface BotGroupRecentTurn {
 export interface BotGroupItems {
   workers: BotGroupItemWorker[]
   recent: BotGroupRecentTurn[]
+  /** True when the server capped the room-wide worker list. */
+  workersTruncated?: boolean
 }
 
 export interface BotGroup {
@@ -265,6 +267,9 @@ export interface BotGroup {
   pendingRequests: BotGroupPendingRequestEntry[]
   queue?: BotGroupQueuedTurn[]
   activeTurns?: BotGroupActiveTurn[]
+  /** Lightweight server change marker for lost-event convergence. */
+  transcriptVersion?: string
+  latestPostSeq?: number
 }
 
 export interface BotGroupSummary {

@@ -1,5 +1,5 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
@@ -41,6 +41,48 @@ import { GroupTurnRowsCache, useGroupTurnRows } from './group-turn-rows-cache'
 import type { OptimisticGroupAttachment } from './optimistic-attachments'
 
 export type BotGroupOptimisticPost = GroupOptimisticPost
+
+/**
+ * Row index span covered by a DOM selection inside the virtualized transcript.
+ * The selected rows are pinned into the virtualizer range so a drag selection
+ * that leaves the viewport keeps its rows mounted for copy/quote actions.
+ */
+export function selectionRowRange(
+  root: HTMLElement | null,
+  startContainer: Node | null,
+  endContainer: Node | null,
+  rowCount: number,
+): { start: number; end: number } | null {
+  if (root === null || rowCount <= 0) return null
+  const indexFor = (node: Node | null): number | null => {
+    if (node === null) return null
+    const element = node instanceof Element ? node : node.parentElement
+    if (element === null) return null
+    const row = element.closest<HTMLElement>('[data-index]')
+    if (row === null || !root.contains(row)) return null
+    const index = Number(row.dataset.index)
+    return Number.isInteger(index) && index >= 0 && index < rowCount ? index : null
+  }
+  const startIndex = indexFor(startContainer)
+  const endIndex = indexFor(endContainer)
+  if (startIndex === null || endIndex === null) return null
+  return { start: Math.min(startIndex, endIndex), end: Math.max(startIndex, endIndex) }
+}
+
+/** Adds every selected row index to the virtualizer's visible row set. */
+export function pinSelectedRows(
+  indices: readonly number[],
+  range: { start: number; end: number } | null,
+  rowCount: number,
+): number[] {
+  if (range === null || rowCount <= 0) return [...indices]
+  const start = Math.max(0, range.start)
+  const end = Math.min(rowCount - 1, range.end)
+  if (start > end) return [...indices]
+  const next = new Set(indices)
+  for (let index = start; index <= end; index += 1) next.add(index)
+  return [...next].sort((left, right) => left - right)
+}
 
 export interface BotGroupTranscriptProps {
   group: BotGroup
@@ -876,6 +918,8 @@ export function BotGroupTranscript({
     () => buildTranscriptRows(group.posts, optimisticPosts),
     [group.posts, optimisticPosts],
   )
+  const selectionRootRef = useRef<HTMLDivElement | null>(null)
+  const [selectedRowRange, setSelectedRowRange] = useState<{ start: number; end: number } | null>(null)
   // Without a laid-out viewport (tests, hidden panes) the virtualizer cannot
   // measure a window; fall back to inline rows rather than an empty timeline.
   const scrollRectHeight = scrollElement !== null && scrollElement !== undefined &&
@@ -885,11 +929,44 @@ export function BotGroupTranscript({
   const scrollClientHeight = scrollElement?.clientHeight ?? 0
   const virtual = scrollElement !== null && scrollElement !== undefined &&
     (scrollRectHeight > 0 || scrollClientHeight > 0)
+  const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => (
+    pinSelectedRows(defaultRangeExtractor(range), selectedRowRange, rows.length)
+  ), [rows.length, selectedRowRange])
+  useEffect(() => {
+    if (!virtual) {
+      setSelectedRowRange(null)
+      return
+    }
+    const updateSelectionRange = (): void => {
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+        setSelectedRowRange(null)
+        return
+      }
+      const range = selection.getRangeAt(0)
+      const next = selectionRowRange(
+        selectionRootRef.current, range.startContainer, range.endContainer, rows.length,
+      )
+      setSelectedRowRange((current) => {
+        if (next === null && current === null) return current
+        if (next !== null && current !== null && next.start === current.start && next.end === current.end) {
+          return current
+        }
+        return next
+      })
+    }
+    document.addEventListener('selectionchange', updateSelectionRange)
+    return () => document.removeEventListener('selectionchange', updateSelectionRange)
+  }, [rows.length, virtual])
+  useEffect(() => {
+    setSelectedRowRange(null)
+  }, [group.id])
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollElement ?? null,
     estimateSize: (index) => estimateRowHeight(rows[index]),
     getItemKey: (index) => rows[index]?.key ?? index,
+    rangeExtractor,
     overscan: TIMELINE_OVERSCAN,
     enabled: virtual,
     useAnimationFrameWithResizeObserver: true,
@@ -973,7 +1050,7 @@ export function BotGroupTranscript({
 
   const showEarlier = group.hasEarlier === true || loadingEarlier || earlierError !== null
   return (
-    <div className="chat-transcript group-transcript" id="groupTranscript" aria-live="polite">
+    <div ref={selectionRootRef} className="chat-transcript group-transcript" id="groupTranscript" aria-live="polite">
       {empty ? (
         <div className="chat-empty">
           <BotGroupFaces members={group.members} large />

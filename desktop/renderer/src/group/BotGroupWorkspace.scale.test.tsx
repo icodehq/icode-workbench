@@ -607,7 +607,8 @@ describe('large group room rendering', () => {
     expect(workspace.querySelector('[data-group-request-card="gmem_mia"]')?.textContent)
       .toContain('Run the old release build?')
     expect(groupsApi.getBotGroupItems).toHaveBeenCalled()
-    expect(groupsApi.getBotGroupFileIndex).toHaveBeenCalled()
+    // The file index loads on demand only; Files is closed on opening the room.
+    expect(groupsApi.getBotGroupFileIndex).not.toHaveBeenCalled()
 
     await scrollToBottom(scroll)
     const virtualRows = workspace.querySelectorAll('[data-virtual-row]')
@@ -743,7 +744,7 @@ describe('large group room rendering', () => {
       projectionTracker.enabled = false
       await act(async () => { await vi.advanceTimersByTimeAsync(900) })
       await flush(20)
-      expect(groupsApi.getBotGroupFileIndex.mock.calls.length).toBeGreaterThan(1)
+      expect(groupsApi.getBotGroupFileIndex).not.toHaveBeenCalled()
       expect(groupsApi.getBotGroupItems.mock.calls.length).toBeGreaterThan(1)
 
       // Fallback polling stays bounded and does not loop.
