@@ -36,7 +36,11 @@ import {
   isBufferDirty,
 } from '@shared/workbench/files/file-buffers'
 import { invalidateFileIndex } from '@shared/files/quick-open'
-import { FilesWatchController, type FilesWatchBatch } from '@shared/workbench/files/files-watch-controller'
+import {
+  FilesWatchController,
+  type FilesSyncReason,
+  type FilesWatchBatch,
+} from '@shared/workbench/files/files-watch-controller'
 import type { FileTreeSync } from '@shared/workbench/files/file-tree-sync'
 import { getWorktreeStatusStore } from '@shared/workbench/worktree-status-store'
 import { getMeta, type UpdatePolicyView } from '@shared/client/api/meta'
@@ -161,6 +165,13 @@ export function DesktopWorkbench() {
   const [diffRevision, setDiffRevision] = useState(0)
   const watchRef = useRef<FilesWatchController | null>(null)
   const treeSyncRef = useRef<FileTreeSync | null>(null)
+  const watchBatchBufferRef = useRef<{ paths: Set<string>; rescan: boolean }>({
+    paths: new Set(),
+    rescan: false,
+  })
+  const watchBatchTimerRef = useRef<number | null>(null)
+  const watchPollInFlightRef = useRef(false)
+  const watchIdentityRef = useRef('')
   const importControllerRef = useRef<FileImportController | null>(null)
   if (importControllerRef.current === null) importControllerRef.current = new FileImportController()
   const importController = importControllerRef.current
@@ -290,6 +301,10 @@ export function DesktopWorkbench() {
   const watchHostId = watchIdentity?.hostId ?? ''
   const watchRepoId = watchIdentity?.repoId ?? ''
   const watchWorktreeId = watchIdentity?.worktreeId ?? ''
+  const watchIdentityKey = watchHostId === ''
+    ? ''
+    : `${watchHostId}\u0000${watchRepoId}\u0000${watchWorktreeId}`
+  watchIdentityRef.current = watchIdentityKey
   const openFileParents = watchIdentity === null
     ? []
     : Object.values(workspace.state.worktrees).flatMap((entry) =>
@@ -302,14 +317,6 @@ export function DesktopWorkbench() {
             : []))
   const watchRoots = [...new Set([...treeRoots, ...openFileParents])]
   const watchRootsKey = watchRoots.join('\u0000')
-  const syncFiles = useCallback((): void => {
-    if (watchHostId === '') return
-    void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
-    treeSyncRef.current?.refreshAll()
-    invalidateFileIndex(watchHostId, watchWorktreeId)
-    setDiffRevision((current) => current + 1)
-  }, [watchHostId, watchRepoId, watchWorktreeId])
-
   const invalidateWatchStatus = useCallback((immediate = false): void => {
     if (watchHostId === '') return
     getWorktreeStatusStore().invalidate(
@@ -318,19 +325,88 @@ export function DesktopWorkbench() {
     )
   }, [watchHostId, watchWorktreeId])
 
-  const handleWatchBatch = useCallback((batch: FilesWatchBatch): void => {
+  const syncFiles = useCallback((): void => {
     if (watchHostId === '') return
     void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
-    treeSyncRef.current?.applyWatchBatch(batch)
+    treeSyncRef.current?.refreshAll()
     invalidateFileIndex(watchHostId, watchWorktreeId)
     setDiffRevision((current) => current + 1)
     invalidateWatchStatus()
   }, [invalidateWatchStatus, watchHostId, watchRepoId, watchWorktreeId])
 
-  const handleWatchSync = useCallback((): void => {
+  const runWatchSideEffects = useCallback((
+    paths: readonly string[],
+    rescan: boolean,
+  ): void => {
+    if (watchHostId === '') return
+    if (rescan) {
+      void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
+    } else {
+      void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId, { paths })
+    }
+    invalidateFileIndex(watchHostId, watchWorktreeId)
+    setDiffRevision((current) => current + 1)
+    // FileTree invalidates the shared status store itself when it is mounted;
+    // only cover selections without a mounted tree.
+    if (treeSyncRef.current === null) invalidateWatchStatus()
+  }, [invalidateWatchStatus, watchHostId, watchRepoId, watchWorktreeId])
+
+  const flushWatchSideEffects = useCallback((): void => {
+    watchBatchTimerRef.current = null
+    const buffered = watchBatchBufferRef.current
+    watchBatchBufferRef.current = { paths: new Set(), rescan: false }
+    if (!buffered.rescan && buffered.paths.size === 0) return
+    runWatchSideEffects([...buffered.paths], buffered.rescan)
+  }, [runWatchSideEffects])
+
+  const handleWatchBatch = useCallback((batch: FilesWatchBatch): void => {
+    if (watchHostId === '') return
+    // The tree coalesces its own directory refresh; side effects are coalesced
+    // here so a burst never repeats buffer reconciliation or diff refreshes.
+    treeSyncRef.current?.applyWatchBatch(batch)
+    if (batch.rescan) watchBatchBufferRef.current.rescan = true
+    for (const path of batch.paths) {
+      if (path !== '') watchBatchBufferRef.current.paths.add(path)
+    }
+    if (!watchBatchBufferRef.current.rescan && watchBatchBufferRef.current.paths.size === 0) {
+      return
+    }
+    if (watchBatchTimerRef.current !== null) window.clearTimeout(watchBatchTimerRef.current)
+    watchBatchTimerRef.current = window.setTimeout(flushWatchSideEffects, 120)
+  }, [flushWatchSideEffects, watchHostId])
+
+  const handleWatchSync = useCallback((reason: FilesSyncReason = 'reconnect'): void => {
+    if (watchHostId === '') return
+    if (reason === 'connect') {
+      // The first connection keeps fresh cached directories; only stale or
+      // missing listings and open buffers are revalidated.
+      treeSyncRef.current?.watchConnected()
+      void fileBuffers.reconcile(watchHostId, watchRepoId, watchWorktreeId)
+      return
+    }
     syncFiles()
-    invalidateWatchStatus(true)
-  }, [invalidateWatchStatus, syncFiles])
+  }, [syncFiles, watchHostId, watchRepoId, watchWorktreeId])
+
+  const handleWatchPoll = useCallback((): void => {
+    if (watchHostId === '' || watchPollInFlightRef.current) return
+    const sync = treeSyncRef.current
+    if (sync === null) return
+    const identityAtStart = watchIdentityKey
+    watchPollInFlightRef.current = true
+    void sync.pollReconcile()
+      .then((changed) => {
+        if (watchHostId === '' || changed.length === 0) return
+        // A worktree switch makes the late probe irrelevant.
+        if (watchIdentityRef.current !== identityAtStart) return
+        runWatchSideEffects(changed, false)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (watchIdentityRef.current === identityAtStart) {
+          watchPollInFlightRef.current = false
+        }
+      })
+  }, [runWatchSideEffects, watchHostId, watchIdentityKey])
 
   useEffect(() => {
     if (watchHostId === '') {
@@ -341,14 +417,21 @@ export function DesktopWorkbench() {
       worktreeId: watchWorktreeId,
       onEvent: handleWatchBatch,
       onSync: handleWatchSync,
+      onPoll: handleWatchPoll,
     })
     watchRef.current = controller
     controller.start()
     return () => {
       controller.stop()
       watchRef.current = null
+      if (watchBatchTimerRef.current !== null) {
+        window.clearTimeout(watchBatchTimerRef.current)
+        watchBatchTimerRef.current = null
+      }
+      watchBatchBufferRef.current = { paths: new Set(), rescan: false }
+      watchPollInFlightRef.current = false
     }
-  }, [handleWatchBatch, syncFiles, watchHostId, watchWorktreeId])
+  }, [handleWatchBatch, handleWatchPoll, handleWatchSync, watchHostId, watchWorktreeId])
 
   useEffect(() => {
     watchRef.current?.setRoots(watchRoots)

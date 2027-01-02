@@ -22,9 +22,9 @@ function decorationFor(entry: GitStatusEntry): FileDecoration {
     case 'deleted':
       return { letter: 'D', tone: 'text-danger', title: 'Deleted' }
     case 'renamed':
-      return { letter: 'R', tone: 'text-accent', title: 'Renamed' }
+      return { letter: 'R', tone: 'text-blue', title: 'Renamed' }
     case 'copied':
-      return { letter: 'C', tone: 'text-accent', title: 'Copied' }
+      return { letter: 'C', tone: 'text-blue', title: 'Copied' }
     case 'unmerged':
       return { letter: '!', tone: 'text-danger', title: 'Conflict' }
     default:

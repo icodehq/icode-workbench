@@ -12,6 +12,22 @@ export type VirtualWindow = {
 export const FILES_ROW_HEIGHT = 28
 export const FILES_ROW_OVERSCAN = 8
 
+function isLargeInspector(): boolean {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(min-width: 1920px)').matches
+}
+
+/** Shared list row height for the SCM and History inspector panels. */
+export function inspectorListRowHeight(): number {
+  return isLargeInspector() ? 30 : 28
+}
+
+/** Fixed commit row height (subject + meta + optional refs). */
+export function inspectorHistoryRowHeight(): number {
+  return isLargeInspector() ? 68 : 64
+}
+
 export function computeVirtualWindow(input: {
   rowCount: number
   scrollTop: number

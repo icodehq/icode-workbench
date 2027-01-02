@@ -106,4 +106,44 @@ describe('FilesWatchController', () => {
     )
     expect(filesWatchURL('https://example.test/app', '/v1/x')).toBe('wss://example.test/v1/x')
   })
+
+  it('uses onPoll for polling fallback and reports reconnect readiness', async () => {
+    vi.useFakeTimers()
+    const sockets: FakeSocket[] = []
+    const sync = vi.fn()
+    const poll = vi.fn()
+    const controller = new FilesWatchController({
+      hostId: 'hst_1',
+      worktreeId: 'wt_1',
+      requestTicket: async () => ({ ticket: 'ticket', expiresAt: '' }),
+      createSocket: () => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      },
+      onEvent: () => {},
+      onSync: sync,
+      onPoll: poll,
+      pollInterval: 1000,
+      retryDelay: () => 500,
+    })
+    controller.start()
+    await vi.runOnlyPendingTimersAsync()
+    sockets[0]?.frame({ type: 'ready', mode: 'watch' })
+    expect(sync).toHaveBeenLastCalledWith('connect')
+    expect(sync).toHaveBeenCalledTimes(1)
+
+    sockets[0]?.onclose?.()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(poll).toHaveBeenCalledTimes(2)
+    expect(sync).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.runOnlyPendingTimersAsync()
+    sockets[1]?.frame({ type: 'ready', mode: 'watch' })
+    expect(sync).toHaveBeenLastCalledWith('reconnect')
+    expect(sync).toHaveBeenCalledTimes(2)
+    controller.stop()
+    vi.useRealTimers()
+  })
 })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { ApiError } from '@shared/client/api/client'
 import { listBranches, type BranchInfo } from '@shared/client/api/branches'
 import { gitCommitDetail, gitLog } from '@shared/client/api/git'
@@ -36,6 +36,8 @@ import { Alert, Button, Checkbox, Dialog, Input, Menu, Select, Textarea } from '
 import { BranchIcon, MoreIcon, ReviewIcon, SparklesIcon } from '@shared/workbench/icons'
 import type { OpenDiffInput, WorktreeTabIdentity } from '@shared/workbench/workspace-tabs'
 import { shortRevision } from '@shared/workbench/files/git-revisions'
+import { useVirtualWindow } from '@shared/workbench/files/use-virtual-window'
+import { inspectorListRowHeight } from '@shared/workbench/files/virtual-window'
 import { suggestCommitMessage } from '@shared/workbench/scm/commit-message'
 import { ReviewNotesShelf } from '@shared/workbench/review/ReviewNotesShelf'
 import { threadState } from '@shared/workbench/review/review-state'
@@ -150,6 +152,23 @@ function statusTone(entry: GitStatusEntry): string {
   return STATUS_TONE[entry.status] ?? 'text-warning'
 }
 
+function statusTitle(entry: GitStatusEntry): string {
+  if (entry.area === 'conflicted') return tr('Conflict')
+  if (entry.area === 'untracked') return tr('Untracked')
+  switch (entry.status) {
+    case 'added':
+      return tr('Added')
+    case 'deleted':
+      return tr('Deleted')
+    case 'renamed':
+      return tr('Renamed')
+    case 'copied':
+      return tr('Copied')
+    default:
+      return tr('Modified')
+  }
+}
+
 function operationLabel(operation: GitOperationKind): string {
   switch (operation) {
     case 'merge':
@@ -166,6 +185,165 @@ function operationLabel(operation: GitOperationKind): string {
       return tr('Git operation')
   }
 }
+
+interface ThreadCounts {
+  pending: number
+  sent: number
+  resolved: number
+}
+
+type ChangeGroupKey = 'conflicted' | 'staged' | 'unstaged' | 'untracked'
+
+type ChangeListRow =
+  | {
+      kind: 'group'
+      key: ChangeGroupKey
+      title: string
+      count: number
+      action: { label: string; kind: 'unstage-all' | 'stage-unstaged' | 'stage-untracked' } | null
+    }
+  | { kind: 'entry'; entry: GitStatusEntry; groupKey: ChangeGroupKey }
+
+function threadBadgeForPath(
+  counts: ReadonlyMap<string, ThreadCounts> | undefined,
+  path: string,
+  t: ReturnType<typeof useT>,
+): { count: number; tone: 'pending' | 'sent' | 'resolved'; title: string } | null {
+  const entry = counts?.get(path)
+  if (entry === undefined) return null
+  const open = entry.pending + entry.sent
+  if (open > 0) {
+    return {
+      count: open,
+      tone: entry.pending > 0 ? 'pending' : 'sent',
+      title: t('{pending} pending · {sent} sent · {resolved} resolved', {
+        pending: entry.pending,
+        sent: entry.sent,
+        resolved: entry.resolved,
+      }),
+    }
+  }
+  if (entry.resolved > 0) {
+    return {
+      count: entry.resolved,
+      tone: 'resolved',
+      title: t('{pending} pending · {sent} sent · {resolved} resolved', {
+        pending: 0,
+        sent: 0,
+        resolved: entry.resolved,
+      }),
+    }
+  }
+  return null
+}
+
+const ChangeRow = memo(function ChangeRow({
+  entry,
+  rowHeight,
+  busy,
+  threadCounts,
+  onOpen,
+  onResolve,
+  onStage,
+  onMenu,
+}: {
+  entry: GitStatusEntry
+  rowHeight: number
+  busy: boolean
+  threadCounts: ReadonlyMap<string, ThreadCounts>
+  onOpen: (entry: GitStatusEntry) => void
+  onResolve: (entry: GitStatusEntry) => void
+  onStage: (entry: GitStatusEntry, staged: boolean) => void
+  onMenu: (event: ReactMouseEvent<HTMLElement>, entry: GitStatusEntry) => void
+}) {
+  const t = useT()
+  const conflictedEntry = entry.area === 'conflicted'
+  const stagedEntry = entry.area === 'staged'
+  const threadBadge = threadBadgeForPath(threadCounts, entry.path, t)
+  return (
+    <li
+      className="ic-scm-row group flex w-full items-center gap-2"
+      style={{ height: `${String(rowHeight)}px` }}
+    >
+      <button
+        type="button"
+        data-scm-row={entry.path}
+        className="ic-scm-row-main flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left transition-opacity duration-100 ease-out active:opacity-70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        onClick={() => onOpen(entry)}
+      >
+        <span
+          aria-label={statusTitle(entry)}
+          title={statusTitle(entry)}
+          className={`ic-scm-status w-2.5 shrink-0 text-center font-mono text-[10px] ${statusTone(entry)}`}
+        >
+          {statusLetter(entry)}
+        </span>
+        <span className="ic-scm-path min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" dir="auto" title={entry.path}>
+          {entry.oldPath !== undefined && entry.oldPath !== entry.path
+            ? `${entry.oldPath} → ${entry.path}`
+            : entry.path}
+        </span>
+        {threadBadge !== null ? (
+          <span
+            className={`ic-chip inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-medium leading-none ${
+              threadBadge.tone === 'pending'
+                ? 'bg-warning/10 text-warning'
+                : threadBadge.tone === 'sent'
+                  ? 'bg-blue/10 text-blue'
+                  : 'bg-success/10 text-success'
+            }`}
+            title={threadBadge.title}
+            data-review-thread-badge={entry.path}
+          >
+            <ReviewIcon className="h-2.5 w-2.5" />
+            {threadBadge.count}
+          </span>
+        ) : null}
+        {entry.binary === true ? (
+          <span className="shrink-0 text-[9px] text-muted">bin</span>
+        ) : (
+          <span className="flex shrink-0 items-center gap-1 font-mono text-[9px] tabular-nums">
+            {entry.additions !== undefined && entry.additions > 0 ? <span className="text-success">+{entry.additions}</span> : null}
+            {entry.deletions !== undefined && entry.deletions > 0 ? <span className="text-danger">−{entry.deletions}</span> : null}
+          </span>
+        )}
+      </button>
+      <span className="flex shrink-0 items-center gap-0.5">
+        {conflictedEntry ? (
+          <button
+            type="button"
+            aria-label={t('Mark {path} resolved', { path: entry.path })}
+            title={t('Mark resolved (stage the file)')}
+            disabled={busy}
+            className="ic-row-action inline-flex h-5 w-5 items-center justify-center rounded text-[10px] text-success transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
+            onClick={() => onResolve(entry)}
+          >
+            ✓
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label={stagedEntry ? t('Unstage {path}', { path: entry.path }) : t('Stage {path}', { path: entry.path })}
+            title={stagedEntry ? t('Unstage') : t('Stage')}
+            disabled={busy}
+            className="ic-row-action inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[11px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
+            onClick={() => onStage(entry, stagedEntry)}
+          >
+            {stagedEntry ? '−' : '+'}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={t('Actions for {path}', { path: entry.path })}
+          className="ic-row-action ic-row-menu inline-flex h-5 w-5 items-center justify-center rounded text-muted opacity-60 transition-[opacity,background-color,color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent sm:opacity-0 sm:group-hover:opacity-100"
+          onClick={(event) => onMenu(event, entry)}
+        >
+          <MoreIcon />
+        </button>
+      </span>
+    </li>
+  )
+})
 
 /**
  * Source Control: working-tree groups, staging, commit/amend, operation state,
@@ -187,7 +365,7 @@ export function ChangesPanel({
   const status = statusSnapshot.status
   const reviewSnapshot = useReviewSnapshot(identity)
   const threadCountsByPath = useMemo(() => {
-    const map = new Map<string, { pending: number; sent: number; resolved: number }>()
+    const map = new Map<string, ThreadCounts>()
     for (const thread of reviewSnapshot.threads) {
       const keys = new Set([thread.filePath, ...(thread.oldPath !== undefined ? [thread.oldPath] : [])])
       const state = threadState(thread)
@@ -200,34 +378,6 @@ export function ChangesPanel({
     return map
   }, [reviewSnapshot.threads])
 
-  function threadBadgeFor(path: string): { count: number; tone: 'pending' | 'sent' | 'resolved'; title: string } | null {
-    const counts = threadCountsByPath.get(path)
-    if (counts === undefined) return null
-    const open = counts.pending + counts.sent
-    if (open > 0) {
-      return {
-        count: open,
-        tone: counts.pending > 0 ? 'pending' : 'sent',
-        title: t('{pending} pending · {sent} sent · {resolved} resolved', {
-          pending: counts.pending,
-          sent: counts.sent,
-          resolved: counts.resolved,
-        }),
-      }
-    }
-    if (counts.resolved > 0) {
-      return {
-        count: counts.resolved,
-        tone: 'resolved',
-        title: t('{pending} pending · {sent} sent · {resolved} resolved', {
-          pending: 0,
-          sent: 0,
-          resolved: counts.resolved,
-        }),
-      }
-    }
-    return null
-  }
   const [operation, setOperation] = useState<GitOperationKind>('')
   const [operationLoading, setOperationLoading] = useState(true)
   const [remotes, setRemotes] = useState<GitRemote[]>([])
@@ -365,6 +515,55 @@ export function ChangesPanel({
     message.trim() !== '' &&
     conflicted.length === 0 &&
     (staged.length > 0 || amend || (commitAll && changeTargets.length > 0))
+  const listRows = useMemo<ChangeListRow[]>(() => {
+    const out: ChangeListRow[] = []
+    const groups: Array<{
+      key: ChangeGroupKey
+      title: string
+      entries: GitStatusEntry[]
+      action: Extract<ChangeListRow, { kind: 'group' }>['action']
+    }> = [
+      { key: 'conflicted', title: t('Conflicts'), entries: conflicted, action: null },
+      {
+        key: 'staged',
+        title: t('Staged'),
+        entries: staged,
+        action: { label: t('Unstage all'), kind: 'unstage-all' },
+      },
+      {
+        key: 'unstaged',
+        title: t('Changes'),
+        entries: unstaged,
+        action: { label: t('Stage all'), kind: 'stage-unstaged' },
+      },
+      {
+        key: 'untracked',
+        title: t('Untracked'),
+        entries: untracked,
+        action: { label: t('Stage all'), kind: 'stage-untracked' },
+      },
+    ]
+    for (const group of groups) {
+      if (group.entries.length === 0) continue
+      out.push({
+        kind: 'group',
+        key: group.key,
+        title: group.title,
+        count: group.entries.length,
+        action: group.action,
+      })
+      for (const entry of group.entries) {
+        out.push({ kind: 'entry', entry, groupKey: group.key })
+      }
+    }
+    return out
+  }, [conflicted, staged, t, unstaged, untracked])
+  const rowHeight = inspectorListRowHeight()
+  const virtual = useVirtualWindow({ rowCount: listRows.length, rowHeight })
+  const visibleRows = useMemo(
+    () => listRows.slice(virtual.start, virtual.end),
+    [listRows, virtual.end, virtual.start],
+  )
 
   function announceBatch(result: GitBatchResult, action: string): void {
     const failed = result.outcomes.filter((outcome) => outcome.outcome === 'failed')
@@ -716,150 +915,78 @@ export function ChangesPanel({
     }]),
   ]
 
-  function renderGroup(
-    key: string,
-    title: string,
-    entries: GitStatusEntry[],
-    actions: { label: string; onClick: () => void; disabled?: boolean } | null,
-  ) {
-    if (entries.length === 0) return null
-    return (
-      <section key={key} data-scm-group={key} className="border-b border-line last:border-b-0">
-        <div className="flex h-8 items-center gap-2 px-3">
-          <h3 className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
-            {title}
-          </h3>
-          <span className="rounded-full bg-panel-raised px-1.5 py-px font-mono text-[9px] leading-4 tabular-nums text-muted">{entries.length}</span>
-          {actions !== null ? (
-            <button
-              type="button"
-              className="ml-auto rounded-md px-1.5 py-0.5 text-[9.5px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
-              disabled={actions.disabled === true}
-              onClick={actions.onClick}
-            >
-              {actions.label}
-            </button>
-          ) : null}
-        </div>
-        <ul>
-          {entries.map((entry) => {
-            const conflictedEntry = entry.area === 'conflicted'
-            const stagedEntry = entry.area === 'staged'
-            const threadBadge = threadBadgeFor(entry.path)
-            return (
-              <li key={`${entry.area}:${entry.path}`} className="group flex w-full items-center gap-2 px-3 py-1 transition-colors duration-100 ease-out hover:bg-panel-raised/60 active:bg-panel-raised/80">
-                <button
-                  type="button"
-                  data-scm-row={entry.path}
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left transition-opacity duration-100 ease-out active:opacity-70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-                  onClick={() => openRow(entry)}
-                >
-                  <span className={`w-2.5 shrink-0 text-center font-mono text-[10px] ${statusTone(entry)}`}>
-                    {statusLetter(entry)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" dir="auto" title={entry.path}>
-                    {entry.oldPath !== undefined && entry.oldPath !== entry.path
-                      ? `${entry.oldPath} → ${entry.path}`
-                      : entry.path}
-                  </span>
-                  {threadBadge !== null ? (
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[9px] font-medium leading-none ${
-                        threadBadge.tone === 'pending'
-                          ? 'bg-warning/10 text-warning'
-                          : threadBadge.tone === 'sent'
-                            ? 'bg-blue/10 text-blue'
-                            : 'bg-success/10 text-success'
-                      }`}
-                      title={threadBadge.title}
-                      data-review-thread-badge={entry.path}
-                    >
-                      <ReviewIcon className="h-2.5 w-2.5" />
-                      {threadBadge.count}
-                    </span>
-                  ) : null}
-                  {entry.binary === true ? (
-                    <span className="shrink-0 text-[9px] text-muted">bin</span>
-                  ) : (
-                    <span className="flex shrink-0 items-center gap-1 font-mono text-[9px] tabular-nums">
-                      {entry.additions !== undefined && entry.additions > 0 ? <span className="text-success">+{entry.additions}</span> : null}
-                      {entry.deletions !== undefined && entry.deletions > 0 ? <span className="text-danger">−{entry.deletions}</span> : null}
-                    </span>
-                  )}
-                </button>
-                <span className="flex shrink-0 items-center gap-0.5">
-                  {conflictedEntry ? (
-                    <button
-                      type="button"
-                      aria-label={t('Mark {path} resolved', { path: entry.path })}
-                      title={t('Mark resolved (stage the file)')}
-                      disabled={busy !== null}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] text-success transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
-                      onClick={() => void resolve(entry)}
-                    >
-                      ✓
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={stagedEntry ? t('Unstage {path}', { path: entry.path }) : t('Stage {path}', { path: entry.path })}
-                      title={stagedEntry ? 'Unstage' : 'Stage'}
-                      disabled={busy !== null}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[11px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
-                      onClick={() => {
-                        if (stagedEntry) unstage([targetFor(entry)])
-                        else stage([targetFor(entry)])
-                      }}
-                    >
-                      {stagedEntry ? '−' : '+'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={t('Actions for {path}', { path: entry.path })}
-                    className="inline-flex h-5 w-5 items-center justify-center rounded text-muted opacity-60 transition-[opacity,background-color,color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent sm:opacity-0 sm:group-hover:opacity-100"
-                    onClick={(event) => openRowMenu(event, entry)}
-                  >
-                    <MoreIcon />
-                  </button>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
-    )
+  const changeActionsRef = useRef<{
+    openRow: (entry: GitStatusEntry) => void
+    resolve: (entry: GitStatusEntry) => Promise<void>
+    stage: (entry: GitStatusEntry, stagedEntry: boolean) => void
+    openRowMenu: (event: ReactMouseEvent<HTMLElement>, entry: GitStatusEntry) => void
+  } | null>(null)
+  changeActionsRef.current = {
+    openRow,
+    resolve,
+    stage: (entry, stagedEntry) => {
+      if (stagedEntry) unstage([targetFor(entry)])
+      else stage([targetFor(entry)])
+    },
+    openRowMenu,
+  }
+  const rowCallbacks = useMemo(() => ({
+    onOpen: (entry: GitStatusEntry) => {
+      changeActionsRef.current?.openRow(entry)
+    },
+    onResolve: (entry: GitStatusEntry) => {
+      void changeActionsRef.current?.resolve(entry)
+    },
+    onStage: (entry: GitStatusEntry, stagedEntry: boolean) => {
+      changeActionsRef.current?.stage(entry, stagedEntry)
+    },
+    onMenu: (event: ReactMouseEvent<HTMLElement>, entry: GitStatusEntry) => {
+      changeActionsRef.current?.openRowMenu(event, entry)
+    },
+  }), [])
+  function runGroupAction(kind: 'unstage-all' | 'stage-unstaged' | 'stage-untracked'): void {
+    if (kind === 'unstage-all') {
+      unstage(stagedTargets)
+    } else if (kind === 'stage-unstaged') {
+      stage(unstaged.map((entry) => targetFor(entry)))
+    } else {
+      stage(untracked.map((entry) => targetFor(entry)))
+    }
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-line px-3 py-2">
-        <div className="flex items-center gap-2">
-          <span className="shrink-0 text-muted"><BranchIcon /></span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" title={status?.branch ?? ''}>
-            {status?.branch !== undefined && status.branch !== ''
-              ? status.branch
-              : status?.headOid !== undefined
-                ? shortRevision(status.headOid)
-                : branch !== ''
-                  ? branch
-                  : loading ? t('Loading…') : '—'}
+    <div className="ic-scm-panel flex min-h-0 flex-1 flex-col">
+      <div className="ic-scm-header shrink-0 border-b border-line">
+        <div className="ic-scm-header-row flex items-center gap-2">
+          <span className="ic-scm-header-main flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 text-muted"><BranchIcon /></span>
+              <span className="ic-scm-branch min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" title={status?.branch ?? ''}>
+                {status?.branch !== undefined && status.branch !== ''
+                  ? status.branch
+                  : status?.headOid !== undefined
+                    ? shortRevision(status.headOid)
+                    : branch !== ''
+                      ? branch
+                      : loading ? t('Loading…') : '—'}
+              </span>
+              {status !== null && (status.ahead > 0 || status.behind > 0) ? (
+                <span className="shrink-0 font-mono text-[9px] tabular-nums text-muted">
+                  {status.ahead > 0 ? `↑${status.ahead}` : ''}
+                  {status.behind > 0 ? `↓${status.behind}` : ''}
+                </span>
+              ) : null}
+            </span>
+            {status?.upstream !== undefined && status.upstream !== '' ? (
+              <span className="ic-scm-upstream min-w-0 truncate font-mono text-[9px] text-muted" title={status.upstream}>
+                {status.upstream}
+              </span>
+            ) : null}
           </span>
-          {status?.upstream !== undefined && status.upstream !== '' ? (
-            <span className="min-w-0 shrink truncate font-mono text-[9px] text-muted" title={status.upstream}>
-              {status.upstream}
-            </span>
-          ) : null}
-          {status !== null && (status.ahead > 0 || status.behind > 0) ? (
-            <span className="shrink-0 font-mono text-[9px] tabular-nums text-muted">
-              {status.ahead > 0 ? `↑${status.ahead}` : ''}
-              {status.behind > 0 ? `↓${status.behind}` : ''}
-            </span>
-          ) : null}
           {onReviewAll !== undefined && status !== null && totalChanges > 0 ? (
             <button
               type="button"
-              className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+              className="ic-inspector-small-button shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted transition-colors"
               title={t('Review all changed files')}
               onClick={() => onReviewAll(identity)}
             >
@@ -871,7 +998,7 @@ export function ChangesPanel({
             aria-label={t('Source control actions')}
             title={t('Source control actions')}
             disabled={busy !== null}
-            className="ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
+            className="ic-inspector-icon-button ml-auto shrink-0"
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect()
               setMenu({ x: rect.left, y: rect.bottom + 4, element: event.currentTarget })
@@ -883,7 +1010,7 @@ export function ChangesPanel({
       </div>
 
       {operation !== '' ? (
-        <div className="shrink-0 border-b border-warning/40 bg-warning/10 px-3 py-2 text-[10px] text-warning">
+        <div className="ic-scm-operation shrink-0 border-b border-warning/40 bg-warning/10 px-3 py-2 text-[10px] text-warning">
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1">{t('{operation} in progress', { operation: operationLabel(operation) })}</span>
             <button
@@ -918,13 +1045,18 @@ export function ChangesPanel({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <ReviewNotesShelf
-          identity={identity}
-          onOpenDiff={onOpenDiff}
-          activeSessionId={activeSessionId}
-          status={status}
-        />
+      <ReviewNotesShelf
+        identity={identity}
+        onOpenDiff={onOpenDiff}
+        activeSessionId={activeSessionId}
+        status={status}
+      />
+
+      <div
+        ref={virtual.scrollRef}
+        onScroll={virtual.onScroll}
+        className="ic-scm-list min-h-0 flex-1 overflow-y-auto"
+      >
         {loading && status === null ? (
           <div className="space-y-2 p-4" aria-busy="true">
             {[0, 1, 2, 3, 4].map((row) => (
@@ -932,7 +1064,7 @@ export function ChangesPanel({
             ))}
           </div>
         ) : status === null ? (
-          <div className="flex h-full flex-col items-center justify-center px-5 py-10 text-center">
+          <div className="ic-inspector-empty flex h-full flex-col items-center justify-center px-5 py-10 text-center">
             <p className="text-[11.5px] font-medium text-ink">{t('No changes to show')}</p>
             <p className="mt-1 text-[10.5px] leading-relaxed text-muted">
               {t('Refresh to read the working tree.')}
@@ -942,7 +1074,7 @@ export function ChangesPanel({
             </Button>
           </div>
         ) : totalChanges === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-5 py-10 text-center">
+          <div className="ic-inspector-empty flex h-full flex-col items-center justify-center px-5 py-10 text-center">
             <span
               aria-hidden="true"
               className="inspector-check mb-2.5 grid h-9 w-9 place-items-center rounded-full bg-success/10 text-success"
@@ -965,29 +1097,52 @@ export function ChangesPanel({
             </p>
           </div>
         ) : (
-          <>
-            {renderGroup('conflicted', t('Conflicts'), conflicted, null)}
-            {renderGroup('staged', t('Staged'), staged, {
-              label: t('Unstage all'),
-              onClick: () => unstage(stagedTargets),
-              disabled: busy !== null,
+          <div style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }}>
+            {visibleRows.map((item) => {
+              if (item.kind === 'group') {
+                return (
+                  <div
+                    key={`group:${item.key}`}
+                    data-scm-group={item.key}
+                    className="ic-scm-group flex items-center gap-2 px-3"
+                    style={{ height: `${String(rowHeight)}px` }}
+                  >
+                    <h3 className="ic-scm-group-title text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
+                      {item.title}
+                    </h3>
+                    <span className="ic-chip rounded bg-panel-raised px-1.5 py-px font-mono text-[9px] leading-4 tabular-nums text-muted">
+                      {item.count}
+                    </span>
+                    {item.action !== null ? (
+                      <button
+                        type="button"
+                        className="ic-scm-group-action ml-auto rounded-md px-1.5 py-0.5 text-[9.5px] text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-panel-raised hover:text-ink active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100"
+                        disabled={busy !== null}
+                        onClick={() => runGroupAction(item.action!.kind)}
+                      >
+                        {item.action.label}
+                      </button>
+                    ) : null}
+                  </div>
+                )
+              }
+              return (
+                <ChangeRow
+                  key={`${item.groupKey}:${item.entry.area}:${item.entry.path}`}
+                  entry={item.entry}
+                  rowHeight={rowHeight}
+                  busy={busy !== null}
+                  threadCounts={threadCountsByPath}
+                  {...rowCallbacks}
+                />
+              )
             })}
-            {renderGroup('unstaged', t('Changes'), unstaged, {
-              label: t('Stage all'),
-              onClick: () => stage(unstaged.map((entry) => targetFor(entry))),
-              disabled: busy !== null,
-            })}
-            {renderGroup('untracked', t('Untracked'), untracked, {
-              label: t('Stage all'),
-              onClick: () => stage(untracked.map((entry) => targetFor(entry))),
-              disabled: busy !== null,
-            })}
-          </>
+          </div>
         )}
       </div>
 
       <div
-        className="scm-composer relative flex shrink-0 flex-col border-t border-line bg-panel/90 px-2.5 pb-2 pt-2 backdrop-blur-md"
+        className="scm-composer ic-scm-composer relative flex shrink-0 flex-col border-t border-line bg-panel"
         data-resizing={composerResizing ? 'true' : undefined}
         style={{ height: `${String(composerHeight)}px` }}
       >
@@ -1064,16 +1219,16 @@ export function ChangesPanel({
           rows={2}
           spellCheck={false}
           aria-label={t('Commit message')}
-          className="min-h-0 flex-1 px-2.5 py-2 text-[12px] leading-relaxed focus:border-accent/60"
+          className="ic-scm-composer-input min-h-0 flex-1 px-2.5 py-2 text-[12px] leading-relaxed focus:border-accent/60"
         />
-        <div className="mt-1.5 flex shrink-0 items-center gap-1">
+        <div className="ic-scm-composer-actions mt-1.5 flex shrink-0 items-center gap-1">
           <button
             type="button"
             aria-pressed={amend}
             disabled={busy !== null}
             onClick={() => void toggleAmend()}
-            className={`rounded-md px-1.5 py-0.5 text-[10.5px] transition-[color,background-color,transform] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
-              amend ? 'bg-panel-raised text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink'
+            className={`ic-inspector-small-button rounded-md px-1.5 py-0.5 text-[10.5px] transition-[color,background-color,transform] duration-150 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:active:scale-100 ${
+              amend ? 'bg-panel-raised text-ink' : 'text-muted hover:text-ink'
             }`}
           >
             {t('Amend')}

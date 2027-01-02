@@ -294,4 +294,43 @@ describe('ChangesPanel', () => {
     })
     expect(document.body.textContent).toContain('refreshed')
   })
+
+  it('virtualizes long change lists', async () => {
+    const entries = Array.from({ length: 240 }, (_, index) => ({
+      path: `src/file-${String(index).padStart(3, '0')}.ts`,
+      code: ' M',
+      area: 'unstaged',
+      status: 'modified',
+      additions: 1,
+      deletions: 1,
+    }))
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://test.local')
+      if (url.pathname.endsWith('/git/status')) {
+        return jsonResponse(200, {
+          branch: 'main',
+          headOid: 'abc123',
+          upstream: 'origin/main',
+          ahead: 0,
+          behind: 0,
+          staged: [],
+          unstaged: entries,
+          untracked: [],
+          conflicted: [],
+          clean: false,
+          statusLength: entries.length,
+          revision: 'rev-long',
+        })
+      }
+      if (url.pathname.endsWith('/git/operationState')) return jsonResponse(200, { operation: '' })
+      if (url.pathname.endsWith('/git/remotes')) return jsonResponse(200, { remotes: [] })
+      if (url.pathname.endsWith('/review')) return jsonResponse(200, { threads: [], views: [] })
+      return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } })
+    })
+    await render()
+    const rows = document.querySelectorAll('[data-scm-row]')
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.length).toBeLessThan(80)
+    expect(document.querySelector('[data-scm-group="unstaged"]')).not.toBeNull()
+  })
 })

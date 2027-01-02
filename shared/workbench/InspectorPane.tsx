@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { Provider } from '@shared/client/types/provider'
 import { Badge } from '@shared/ui'
 import { CopyIcon, FilesIcon, SessionIcon } from '@shared/workbench/icons'
@@ -18,13 +18,17 @@ import {
 import type { WorktreeTabIdentity } from './workspace-tabs'
 import type { OpenDiffInput } from './workspace-tabs'
 import { attentionReason, relativeAge } from './attention'
-import { FileTree } from './files/FileTree'
 import type { FileTreeSync } from './files/file-tree-sync'
 import type { FileImportController } from './files/file-import-controller'
-import { SearchPanel } from './files/SearchPanel'
-import { HistoryPanel, type HistoryFocus } from './files/HistoryPanel'
-import { ChangesPanel } from './scm/ChangesPanel'
+import type { HistoryFocus } from './files/HistoryPanel'
 import { useT } from '@shared/i18n'
+
+// Inspector panels are code-split and only fetched when their tab is first
+// visited. The shell and context panes stay in the initial bundle.
+const FileTree = lazy(() => import('./files/FileTree').then((module) => ({ default: module.FileTree })))
+const SearchPanel = lazy(() => import('./files/SearchPanel').then((module) => ({ default: module.SearchPanel })))
+const HistoryPanel = lazy(() => import('./files/HistoryPanel').then((module) => ({ default: module.HistoryPanel })))
+const ChangesPanel = lazy(() => import('./scm/ChangesPanel').then((module) => ({ default: module.ChangesPanel })))
 
 export type InspectorMode = 'files' | 'search' | 'changes' | 'history' | 'context'
 
@@ -72,9 +76,11 @@ const INSPECTOR_TABS = ['changes', 'files', 'history'] as const
 type InspectorTab = (typeof INSPECTOR_TABS)[number]
 
 const INSPECTOR_MIN_WIDTH = 300
-const INSPECTOR_MAX_WIDTH = 460
+const INSPECTOR_MAX_WIDTH = 512
 const INSPECTOR_WIDTH_KEY = 'icode.web.inspectorWidth'
 const DRAWER_MEDIA = '(max-width: 1279.98px)'
+
+type InspectorPanel = 'files' | 'search' | 'changes' | 'history'
 
 type SwipePhase = 'dragging' | 'settling' | 'closing' | 'idle'
 
@@ -98,7 +104,8 @@ function defaultInspectorWidth(): number {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return INSPECTOR_MIN_WIDTH
   }
-  return window.matchMedia('(min-width: 1920px)').matches ? 340 : INSPECTOR_MIN_WIDTH
+  // 2K displays get a wider default column; stored widths still win.
+  return window.matchMedia('(min-width: 1920px)').matches ? 384 : 320
 }
 
 function readInspectorWidth(): number {
@@ -146,7 +153,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
           window.setTimeout(() => setCopied(false), 1500)
         }).catch(() => undefined)
       }}
-      className="mt-[1px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      className="ic-inspector-copy-button mt-[1px] inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
     >
       <CopyIcon />
     </button>
@@ -165,9 +172,9 @@ function Detail({
   mono?: boolean
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-0.5">
-      <dt className="shrink-0 text-[10.5px] text-muted">{label}</dt>
-      <dd className={`flex min-w-0 items-start gap-1.5 text-right text-[11.5px] leading-snug text-ink ${mono ? 'break-all font-mono text-[10.5px]' : ''}`}>
+    <div className="ic-inspector-detail flex items-start justify-between gap-3 py-0.5">
+      <dt className="ic-inspector-detail-label shrink-0 text-[10.5px] text-muted">{label}</dt>
+      <dd className={`ic-inspector-detail-value flex min-w-0 items-start gap-1.5 text-right text-[11.5px] leading-snug text-ink ${mono ? 'break-all font-mono text-[10.5px]' : ''}`}>
         <span className="min-w-0 break-words">{children}</span>
         {copyValue !== undefined ? <CopyButton value={copyValue} label={label} /> : null}
       </dd>
@@ -177,8 +184,8 @@ function Detail({
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="border-b border-line px-4 py-3.5 last:border-b-0">
-      <h3 className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
+    <section className="ic-inspector-section border-b border-line px-4 py-3.5 last:border-b-0">
+      <h3 className="ic-inspector-section-title text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
         {title}
       </h3>
       <dl className="mt-1.5">{children}</dl>
@@ -196,12 +203,29 @@ function Header({
   badge?: ReactNode
 }) {
   return (
-    <div className="border-b border-line px-4 py-3">
-      <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">{kind}</p>
+    <div className="ic-inspector-header border-b border-line px-4 py-3">
+      <p className="ic-inspector-kicker text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">{kind}</p>
       <div className="mt-1 flex items-start justify-between gap-2">
-        <h2 className="min-w-0 break-words text-[14px] font-medium leading-snug text-ink">{title}</h2>
+        <h2 className="ic-inspector-title min-w-0 break-words text-[14px] font-medium leading-snug text-ink">{title}</h2>
         {badge}
       </div>
+    </div>
+  )
+}
+
+function InspectorPanelLoading() {
+  return (
+    <div
+      className="ic-inspector-loading flex flex-1 flex-col gap-2 p-3"
+      aria-busy="true"
+      aria-label="Loading…"
+    >
+      {[0, 1, 2, 3, 4].map((row) => (
+        <div
+          key={row}
+          className="ic-inspector-skeleton-row h-7 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none"
+        />
+      ))}
     </div>
   )
 }
@@ -217,18 +241,18 @@ function InspectorEmptyState({
 }) {
   return (
     <div
-      className="inspector-pane flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-14 text-center"
+      className="inspector-pane ic-inspector-empty flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-14 text-center"
       data-active="true"
     >
       <span
         aria-hidden="true"
-        className="flex h-10 w-10 items-center justify-center rounded-xl border border-line/60 bg-panel-raised/60 text-muted"
+        className="ic-inspector-empty-icon flex h-10 w-10 items-center justify-center rounded-xl border border-line/60 bg-panel-raised/60 text-muted"
       >
         {icon}
       </span>
       <div>
-        <p className="text-[12px] font-medium text-ink">{title}</p>
-        <p className="mt-1 max-w-[26ch] text-[11px] leading-relaxed text-muted">{body}</p>
+        <p className="ic-inspector-empty-title text-[12px] font-medium text-ink">{title}</p>
+        <p className="ic-inspector-empty-body mt-1 max-w-[26ch] text-[11px] leading-relaxed text-muted">{body}</p>
       </div>
     </div>
   )
@@ -280,8 +304,8 @@ function SessionBody({
         badge={<Badge status={sessionStateTone(session.state)} text={sessionStateLabel(session.state)} />}
       />
 
-      <section className="border-b border-line px-4 py-3.5">
-        <h3 className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
+      <section className="ic-inspector-section border-b border-line px-4 py-3.5">
+        <h3 className="ic-inspector-section-title text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
           {t('Activity')}
         </h3>
         <div className="mt-2 flex items-center gap-2">
@@ -399,6 +423,37 @@ export function InspectorPane({
 
   const activeTab: InspectorTab | null =
     mode === 'search' ? 'files' : mode === 'changes' || mode === 'files' || mode === 'history' ? mode : null
+  const activePanel: InspectorPanel | null =
+    mode === 'files'
+      ? 'files'
+      : mode === 'search'
+        ? 'search'
+        : mode === 'changes'
+          ? 'changes'
+          : mode === 'history'
+            ? 'history'
+            : null
+  const identityKey = filesIdentity === null
+    ? ''
+    : `${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`
+  const [visitedPanels, setVisitedPanels] = useState<ReadonlySet<InspectorPanel>>(
+    () => new Set(activePanel === null ? [] : [activePanel]),
+  )
+  const visitedIdentityRef = useRef(identityKey)
+  useEffect(() => {
+    if (visitedIdentityRef.current !== identityKey) {
+      visitedIdentityRef.current = identityKey
+      setVisitedPanels(new Set(activePanel === null ? [] : [activePanel]))
+      return
+    }
+    if (activePanel !== null) {
+      setVisitedPanels((current) =>
+        current.has(activePanel) ? current : new Set(current).add(activePanel))
+    }
+  }, [activePanel, identityKey])
+  const panelMounted = (panel: InspectorPanel): boolean =>
+    (visitedIdentityRef.current === identityKey && visitedPanels.has(panel)) ||
+    activePanel === panel
 
   useIsomorphicLayoutEffect(() => {
     const container = tabsRef.current
@@ -599,7 +654,7 @@ export function InspectorPane({
           setSwipe({ phase: 'idle', offset: 0 })
         }
       }}
-      className="inspector-drawer fixed inset-y-0 right-0 z-40 flex h-full w-[320px] max-w-[85vw] flex-col border-l border-line bg-panel shadow-panel xl:relative xl:z-auto xl:w-[var(--inspector-width)] xl:max-w-none xl:shadow-none"
+      className="ic-inspector inspector-drawer fixed inset-y-0 right-0 z-40 flex h-full w-[340px] max-w-[88vw] flex-col border-l border-line bg-panel shadow-panel xl:relative xl:z-auto xl:w-[var(--inspector-width)] xl:max-w-none xl:shadow-none"
     >
       <div
         role="separator"
@@ -663,7 +718,7 @@ export function InspectorPane({
         />
       </div>
       <div
-        className="shrink-0 px-4 pt-2"
+        className="ic-inspector-top shrink-0 px-3 pt-1.5"
         style={{ touchAction: 'pan-y' }}
         onPointerDown={startDrawerSwipe}
         onPointerMove={moveDrawerSwipe}
@@ -674,7 +729,7 @@ export function InspectorPane({
           ref={tabsRef}
           role="group"
           aria-label={t('Inspector')}
-          className="relative flex h-9 items-center gap-5"
+          className="ic-inspector-tabs relative flex items-center gap-5"
         >
           {INSPECTOR_TABS.map((entry) => {
             const active = entry === activeTab
@@ -691,7 +746,7 @@ export function InspectorPane({
                 aria-pressed={active}
                 onClick={() => selectInspectorTab(entry)}
                 onKeyDown={(event) => moveTabFocus(event, entry)}
-                className={`inspector-segment inline-flex h-9 items-center rounded-sm px-0.5 text-[12.5px] font-medium transition-[color,opacity] duration-150 ease-out active:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                className={`inspector-segment ic-inspector-tab inline-flex items-center rounded-sm px-0.5 font-medium transition-[color,opacity] duration-150 ease-out active:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                   active ? 'text-ink' : 'text-muted hover:text-ink'
                 }`}
               >
@@ -713,138 +768,167 @@ export function InspectorPane({
       </div>
 
       {filesIdentity !== null ? (
-        <div
-          className={mode === 'files' ? 'inspector-pane flex min-h-0 flex-1 flex-col' : 'hidden'}
-          data-active={mode === 'files' ? 'true' : undefined}
-        >
-          <FileTree
-            key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-            hostId={filesIdentity.hostId}
-            repoId={filesIdentity.repoId}
-            worktreeId={filesIdentity.worktreeId}
-            rootLabel={rootLabel}
-            rootPath={rootPath}
-            localHostId={localHostId}
-            activePath={activeFilePath}
-            visible={mode === 'files'}
-            onOpenFile={(path, options) => onOpenFile(filesIdentity, path, options)}
-            onPathRenamed={onPathRenamed}
-            onPathsRemoved={onPathsRemoved}
-            onShowHistory={onShowHistory}
-            onSearch={(scopePath) => {
-              setSearchScope(scopePath ?? null)
-              onModeChange('search')
-            }}
-            onRootsChange={onRootsChange}
-            onSyncReady={onSyncReady}
-            onRevealInOs={
-              onRevealInOs !== undefined &&
-              localHostId !== null &&
-              filesIdentity.hostId === localHostId
-                ? onRevealInOs
-                : undefined
-            }
-            importController={importController}
-            onOpenTerminal={onOpenTerminal === undefined
-              ? undefined
-              : (cwd) => onOpenTerminal(filesIdentity, cwd)}
-          />
-        </div>
+        <>
+          {panelMounted('files') ? (
+            <div
+              key="files"
+              className={mode === 'files' ? 'inspector-pane ic-inspector-pane flex min-h-0 flex-1 flex-col' : 'hidden'}
+              data-active={mode === 'files' ? 'true' : undefined}
+            >
+              <Suspense fallback={<InspectorPanelLoading />}>
+                <FileTree
+                  key={`${identityKey}:files`}
+                  hostId={filesIdentity.hostId}
+                  repoId={filesIdentity.repoId}
+                  worktreeId={filesIdentity.worktreeId}
+                  rootLabel={rootLabel}
+                  rootPath={rootPath}
+                  localHostId={localHostId}
+                  activePath={activeFilePath}
+                  visible={mode === 'files'}
+                  onOpenFile={(path, options) => onOpenFile(filesIdentity, path, options)}
+                  onPathRenamed={onPathRenamed}
+                  onPathsRemoved={onPathsRemoved}
+                  onShowHistory={onShowHistory}
+                  onSearch={(scopePath) => {
+                    setSearchScope(scopePath ?? null)
+                    onModeChange('search')
+                  }}
+                  onRootsChange={onRootsChange}
+                  onSyncReady={onSyncReady}
+                  onRevealInOs={
+                    onRevealInOs !== undefined &&
+                    localHostId !== null &&
+                    filesIdentity.hostId === localHostId
+                      ? onRevealInOs
+                      : undefined
+                  }
+                  importController={importController}
+                  onOpenTerminal={onOpenTerminal === undefined
+                    ? undefined
+                    : (cwd) => onOpenTerminal(filesIdentity, cwd)}
+                />
+              </Suspense>
+            </div>
+          ) : null}
+
+          {panelMounted('search') ? (
+            <div
+              key="search"
+              className={mode === 'search' ? 'inspector-pane ic-inspector-pane flex min-h-0 flex-1 flex-col' : 'hidden'}
+              data-active={mode === 'search' ? 'true' : undefined}
+            >
+              <div className="ic-inspector-context-bar flex shrink-0 items-center gap-2 border-b border-line px-2 text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => onModeChange('files')}
+                  className="rounded px-1 py-0.5 text-muted transition-colors hover:bg-panel-raised hover:text-ink"
+                >
+                  ← {t('Files')}
+                </button>
+              </div>
+              <Suspense fallback={<InspectorPanelLoading />}>
+                <SearchPanel
+                  key={`${identityKey}:search`}
+                  identity={filesIdentity}
+                  scopePath={searchScope}
+                  onClearScope={() => setSearchScope(null)}
+                  onOpenFile={(identity, path, line) =>
+                    onOpenFile(identity, path, { preview: false, line })}
+                  onFilesChanged={onFilesChanged}
+                />
+              </Suspense>
+            </div>
+          ) : null}
+
+          {onOpenDiff !== undefined && panelMounted('changes') ? (
+            <div
+              key="changes"
+              className={mode === 'changes' ? 'inspector-pane ic-inspector-pane flex min-h-0 flex-1 flex-col' : 'hidden'}
+              data-active={mode === 'changes' ? 'true' : undefined}
+            >
+              <Suspense fallback={<InspectorPanelLoading />}>
+                <ChangesPanel
+                  key={`${identityKey}:changes`}
+                  identity={filesIdentity}
+                  branch={
+                    selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+                      ? selection.worktree.branch
+                      : ''
+                  }
+                  onOpenDiff={onOpenDiff}
+                  onOpenFile={(identity, path) => onOpenFile(identity, path, { preview: false })}
+                  onOpenHistory={() => onModeChange('history')}
+                  onReviewAll={onReviewAll}
+                  onGitChanged={onFilesChanged}
+                  activeSessionId={selection !== null && selection.kind === 'session' ? selection.session.id : null}
+                />
+              </Suspense>
+            </div>
+          ) : null}
+
+          {onOpenDiff !== undefined && panelMounted('history') ? (
+            <div
+              key="history"
+              className={mode === 'history' ? 'inspector-pane ic-inspector-pane flex min-h-0 flex-1 flex-col' : 'hidden'}
+              data-active={mode === 'history' ? 'true' : undefined}
+            >
+              <Suspense fallback={<InspectorPanelLoading />}>
+                <HistoryPanel
+                  key={`${identityKey}:history`}
+                  identity={filesIdentity}
+                  baseOid={
+                    selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+                      ? selection.worktree.baseOid || null
+                      : null
+                  }
+                  baseRef={
+                    selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
+                      ? selection.worktree.baseRef || null
+                      : null
+                  }
+                  focus={historyFocus}
+                  onOpenDiff={onOpenDiff}
+                  onGitChanged={onFilesChanged}
+                />
+              </Suspense>
+            </div>
+          ) : null}
+        </>
       ) : null}
 
-      {mode === 'files' ? (
-        filesIdentity === null ? (
-          <InspectorEmptyState
-            icon={<FilesIcon className="h-4 w-4" />}
-            title={t('Select a worktree')}
-            body={t('Choose a worktree or session to browse its files.')}
-          />
-        ) : null
-      ) : mode === 'search' ? (
-        filesIdentity === null ? (
-          <InspectorEmptyState
-            icon={<FilesIcon className="h-4 w-4" />}
-            title={t('Select a worktree')}
-            body={t('Choose a worktree or session to search its files.')}
-          />
-        ) : (
-          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
-            <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-2 text-[10.5px]">
-              <button
-                type="button"
-                onClick={() => onModeChange('files')}
-                className="rounded px-1 py-0.5 text-muted transition-colors hover:bg-panel-raised hover:text-ink"
-              >
-                ← {t('Files')}
-              </button>
-            </div>
-            <SearchPanel
-              identity={filesIdentity}
-              scopePath={searchScope}
-              onClearScope={() => setSearchScope(null)}
-              onOpenFile={(identity, path, line) =>
-                onOpenFile(identity, path, { preview: false, line })}
-              onFilesChanged={onFilesChanged}
-            />
-          </div>
-        )
-      ) : mode === 'changes' ? (
-        filesIdentity === null ? (
-          <InspectorEmptyState
-            icon={<SessionIcon className="h-4 w-4" />}
-            title={t('Select a worktree')}
-            body={t('Choose a worktree or session to review its changes.')}
-          />
-        ) : onOpenDiff !== undefined ? (
-          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
-            <ChangesPanel
-              key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-              identity={filesIdentity}
-              branch={
-                selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
-                  ? selection.worktree.branch
-                  : ''
-              }
-              onOpenDiff={onOpenDiff}
-              onOpenFile={(identity, path) => onOpenFile(identity, path, { preview: false })}
-              onOpenHistory={() => onModeChange('history')}
-              onReviewAll={onReviewAll}
-              onGitChanged={onFilesChanged}
-              activeSessionId={selection !== null && selection.kind === 'session' ? selection.session.id : null}
-            />
-          </div>
-        ) : null
-      ) : mode === 'history' ? (
-        filesIdentity === null ? (
-          <InspectorEmptyState
-            icon={<SessionIcon className="h-4 w-4" />}
-            title={t('Select a worktree')}
-            body={t('Choose a worktree or session to read its commit history.')}
-          />
-        ) : onOpenDiff !== undefined ? (
-          <div className="inspector-pane flex min-h-0 flex-1 flex-col" data-active="true">
-            <HistoryPanel
-              key={`${filesIdentity.hostId}:${filesIdentity.repoId}:${filesIdentity.worktreeId}`}
-              identity={filesIdentity}
-              baseOid={
-                selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
-                  ? selection.worktree.baseOid || null
-                  : null
-              }
-              baseRef={
-                selection !== null && (selection.kind === 'session' || selection.kind === 'worktree')
-                  ? selection.worktree.baseRef || null
-                  : null
-              }
-              focus={historyFocus}
-              onOpenDiff={onOpenDiff}
-              onGitChanged={onFilesChanged}
-            />
-          </div>
-        ) : null
-      ) : (
+      {filesIdentity === null && mode === 'files' ? (
+        <InspectorEmptyState
+          icon={<FilesIcon className="h-4 w-4" />}
+          title={t('Select a worktree')}
+          body={t('Choose a worktree or session to browse its files.')}
+        />
+      ) : null}
+      {filesIdentity === null && mode === 'search' ? (
+        <InspectorEmptyState
+          icon={<FilesIcon className="h-4 w-4" />}
+          title={t('Select a worktree')}
+          body={t('Choose a worktree or session to search its files.')}
+        />
+      ) : null}
+      {filesIdentity === null && mode === 'changes' ? (
+        <InspectorEmptyState
+          icon={<SessionIcon className="h-4 w-4" />}
+          title={t('Select a worktree')}
+          body={t('Choose a worktree or session to review its changes.')}
+        />
+      ) : null}
+      {filesIdentity === null && mode === 'history' ? (
+        <InspectorEmptyState
+          icon={<SessionIcon className="h-4 w-4" />}
+          title={t('Select a worktree')}
+          body={t('Choose a worktree or session to read its commit history.')}
+        />
+      ) : null}
+
+      {mode === 'context' ? (
         <div
-          className={`${selection === null ? '' : 'inspector-pane '}min-h-0 flex-1 overflow-y-auto`}
+          className={`ic-inspector-context ${selection === null ? '' : 'inspector-pane '}min-h-0 flex-1 overflow-y-auto`}
           data-active={selection === null ? undefined : 'true'}
         >
           {selection === null ? (
@@ -927,7 +1011,7 @@ export function InspectorPane({
           </>
           )}
         </div>
-      )}
+      ) : null}
     </aside>
   )
 }

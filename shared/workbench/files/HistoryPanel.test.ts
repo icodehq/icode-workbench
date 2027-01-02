@@ -143,4 +143,33 @@ describe('HistoryPanel', () => {
     expect(calls.at(-1)?.path.endsWith('/git/log')).toBe(true)
     expect(calls.at(-1)?.body.ref).toBe('base000000000000000000000000000000000000..HEAD')
   })
+
+  it('windows long commit lists', async () => {
+    const commits = Array.from({ length: 120 }, (_, index) => ({
+      ...COMMIT,
+      oid: `c${String(index).padStart(39, '0')}`,
+      shortOid: `c${String(index).padStart(7, '0')}`,
+      subject: `Commit ${String(index)}`,
+    }))
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://test.local')
+      if (url.pathname.endsWith('/git/log')) {
+        return jsonResponse(200, {
+          branch: 'main',
+          headOid: commits[0]?.oid ?? '',
+          ahead: 0,
+          behind: 0,
+          commits,
+          hasMore: false,
+          nextSkip: commits.length,
+        })
+      }
+      return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } })
+    }))
+    await render()
+    const rows = document.querySelectorAll('[data-history-commit]')
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.length).toBeLessThan(40)
+    expect(document.body.textContent).toContain('Commit 0')
+  })
 })
