@@ -150,7 +150,8 @@ func (s *Server) handleGroupFileIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupItems(w http.ResponseWriter, r *http.Request) {
-	items, err := s.groups.items(r.Context(), r.PathValue("groupId"))
+	memberID := strings.TrimSpace(r.URL.Query().Get("memberId"))
+	items, err := s.groups.items(r.Context(), r.PathValue("groupId"), memberID)
 	if err != nil {
 		writeMappedError(w, r, err)
 		return

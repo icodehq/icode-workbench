@@ -116,6 +116,8 @@ func (g *botGroupService) deliverGroupTurnLocked(
 		code := rpcErrorCode(err)
 		if code == protocol.ErrHostOffline {
 			_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
 			return false
 		}
 		g.failGroupTurnLocked(ctx, group, turn, "The member session could not be started: "+groupErrorText(err))
@@ -144,6 +146,8 @@ func (g *botGroupService) deliverGroupTurnLocked(
 	if wakeErr != nil {
 		if rpcErrorCode(wakeErr) == protocol.ErrHostOffline {
 			_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
 			return false
 		}
 		g.failGroupTurnLocked(ctx, group, turn, "The member could not be woken: "+groupErrorText(wakeErr))
@@ -177,6 +181,11 @@ func (g *botGroupService) deliverGroupTurnLocked(
 		switch wake.Reason {
 		case "busy", "waiting":
 			_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+			// The claim already flipped the turn to delivering; tell
+			// subscribers it is queued again even if the hub flushed while the
+			// wake RPC was in flight.
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
 		default:
 			g.failGroupTurnLocked(ctx, group, turn, "The member session could not accept the post ("+nonEmpty(wake.Reason, "unavailable")+").")
 		}

@@ -707,6 +707,17 @@ func (g *botGroupService) roomShellLocked(
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
+	for index := range activeOut {
+		if len(activeOut[index].Turn.StreamingText) > groupShellActiveStreamingMaxBytes {
+			activeOut[index].Turn.StreamingText = clipText(
+				activeOut[index].Turn.StreamingText, groupShellActiveStreamingMaxBytes,
+			)
+		}
+	}
+	transcriptVersion, latestPostSeq, err := g.s.store.botGroupTranscriptVersion(ctx, group.ID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
 	return BotGroupSnapshot{
 		ID: group.ID, Name: group.Name, HostID: group.HostID,
 		HostName: hostNameOf(hosts, group.HostID), HostOnline: hostOnline,
@@ -716,6 +727,7 @@ func (g *botGroupService) roomShellLocked(
 		Members: membersOut, Posts: page.Posts, HasEarlier: page.HasEarlier,
 		BeforeSequence: page.BeforeSequence, PendingRequests: pending,
 		Queue: queue, ActiveTurns: activeOut,
+		TranscriptVersion: transcriptVersion, LatestPostSeq: latestPostSeq,
 	}, nil
 }
 
@@ -935,20 +947,23 @@ func (g *botGroupService) turnSnapshotLocked(
 }
 
 func groupPostSummaryText(post BotGroupPost, attachments []BotGroupAttachment) string {
+	summary := ""
 	if post.Command != nil {
 		if instructions := strings.TrimSpace(post.Command.Instructions); instructions != "" {
-			return "/" + post.Command.Name + " " + instructions
+			summary = "/" + post.Command.Name + " " + instructions
+		} else {
+			summary = "/" + post.Command.Name
 		}
-		return "/" + post.Command.Name
+	} else if text := strings.TrimSpace(post.Text); text != "" {
+		summary = text
+	} else {
+		names := make([]string, 0, len(attachments))
+		for _, attachment := range attachments {
+			names = append(names, attachment.Name)
+		}
+		summary = strings.Join(names, ", ")
 	}
-	if text := strings.TrimSpace(post.Text); text != "" {
-		return text
-	}
-	names := make([]string, 0, len(attachments))
-	for _, attachment := range attachments {
-		names = append(names, attachment.Name)
-	}
-	return strings.Join(names, ", ")
+	return clipText(summary, groupQueueSummaryMaxBytes)
 }
 
 func (g *botGroupService) parentNamesLocked(
@@ -1214,7 +1229,7 @@ func (g *botGroupService) fileIndex(
 
 // items returns the room-wide workers list and the most recently finished
 // turns for the Items panel, without loading every post and turn.
-func (g *botGroupService) items(ctx context.Context, groupID string) (BotGroupItemsSnapshot, error) {
+func (g *botGroupService) items(ctx context.Context, groupID, memberID string) (BotGroupItemsSnapshot, error) {
 	g.opMu.Lock()
 	defer g.opMu.Unlock()
 	group, err := g.requireGroup(ctx, groupID)
@@ -1306,7 +1321,12 @@ func (g *botGroupService) items(ctx context.Context, groupID string) (BotGroupIt
 		}
 		return left.ID < right.ID
 	})
-	recentTurns, err := g.s.store.listBotGroupRecentTurnsForGroup(ctx, group.ID, groupItemsRecentLimit)
+	workersTruncated := false
+	if len(workersOut) > groupItemsWorkerLimit {
+		workersOut = workersOut[:groupItemsWorkerLimit]
+		workersTruncated = true
+	}
+	recentTurns, err := g.s.store.listBotGroupRecentTurnsForGroup(ctx, group.ID, memberID, groupItemsRecentLimit)
 	if err != nil {
 		return BotGroupItemsSnapshot{}, err
 	}
@@ -1354,8 +1374,9 @@ func (g *botGroupService) items(ctx context.Context, groupID string) (BotGroupIt
 		}
 	}
 	return BotGroupItemsSnapshot{
-		Workers: workersOut,
-		Recent:  recentOut,
+		Workers:          workersOut,
+		Recent:           recentOut,
+		WorkersTruncated: workersTruncated,
 	}, nil
 }
 
@@ -1440,7 +1461,7 @@ func groupWorkerSnapshot(dispatch BotDispatch) BotGroupWorkerSnapshot {
 		WorktreeID: dispatch.WorktreeID, WorktreePath: dispatch.WorktreePath,
 		SessionID: dispatch.SessionID, HostID: dispatch.TargetHostID, RepoID: dispatch.RepoID,
 		BotHostID: dispatch.BotHostID, BotID: dispatch.BotID,
-		Error: dispatch.Error, Report: clipText(dispatch.Report, 600),
+		Error: dispatch.Error, Report: clipText(dispatch.Report, groupWorkerReportPreviewBytes),
 		CreatedAt: dispatch.CreatedAt, UpdatedAt: dispatch.UpdatedAt, EndedAt: dispatch.EndedAt,
 	}
 }

@@ -340,8 +340,9 @@ type BotGroupRecentTurnSnapshot struct {
 // BotGroupItemsSnapshot backs the right-side Items panel without loading all
 // historical posts on the client.
 type BotGroupItemsSnapshot struct {
-	Workers []BotGroupItemWorkerSnapshot `json:"workers"`
-	Recent  []BotGroupRecentTurnSnapshot `json:"recent"`
+	Workers          []BotGroupItemWorkerSnapshot `json:"workers"`
+	Recent           []BotGroupRecentTurnSnapshot `json:"recent"`
+	WorkersTruncated bool                         `json:"workersTruncated,omitempty"`
 }
 
 // BotGroupSnapshot is the room shell plus its latest transcript page.
@@ -366,6 +367,11 @@ type BotGroupSnapshot struct {
 	PendingRequests  []BotGroupPendingRequestSnapshot `json:"pendingRequests"`
 	Queue            []BotGroupQueuedTurnSnapshot     `json:"queue"`
 	ActiveTurns      []BotGroupActiveTurnSnapshot     `json:"activeTurns"`
+	// TranscriptVersion is a lightweight change marker covering posts, turns,
+	// receipts, attachments and worker links. Shell-only polls compare it with
+	// the client's copy so a lost group.changed event still converges.
+	TranscriptVersion string `json:"transcriptVersion,omitempty"`
+	LatestPostSeq     int64  `json:"latestPostSeq,omitempty"`
 }
 
 // BotGroupSummary is the sidebar room row.

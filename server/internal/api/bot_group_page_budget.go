@@ -15,6 +15,12 @@ const (
 	groupFileIndexDefaultLimit = 1000
 	groupFileIndexMaxLimit     = 5000
 	maxGroupPageRequestLimit   = groupTranscriptPageLimit
+	// Shell/items payload caps keep periodic polls and side-panel reads light.
+	// Underlying rows stay intact; these only bound derived previews.
+	groupQueueSummaryMaxBytes         = 200
+	groupShellActiveStreamingMaxBytes = 4 << 10
+	groupItemsWorkerLimit             = 100
+	groupWorkerReportPreviewBytes     = 600
 )
 
 // trimGroupPostPageToBudget keeps the newest posts whose serialized JSON array

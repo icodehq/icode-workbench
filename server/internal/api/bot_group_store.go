@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -913,13 +914,53 @@ ORDER BY created_at, queue_seq, id`, groupID)
 	return out, rows.Err()
 }
 
-func (s *store) listBotGroupRecentTurnsForGroup(ctx context.Context, groupID string, limit int) ([]BotGroupTurn, error) {
+// botGroupTranscriptVersion returns a cheap marker that changes whenever a
+// room post, turn, receipt, attachment or worker link changes. It reads only
+// scalar aggregates and never touches frozen_json payloads.
+func (s *store) botGroupTranscriptVersion(ctx context.Context, groupID string) (string, int64, error) {
+	var (
+		latestSeq, postCount, turnCount, turnUpdated int64
+		receiptCount, receiptCreated                 int64
+		attachmentCount, attachmentSent              int64
+		linkCount, linkUpdated                       int64
+	)
+	err := s.db.QueryRowContext(ctx, `SELECT
+  COALESCE((SELECT MAX(seq) FROM bot_group_posts WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_posts WHERE group_id = ?),
+  (SELECT COUNT(*) FROM bot_group_turns WHERE group_id = ?),
+  COALESCE((SELECT MAX(updated_at) FROM bot_group_turns WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_receipts WHERE group_id = ?),
+  COALESCE((SELECT MAX(created_at) FROM bot_group_receipts WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_attachments WHERE group_id = ?),
+  COALESCE((SELECT MAX(sent_at) FROM bot_group_attachments WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_worker_links WHERE group_id = ?),
+  COALESCE((SELECT MAX(updated_at) FROM bot_group_worker_links WHERE group_id = ?), 0)`,
+		groupID, groupID, groupID, groupID, groupID, groupID, groupID, groupID, groupID, groupID,
+	).Scan(&latestSeq, &postCount, &turnCount, &turnUpdated, &receiptCount, &receiptCreated,
+		&attachmentCount, &attachmentSent, &linkCount, &linkUpdated)
+	if err != nil {
+		return "", 0, err
+	}
+	version := fmt.Sprintf("%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+		latestSeq, postCount, turnCount, turnUpdated, receiptCount, receiptCreated,
+		attachmentCount, attachmentSent, linkCount, linkUpdated)
+	return version, latestSeq, nil
+}
+
+func (s *store) listBotGroupRecentTurnsForGroup(ctx context.Context, groupID, memberID string, limit int) ([]BotGroupTurn, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
-FROM bot_group_turns WHERE group_id = ? AND status IN ('completed','failed','cancelled')
-ORDER BY COALESCE(ended_at, updated_at) DESC, id DESC LIMIT ?`, groupID, limit)
+	query := `SELECT ` + botGroupTurnPageColumns + `
+FROM bot_group_turns WHERE group_id = ? AND status IN ('completed','failed','cancelled')`
+	args := []any{groupID}
+	if memberID != "" {
+		query += ` AND member_id = ?`
+		args = append(args, memberID)
+	}
+	query += ` ORDER BY COALESCE(ended_at, updated_at) DESC, id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
