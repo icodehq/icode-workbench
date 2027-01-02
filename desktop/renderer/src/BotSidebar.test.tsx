@@ -647,6 +647,7 @@ describe('BotSidebar folders rendering and dialogs', () => {
     await openNewMenu()
     await click(menuItem('New folder'))
     expect(dialog().textContent).toContain('New folder')
+    expect(dialog().textContent).toContain('Folders can hold bots and group chats. Layout is synced with iCode.')
 
     await click(dialogButton('Create folder'))
     expect(dialog().textContent).toContain('Enter a folder name.')
@@ -1140,5 +1141,48 @@ describe('BotSidebar folder persistence', () => {
     expect(order).toEqual([BOT_A, BOT_B, ROOM_1])
     expect(window.localStorage.getItem(BOT_FOLDERS_INVALID_KEY)).toBe('{not-json')
     expect(storedLayout()).toEqual({ version: 1, folders: [], root: [] })
+  })
+})
+
+describe('BotSidebar folder sync errors', () => {
+  it('shows a translated inline layout sync error with a retry action and hides internal messages', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (method === 'GET' && url === '/v1/workbench/layout') {
+        return new Response(JSON.stringify({
+          layout: { version: 1, folders: [], root: [] }, revision: 1,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (method === 'POST' && url === '/v1/workbench/layout/ops') {
+        return new Response(JSON.stringify({
+          error: { code: 'invalid_request', message: 'internal server detail' },
+        }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await renderSidebar({
+        entries: [botEntry('bot_a', 'Nova', { activity: 'idle' })],
+        groups: [],
+      })
+      await openNewMenu()
+      await click(menuItem('New folder'))
+      await setInputValue(folderNameInput(), 'Team')
+      await click(dialogButton('Create folder'))
+      for (let index = 0; index < 6; index += 1) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)) })
+      }
+      expect(document.body.textContent).toContain('The sidebar layout change was rejected.')
+      expect(document.body.textContent).not.toContain('internal server detail')
+      const retry = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button'))
+        .find((button) => button.textContent?.trim() === 'Retry')
+      expect(retry).toBeDefined()
+      await click(retry!)
+      expect(document.body.textContent).not.toContain('The sidebar layout change was rejected.')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

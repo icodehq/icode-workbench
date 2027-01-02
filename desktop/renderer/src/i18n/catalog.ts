@@ -1968,7 +1968,10 @@ export const zhCN: Record<string, string> = {
   'Delete folder?': '删除文件夹？',
   'Delete folder…': '删除文件夹…',
   'No bots or group chats': '没有 Bot 或群聊',
-  'Folders can hold bots and group chats. Layout stays on this computer.': '文件夹可以存放 Bot 和群聊。布局仅保存在这台电脑上。',
+  'Folders can hold bots and group chats. Layout is synced with iCode.': '文件夹可以存放 Bot 和群聊。布局会与 iCode 同步。',
+  'The sidebar layout changed elsewhere. Your latest change could not be saved.': '侧栏布局已在别处更改，你最近的修改无法保存。',
+  'The sidebar layout change was rejected.': '侧栏布局修改被拒绝。',
+  'The sidebar layout could not be updated.': '无法更新侧栏布局。',
   "Only the folder is removed. Its bots and group chats stay and return to the root at this folder's position.": '只会移除文件夹。其中的 Bot 和群聊会保留，并按原顺序回到文件夹所在的根层位置。',
 
   // Bot management (supervisor capability, lineage, audit, bot-authored posts)

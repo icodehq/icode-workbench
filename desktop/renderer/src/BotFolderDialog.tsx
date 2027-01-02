@@ -234,7 +234,7 @@ function CreateFolderDialog({
     <Dialog
       open
       title={t('New folder')}
-      description={t('Folders can hold bots and group chats. Layout stays on this computer.')}
+      description={t('Folders can hold bots and group chats. Layout is synced with iCode.')}
       onClose={onClose}
       footer={(
         <>

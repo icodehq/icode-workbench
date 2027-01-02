@@ -13,6 +13,8 @@ import type {
   SetFolderMembersLayoutOp,
   WorkbenchLayoutDocument,
   WorkbenchLayoutOp,
+  WorkbenchLayoutPlacement,
+  WorkbenchLayoutTarget,
 } from '@shared/client/types/workbench-layout'
 import {
   folderContainingKey,
@@ -346,5 +348,345 @@ export function opForDrop(
         target: { kind: 'root' },
         placement: { kind: 'last' },
       }
+  }
+}
+
+// ------------------------------------------------- persisted pending ops
+
+/**
+ * Unconfirmed layout ops are persisted one key per op under this prefix so
+ * multiple desktop windows can enqueue/remove ops without overwriting each
+ * other's queue entries.
+ */
+export const BOT_FOLDERS_PENDING_STORAGE_PREFIX = 'icode.web.botFolders.pending.v1:'
+
+const PENDING_OP_VERSION = 1
+const PENDING_ID_PATTERN = /^[A-Za-z0-9_.:-]+$/
+
+export interface PersistedPendingLayoutOp {
+  version: 1
+  opId: string
+  op: WorkbenchLayoutOp
+  tempFolderId?: string
+  order: number
+}
+
+export function pendingLayoutOpStorageKey(opId: string): string {
+  return `${BOT_FOLDERS_PENDING_STORAGE_PREFIX}${opId}`
+}
+
+function isPendingRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isPendingId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && value.length <= 200 && PENDING_ID_PATTERN.test(value)
+}
+
+function parsePendingPlacement(value: unknown): WorkbenchLayoutPlacement | null {
+  if (!isPendingRecord(value)) return null
+  if (value.kind === 'first' || value.kind === 'last') return { kind: value.kind }
+  if (value.kind === 'before' || value.kind === 'after') {
+    if (typeof value.ref !== 'string' || value.ref === '') return null
+    return { kind: value.kind, ref: value.ref }
+  }
+  return null
+}
+
+function parsePendingTarget(value: unknown): WorkbenchLayoutTarget | null {
+  if (!isPendingRecord(value)) return null
+  if (value.kind === 'root') return { kind: 'root' }
+  if (value.kind === 'folder' && typeof value.folderId === 'string' && value.folderId !== '') {
+    return { kind: 'folder', folderId: value.folderId }
+  }
+  return null
+}
+
+function parsePendingKeys(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null
+  const keys: string[] = []
+  const seen = new Set<string>()
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry === '' || isFolderSlot(entry) || seen.has(entry)) return null
+    seen.add(entry)
+    keys.push(entry)
+  }
+  return keys
+}
+
+function parsePersistedLayoutOp(value: unknown): WorkbenchLayoutOp | null {
+  if (!isPendingRecord(value)) return null
+  const type = value.type
+  if (typeof type !== 'string') return null
+  switch (type) {
+    case 'move_key': {
+      if (typeof value.key !== 'string' || value.key === '' || isFolderSlot(value.key)) return null
+      const target = parsePendingTarget(value.target)
+      const placement = parsePendingPlacement(value.placement)
+      if (target === null || placement === null) return null
+      return { type: 'move_key', key: value.key, target, placement }
+    }
+    case 'move_folder': {
+      if (typeof value.folderId !== 'string' || value.folderId === '') return null
+      const placement = parsePendingPlacement(value.placement)
+      if (placement === null) return null
+      return { type: 'move_folder', folderId: value.folderId, placement }
+    }
+    case 'create_folder': {
+      if (typeof value.name !== 'string' || value.name.trim() === '') return null
+      if (value.icon !== undefined && typeof value.icon !== 'string') return null
+      let keys: string[] | undefined
+      if (value.keys !== undefined) {
+        const parsed = parsePendingKeys(value.keys)
+        if (parsed === null) return null
+        keys = parsed
+      }
+      return {
+        type: 'create_folder',
+        name: value.name,
+        ...(value.icon !== undefined ? { icon: value.icon } : {}),
+        ...(keys !== undefined ? { keys } : {}),
+      }
+    }
+    case 'rename_folder': {
+      if (typeof value.folderId !== 'string' || value.folderId === '') return null
+      if (typeof value.name !== 'string' || value.name.trim() === '') return null
+      return { type: 'rename_folder', folderId: value.folderId, name: value.name }
+    }
+    case 'set_folder_icon': {
+      if (typeof value.folderId !== 'string' || value.folderId === '') return null
+      if (value.icon !== undefined && typeof value.icon !== 'string') return null
+      return {
+        type: 'set_folder_icon',
+        folderId: value.folderId,
+        ...(value.icon !== undefined ? { icon: value.icon } : {}),
+      }
+    }
+    case 'delete_folder': {
+      if (typeof value.folderId !== 'string' || value.folderId === '') return null
+      return { type: 'delete_folder', folderId: value.folderId }
+    }
+    case 'set_folder_members': {
+      if (typeof value.folderId !== 'string' || value.folderId === '') return null
+      const keys = parsePendingKeys(value.keys)
+      if (keys === null) return null
+      return { type: 'set_folder_members', folderId: value.folderId, keys }
+    }
+    default:
+      return null
+  }
+}
+
+export function parsePendingLayoutOp(raw: string | null): PersistedPendingLayoutOp | null {
+  if (raw === null) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!isPendingRecord(parsed)) return null
+  if (parsed.version !== PENDING_OP_VERSION) return null
+  if (!isPendingId(parsed.opId)) return null
+  if (typeof parsed.order !== 'number' || !Number.isFinite(parsed.order) || parsed.order < 0) return null
+  if (parsed.tempFolderId !== undefined && !isPendingId(parsed.tempFolderId)) return null
+  if (!isPendingRecord(parsed.op)) return null
+  if (parsed.op.opId !== undefined && parsed.op.opId !== parsed.opId) return null
+  const op = parsePersistedLayoutOp(parsed.op)
+  if (op === null) return null
+  return {
+    version: 1,
+    opId: parsed.opId,
+    op: { ...op, opId: parsed.opId },
+    ...(parsed.tempFolderId !== undefined ? { tempFolderId: parsed.tempFolderId } : {}),
+    order: parsed.order,
+  }
+}
+
+export function serializePendingLayoutOp(entry: {
+  opId: string
+  op: WorkbenchLayoutOp
+  tempFolderId?: string
+  order: number
+}): string {
+  const payload: PersistedPendingLayoutOp = {
+    version: 1,
+    opId: entry.opId,
+    op: { ...entry.op, opId: entry.opId },
+    ...(entry.tempFolderId !== undefined ? { tempFolderId: entry.tempFolderId } : {}),
+    order: entry.order,
+  }
+  return JSON.stringify(payload)
+}
+
+// ------------------------------------------------- local op replay for display
+
+function cloneLocalLayout(layout: BotFolderLayout): BotFolderLayout {
+  return {
+    version: 1,
+    folders: layout.folders.map((folder) => ({ ...folder, keys: [...folder.keys] })),
+    root: [...layout.root],
+  }
+}
+
+export interface LocalLayoutOpOptions {
+  tempFolderId?: string
+  folded?: ReadonlyMap<string, boolean>
+}
+
+/**
+ * Replays an unconfirmed server op onto a layout for display (for example after
+ * another window rewrites the cached layout). Mirrors the server op semantics
+ * and leaves the layout unchanged when the op no longer applies.
+ */
+export function applyLayoutOpLocally(
+  layout: BotFolderLayout,
+  op: WorkbenchLayoutOp,
+  options: LocalLayoutOpOptions = {},
+): BotFolderLayout {
+  const next = cloneLocalLayout(layout)
+  const placementOf = (): { kind: 'first' | 'last' } | { kind: 'before' | 'after'; ref: string } | null => {
+    if (op.type !== 'move_key' && op.type !== 'move_folder') return null
+    return op.placement
+  }
+  const insertAt = (entries: string[], index: number, value: string): string[] => {
+    const result = [...entries]
+    result.splice(Math.max(0, Math.min(index, result.length)), 0, value)
+    return result
+  }
+  const placementIndex = (
+    entries: string[],
+    placement: { kind: 'first' } | { kind: 'last' } | { kind: 'before'; ref: string } | { kind: 'after'; ref: string },
+  ): number | null => {
+    if (placement.kind === 'first') return 0
+    if (placement.kind === 'last') return entries.length
+    const index = entries.indexOf(placement.ref)
+    if (index === -1) return null
+    return index + (placement.kind === 'after' ? 1 : 0)
+  }
+  switch (op.type) {
+    case 'move_key': {
+      if (op.key === '' || isFolderSlot(op.key) || op.key === undefined) return layout
+      const placement = placementOf()
+      if (placement === null) return layout
+      const target = op.target
+      if (target.kind === 'folder') {
+        const targetIndex = next.folders.findIndex((folder) => folder.id === target.folderId)
+        if (targetIndex === -1) return layout
+        const withoutKey = cloneLocalLayout(next)
+        withoutKey.folders = withoutKey.folders.map((folder) => ({
+          ...folder,
+          keys: folder.keys.filter((entry) => entry !== op.key),
+        }))
+        withoutKey.root = withoutKey.root.filter((entry) => entry !== op.key)
+        const folder = withoutKey.folders[targetIndex]!
+        const index = placementIndex(folder.keys, placement)
+        if (index === null) return layout
+        folder.keys = insertAt(folder.keys, index, op.key)
+        return withoutKey
+      }
+      const withoutKey = cloneLocalLayout(next)
+      for (const folder of withoutKey.folders) {
+        folder.keys = folder.keys.filter((entry) => entry !== op.key)
+      }
+      withoutKey.root = withoutKey.root.filter((entry) => entry !== op.key)
+      const index = placementIndex(withoutKey.root, placement)
+      if (index === null) return layout
+      withoutKey.root = insertAt(withoutKey.root, index, op.key)
+      return withoutKey
+    }
+    case 'move_folder': {
+      const folder = next.folders.find((entry) => entry.id === op.folderId)
+      if (folder === undefined) return layout
+      const placement = placementOf()
+      if (placement === null) return layout
+      const slot = folderSlot(op.folderId)
+      if (!next.root.includes(slot)) return layout
+      const rest = next.root.filter((entry) => entry !== slot)
+      const index = placementIndex(rest, placement)
+      if (index === null) return layout
+      next.root = insertAt(rest, index, slot)
+      return next
+    }
+    case 'create_folder': {
+      const name = op.name.trim()
+      if (name === '') return layout
+      const normalized = name.normalize('NFKC').toLowerCase()
+      if (next.folders.some((entry) => entry.name.trim().normalize('NFKC').toLowerCase() === normalized)) {
+        return layout
+      }
+      const keys = op.keys ?? []
+      for (const key of keys) {
+        if (key === '' || isFolderSlot(key)) return layout
+        if (next.folders.some((entry) => entry.keys.includes(key))) return layout
+      }
+      const baseId = options.tempFolderId ?? `fld_local_${op.opId ?? 'op'}`
+      let id = baseId
+      for (let suffix = 2; next.folders.some((entry) => entry.id === id); suffix += 1) {
+        id = `${baseId}_${suffix}`
+      }
+      const folded = options.folded?.get(id) ?? options.folded?.get(baseId) ?? false
+      next.folders.push({
+        id, name,
+        ...(op.icon !== undefined && op.icon !== '' ? { icon: op.icon } : {}),
+        folded,
+        keys: [...keys],
+      })
+      const taken = new Set(keys)
+      next.root = next.root.filter((entry) => !taken.has(entry))
+      next.root.push(folderSlot(id))
+      return next
+    }
+    case 'rename_folder': {
+      const folder = next.folders.find((entry) => entry.id === op.folderId)
+      if (folder === undefined) return layout
+      const name = op.name.trim()
+      if (name === '') return layout
+      const normalized = name.normalize('NFKC').toLowerCase()
+      if (next.folders.some((entry) => (
+        entry.id !== folder.id && entry.name.trim().normalize('NFKC').toLowerCase() === normalized
+      ))) return layout
+      folder.name = name
+      return next
+    }
+    case 'set_folder_icon': {
+      const folder = next.folders.find((entry) => entry.id === op.folderId)
+      if (folder === undefined) return layout
+      if (op.icon !== undefined && op.icon !== '') folder.icon = op.icon
+      else delete folder.icon
+      return next
+    }
+    case 'delete_folder': {
+      const index = next.folders.findIndex((entry) => entry.id === op.folderId)
+      if (index === -1) return layout
+      const folder = next.folders[index]!
+      const slot = folderSlot(folder.id)
+      const slotIndex = next.root.indexOf(slot)
+      if (slotIndex === -1) next.root.push(...folder.keys)
+      else next.root.splice(slotIndex, 1, ...folder.keys)
+      next.folders.splice(index, 1)
+      return next
+    }
+    case 'set_folder_members': {
+      const folder = next.folders.find((entry) => entry.id === op.folderId)
+      if (folder === undefined) return layout
+      const keys: string[] = []
+      const seen = new Set<string>()
+      for (const key of op.keys) {
+        if (key === '' || isFolderSlot(key) || seen.has(key)) continue
+        if (next.folders.some((entry) => entry.id !== folder.id && entry.keys.includes(key))) continue
+        seen.add(key)
+        keys.push(key)
+      }
+      const current = folder.keys
+      const nextSet = new Set(keys)
+      const currentSet = new Set(current)
+      const removed = current.filter((key) => !nextSet.has(key))
+      const added = new Set(keys.filter((key) => !currentSet.has(key)))
+      folder.keys = keys
+      next.root = next.root.filter((entry) => !added.has(entry))
+      next.root.push(...removed)
+      return next
+    }
   }
 }

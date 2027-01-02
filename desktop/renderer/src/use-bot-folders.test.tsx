@@ -21,6 +21,7 @@ import {
   type BotFolderLayout,
 } from './bot-folders'
 import {
+  BOT_FOLDERS_PENDING_STORAGE_PREFIX,
   opForCreateFolder,
   opForDeleteFolder,
   opForFolderUpDown,
@@ -29,8 +30,12 @@ import {
   opForRenameFolder,
   opForSetFolderIcon,
   opForSetFolderMembers,
+  parsePendingLayoutOp,
+  pendingLayoutOpStorageKey,
+  serializePendingLayoutOp,
+  type PersistedPendingLayoutOp,
 } from './bot-folder-ops'
-import { useBotFolders, type BotFoldersStore } from './use-bot-folders'
+import { SYNC_ERROR_KEYS, useBotFolders, type BotFoldersStore } from './use-bot-folders'
 
 const BOT_A = 'h1:bot_a'
 const BOT_B = 'h1:bot_b'
@@ -180,8 +185,13 @@ class FakeLayoutBackend {
   failValidationOnce = false
   forceConflict = false
   offlineAfterApplyOnce = false
+  throwGenericOnce = false
   pausePosts = false
   postGates: Array<() => void> = []
+  pauseNextGets = 0
+  getGates: Array<{ resolve: () => void; response: Response }> = []
+  pauseNextPuts = 0
+  putGates: Array<() => void> = []
   calls: Array<{ method: string; url: string; body: any }> = []
   fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
@@ -191,13 +201,28 @@ class FakeLayoutBackend {
     if (method === 'POST' && this.pausePosts) {
       await new Promise<void>((resolve) => { this.postGates.push(resolve) })
     }
+    if (method === 'POST' && this.throwGenericOnce) {
+      this.throwGenericOnce = false
+      throw new Error('unexpected renderer failure')
+    }
     if (this.offline) {
       return jsonResponse(503, { error: { code: 'host_offline', message: 'offline' } })
     }
     if (url === '/v1/workbench/layout' && method === 'GET') {
-      return jsonResponse(200, { layout: clone(this.layout), revision: this.revision })
+      const snapshot = jsonResponse(200, { layout: clone(this.layout), revision: this.revision })
+      if (this.pauseNextGets > 0) {
+        this.pauseNextGets -= 1
+        await new Promise<void>((resolve) => {
+          this.getGates.push({ resolve, response: snapshot })
+        })
+      }
+      return snapshot
     }
     if (url === '/v1/workbench/layout' && method === 'PUT') {
+      if (this.pauseNextPuts > 0) {
+        this.pauseNextPuts -= 1
+        await new Promise<void>((resolve) => { this.putGates.push(resolve) })
+      }
       if (this.revision === 0) {
         if (body.baseRevision !== undefined && body.baseRevision !== 0) {
           return this.conflictResponse()
@@ -231,6 +256,16 @@ class FakeLayoutBackend {
 
   releasePost(): void {
     const gate = this.postGates.shift()
+    gate?.()
+  }
+
+  releaseGet(): void {
+    const gate = this.getGates.shift()
+    gate?.resolve()
+  }
+
+  releasePut(): void {
+    const gate = this.putGates.shift()
     gate?.()
   }
 
@@ -292,12 +327,40 @@ function storedLayout(): BotFolderLayout {
   return JSON.parse(raw) as BotFolderLayout
 }
 
+function persistedPendingOps(): PersistedPendingLayoutOp[] {
+  const out: PersistedPendingLayoutOp[] = []
+  for (let index = 0; index < window.localStorage.length; index += 1) {
+    const key = window.localStorage.key(index)
+    if (key === null || !key.startsWith(BOT_FOLDERS_PENDING_STORAGE_PREFIX)) continue
+    const parsed = parsePendingLayoutOp(window.localStorage.getItem(key))
+    if (parsed !== null && pendingLayoutOpStorageKey(parsed.opId) === key) out.push(parsed)
+  }
+  return out.sort((left, right) => left.order - right.order || left.opId.localeCompare(right.opId))
+}
+
+function pendingStorageKeys(): string[] {
+  const keys: string[] = []
+  for (let index = 0; index < window.localStorage.length; index += 1) {
+    const key = window.localStorage.key(index)
+    if (key !== null && key.startsWith(BOT_FOLDERS_PENDING_STORAGE_PREFIX)) keys.push(key)
+  }
+  return keys
+}
+
 async function settle(rounds = 6): Promise<void> {
   for (let index = 0; index < rounds; index += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
   }
+}
+
+async function unmount(): Promise<void> {
+  await act(async () => { root?.unmount() })
+  root = null
+  container?.remove()
+  container = null
+  store = null
 }
 
 async function mount(knownKeys: readonly string[] = []): Promise<BotFoldersStore> {
@@ -322,11 +385,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  await act(async () => { root?.unmount() })
-  root = null
-  container?.remove()
-  container = null
-  store = null
+  await unmount()
   vi.unstubAllGlobals()
   window.localStorage.clear()
   document.cookie = 'icode_csrf=; Max-Age=0; path=/'
@@ -487,7 +546,7 @@ describe('useBotFolders server sync and migration', () => {
       mounted.update((current) => moveKeyToFolder(current, BOT_C, 'f1'), { op: op! })
     })
     await settle()
-    expect(store!.syncError).toContain('folder no longer exists')
+    expect(store!.syncError).toBe(SYNC_ERROR_KEYS.rejected)
     expect(store!.layout.folders[0]?.keys).toEqual([BOT_A])
     expect(store!.layout.root).toEqual([folderSlot('f1'), BOT_C])
     expect(storedLayout()).toEqual(store!.layout)
@@ -500,8 +559,20 @@ describe('useBotFolders server sync and migration', () => {
       mounted.update((current) => renameFolder(current, 'f1', 'Renamed'), { op })
     })
     await settle()
-    expect(store!.syncError).toContain('changed elsewhere')
+    expect(store!.syncError).toBe(SYNC_ERROR_KEYS.conflict)
     expect(store!.layout.folders[0]?.name).toBe('Product')
+    expect(pendingStorageKeys()).toEqual([])
+
+    backend.forceConflict = false
+    backend.throwGenericOnce = true
+    await act(async () => {
+      const op = opForRenameFolder('f1', 'Renamed Again')
+      mounted.update((current) => renameFolder(current, 'f1', 'Renamed Again'), { op })
+    })
+    await settle()
+    expect(store!.syncError).toBe(SYNC_ERROR_KEYS.generic)
+    expect(store!.layout.folders[0]?.name).toBe('Product')
+    expect(pendingStorageKeys()).toEqual([])
   })
 
   it('keeps folded local-only and preserves it across server confirmations', async () => {
@@ -674,5 +745,283 @@ describe('useBotFolders server sync and migration', () => {
     ])
     expect(backend.posts().every((call) => typeof call.body.op?.opId === 'string')).toBe(true)
     expect(store!.layout.folders).toEqual([])
+  })
+
+  it('restores persisted pending ops after reload and remaps create temp ids with stable opIds', async () => {
+    backend.layout = { version: 1, folders: [], root: [BOT_A] }
+    backend.revision = 1
+    await mount([BOT_A])
+    expect(store!.layout.root).toEqual([BOT_A])
+
+    backend.offline = true
+    await act(async () => {
+      const op = opForCreateFolder({ name: 'Reloaded', keys: [] })
+      store!.update((current) => createFolder(current, {
+        id: 'fld_tmp_reload', name: 'Reloaded', keys: [],
+      }), { op, tempFolderId: 'fld_tmp_reload' })
+    })
+    await settle(3)
+    await act(async () => {
+      store!.update((current) => setFolderFolded(current, 'fld_tmp_reload', true))
+    })
+    await act(async () => {
+      const op = opForMoveKeyToFolder(store!.layout, BOT_A, 'fld_tmp_reload')
+      store!.update((current) => moveKeyToFolder(current, BOT_A, 'fld_tmp_reload'), { op: op! })
+    })
+    await settle(4)
+
+    const persisted = persistedPendingOps()
+    expect(persisted.map((entry) => entry.op.type)).toEqual(['create_folder', 'move_key'])
+    const opIds = persisted.map((entry) => entry.opId)
+    expect(persisted[1]?.tempFolderId).toBeUndefined()
+    expect(persisted[1]?.op).toMatchObject({
+      type: 'move_key',
+      target: { kind: 'folder', folderId: 'fld_tmp_reload' },
+    })
+    expect(store!.layout.folders[0]?.folded).toBe(true)
+
+    const postsBeforeReload = backend.posts().length
+    await unmount()
+    expect(persistedPendingOps().map((entry) => entry.opId)).toEqual(opIds)
+
+    backend.offline = false
+    await mount([BOT_A])
+    await settle(12)
+
+    expect(backend.layout.folders).toHaveLength(1)
+    const serverFolder = backend.layout.folders[0]!
+    expect(serverFolder.id).toMatch(/^fld_srv_/)
+    expect(serverFolder.keys).toEqual([BOT_A])
+    expect(store!.layout.folders[0]).toMatchObject({
+      id: serverFolder.id, name: 'Reloaded', folded: true, keys: [BOT_A],
+    })
+    expect(storedLayout().folders[0]).toMatchObject({ id: serverFolder.id, folded: true })
+    expect(persistedPendingOps()).toEqual([])
+    expect(pendingStorageKeys()).toEqual([])
+    const posted = backend.posts().slice(postsBeforeReload)
+    expect(posted).toHaveLength(2)
+    expect(posted[0]?.body.op.opId).toBe(opIds[0])
+    expect(posted[0]?.body.op.type).toBe('create_folder')
+    expect(posted[1]?.body.op.opId).toBe(opIds[1])
+    expect(posted[1]?.body.op.target).toEqual({ kind: 'folder', folderId: serverFolder.id })
+  })
+
+  it('keeps ops created while a seed PUT is in flight', async () => {
+    seedLocal({
+      version: 1,
+      folders: [{ id: 'f1', name: 'Product', folded: false, keys: [] }],
+      root: [folderSlot('f1'), BOT_B],
+    })
+    backend.revision = 0
+    backend.pauseNextPuts = 1
+    await mount([BOT_B])
+    expect(backend.putGates).toHaveLength(1)
+    const seedCall = backend.calls.find((call) => call.method === 'PUT')
+    expect(seedCall?.body.layout.folders[0].keys).toEqual([])
+
+    await act(async () => {
+      const op = opForMoveKeyToFolder(store!.layout, BOT_B, 'f1')
+      store!.update((current) => moveKeyToFolder(current, BOT_B, 'f1'), { op: op! })
+    })
+    await settle(2)
+    expect(store!.layout.folders[0]?.keys).toEqual([BOT_B])
+    expect(persistedPendingOps()).toHaveLength(1)
+    // The seed snapshot was taken before the new op; it stays on disk until
+    // the seed resolves and the new op flushes on top of it.
+    expect(seedCall?.body.layout.folders[0].keys).toEqual([])
+
+    backend.releasePut()
+    await settle(12)
+    expect(backend.revision).toBe(2)
+    expect(backend.layout.folders[0]?.keys).toEqual([BOT_B])
+    expect(store!.layout.folders[0]?.keys).toEqual([BOT_B])
+    expect(storedLayout().folders[0]?.keys).toEqual([BOT_B])
+    expect(persistedPendingOps()).toEqual([])
+    expect(pendingStorageKeys()).toEqual([])
+    const posted = backend.posts()
+    expect(posted).toHaveLength(1)
+    expect(posted[0]?.body.op.type).toBe('move_key')
+    expect(posted[0]?.body.baseRevision).toBe(1)
+  })
+
+  it('discards a stale GET that resolves after an op succeeds', async () => {
+    backend.layout = {
+      version: 1,
+      folders: [{ id: 'f1', name: 'Product', keys: [] }],
+      root: [folderSlot('f1'), BOT_C],
+    }
+    backend.revision = 2
+    await mount([BOT_C])
+
+    backend.pauseNextGets = 1
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await settle(2)
+    expect(backend.getGates).toHaveLength(1)
+
+    await act(async () => {
+      const op = opForMoveKeyToFolder(store!.layout, BOT_C, 'f1')
+      store!.update((current) => moveKeyToFolder(current, BOT_C, 'f1'), { op: op! })
+    })
+    await settle(4)
+    expect(backend.revision).toBe(3)
+    expect(store!.layout.folders[0]?.keys).toEqual([BOT_C])
+
+    // The slow GET carries the pre-op snapshot (revision 2); it must be dropped.
+    backend.releaseGet()
+    await settle(4)
+    expect(store!.layout.folders[0]?.keys).toEqual([BOT_C])
+    expect(store!.layout.root).toEqual([folderSlot('f1')])
+    expect(store!.syncError).toBeNull()
+
+    await act(async () => {
+      const op = opForMoveKeyToFolder(store!.layout, BOT_C, null)
+      store!.update((current) => moveKeyToFolder(current, BOT_C, null), { op: op! })
+    })
+    await settle(4)
+    const lastPost = backend.posts().at(-1)
+    expect(lastPost?.body.baseRevision).toBe(3)
+    expect(backend.revision).toBe(4)
+    expect(store!.layout.root).toEqual([folderSlot('f1'), BOT_C])
+  })
+
+  it('discards a slow GET that resolves after a newer GET', async () => {
+    backend.layout = {
+      version: 1,
+      folders: [{ id: 'f1', name: 'Product', keys: [] }],
+      root: [folderSlot('f1'), BOT_B],
+    }
+    backend.revision = 1
+    await mount([BOT_B])
+
+    backend.pauseNextGets = 1
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await settle(2)
+    expect(backend.getGates).toHaveLength(1)
+
+    backend.layout = {
+      version: 1,
+      folders: [
+        { id: 'f1', name: 'Product', keys: [BOT_B] },
+        { id: 'f2', name: 'New', keys: [] },
+      ],
+      root: [folderSlot('f1'), folderSlot('f2')],
+    }
+    backend.revision = 5
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await settle(4)
+    expect(store!.layout.folders.map((folder) => folder.id)).toEqual(['f1', 'f2'])
+    expect(store!.layout.folders[0]?.keys).toEqual([BOT_B])
+
+    backend.releaseGet()
+    await settle(4)
+    expect(store!.layout.folders.map((folder) => folder.id)).toEqual(['f1', 'f2'])
+    expect(store!.layout.folders[0]?.keys).toEqual([BOT_B])
+    expect(store!.layout.root).toEqual([folderSlot('f1'), folderSlot('f2')])
+
+    await act(async () => {
+      const op = opForRenameFolder('f2', 'Newer')
+      store!.update((current) => renameFolder(current, 'f2', 'Newer'), { op })
+    })
+    await settle(4)
+    const lastPost = backend.posts().at(-1)
+    expect(lastPost?.body.baseRevision).toBe(5)
+    expect(backend.revision).toBe(6)
+    expect(store!.layout.folders[1]?.name).toBe('Newer')
+  })
+
+  it('keeps per-op pending keys from other windows and cleans only its own queue entries', async () => {
+    backend.layout = { version: 1, folders: [], root: [BOT_A] }
+    backend.revision = 1
+    await mount([BOT_A])
+    backend.pausePosts = true
+
+    const otherKey = pendingLayoutOpStorageKey('op_other_window')
+    const otherRaw = serializePendingLayoutOp({
+      opId: 'op_other_window',
+      op: {
+        type: 'move_key', key: BOT_C,
+        target: { kind: 'root' }, placement: { kind: 'last' },
+      },
+      order: 1,
+    })
+    window.localStorage.setItem(otherKey, otherRaw)
+
+    await act(async () => {
+      const op = opForCreateFolder({ name: 'Local', keys: [] })
+      store!.update((current) => createFolder(current, {
+        id: 'fld_local_tmp', name: 'Local', keys: [],
+      }), { op, tempFolderId: 'fld_local_tmp' })
+    })
+    await settle(2)
+    expect(pendingStorageKeys()).toContain(otherKey)
+    expect(pendingStorageKeys()).toHaveLength(2)
+    const ownKeys = pendingStorageKeys().filter((key) => key !== otherKey)
+    expect(ownKeys).toHaveLength(1)
+
+    backend.releasePost()
+    await settle(8)
+    expect(pendingStorageKeys()).toEqual([otherKey])
+    expect(parsePendingLayoutOp(window.localStorage.getItem(otherKey))?.opId).toBe('op_other_window')
+    expect(backend.layout.folders[0]?.name).toBe('Local')
+
+    // A storage event from the other window's pending key is adopted and flushed.
+    backend.pausePosts = false
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: otherKey,
+        newValue: otherRaw,
+        storageArea: window.localStorage,
+      }))
+    })
+    await settle(8)
+    expect(pendingStorageKeys()).toEqual([])
+    expect(backend.layout.root.at(-1)).toBe(BOT_C)
+    expect(store!.layout.root).toContain(BOT_C)
+  })
+
+  it('strictly ignores corrupt persisted pending ops', async () => {
+    backend.layout = { version: 1, folders: [], root: [BOT_A] }
+    backend.revision = 1
+    window.localStorage.setItem(pendingLayoutOpStorageKey('op_broken_json'), '{not json')
+    window.localStorage.setItem(pendingLayoutOpStorageKey('op_wrong_version'), JSON.stringify({
+      version: 2, opId: 'op_wrong_version', order: 1,
+      op: { type: 'delete_folder', folderId: 'f1' },
+    }))
+    window.localStorage.setItem(pendingLayoutOpStorageKey('op_bad_op'), JSON.stringify({
+      version: 1, opId: 'op_bad_op', order: 2,
+      op: { type: 'create_folder', name: 42 },
+    }))
+    window.localStorage.setItem(pendingLayoutOpStorageKey('op_bad_temp'), JSON.stringify({
+      version: 1, opId: 'op_bad_temp', order: 3, tempFolderId: 99,
+      op: { type: 'create_folder', name: 'Bad', keys: [] },
+    }))
+    await mount([BOT_A])
+    await settle(2)
+    expect(store!.layout.root).toEqual([BOT_A])
+    expect(backend.posts()).toEqual([])
+    expect(persistedPendingOps()).toEqual([])
+    expect(pendingStorageKeys()).toEqual([])
+  })
+
+  it('accepts the newest GET when the server layout rebuilds with a lower revision', async () => {
+    backend.layout = { version: 1, folders: [], root: [BOT_A] }
+    backend.revision = 5
+    await mount([BOT_A, BOT_B])
+    backend.layout = { version: 1, folders: [], root: [BOT_B] }
+    backend.revision = 1
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await settle(4)
+    expect(store!.layout.root).toEqual([BOT_B])
+
+    await act(async () => {
+      const op = opForCreateFolder({ name: 'After rebuild', keys: [] })
+      store!.update((current) => createFolder(current, {
+        id: 'fld_after_rebuild', name: 'After rebuild', keys: [],
+      }), { op, tempFolderId: 'fld_after_rebuild' })
+    })
+    await settle(6)
+    const lastPost = backend.posts().at(-1)
+    expect(lastPost?.body.baseRevision).toBe(1)
+    expect(backend.revision).toBeGreaterThan(1)
   })
 })

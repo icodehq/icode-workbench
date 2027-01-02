@@ -161,6 +161,7 @@ export function BotSidebar({
     update: updateFolders,
     syncError: foldersSyncError,
     dismissSyncError,
+    retrySync: retryFoldersSync,
   } = useBotFolders(knownKeys)
   const layout = useMemo(() => reconcileLayout(storedLayout, knownKeys), [storedLayout, knownKeys])
 
@@ -912,7 +913,8 @@ export function BotSidebar({
             type="error"
             showIcon
             closable
-            message={foldersSyncError}
+            message={t(foldersSyncError)}
+            action={<Button size="sm" variant="ghost" onClick={retryFoldersSync}>{t('Retry')}</Button>}
             onClose={dismissSyncError}
           />
         </div>

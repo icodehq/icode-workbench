@@ -71,3 +71,23 @@ describe('sidebar status catalog', () => {
     expect(zhCN['Primary']).toBe('主检出')
   })
 })
+
+
+describe('Bots sidebar layout catalog', () => {
+  it('translates the synced-layout copy and sync error messages to zh-CN', () => {
+    const keys = [
+      'Folders can hold bots and group chats. Layout is synced with iCode.',
+      'The sidebar layout changed elsewhere. Your latest change could not be saved.',
+      'The sidebar layout change was rejected.',
+      'The sidebar layout could not be updated.',
+    ]
+    for (const key of keys) {
+      const value = zhCN[key]
+      expect(typeof value, key).toBe('string')
+      expect(value?.trim(), key).not.toBe('')
+      expect(value, key).not.toBe(key)
+    }
+    expect(zhCN['Folders can hold bots and group chats. Layout is synced with iCode.'])
+      .toBe('文件夹可以存放 Bot 和群聊。布局会与 iCode 同步。')
+  })
+})
