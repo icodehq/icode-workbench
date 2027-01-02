@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/icodehq/icode-workbench/server/internal/gitx"
 	"github.com/icodehq/icode-workbench/server/internal/hostdata"
@@ -152,13 +153,62 @@ func (s *Service) GetRepository(ctx context.Context, id string) (Repository, err
 	return repositoryView(repo), nil
 }
 
-// UpdateRepository changes a repository's display name.
-func (s *Service) UpdateRepository(ctx context.Context, id, name string) (Repository, error) {
-	name, err := validateRepoName(name)
+// UpdateRepositoryRequest changes a repository's display name and/or default
+// branch. At least one field must be set; unset fields are left unchanged.
+type UpdateRepositoryRequest struct {
+	Name          *string
+	DefaultBranch *string
+}
+
+// UpdateRepository updates a repository's display name and/or default branch.
+// The default branch is validated against local branches and remote-tracking
+// branches when it is provided; name-only updates do not touch or revalidate
+// an existing default branch.
+func (s *Service) UpdateRepository(ctx context.Context, id string, req UpdateRepositoryRequest) (Repository, error) {
+	if ctx == nil {
+		return Repository{}, fmt.Errorf("%w: nil context", ErrInvalidRequest)
+	}
+	if req.Name == nil && req.DefaultBranch == nil {
+		return Repository{}, fmt.Errorf("%w: repository name or default branch is required", ErrInvalidRequest)
+	}
+	var name string
+	if req.Name != nil {
+		validated, err := validateRepoName(*req.Name)
+		if err != nil {
+			return Repository{}, err
+		}
+		name = validated
+	}
+	var defaultBranch string
+	if req.DefaultBranch != nil {
+		defaultBranch = strings.TrimSpace(*req.DefaultBranch)
+		if defaultBranch == "" {
+			return Repository{}, fmt.Errorf("%w: default branch is required", ErrInvalidRequest)
+		}
+	}
+	repo, err := s.GetRepository(ctx, id)
 	if err != nil {
 		return Repository{}, err
 	}
-	if err := s.store.Repositories().UpdateName(ctx, id, name, s.now()); err != nil {
+	if req.DefaultBranch != nil {
+		if err := s.validateDefaultBranch(ctx, repo, defaultBranch); err != nil {
+			return Repository{}, err
+		}
+	}
+	now := s.now()
+	if err := s.store.WithTx(ctx, func(tx *hostdata.Tx) error {
+		if req.Name != nil {
+			if err := tx.Repositories().UpdateName(ctx, id, name, now); err != nil {
+				return err
+			}
+		}
+		if req.DefaultBranch != nil {
+			if err := tx.Repositories().UpdateDefaultBranch(ctx, id, defaultBranch, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		if errors.Is(err, hostdata.ErrNotFound) {
 			return Repository{}, repoNotFound(id)
 		}
@@ -170,6 +220,48 @@ func (s *Service) UpdateRepository(ctx context.Context, id, name string) (Reposi
 	}
 	s.publishRepoChanged(id)
 	return updated, nil
+}
+
+// validateDefaultBranch accepts a branch that exists locally or as a
+// remote-tracking branch. Remote refs match by full ref, short ref name
+// ("origin/main"), or the branch name with the remote prefix stripped.
+func (s *Service) validateDefaultBranch(ctx context.Context, repo Repository, branch string) error {
+	if !repo.Available {
+		return fmt.Errorf("%w: %s", ErrRepoUnavailable, repo.Problem)
+	}
+	if repo.Preparation != nil && repo.Preparation.State != "ready" {
+		return fmt.Errorf("%w: %s", ErrRepoNotReady, repo.Preparation.State)
+	}
+	engineRepo, err := s.git.OpenRepository(ctx, repo.Path)
+	if err != nil {
+		return mapRepoOpenError(err)
+	}
+	if err := engineRepo.CheckRefFormat(ctx, branch, false); err != nil {
+		return fmt.Errorf("%w: invalid default branch %q", ErrInvalidRequest, branch)
+	}
+	refs, err := engineRepo.Refs(ctx, gitx.RefsOptions{IncludeRemotes: true})
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		if ref.Local {
+			if ref.Name == branch || ref.FullName == branch {
+				return nil
+			}
+			continue
+		}
+		if ref.Name == branch || ref.FullName == branch || remoteBranchName(ref.Name) == branch {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrBranchNotFound, branch)
+}
+
+func remoteBranchName(name string) string {
+	if slash := strings.IndexByte(name, '/'); slash >= 0 {
+		return name[slash+1:]
+	}
+	return name
 }
 
 // ListBranches returns local branches, and remote-tracking branches when

@@ -46,15 +46,32 @@ export function createRepo(
   })
 }
 
+export interface UpdateRepoInput {
+  name?: string
+  defaultBranch?: string
+}
+
+/** Partially updates a repository; omitted fields are left unchanged. */
+export function updateRepo(
+  hostId: string,
+  repoId: string,
+  input: UpdateRepoInput,
+): Promise<{ repo: Repo }> {
+  const body: UpdateRepoInput = {}
+  if (input.name !== undefined) body.name = input.name
+  if (input.defaultBranch !== undefined) body.defaultBranch = input.defaultBranch
+  return request<{ repo: Repo }>(
+    `/v1/hosts/${encodeURIComponent(hostId)}/repos/${encodeURIComponent(repoId)}`,
+    { method: 'PATCH', body },
+  )
+}
+
 export function renameRepo(
   hostId: string,
   repoId: string,
   name: string,
 ): Promise<{ repo: Repo }> {
-  return request<{ repo: Repo }>(
-    `/v1/hosts/${encodeURIComponent(hostId)}/repos/${encodeURIComponent(repoId)}`,
-    { method: 'PATCH', body: { name } },
-  )
+  return updateRepo(hostId, repoId, { name })
 }
 
 export function persistCloneCredential(

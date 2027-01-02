@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { browseDirectories, createRepo, inspectRepo, listRepos, persistCloneCredential, removeRepo, renameRepo } from './repos'
+import { browseDirectories, createRepo, inspectRepo, listRepos, persistCloneCredential, removeRepo, renameRepo, updateRepo } from './repos'
 
 const repo = {
   id: 'repo_1',
@@ -99,6 +99,16 @@ describe('repo mutation api', () => {
     expect(path).toBe('/v1/hosts/host_1/repos/repo_1')
     expect(init.method).toBe('PATCH')
     expect(init.body).toBe(JSON.stringify({ name: 'renamed' }))
+  })
+
+  it('updates only the provided repository fields with PATCH', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { repo }))
+
+    await updateRepo('host_1', 'repo_1', { defaultBranch: 'feature' })
+    expect(call(0)[1].body).toBe(JSON.stringify({ defaultBranch: 'feature' }))
+
+    await updateRepo('host_1', 'repo_1', { name: 'renamed', defaultBranch: 'feature' })
+    expect(call(1)[1].body).toBe(JSON.stringify({ name: 'renamed', defaultBranch: 'feature' }))
   })
 })
 

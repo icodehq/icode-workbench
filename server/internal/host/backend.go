@@ -68,7 +68,7 @@ type Backend interface {
 	SSHTest(ctx context.Context, repoID, attemptID, url string) (workspace.SSHTestResult, error)
 	SSHTrust(ctx context.Context, repoID, attemptID, host string, port int, fingerprints []string) (workspace.SSHTrustResult, error)
 	AddRepository(ctx context.Context, req workspace.AddRepositoryRequest) (workspace.Repository, error)
-	UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error)
+	UpdateRepository(ctx context.Context, id string, req workspace.UpdateRepositoryRequest) (workspace.Repository, error)
 	RemoveRepository(ctx context.Context, id string) error
 	Branches(ctx context.Context, repoID string, includeRemotes bool) ([]workspace.Branch, error)
 
@@ -236,8 +236,8 @@ func (b serviceBackend) AddRepository(ctx context.Context, req workspace.AddRepo
 	return b.workspace.AddRepository(ctx, req)
 }
 
-func (b serviceBackend) UpdateRepository(ctx context.Context, id, name string) (workspace.Repository, error) {
-	return b.workspace.UpdateRepository(ctx, id, name)
+func (b serviceBackend) UpdateRepository(ctx context.Context, id string, req workspace.UpdateRepositoryRequest) (workspace.Repository, error) {
+	return b.workspace.UpdateRepository(ctx, id, req)
 }
 
 func (b serviceBackend) RemoveRepository(ctx context.Context, id string) error {

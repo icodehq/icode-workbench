@@ -9,6 +9,7 @@ import { RetryPreparationDialog } from './RetryPreparationDialog'
 import { NewWorktreeDialog } from './NewWorktreeDialog'
 import { RemoveRepositoryDialog } from './RemoveRepositoryDialog'
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog'
+import { RepositorySettingsDialog } from './RepositorySettingsDialog'
 import { RenameDialog } from './RenameDialog'
 import { RevokeHostDialog } from './RevokeHostDialog'
 import type { WorkbenchDialog, WorkbenchDialogCallbacks } from './dialog-types'
@@ -130,6 +131,22 @@ export function WorkbenchDialogs({
           const result = await renameRepo(dialog.host.id, dialog.repo.id, name)
           callbacks.onRepoRenamed(dialog.host, result.repo)
         }}
+      />
+    )
+  }
+
+  if (dialog.kind === 'repository-settings') {
+    return (
+      <RepositorySettingsDialog
+        open
+        host={dialog.host}
+        repo={dialog.repo}
+        onClose={callbacks.onClose}
+        onSaved={(repo) => {
+          const notify = callbacks.onRepoUpdated ?? callbacks.onRepoRenamed
+          notify(dialog.host, repo)
+        }}
+        onRemoved={(host, repo) => callbacks.onRepositoryRemoved(host, repo)}
       />
     )
   }

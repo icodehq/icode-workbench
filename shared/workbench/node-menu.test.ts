@@ -125,7 +125,8 @@ describe('node menu items', () => {
 
   it('offers new worktree only for an available repository', () => {
     expect(keys(repoSelection)).toEqual([
-      'refresh', 'copy-path', 'new-worktree', 'rename-repo', 'remove-repository',
+      'repository-settings', 'refresh', 'copy-path', 'new-worktree', 'rename-repo',
+      'remove-repository',
     ])
     const unavailable: RepoSelection = {
       kind: 'repo',
@@ -133,7 +134,7 @@ describe('node menu items', () => {
       repo: { ...repo, available: false },
     }
     expect(keys(unavailable)).toEqual([
-      'refresh', 'copy-path', 'rename-repo', 'remove-repository',
+      'repository-settings', 'refresh', 'copy-path', 'rename-repo', 'remove-repository',
     ])
   })
 
@@ -167,6 +168,7 @@ describe('node menu items', () => {
       },
     }
     expect(keys(failed)).toEqual([
+      'repository-settings',
       'refresh',
       'copy-path',
       'rename-repo',
@@ -188,6 +190,7 @@ describe('node menu items', () => {
       },
     }
     expect(keys(preparing)).toEqual([
+      'repository-settings',
       'refresh',
       'copy-path',
       'rename-repo',
@@ -347,6 +350,22 @@ describe('node menu items', () => {
       text: onlineHost.id,
       notice: 'Host ID copied.',
     })
+  })
+
+  it('puts Repository settings first on the repository menu', () => {
+    const onAction = vi.fn<(action: NodeMenuAction) => void>()
+    const items = menuItemsForSelection(repoSelection, options({ onAction }))
+    expect(items[0]).toMatchObject({
+      key: 'repository-settings',
+      label: 'Repository settings…',
+    })
+    items[0]?.onSelect()
+    expect(onAction).toHaveBeenCalledWith({
+      kind: 'repository-settings',
+      selection: repoSelection,
+    })
+    // The existing rename shortcut stays in place.
+    expect(items.map((entry) => entry.key)).toContain('rename-repo')
   })
 
   it('carries action payloads for creation and opening', () => {

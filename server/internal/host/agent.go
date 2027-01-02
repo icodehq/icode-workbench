@@ -786,10 +786,11 @@ func jitter(delay time.Duration) time.Duration {
 
 func (a *Agent) hostCapabilitiesJSON() string {
 	data, _ := json.Marshal(map[string]bool{
-		"sessionOwner":    true,
-		"endpointRefresh": true,
-		"protocolRange":   true,
-		"remoteUpgrade":   a.remoteUpgradeAllowed(),
+		"sessionOwner":      true,
+		"endpointRefresh":   true,
+		"protocolRange":     true,
+		"remoteUpgrade":     a.remoteUpgradeAllowed(),
+		"repoDefaultBranch": true,
 	})
 	return string(data)
 }

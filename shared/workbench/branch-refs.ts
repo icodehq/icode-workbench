@@ -32,7 +32,8 @@ function remoteBranchOf(branch: BranchInfo): string {
 
 export function isDefaultBranchRef(branch: BranchInfo, defaultBranch: string): boolean {
   if (defaultBranch === '') return false
-  return branch.local ? branch.name === defaultBranch : remoteBranchOf(branch) === defaultBranch
+  if (branch.name === defaultBranch || branch.fullName === defaultBranch) return true
+  return !branch.local && remoteBranchOf(branch) === defaultBranch
 }
 
 /** Pick the repository default first, then the first local, then any branch. */
@@ -42,9 +43,9 @@ export function defaultBranchRef(
 ): BranchInfo | null {
   if (branches.length === 0) return null
   if (defaultBranch !== '') {
-    const local = branches.find((branch) => branch.local && branch.name === defaultBranch)
+    const local = branches.find((branch) => branch.local && isDefaultBranchRef(branch, defaultBranch))
     if (local !== undefined) return local
-    const remote = branches.find((branch) => !branch.local && remoteBranchOf(branch) === defaultBranch)
+    const remote = branches.find((branch) => !branch.local && isDefaultBranchRef(branch, defaultBranch))
     if (remote !== undefined) return remote
   }
   return branches.find((branch) => branch.local) ?? branches[0] ?? null

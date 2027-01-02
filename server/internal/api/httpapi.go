@@ -676,23 +676,57 @@ func (s *Server) handleRepoRemove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+const (
+	hostCapabilityProtocolRange     = "protocolRange"
+	hostCapabilityRepoDefaultBranch = "repoDefaultBranch"
+)
+
 func (s *Server) handleRepoUpdate(w http.ResponseWriter, r *http.Request) {
 	conn, ok := s.hostConn(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Name          *string `json:"name"`
+		DefaultBranch *string `json:"defaultBranch"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, err.Error())
 		return
 	}
+	if body.Name == nil && body.DefaultBranch == nil {
+		writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest,
+			"name or defaultBranch is required")
+		return
+	}
+	// Range-capable agents advertise their capability map. Reject a default
+	// branch update before calling an old host so a combined name+branch
+	// request cannot partially apply. Hosts without a capability map fall
+	// through to the response check below.
+	if body.DefaultBranch != nil {
+		if _, rangeCapable := conn.Capability(hostCapabilityProtocolRange); rangeCapable {
+			if supported, _ := conn.Capability(hostCapabilityRepoDefaultBranch); !supported {
+				writeAPIError(w, r, http.StatusBadGateway, protocol.ErrHostUnsupported,
+					"host does not support updating the default branch (upgrade the host)")
+				return
+			}
+		}
+	}
 	var result protocol.RepoSnapshot
-	params := protocol.RepoUpdateParams{RepoID: r.PathValue("repoId"), Name: body.Name}
+	params := protocol.RepoUpdateParams{
+		RepoID: r.PathValue("repoId"), Name: body.Name, DefaultBranch: body.DefaultBranch,
+	}
 	if err := s.callHost(r.Context(), conn, protocol.MethodRepoUpdate, params, &result, 15*time.Second); err != nil {
 		writeMappedError(w, r, err)
 		return
+	}
+	if body.DefaultBranch != nil {
+		expected := strings.TrimSpace(*body.DefaultBranch)
+		if result.DefaultBranch != expected {
+			writeAPIError(w, r, http.StatusBadGateway, protocol.ErrHostUnsupported,
+				"host did not apply the default branch change (upgrade the host)")
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"repo": result})
 }

@@ -193,9 +193,13 @@ type RepoAddParams struct {
 	DefaultBranch string `json:"defaultBranch,omitempty"`
 }
 
+// RepoUpdateParams updates a repository's display name and/or default branch.
+// Fields are optional; omitted fields are left unchanged. Name-only requests
+// keep the original repo.update wire shape for older clients.
 type RepoUpdateParams struct {
-	RepoID string `json:"repoId"`
-	Name   string `json:"name"`
+	RepoID        string  `json:"repoId"`
+	Name          *string `json:"name,omitempty"`
+	DefaultBranch *string `json:"defaultBranch,omitempty"`
 }
 
 // Params and results for worktree methods.

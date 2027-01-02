@@ -36,6 +36,14 @@ describe('branch refs', () => {
     expect(isDefaultBranchRef(branches[2]!, 'master')).toBe(true)
   })
 
+  it('matches remote defaults stored with the remote prefix or full ref', () => {
+    const remote = branch('origin/master', false)
+    expect(isDefaultBranchRef(remote, 'origin/master')).toBe(true)
+    expect(isDefaultBranchRef(remote, 'refs/remotes/origin/master')).toBe(true)
+    expect(defaultBranchRef([branch('other', true), remote], 'origin/master')?.name)
+      .toBe('origin/master')
+  })
+
   it('groups local before remote and keeps the default branch first', () => {
     const grouped = groupBranchRefs(branches, 'master', '')
     expect(grouped.groups.map((group) => group.kind)).toEqual(['local', 'remote'])

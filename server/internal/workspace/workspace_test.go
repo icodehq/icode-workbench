@@ -169,7 +169,7 @@ func TestAddRepositoryCreatesPrimaryWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	renamed, err := service.UpdateRepository(context.Background(), view.ID, "renamed")
+	renamed, err := service.UpdateRepository(context.Background(), view.ID, UpdateRepositoryRequest{Name: stringPtr("renamed")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestAddRepositoryRejectsDuplicateAndInvalid(t *testing.T) {
 	if _, err := service.AddRepository(context.Background(), AddRepositoryRequest{Path: "relative"}); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("relative path = %v, want ErrInvalidRequest", err)
 	}
-	if _, err := service.UpdateRepository(context.Background(), "repo_missing", "x"); !errors.Is(err, ErrRepoNotFound) {
+	if _, err := service.UpdateRepository(context.Background(), "repo_missing", UpdateRepositoryRequest{Name: stringPtr("x")}); !errors.Is(err, ErrRepoNotFound) {
 		t.Fatalf("missing repository = %v, want ErrRepoNotFound", err)
 	}
 }
