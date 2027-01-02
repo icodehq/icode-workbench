@@ -550,7 +550,7 @@ func (g *botGroupService) summaryLocked(ctx context.Context, group BotGroup, hos
 	if err != nil {
 		return BotGroupSummary{}, err
 	}
-	turns, err := g.s.store.listBotGroupTurnsForGroup(ctx, group.ID)
+	turns, err := g.s.store.listBotGroupActiveTurnsForGroup(ctx, group.ID)
 	if err != nil {
 		return BotGroupSummary{}, err
 	}
@@ -610,7 +610,45 @@ func (g *botGroupService) snapshot(ctx context.Context, groupID string) (BotGrou
 	return g.snapshotLocked(ctx, group, g.hostMap(ctx))
 }
 
+// snapshotShell returns the room shell plus cross-page queue/active/pending
+// state without the latest transcript page.
+func (g *botGroupService) snapshotShell(ctx context.Context, groupID string) (BotGroupSnapshot, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return BotGroupSnapshot{}, err
+	}
+	return g.roomShellLocked(ctx, group, g.hostMap(ctx), false)
+}
+
 func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, hosts map[string]HostInfo) (BotGroupSnapshot, error) {
+	return g.roomShellLocked(ctx, group, hosts, true)
+}
+
+func (g *botGroupService) transcriptPage(
+	ctx context.Context, groupID string, beforeSequence int64, limit int,
+) (BotGroupTranscriptPage, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return BotGroupTranscriptPage{}, err
+	}
+	allMembers, err := g.s.store.listBotGroupMembers(ctx, group.ID, true)
+	if err != nil {
+		return BotGroupTranscriptPage{}, err
+	}
+	memberByID := make(map[string]BotGroupMember, len(allMembers))
+	for _, member := range allMembers {
+		memberByID[member.ID] = member
+	}
+	return g.transcriptPageLocked(ctx, group, beforeSequence, limit, memberByID)
+}
+
+func (g *botGroupService) roomShellLocked(
+	ctx context.Context, group BotGroup, hosts map[string]HostInfo, includePage bool,
+) (BotGroupSnapshot, error) {
 	allMembers, err := g.s.store.listBotGroupMembers(ctx, group.ID, true)
 	if err != nil {
 		return BotGroupSnapshot{}, err
@@ -623,13 +661,12 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 			activeMembers = append(activeMembers, member)
 		}
 	}
-	turns, err := g.s.store.listBotGroupTurnsForGroup(ctx, group.ID)
+	activeRaw, err := g.s.store.listBotGroupActiveTurnsForGroup(ctx, group.ID)
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
-	activeByMember := activeTurnsByMember(turns)
+	activeByMember := activeTurnsByMember(activeRaw)
 	workersByMember := g.activeWorkersByMember(ctx)
-	workersByTurn := g.turnWorkersByTurn(ctx, group.ID)
 	hostOnline := hostOnlineOf(hosts, group.HostID)
 	membersOut := make([]BotGroupMemberSnapshot, 0, len(activeMembers))
 	localCount := 0
@@ -655,33 +692,98 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 			JoinedAt: member.JoinedAt,
 		})
 	}
-	posts, err := g.s.store.listBotGroupPosts(ctx, group.ID)
-	if err != nil {
-		return BotGroupSnapshot{}, err
-	}
-	attachments, err := g.s.store.listBotGroupAttachmentsForGroup(ctx, group.ID)
-	if err != nil {
-		return BotGroupSnapshot{}, err
-	}
-	attachmentsByPost := make(map[string][]BotGroupAttachment)
-	for _, attachment := range attachments {
-		if attachment.State != "sent" || attachment.PostID == "" {
-			continue
+	page := BotGroupTranscriptPage{Posts: []BotGroupPostSnapshot{}}
+	if includePage {
+		page, err = g.transcriptPageLocked(ctx, group, 0, groupTranscriptPageLimit, memberByID)
+		if err != nil {
+			return BotGroupSnapshot{}, err
 		}
-		attachmentsByPost[attachment.PostID] = append(attachmentsByPost[attachment.PostID], attachment)
 	}
-	receipts, err := g.s.store.listBotGroupReceipts(ctx, group.ID)
+	queue, err := g.queuedTurnSnapshotsLocked(ctx, group, memberByID)
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
-	fileIndex, err := g.s.store.listBotGroupFileIndex(ctx, group.ID)
+	activeOut, pending, err := g.activeTurnSnapshotsLocked(ctx, group, activeRaw, memberByID)
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
+	return BotGroupSnapshot{
+		ID: group.ID, Name: group.Name, HostID: group.HostID,
+		HostName: hostNameOf(hosts, group.HostID), HostOnline: hostOnline,
+		Folder: group.Folder, WorkspacePath: group.WorkspacePath, Stopped: group.Stopped,
+		ReplyMode: group.ReplyMode, Revision: group.Revision, LocalMemberCount: localCount,
+		CreatedAt: group.CreatedAt, UpdatedAt: group.UpdatedAt,
+		Members: membersOut, Posts: page.Posts, HasEarlier: page.HasEarlier,
+		BeforeSequence: page.BeforeSequence, PendingRequests: pending,
+		Queue: queue, ActiveTurns: activeOut,
+	}, nil
+}
+
+func (g *botGroupService) transcriptPageLocked(
+	ctx context.Context, group BotGroup, beforeSequence int64, limit int,
+	memberByID map[string]BotGroupMember,
+) (BotGroupTranscriptPage, error) {
+	if limit <= 0 {
+		limit = groupTranscriptPageLimit
+	}
+	if limit > maxGroupPageRequestLimit {
+		limit = maxGroupPageRequestLimit
+	}
+	posts, err := g.s.store.listBotGroupPostsPage(ctx, group.ID, beforeSequence, limit)
+	if err != nil {
+		return BotGroupTranscriptPage{}, err
+	}
+	empty := BotGroupTranscriptPage{Posts: []BotGroupPostSnapshot{}}
+	if len(posts) == 0 {
+		return empty, nil
+	}
+	postIDs := make([]string, 0, len(posts))
+	for _, post := range posts {
+		postIDs = append(postIDs, post.ID)
+	}
+	turns, err := g.s.store.listBotGroupTurnsByPostIDs(ctx, postIDs)
+	if err != nil {
+		return BotGroupTranscriptPage{}, err
+	}
+	attachments, err := g.s.store.listBotGroupAttachmentsForPostIDs(ctx, postIDs)
+	if err != nil {
+		return BotGroupTranscriptPage{}, err
+	}
+	receipts, err := g.s.store.listBotGroupReceiptsForPostIDs(ctx, postIDs)
+	if err != nil {
+		return BotGroupTranscriptPage{}, err
+	}
+	turnIDs := make([]string, 0, len(turns))
 	turnByID := make(map[string]BotGroupTurn, len(turns))
+	missingParents := make([]string, 0)
+	seenParent := make(map[string]struct{})
 	for _, turn := range turns {
+		turnIDs = append(turnIDs, turn.ID)
 		turnByID[turn.ID] = turn
 	}
+	for _, turn := range turns {
+		if turn.ParentTurnID == "" {
+			continue
+		}
+		if _, ok := turnByID[turn.ParentTurnID]; ok {
+			continue
+		}
+		if _, seen := seenParent[turn.ParentTurnID]; seen {
+			continue
+		}
+		seenParent[turn.ParentTurnID] = struct{}{}
+		missingParents = append(missingParents, turn.ParentTurnID)
+	}
+	if len(missingParents) > 0 {
+		parents, err := g.s.store.listBotGroupTurnsByIDs(ctx, missingParents)
+		if err != nil {
+			return BotGroupTranscriptPage{}, err
+		}
+		for _, parent := range parents {
+			turnByID[parent.ID] = parent
+		}
+	}
+	workersByTurn := g.turnWorkersByTurnIDs(ctx, turnIDs)
 	handoffTo := make(map[string][]string)
 	for _, turn := range turns {
 		if turn.ParentTurnID == "" {
@@ -719,11 +821,17 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 			return left.ID < right.ID
 		})
 	}
+	attachmentsByPost := make(map[string][]BotGroupAttachment)
+	for _, attachment := range attachments {
+		if attachment.State != "sent" || attachment.PostID == "" {
+			continue
+		}
+		attachmentsByPost[attachment.PostID] = append(attachmentsByPost[attachment.PostID], attachment)
+	}
 	receiptsByPost := make(map[string][]BotGroupReceipt)
 	for _, receipt := range receipts {
 		receiptsByPost[receipt.PostID] = append(receiptsByPost[receipt.PostID], receipt)
 	}
-	pending := make([]BotGroupPendingRequestSnapshot, 0)
 	postsOut := make([]BotGroupPostSnapshot, 0, len(posts))
 	for _, post := range posts {
 		postTurns := make([]BotGroupTurnSnapshot, 0, len(turnsByPost[post.ID]))
@@ -735,43 +843,9 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 					parentName = memberByID[parent.MemberID].Name
 				}
 			}
-			pendingRequest := decodeWorkerPendingRequest(turn.PendingRequest)
-			if pendingRequest != nil && turn.Status == groupTurnWaiting {
-				pending = append(pending, BotGroupPendingRequestSnapshot{
-					TurnID: turn.ID, PostID: post.ID, MemberID: turn.MemberID,
-					MemberName: member.Name, SessionID: turnSessionID(turn, member),
-					Request: pendingRequest, CreatedAt: turn.CreatedAt,
-				})
-			}
-			streamingText := ""
-			if turn.Status == groupTurnRunning || turn.Status == groupTurnDelivering {
-				streamingText = g.streaming[turn.ID]
-			}
-			turnIdentity := memberAvatarIdentity(member)
-			sessionID := turnSessionID(turn, member)
-			paused := turn.Status == groupTurnQueued &&
-				(group.Stopped || (member.StoppedThroughSeq > 0 && member.StoppedThroughSeq >= post.Seq))
-			postTurns = append(postTurns, BotGroupTurnSnapshot{
-				ID: turn.ID, PostID: post.ID, GroupID: turn.GroupID,
-				MemberID: turn.MemberID, MemberName: member.Name, MemberRole: member.Role,
-				AvatarShape: member.AvatarShape, AvatarColor: member.AvatarColor,
-				AvatarSprite: turnIdentity.Sprite, AvatarAccent: turnIdentity.Accent,
-				ParentTurnID: turn.ParentTurnID, ParentMemberName: parentName,
-				Handoff: turn.ParentTurnID != "", Depth: turn.Depth, Attempt: turn.Attempt,
-				Status: turn.Status, TriggerKind: turn.TriggerKind,
-				DispatchID: turn.DispatchID, Workers: workersByTurn[turn.ID],
-				SessionID: sessionID, OperationID: turn.HostTurnID,
-				HostTurnID: turn.HostTurnID, ReplyText: turn.ReplyText,
-				StreamingText: streamingText, HandoffTo: handoffTo[turn.ID],
-				Error: turn.Error, PendingRequest: pendingRequest,
-				Outcome: turn.Outcome, DurationMs: turn.DurationMs,
-				QueueText: turn.QueueText, SteeredInto: turn.SteeredInto,
-				QueueRemoved: turn.QueueRemoved, Paused: paused,
-				MemberRemoved: member.RemovedAt != nil,
-				Frozen:        decodeGroupFrozenTurn(turn.FrozenJSON),
-				CreatedAt:     turn.CreatedAt, StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
-				UpdatedAt: turn.UpdatedAt,
-			})
+			postTurns = append(postTurns, g.turnSnapshotLocked(
+				group, post, turn, member, parentName, handoffTo[turn.ID], workersByTurn[turn.ID],
+			))
 		}
 		postReceipts := make([]BotGroupReceiptSnapshot, 0, len(receiptsByPost[post.ID]))
 		postReceiptList := receiptsByPost[post.ID]
@@ -810,41 +884,250 @@ func (g *botGroupService) snapshotLocked(ctx context.Context, group BotGroup, ho
 			Turns: postTurns, Receipts: postReceipts,
 		})
 	}
-	sort.SliceStable(pending, func(i, j int) bool {
-		if !pending[i].CreatedAt.Equal(pending[j].CreatedAt) {
-			return pending[i].CreatedAt.Before(pending[j].CreatedAt)
+	kept, trimmed := trimGroupPostPageToBudget(postsOut, groupPageByteBudget)
+	hasEarlier := trimmed
+	if !hasEarlier && len(kept) > 0 {
+		hasEarlier, err = g.s.store.hasEarlierBotGroupPost(ctx, group.ID, kept[0].Seq)
+		if err != nil {
+			return BotGroupTranscriptPage{}, err
 		}
-		return pending[i].TurnID < pending[j].TurnID
-	})
-	filesOut := make([]BotGroupFileEntrySnapshot, 0, len(fileIndex))
-	for _, entry := range fileIndex {
-		member, ok := memberByID[entry.MemberID]
-		if entry.WorkspaceKind == "bot" && (!ok || member.RemovedAt != nil) {
+	}
+	page := BotGroupTranscriptPage{Posts: kept, HasEarlier: hasEarlier}
+	if len(kept) > 0 {
+		page.BeforeSequence = kept[0].Seq
+	}
+	return page, nil
+}
+
+func (g *botGroupService) turnSnapshotLocked(
+	group BotGroup, post BotGroupPost, turn BotGroupTurn, member BotGroupMember,
+	parentName string, handoffTo []string, workers []BotGroupWorkerSnapshot,
+) BotGroupTurnSnapshot {
+	pendingRequest := decodeWorkerPendingRequest(turn.PendingRequest)
+	streamingText := ""
+	if turn.Status == groupTurnRunning || turn.Status == groupTurnDelivering {
+		streamingText = limitUTF8(g.streaming[turn.ID], groupMaxReplyBytes)
+	}
+	turnIdentity := memberAvatarIdentity(member)
+	sessionID := turnSessionID(turn, member)
+	paused := turn.Status == groupTurnQueued &&
+		(group.Stopped || (member.StoppedThroughSeq > 0 && member.StoppedThroughSeq >= post.Seq))
+	return BotGroupTurnSnapshot{
+		ID: turn.ID, PostID: post.ID, GroupID: turn.GroupID,
+		MemberID: turn.MemberID, MemberName: member.Name, MemberRole: member.Role,
+		AvatarShape: member.AvatarShape, AvatarColor: member.AvatarColor,
+		AvatarSprite: turnIdentity.Sprite, AvatarAccent: turnIdentity.Accent,
+		ParentTurnID: turn.ParentTurnID, ParentMemberName: parentName,
+		Handoff: turn.ParentTurnID != "", Depth: turn.Depth, Attempt: turn.Attempt,
+		Status: turn.Status, TriggerKind: turn.TriggerKind,
+		DispatchID: turn.DispatchID, Workers: workers,
+		SessionID: sessionID, OperationID: turn.HostTurnID,
+		HostTurnID: turn.HostTurnID, ReplyText: turn.ReplyText,
+		StreamingText: streamingText, HandoffTo: handoffTo,
+		Error: turn.Error, PendingRequest: pendingRequest,
+		Outcome: turn.Outcome, DurationMs: turn.DurationMs,
+		QueueText: turn.QueueText, SteeredInto: turn.SteeredInto,
+		QueueRemoved: turn.QueueRemoved, Paused: paused,
+		MemberRemoved: member.RemovedAt != nil,
+		CreatedAt:     turn.CreatedAt, StartedAt: turn.StartedAt, EndedAt: turn.EndedAt,
+		UpdatedAt: turn.UpdatedAt,
+	}
+}
+
+func groupPostSummaryText(post BotGroupPost, attachments []BotGroupAttachment) string {
+	if post.Command != nil {
+		if instructions := strings.TrimSpace(post.Command.Instructions); instructions != "" {
+			return "/" + post.Command.Name + " " + instructions
+		}
+		return "/" + post.Command.Name
+	}
+	if text := strings.TrimSpace(post.Text); text != "" {
+		return text
+	}
+	names := make([]string, 0, len(attachments))
+	for _, attachment := range attachments {
+		names = append(names, attachment.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+func (g *botGroupService) parentNamesLocked(
+	ctx context.Context, turns []BotGroupTurn, memberByID map[string]BotGroupMember,
+) (map[string]string, error) {
+	turnByID := make(map[string]BotGroupTurn, len(turns))
+	for _, turn := range turns {
+		turnByID[turn.ID] = turn
+	}
+	missing := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, turn := range turns {
+		if turn.ParentTurnID == "" {
 			continue
 		}
-		filesOut = append(filesOut, BotGroupFileEntrySnapshot{
-			GroupID: entry.GroupID, MemberID: entry.MemberID, MemberName: member.Name,
-			WorkspaceKind: entry.WorkspaceKind, HostID: entry.HostID, BotID: entry.BotID,
-			Path: entry.Path, Change: entry.Change, UpdatedAt: entry.UpdatedAt,
+		if _, ok := turnByID[turn.ParentTurnID]; ok {
+			continue
+		}
+		if _, ok := seen[turn.ParentTurnID]; ok {
+			continue
+		}
+		seen[turn.ParentTurnID] = struct{}{}
+		missing = append(missing, turn.ParentTurnID)
+	}
+	if len(missing) > 0 {
+		parents, err := g.s.store.listBotGroupTurnsByIDs(ctx, missing)
+		if err != nil {
+			return nil, err
+		}
+		for _, parent := range parents {
+			turnByID[parent.ID] = parent
+		}
+	}
+	out := make(map[string]string, len(turns))
+	for _, turn := range turns {
+		if turn.ParentTurnID == "" {
+			continue
+		}
+		if parent, ok := turnByID[turn.ParentTurnID]; ok {
+			out[turn.ID] = memberByID[parent.MemberID].Name
+		}
+	}
+	return out, nil
+}
+
+func (g *botGroupService) queuedTurnSnapshotsLocked(
+	ctx context.Context, group BotGroup, memberByID map[string]BotGroupMember,
+) ([]BotGroupQueuedTurnSnapshot, error) {
+	turns, err := g.s.store.listBotGroupQueuedTurnsForGroup(ctx, group.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BotGroupQueuedTurnSnapshot, 0, len(turns))
+	if len(turns) == 0 {
+		return out, nil
+	}
+	postIDs := make([]string, 0, len(turns))
+	seenPost := make(map[string]struct{})
+	for _, turn := range turns {
+		if _, ok := seenPost[turn.PostID]; ok {
+			continue
+		}
+		seenPost[turn.PostID] = struct{}{}
+		postIDs = append(postIDs, turn.PostID)
+	}
+	posts, err := g.s.store.listBotGroupPostsByIDs(ctx, postIDs)
+	if err != nil {
+		return nil, err
+	}
+	postByID := make(map[string]BotGroupPost, len(posts))
+	for _, post := range posts {
+		postByID[post.ID] = post
+	}
+	attachments, err := g.s.store.listBotGroupAttachmentsForPostIDs(ctx, postIDs)
+	if err != nil {
+		return nil, err
+	}
+	attachmentsByPost := make(map[string][]BotGroupAttachment)
+	for _, attachment := range attachments {
+		if attachment.State == "sent" {
+			attachmentsByPost[attachment.PostID] = append(attachmentsByPost[attachment.PostID], attachment)
+		}
+	}
+	parentNames, err := g.parentNamesLocked(ctx, turns, memberByID)
+	if err != nil {
+		return nil, err
+	}
+	type queuedEntry struct {
+		turn BotGroupTurn
+		post BotGroupPost
+	}
+	entries := make([]queuedEntry, 0, len(turns))
+	for _, turn := range turns {
+		post, ok := postByID[turn.PostID]
+		if !ok {
+			continue
+		}
+		entries = append(entries, queuedEntry{turn: turn, post: post})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		left, right := entries[i], entries[j]
+		if left.post.Seq != right.post.Seq {
+			return left.post.Seq < right.post.Seq
+		}
+		if left.turn.QueueSeq != right.turn.QueueSeq {
+			return left.turn.QueueSeq < right.turn.QueueSeq
+		}
+		if !left.turn.CreatedAt.Equal(right.turn.CreatedAt) {
+			return left.turn.CreatedAt.Before(right.turn.CreatedAt)
+		}
+		return left.turn.ID < right.turn.ID
+	})
+	for _, entry := range entries {
+		member := memberByID[entry.turn.MemberID]
+		out = append(out, BotGroupQueuedTurnSnapshot{
+			Turn: g.turnSnapshotLocked(
+				group, entry.post, entry.turn, member, parentNames[entry.turn.ID], nil, nil,
+			),
+			PostSeq:     entry.post.Seq,
+			PostSummary: groupPostSummaryText(entry.post, attachmentsByPost[entry.post.ID]),
 		})
 	}
-	sort.SliceStable(filesOut, func(i, j int) bool {
-		if filesOut[i].Path != filesOut[j].Path {
-			return filesOut[i].Path < filesOut[j].Path
+	return out, nil
+}
+
+func (g *botGroupService) activeTurnSnapshotsLocked(
+	ctx context.Context, group BotGroup, turns []BotGroupTurn, memberByID map[string]BotGroupMember,
+) ([]BotGroupActiveTurnSnapshot, []BotGroupPendingRequestSnapshot, error) {
+	activeOut := make([]BotGroupActiveTurnSnapshot, 0, len(turns))
+	pendingOut := make([]BotGroupPendingRequestSnapshot, 0)
+	if len(turns) == 0 {
+		return activeOut, pendingOut, nil
+	}
+	postIDs := make([]string, 0, len(turns))
+	seenPost := make(map[string]struct{})
+	for _, turn := range turns {
+		if _, ok := seenPost[turn.PostID]; ok {
+			continue
 		}
-		if !filesOut[i].UpdatedAt.Equal(filesOut[j].UpdatedAt) {
-			return filesOut[i].UpdatedAt.Before(filesOut[j].UpdatedAt)
+		seenPost[turn.PostID] = struct{}{}
+		postIDs = append(postIDs, turn.PostID)
+	}
+	posts, err := g.s.store.listBotGroupPostsByIDs(ctx, postIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	postByID := make(map[string]BotGroupPost, len(posts))
+	for _, post := range posts {
+		postByID[post.ID] = post
+	}
+	parentNames, err := g.parentNamesLocked(ctx, turns, memberByID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, turn := range turns {
+		post, ok := postByID[turn.PostID]
+		if !ok {
+			continue
 		}
-		return filesOut[i].MemberID < filesOut[j].MemberID
+		member := memberByID[turn.MemberID]
+		snapshot := g.turnSnapshotLocked(
+			group, post, turn, member, parentNames[turn.ID], nil, nil,
+		)
+		activeOut = append(activeOut, BotGroupActiveTurnSnapshot{Turn: snapshot, PostSeq: post.Seq})
+		if snapshot.PendingRequest != nil && turn.Status == groupTurnWaiting {
+			pendingOut = append(pendingOut, BotGroupPendingRequestSnapshot{
+				TurnID: turn.ID, PostID: post.ID, MemberID: turn.MemberID,
+				MemberName: member.Name, SessionID: snapshot.SessionID,
+				Request: snapshot.PendingRequest, CreatedAt: turn.CreatedAt,
+			})
+		}
+	}
+	sort.SliceStable(pendingOut, func(i, j int) bool {
+		if !pendingOut[i].CreatedAt.Equal(pendingOut[j].CreatedAt) {
+			return pendingOut[i].CreatedAt.Before(pendingOut[j].CreatedAt)
+		}
+		return pendingOut[i].TurnID < pendingOut[j].TurnID
 	})
-	return BotGroupSnapshot{
-		ID: group.ID, Name: group.Name, HostID: group.HostID,
-		HostName: hostNameOf(hosts, group.HostID), HostOnline: hostOnline,
-		Folder: group.Folder, WorkspacePath: group.WorkspacePath, Stopped: group.Stopped,
-		ReplyMode: group.ReplyMode, Revision: group.Revision, LocalMemberCount: localCount,
-		CreatedAt: group.CreatedAt, UpdatedAt: group.UpdatedAt,
-		Members: membersOut, Posts: postsOut, PendingRequests: pending, Files: filesOut,
-	}, nil
+	return activeOut, pendingOut, nil
 }
 
 func turnSessionID(turn BotGroupTurn, member BotGroupMember) string {
@@ -868,6 +1151,245 @@ func decodeGroupFrozenTurn(raw string) *BotGroupFrozenTurnSnapshot {
 	return &frozen
 }
 
+// turnRows reads one turn's frozen journal lazily. Missing turns and turns
+// belonging to another room are not found.
+func (g *botGroupService) turnRows(ctx context.Context, groupID, turnID string) (*BotGroupFrozenTurnSnapshot, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	turn, err := g.s.store.getBotGroupTurn(ctx, turnID)
+	if errors.Is(err, ErrNotFound) || (err == nil && turn.GroupID != group.ID) {
+		return nil, protocol.Errorf(protocol.ErrNotFound, "turn not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return decodeGroupFrozenTurn(turn.FrozenJSON), nil
+}
+
+func (g *botGroupService) fileIndex(
+	ctx context.Context, groupID string, offset, limit int,
+) (BotGroupFileIndexSnapshot, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return BotGroupFileIndexSnapshot{}, err
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = groupFileIndexDefaultLimit
+	}
+	if limit > groupFileIndexMaxLimit {
+		limit = groupFileIndexMaxLimit
+	}
+	allMembers, err := g.s.store.listBotGroupMembers(ctx, group.ID, true)
+	if err != nil {
+		return BotGroupFileIndexSnapshot{}, err
+	}
+	memberByID := make(map[string]BotGroupMember, len(allMembers))
+	for _, member := range allMembers {
+		memberByID[member.ID] = member
+	}
+	fileIndex, err := g.s.store.listBotGroupFileIndex(ctx, group.ID)
+	if err != nil {
+		return BotGroupFileIndexSnapshot{}, err
+	}
+	filesOut := make([]BotGroupFileEntrySnapshot, 0, len(fileIndex))
+	for _, entry := range fileIndex {
+		member, ok := memberByID[entry.MemberID]
+		if entry.WorkspaceKind == "bot" && (!ok || member.RemovedAt != nil) {
+			continue
+		}
+		filesOut = append(filesOut, BotGroupFileEntrySnapshot{
+			GroupID: entry.GroupID, MemberID: entry.MemberID, MemberName: member.Name,
+			WorkspaceKind: entry.WorkspaceKind, HostID: entry.HostID, BotID: entry.BotID,
+			Path: entry.Path, Change: entry.Change, UpdatedAt: entry.UpdatedAt,
+		})
+	}
+	sort.SliceStable(filesOut, func(i, j int) bool {
+		if filesOut[i].Path != filesOut[j].Path {
+			return filesOut[i].Path < filesOut[j].Path
+		}
+		if !filesOut[i].UpdatedAt.Equal(filesOut[j].UpdatedAt) {
+			return filesOut[i].UpdatedAt.Before(filesOut[j].UpdatedAt)
+		}
+		return filesOut[i].MemberID < filesOut[j].MemberID
+	})
+	if offset > len(filesOut) {
+		offset = len(filesOut)
+	}
+	end := offset + limit
+	if end > len(filesOut) {
+		end = len(filesOut)
+	}
+	return BotGroupFileIndexSnapshot{
+		Files:   append([]BotGroupFileEntrySnapshot{}, filesOut[offset:end]...),
+		HasMore: end < len(filesOut),
+	}, nil
+}
+
+// items returns the room-wide workers list and the most recently finished
+// turns for the Items panel, without loading every post and turn.
+func (g *botGroupService) items(ctx context.Context, groupID string) (BotGroupItemsSnapshot, error) {
+	g.opMu.Lock()
+	defer g.opMu.Unlock()
+	group, err := g.requireGroup(ctx, groupID)
+	if err != nil {
+		return BotGroupItemsSnapshot{}, err
+	}
+	allMembers, err := g.s.store.listBotGroupMembers(ctx, group.ID, true)
+	if err != nil {
+		return BotGroupItemsSnapshot{}, err
+	}
+	memberByID := make(map[string]BotGroupMember, len(allMembers))
+	activeMembers := make([]BotGroupMember, 0, len(allMembers))
+	for _, member := range allMembers {
+		memberByID[member.ID] = member
+		if member.RemovedAt == nil {
+			activeMembers = append(activeMembers, member)
+		}
+	}
+	workersOut := make([]BotGroupItemWorkerSnapshot, 0)
+	workerIndex := make(map[string]int)
+	addWorker := func(worker BotGroupWorkerSnapshot, memberID, memberName string) {
+		if memberName == "" {
+			memberName = memberByID[memberID].Name
+		}
+		if index, ok := workerIndex[worker.ID]; ok {
+			workersOut[index] = BotGroupItemWorkerSnapshot{
+				Worker: worker, MemberID: memberID, MemberName: memberName,
+			}
+			return
+		}
+		workerIndex[worker.ID] = len(workersOut)
+		workersOut = append(workersOut, BotGroupItemWorkerSnapshot{
+			Worker: worker, MemberID: memberID, MemberName: memberName,
+		})
+	}
+	activeDispatches, err := g.s.store.listActiveBotDispatches(ctx)
+	if err != nil {
+		return BotGroupItemsSnapshot{}, err
+	}
+	activeByKey := make(map[string][]BotGroupWorkerSnapshot)
+	for _, dispatch := range activeDispatches {
+		key := dispatch.BotHostID + "\x00" + dispatch.BotID
+		activeByKey[key] = append(activeByKey[key], groupWorkerSnapshot(dispatch))
+	}
+	for _, member := range activeMembers {
+		for _, worker := range activeByKey[member.BotHostID+"\x00"+member.BotID] {
+			addWorker(worker, member.ID, member.Name)
+		}
+	}
+	links, err := g.s.store.listBotGroupWorkerLinksForGroup(ctx, group.ID)
+	if err != nil {
+		return BotGroupItemsSnapshot{}, err
+	}
+	if len(links) > 0 {
+		dispatchIDs := make([]string, 0, len(links))
+		seen := make(map[string]struct{}, len(links))
+		for _, link := range links {
+			if _, ok := seen[link.DispatchID]; ok {
+				continue
+			}
+			seen[link.DispatchID] = struct{}{}
+			dispatchIDs = append(dispatchIDs, link.DispatchID)
+		}
+		dispatches, err := g.s.store.listBotDispatchesByIDs(ctx, dispatchIDs)
+		if err != nil {
+			return BotGroupItemsSnapshot{}, err
+		}
+		dispatchByID := make(map[string]BotDispatch, len(dispatches))
+		for _, dispatch := range dispatches {
+			dispatchByID[dispatch.ID] = dispatch
+		}
+		for _, link := range links {
+			dispatch, ok := dispatchByID[link.DispatchID]
+			if !ok {
+				continue
+			}
+			addWorker(groupWorkerSnapshot(dispatch), link.MemberID, memberByID[link.MemberID].Name)
+		}
+	}
+	sort.SliceStable(workersOut, func(i, j int) bool {
+		left, right := workersOut[i].Worker, workersOut[j].Worker
+		leftActive := isActiveGroupWorkerStatus(left.Status)
+		rightActive := isActiveGroupWorkerStatus(right.Status)
+		if leftActive != rightActive {
+			return leftActive
+		}
+		if !left.UpdatedAt.Equal(right.UpdatedAt) {
+			return left.UpdatedAt.After(right.UpdatedAt)
+		}
+		return left.ID < right.ID
+	})
+	recentTurns, err := g.s.store.listBotGroupRecentTurnsForGroup(ctx, group.ID, groupItemsRecentLimit)
+	if err != nil {
+		return BotGroupItemsSnapshot{}, err
+	}
+	recentOut := make([]BotGroupRecentTurnSnapshot, 0, len(recentTurns))
+	if len(recentTurns) > 0 {
+		postIDs := make([]string, 0, len(recentTurns))
+		seenPost := make(map[string]struct{}, len(recentTurns))
+		for _, turn := range recentTurns {
+			if _, ok := seenPost[turn.PostID]; ok {
+				continue
+			}
+			seenPost[turn.PostID] = struct{}{}
+			postIDs = append(postIDs, turn.PostID)
+		}
+		posts, err := g.s.store.listBotGroupPostsByIDs(ctx, postIDs)
+		if err != nil {
+			return BotGroupItemsSnapshot{}, err
+		}
+		postByID := make(map[string]BotGroupPost, len(posts))
+		for _, post := range posts {
+			postByID[post.ID] = post
+		}
+		attachments, err := g.s.store.listBotGroupAttachmentsForPostIDs(ctx, postIDs)
+		if err != nil {
+			return BotGroupItemsSnapshot{}, err
+		}
+		attachmentsByPost := make(map[string][]BotGroupAttachment)
+		for _, attachment := range attachments {
+			if attachment.State == "sent" {
+				attachmentsByPost[attachment.PostID] = append(attachmentsByPost[attachment.PostID], attachment)
+			}
+		}
+		for _, turn := range recentTurns {
+			post, ok := postByID[turn.PostID]
+			if !ok {
+				continue
+			}
+			member := memberByID[turn.MemberID]
+			recentOut = append(recentOut, BotGroupRecentTurnSnapshot{
+				Turn: g.turnSnapshotLocked(
+					group, post, turn, member, "", nil, nil,
+				),
+				PostSummary: groupPostSummaryText(post, attachmentsByPost[post.ID]),
+			})
+		}
+	}
+	return BotGroupItemsSnapshot{
+		Workers: workersOut,
+		Recent:  recentOut,
+	}, nil
+}
+
+func isActiveGroupWorkerStatus(status string) bool {
+	switch status {
+	case botDispatchStarting, botDispatchRunning, botDispatchWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 func (g *botGroupService) activeWorkersByMember(ctx context.Context) map[string][]BotGroupWorkerSnapshot {
 	dispatches, err := g.s.store.listActiveBotDispatches(ctx)
 	if err != nil {
@@ -881,20 +1403,56 @@ func (g *botGroupService) activeWorkersByMember(ctx context.Context) map[string]
 	return out
 }
 
-func (g *botGroupService) turnWorkersByTurn(ctx context.Context, groupID string) map[string][]BotGroupWorkerSnapshot {
-	links, err := g.s.store.listBotGroupWorkerLinksForGroup(ctx, groupID)
+func (g *botGroupService) turnWorkersByTurnIDs(ctx context.Context, turnIDs []string) map[string][]BotGroupWorkerSnapshot {
+	links, err := g.s.store.listBotGroupWorkerLinksForTurnIDs(ctx, turnIDs)
 	if err != nil || len(links) == 0 {
 		return nil
 	}
+	dispatchIDs := make([]string, 0, len(links))
+	seenDispatch := make(map[string]struct{}, len(links))
+	for _, link := range links {
+		if _, ok := seenDispatch[link.DispatchID]; ok {
+			continue
+		}
+		seenDispatch[link.DispatchID] = struct{}{}
+		dispatchIDs = append(dispatchIDs, link.DispatchID)
+	}
+	dispatches, err := g.s.store.listBotDispatchesByIDs(ctx, dispatchIDs)
+	if err != nil {
+		return nil
+	}
+	dispatchByID := make(map[string]BotDispatch, len(dispatches))
+	for _, dispatch := range dispatches {
+		dispatchByID[dispatch.ID] = dispatch
+	}
 	out := make(map[string][]BotGroupWorkerSnapshot)
 	for _, link := range links {
-		dispatch, err := g.s.store.getBotDispatch(ctx, link.DispatchID)
-		if err != nil {
+		dispatch, ok := dispatchByID[link.DispatchID]
+		if !ok {
 			continue
 		}
 		out[link.TurnID] = append(out[link.TurnID], groupWorkerSnapshot(dispatch))
 	}
 	return out
+}
+
+// turnWorkersByTurn loads worker cards across the whole room. Pages use
+// turnWorkersByTurnIDs so they only read dispatches for the current page.
+func (g *botGroupService) turnWorkersByTurn(ctx context.Context, groupID string) map[string][]BotGroupWorkerSnapshot {
+	links, err := g.s.store.listBotGroupWorkerLinksForGroup(ctx, groupID)
+	if err != nil || len(links) == 0 {
+		return nil
+	}
+	turnIDs := make([]string, 0, len(links))
+	seen := make(map[string]struct{}, len(links))
+	for _, link := range links {
+		if _, ok := seen[link.TurnID]; ok {
+			continue
+		}
+		seen[link.TurnID] = struct{}{}
+		turnIDs = append(turnIDs, link.TurnID)
+	}
+	return g.turnWorkersByTurnIDs(ctx, turnIDs)
 }
 
 func groupWorkerSnapshot(dispatch BotDispatch) BotGroupWorkerSnapshot {

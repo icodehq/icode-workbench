@@ -447,6 +447,9 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		link.UpdatedAt = now
 		if err := d.s.store.upsertBotGroupWorkerLink(ctx, link); err != nil {
 			d.s.logger.Warn("worker group link could not be stored", "worker", rec.ID, "error", err)
+		} else if d.s.groups != nil {
+			d.s.groups.hub.markAll()
+			d.s.groups.hub.markGroup(link.GroupID)
 		}
 	}
 	started := protocol.WorkerStartParams{
@@ -464,7 +467,9 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 		if ambiguousHostError(err) {
 			_ = d.s.store.failBotDispatchStarting(context.Background(), rec.ID,
 				"worker start was interrupted: "+err.Error(), d.now().UTC())
+			d.markWorkerGroupChanged(context.Background(), rec.ID)
 		} else {
+			d.markWorkerGroupChanged(ctx, rec.ID)
 			_ = d.s.store.deleteBotDispatch(context.Background(), rec.ID)
 		}
 		return WorkerSnapshot{}, err
@@ -478,13 +483,29 @@ func (d *botDispatchService) start(ctx context.Context, auth botCLIAuth, input w
 			protocol.WorkerStopParams{SessionID: startedResult.Session.ID}, nil, 10*time.Second)
 		cancel()
 		_ = d.s.store.failBotDispatchStarting(context.Background(), rec.ID, "worker state could not be saved", now)
+		d.markWorkerGroupChanged(context.Background(), rec.ID)
 		return WorkerSnapshot{}, err
 	}
+	d.markWorkerGroupChanged(opCtx, rec.ID)
 	rec, err = d.s.store.getBotDispatch(opCtx, rec.ID)
 	if err != nil {
 		return WorkerSnapshot{}, err
 	}
 	return d.snapshot(rec, d.hostMap(opCtx)), nil
+}
+
+// markWorkerGroupChanged notifies group subscribers when a room-linked worker
+// changes so worker cards and the Items panel refresh without polling.
+func (d *botDispatchService) markWorkerGroupChanged(ctx context.Context, dispatchID string) {
+	if d.s.groups == nil || dispatchID == "" {
+		return
+	}
+	link, ok, err := d.s.store.getBotGroupWorkerLink(ctx, dispatchID)
+	if err != nil || !ok {
+		return
+	}
+	d.s.groups.hub.markAll()
+	d.s.groups.hub.markGroup(link.GroupID)
 }
 
 func workerStartWorktreeSpec(input workerStartInput) (string, error) {
@@ -604,6 +625,7 @@ func (d *botDispatchService) send(ctx context.Context, auth botCLIAuth, workerID
 			d.s.logger.Warn("worker group link could not be stored", "worker", rec.ID, "error", err)
 		}
 	}
+	d.markWorkerGroupChanged(opCtx, rec.ID)
 	rec, err = d.s.store.getBotDispatch(opCtx, rec.ID)
 	if err != nil {
 		return WorkerSnapshot{}, err
@@ -650,6 +672,7 @@ func (d *botDispatchService) stop(ctx context.Context, botHostID, botID, workerI
 	if pending != nil {
 		d.recordWorkerStoppedReceipt(opCtx, rec, pending, "you")
 	}
+	d.markWorkerGroupChanged(opCtx, rec.ID)
 	rec, snap, err = d.getScoped(opCtx, botHostID, botID, workerID)
 	return snap, err
 }
@@ -1020,6 +1043,7 @@ func (d *botDispatchService) pollWorker(ctx context.Context, rec BotDispatch) {
 		now := d.now().UTC()
 		_ = d.s.store.markBotDispatchActive(context.Background(), rec.ID, now)
 		_ = d.s.store.dropPendingBotMailForDispatch(context.Background(), rec.ID, "worker resumed", now)
+		d.markWorkerGroupChanged(context.Background(), rec.ID)
 	}
 }
 
@@ -1133,6 +1157,7 @@ func (d *botDispatchService) completeWorker(ctx context.Context, rec BotDispatch
 		_ = d.s.store.setBotDispatchStats(ctx, rec.ID, stats.files, stats.additions, stats.deletions)
 	}
 	_ = d.s.store.dropPendingBotMailForDispatch(ctx, rec.ID, "worker finished", now)
+	d.markWorkerGroupChanged(ctx, rec.ID)
 	d.enqueueMail(ctx, rec, "worker_completed", d.mailBody(rec, "worker_completed", report, "", ""))
 	d.stopCompletedSession(ctx, rec)
 }
@@ -1151,6 +1176,7 @@ func (d *botDispatchService) failWorker(ctx context.Context, rec BotDispatch, me
 	rec.Error = message
 	rec.EndedAt = &now
 	_ = d.s.store.dropPendingBotMailForDispatch(ctx, rec.ID, "worker finished", now)
+	d.markWorkerGroupChanged(ctx, rec.ID)
 	if notify {
 		d.enqueueMail(ctx, rec, "worker_failed", d.mailBody(rec, "worker_failed", report, message, ""))
 	}
@@ -1169,6 +1195,7 @@ func (d *botDispatchService) markWorkerWaiting(ctx context.Context, rec BotDispa
 	if err != nil || !updated {
 		return
 	}
+	d.markWorkerGroupChanged(ctx, rec.ID)
 	// person-only prompts never go to the Bot coordinator; the human card is
 	// the only surface.
 	if pending != nil && pending.PersonOnly {

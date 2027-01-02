@@ -63,6 +63,28 @@ FROM bot_group_worker_links WHERE dispatch_id = ?`, dispatchID)
 	return rec, true, nil
 }
 
+func (s *store) listBotGroupWorkerLinksForTurnIDs(ctx context.Context, turnIDs []string) ([]BotGroupWorkerLink, error) {
+	if len(turnIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupWorkerLinkColumns+`
+FROM bot_group_worker_links WHERE turn_id IN (`+sqlPlaceholders(len(turnIDs))+`)
+ORDER BY created_at, dispatch_id`, stringArgs(turnIDs)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupWorkerLink
+	for rows.Next() {
+		rec, err := scanBotGroupWorkerLink(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
 func (s *store) listBotGroupWorkerLinksForGroup(ctx context.Context, groupID string) ([]BotGroupWorkerLink, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupWorkerLinkColumns+`
 FROM bot_group_worker_links WHERE group_id = ? ORDER BY created_at, dispatch_id`, groupID)

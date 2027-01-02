@@ -246,9 +246,10 @@ func TestGroupPostMentionsDeliveryAndHandoffs(t *testing.T) {
 		handoff.TriggerKind != "handoff" || handoff.ParentMemberName != "Nova" {
 		t.Fatalf("handoff turn = %+v", handoff)
 	}
-	if len(afterComplete.Files) != 1 || afterComplete.Files[0].Path != "notes/tag-check.md" ||
-		afterComplete.Files[0].MemberName != "Nova" || afterComplete.Files[0].WorkspaceKind != "group" {
-		t.Fatalf("file index = %+v", afterComplete.Files)
+	fileIndex := env.fileIndex(t, groupID)
+	if len(fileIndex.Files) != 1 || fileIndex.Files[0].Path != "notes/tag-check.md" ||
+		fileIndex.Files[0].MemberName != "Nova" || fileIndex.Files[0].WorkspaceKind != "group" {
+		t.Fatalf("file index = %+v", fileIndex)
 	}
 	roomHost.mu.Lock()
 	turnFilesCalls := append([]protocol.GroupMemberTurnFilesParams(nil), roomHost.turnFilesCalls...)

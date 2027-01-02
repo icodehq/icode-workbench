@@ -100,15 +100,16 @@ func TestGroupTurnBindsSeatSessionAndFreezesJournal(t *testing.T) {
 	if done.Status != groupTurnCompleted || done.Outcome != "completed" || done.DurationMs <= 0 {
 		t.Fatalf("completed turn = %+v", done)
 	}
-	if done.Frozen == nil || done.Frozen.Turn == nil || done.Frozen.Turn.TurnID != seat.TurnID {
-		t.Fatalf("frozen = %+v", done.Frozen)
+	doneRows := env.turnRows(t, snap.ID, done.ID)
+	if doneRows == nil || doneRows.Turn == nil || doneRows.Turn.TurnID != seat.TurnID {
+		t.Fatalf("frozen = %+v", doneRows)
 	}
 	kinds := make(map[string]bool)
-	for _, item := range done.Frozen.Items {
+	for _, item := range doneRows.Items {
 		kinds[item.Kind] = true
 	}
 	if !kinds["reasoning.completed"] || !kinds["message.completed"] {
-		t.Fatalf("frozen items = %+v", done.Frozen.Items)
+		t.Fatalf("frozen items = %+v", doneRows.Items)
 	}
 
 	// Removing the member keeps the former seat as read-only history and the
@@ -120,8 +121,9 @@ func TestGroupTurnBindsSeatSessionAndFreezesJournal(t *testing.T) {
 	}
 	afterRemove := decodeGroup(t, body)
 	removedTurn := postTurn(t, afterRemove, postID, member.ID)
-	if !removedTurn.MemberRemoved || removedTurn.Frozen == nil || len(removedTurn.Frozen.Items) < 2 {
-		t.Fatalf("turn after removal = %+v", removedTurn)
+	removedRows := env.turnRows(t, snap.ID, removedTurn.ID)
+	if !removedTurn.MemberRemoved || removedRows == nil || len(removedRows.Items) < 2 {
+		t.Fatalf("turn after removal = %+v rows=%+v", removedTurn, removedRows)
 	}
 	if host.seatSessionByID(seat.ID) == nil {
 		t.Fatal("former seat session was deleted despite KeepHistory")
@@ -146,8 +148,9 @@ func TestGroupTurnBindsSeatSessionAndFreezesJournal(t *testing.T) {
 	}
 	// The old post keeps the old writer attribution and frozen journal.
 	oldTurn := postTurn(t, readded, postID, member.ID)
-	if oldTurn.Frozen == nil || oldTurn.SessionID != seat.ID {
-		t.Fatalf("old turn after re-add = %+v", oldTurn)
+	oldRows := env.turnRows(t, snap.ID, oldTurn.ID)
+	if oldRows == nil || oldTurn.SessionID != seat.ID {
+		t.Fatalf("old turn after re-add = %+v rows=%+v", oldTurn, oldRows)
 	}
 }
 

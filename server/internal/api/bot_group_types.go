@@ -177,45 +177,44 @@ type BotGroupReceiptSnapshot struct {
 // BotGroupTurnSnapshot is one member turn under a post. operationId is the
 // seat session turn id (journal operation identity) once bound.
 type BotGroupTurnSnapshot struct {
-	ID               string                      `json:"id"`
-	PostID           string                      `json:"postId"`
-	GroupID          string                      `json:"groupId"`
-	MemberID         string                      `json:"memberId"`
-	MemberName       string                      `json:"memberName"`
-	MemberRole       string                      `json:"memberRole"`
-	AvatarShape      string                      `json:"avatarShape"`
-	AvatarColor      string                      `json:"avatarColor"`
-	AvatarSprite     string                      `json:"avatarSprite,omitempty"`
-	AvatarAccent     string                      `json:"avatarAccent,omitempty"`
-	ParentTurnID     string                      `json:"parentTurnId,omitempty"`
-	ParentMemberName string                      `json:"parentMemberName,omitempty"`
-	Handoff          bool                        `json:"handoff,omitempty"`
-	Depth            int                         `json:"depth"`
-	Attempt          int                         `json:"attempt"`
-	Status           string                      `json:"status"`
-	TriggerKind      string                      `json:"triggerKind"`
-	DispatchID       string                      `json:"dispatchId,omitempty"`
-	Workers          []BotGroupWorkerSnapshot    `json:"workers,omitempty"`
-	SessionID        string                      `json:"sessionId,omitempty"`
-	OperationID      string                      `json:"operationId,omitempty"`
-	HostTurnID       string                      `json:"hostTurnId,omitempty"`
-	ReplyText        string                      `json:"replyText,omitempty"`
-	StreamingText    string                      `json:"streamingText,omitempty"`
-	HandoffTo        []string                    `json:"handoffTo,omitempty"`
-	Error            string                      `json:"error,omitempty"`
-	PendingRequest   *WorkerPendingRequest       `json:"pendingRequest,omitempty"`
-	Outcome          string                      `json:"outcome,omitempty"`
-	DurationMs       int64                       `json:"durationMs,omitempty"`
-	QueueText        string                      `json:"queueText,omitempty"`
-	SteeredInto      string                      `json:"steeredInto,omitempty"`
-	QueueRemoved     bool                        `json:"queueRemoved,omitempty"`
-	Paused           bool                        `json:"paused,omitempty"`
-	MemberRemoved    bool                        `json:"memberRemoved,omitempty"`
-	Frozen           *BotGroupFrozenTurnSnapshot `json:"frozen,omitempty"`
-	CreatedAt        time.Time                   `json:"createdAt"`
-	StartedAt        *time.Time                  `json:"startedAt,omitempty"`
-	EndedAt          *time.Time                  `json:"endedAt,omitempty"`
-	UpdatedAt        time.Time                   `json:"updatedAt"`
+	ID               string                   `json:"id"`
+	PostID           string                   `json:"postId"`
+	GroupID          string                   `json:"groupId"`
+	MemberID         string                   `json:"memberId"`
+	MemberName       string                   `json:"memberName"`
+	MemberRole       string                   `json:"memberRole"`
+	AvatarShape      string                   `json:"avatarShape"`
+	AvatarColor      string                   `json:"avatarColor"`
+	AvatarSprite     string                   `json:"avatarSprite,omitempty"`
+	AvatarAccent     string                   `json:"avatarAccent,omitempty"`
+	ParentTurnID     string                   `json:"parentTurnId,omitempty"`
+	ParentMemberName string                   `json:"parentMemberName,omitempty"`
+	Handoff          bool                     `json:"handoff,omitempty"`
+	Depth            int                      `json:"depth"`
+	Attempt          int                      `json:"attempt"`
+	Status           string                   `json:"status"`
+	TriggerKind      string                   `json:"triggerKind"`
+	DispatchID       string                   `json:"dispatchId,omitempty"`
+	Workers          []BotGroupWorkerSnapshot `json:"workers,omitempty"`
+	SessionID        string                   `json:"sessionId,omitempty"`
+	OperationID      string                   `json:"operationId,omitempty"`
+	HostTurnID       string                   `json:"hostTurnId,omitempty"`
+	ReplyText        string                   `json:"replyText,omitempty"`
+	StreamingText    string                   `json:"streamingText,omitempty"`
+	HandoffTo        []string                 `json:"handoffTo,omitempty"`
+	Error            string                   `json:"error,omitempty"`
+	PendingRequest   *WorkerPendingRequest    `json:"pendingRequest,omitempty"`
+	Outcome          string                   `json:"outcome,omitempty"`
+	DurationMs       int64                    `json:"durationMs,omitempty"`
+	QueueText        string                   `json:"queueText,omitempty"`
+	SteeredInto      string                   `json:"steeredInto,omitempty"`
+	QueueRemoved     bool                     `json:"queueRemoved,omitempty"`
+	Paused           bool                     `json:"paused,omitempty"`
+	MemberRemoved    bool                     `json:"memberRemoved,omitempty"`
+	CreatedAt        time.Time                `json:"createdAt"`
+	StartedAt        *time.Time               `json:"startedAt,omitempty"`
+	EndedAt          *time.Time               `json:"endedAt,omitempty"`
+	UpdatedAt        time.Time                `json:"updatedAt"`
 }
 
 // BotGroupAttachmentSnapshot is one image attached to an owner post. Path is
@@ -290,7 +289,62 @@ type BotGroupFileEntrySnapshot struct {
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
-// BotGroupSnapshot is the full room view for the workspace.
+// BotGroupQueuedTurnSnapshot is one queued/waiting turn anywhere in the room,
+// paired with its post cursor and summary so the queue dock works even when the
+// owning post is outside the latest loaded page.
+type BotGroupQueuedTurnSnapshot struct {
+	Turn        BotGroupTurnSnapshot `json:"turn"`
+	PostSeq     int64                `json:"postSeq"`
+	PostSummary string               `json:"postSummary,omitempty"`
+}
+
+// BotGroupActiveTurnSnapshot is one delivering/running/waiting turn anywhere
+// in the room so header and sidebar status stay complete across pages.
+type BotGroupActiveTurnSnapshot struct {
+	Turn    BotGroupTurnSnapshot `json:"turn"`
+	PostSeq int64                `json:"postSeq"`
+}
+
+// BotGroupTranscriptPage is one seq-cursor page of room posts.
+type BotGroupTranscriptPage struct {
+	Posts          []BotGroupPostSnapshot `json:"posts"`
+	HasEarlier     bool                   `json:"hasEarlier"`
+	BeforeSequence int64                  `json:"beforeSequence,omitempty"`
+}
+
+// BotGroupTurnRowsSnapshot is the lazily loaded frozen journal for one turn.
+type BotGroupTurnRowsSnapshot struct {
+	TurnID string                      `json:"turnId,omitempty"`
+	Frozen *BotGroupFrozenTurnSnapshot `json:"frozen"`
+}
+
+// BotGroupFileIndexSnapshot is the paginated file attribution index.
+type BotGroupFileIndexSnapshot struct {
+	Files   []BotGroupFileEntrySnapshot `json:"files"`
+	HasMore bool                        `json:"hasMore"`
+}
+
+// BotGroupItemWorkerSnapshot is one worker attributed to a room member.
+type BotGroupItemWorkerSnapshot struct {
+	Worker     BotGroupWorkerSnapshot `json:"worker"`
+	MemberID   string                 `json:"memberId"`
+	MemberName string                 `json:"memberName"`
+}
+
+// BotGroupRecentTurnSnapshot is one recently finished turn for the Items panel.
+type BotGroupRecentTurnSnapshot struct {
+	Turn        BotGroupTurnSnapshot `json:"turn"`
+	PostSummary string               `json:"postSummary,omitempty"`
+}
+
+// BotGroupItemsSnapshot backs the right-side Items panel without loading all
+// historical posts on the client.
+type BotGroupItemsSnapshot struct {
+	Workers []BotGroupItemWorkerSnapshot `json:"workers"`
+	Recent  []BotGroupRecentTurnSnapshot `json:"recent"`
+}
+
+// BotGroupSnapshot is the room shell plus its latest transcript page.
 type BotGroupSnapshot struct {
 	ID               string                           `json:"id"`
 	Name             string                           `json:"name"`
@@ -307,8 +361,11 @@ type BotGroupSnapshot struct {
 	UpdatedAt        time.Time                        `json:"updatedAt"`
 	Members          []BotGroupMemberSnapshot         `json:"members"`
 	Posts            []BotGroupPostSnapshot           `json:"posts"`
+	HasEarlier       bool                             `json:"hasEarlier"`
+	BeforeSequence   int64                            `json:"beforeSequence,omitempty"`
 	PendingRequests  []BotGroupPendingRequestSnapshot `json:"pendingRequests"`
-	Files            []BotGroupFileEntrySnapshot      `json:"files"`
+	Queue            []BotGroupQueuedTurnSnapshot     `json:"queue"`
+	ActiveTurns      []BotGroupActiveTurnSnapshot     `json:"activeTurns"`
 }
 
 // BotGroupSummary is the sidebar room row.
