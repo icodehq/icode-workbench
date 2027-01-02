@@ -1,4 +1,4 @@
-import type { BotGroup, BotGroupFileEntry, BotGroupSummary, BotGroupTurn } from '@shared/client/types/group'
+import type { BotGroup, BotGroupFileEntry, BotGroupMember, BotGroupSummary, BotGroupTurn } from '@shared/client/types/group'
 import { deriveGroupCounts } from '@shared/bot/group-status'
 
 /** Short elapsed label like `12s`, `2m 05s`, `1h 3m`. */
@@ -53,7 +53,7 @@ export function displayGroupWorkspacePath(path: string): string {
 }
 
 /** Writer name for each local room-workspace path, using the latest indexed write. */
-export function groupLocalFileHints(group: Pick<BotGroup, 'files'>): Map<string, string> {
+export function groupLocalFileHints(group: { files: readonly BotGroupFileEntry[] }): Map<string, string> {
   const latest = new Map<string, BotGroupFileEntry>()
   for (const entry of group.files) {
     if (entry.workspaceKind !== 'group') continue
@@ -71,7 +71,7 @@ export function groupLocalFileHints(group: Pick<BotGroup, 'files'>): Map<string,
 
 /** Remote members' indexed files, grouped by member in first-seen order. */
 export function groupRemoteFiles(
-  group: Pick<BotGroup, 'files' | 'members'>,
+  group: { files: readonly BotGroupFileEntry[]; members: readonly BotGroupMember[] },
 ): Array<{ memberId: string; memberName: string; hostName: string; files: BotGroupFileEntry[] }> {
   const active = new Map(group.members.map((member) => [member.id, member]))
   const groups = new Map<string, { memberId: string; memberName: string; hostName: string; files: BotGroupFileEntry[] }>()

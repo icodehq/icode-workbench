@@ -13,7 +13,7 @@ import {
   workerElapsedMs,
   workerStatusLabel,
 } from '@shared/bot/worker-status'
-import type { BotGroup, BotGroupMember, BotGroupWorker } from '@shared/client/types/group'
+import type { BotGroup, BotGroupItems, BotGroupMember, BotGroupWorker } from '@shared/client/types/group'
 import {
   buildGroupItemsView,
   type GroupItemBackground,
@@ -28,6 +28,9 @@ import { useT } from '../i18n'
 export interface BotGroupActivityPanelProps {
   group: BotGroup
   seats?: GroupSeatCollection
+  /** Room-wide workers and recent turns from GET /v1/groups/{id}/items. */
+  items?: BotGroupItems
+  loading?: boolean
   stoppingWorkerId: string | null
   onOpenWorker?: (worker: BotGroupWorker) => void
   onStopWorker: (worker: BotGroupWorker) => void
@@ -43,6 +46,8 @@ function memberById(group: BotGroup, memberId: string): BotGroupMember | undefin
 export function BotGroupActivityPanel({
   group,
   seats,
+  items,
+  loading = false,
   stoppingWorkerId,
   onOpenWorker,
   onStopWorker,
@@ -55,8 +60,8 @@ export function BotGroupActivityPanel({
   const filter = onSelectMemberFilter === undefined ? localFilter : selectedMemberFilter
   const setFilter = onSelectMemberFilter ?? setLocalFilter
   const view = useMemo(
-    () => buildGroupItemsView(group, seats, { memberId: filter }),
-    [filter, group, seats],
+    () => buildGroupItemsView(group, seats, { memberId: filter, ...(items === undefined ? {} : { items }) }),
+    [filter, group, items, seats],
   )
   const hasLive = view.workers.some(({ worker }) => isActiveWorker({ status: normalizeWorkerStatus(worker.status) })) ||
     view.background.some(({ task }) => isTaskActive(task))
@@ -203,10 +208,14 @@ export function BotGroupActivityPanel({
       {view.needsYou.length === 0 && view.workers.length === 0 &&
         view.background.length === 0 && view.recent.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
-          <strong className="text-[12px] font-medium text-ink">{t('Nothing needs you')}</strong>
-          <p className="text-[11px] leading-relaxed text-muted">
-            {t('Member questions, background tasks and dispatched workers for this group appear here.')}
-          </p>
+          <strong className="text-[12px] font-medium text-ink">
+            {loading ? t('Loading…') : t('Nothing needs you')}
+          </strong>
+          {loading ? null : (
+            <p className="text-[11px] leading-relaxed text-muted">
+              {t('Member questions, background tasks and dispatched workers for this group appear here.')}
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2">

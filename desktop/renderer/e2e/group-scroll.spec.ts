@@ -327,38 +327,39 @@ test('does not yank a scrolled-up reader and resumes following from Jump to late
   const before = await scroll.evaluate((element) => element.scrollTop)
   expect(await scrollDistance(scroll)).toBeGreaterThan(90)
 
-  // New post + reply while reading history: position stays put.
+  // New post + reply while reading history: position stays put. Rows below
+  // the virtual window stay unmounted until the reader returns to them.
   const posted = await request.post(`/v1/groups/${ROOM_ID}/posts`, {
     data: { text: 'scrolled up post' },
   })
   expect(posted.ok()).toBe(true)
-  await expect(workspace.locator('.group-transcript .chat-row.chat-user').last())
-    .toContainText('scrolled up post')
-  await expect(workspace.locator('.group-transcript')).toContainText('Reviewed the change — looks good to me.')
   await settle(page)
   expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - before)).toBeLessThanOrEqual(1)
   await expectShownJump(jump)
 
   // Optimistic post while reading history: appears without moving the view.
   let releasePost: () => void = () => {}
+  let postIntercepted = false
   const heldPost = new Promise<void>((resolve) => { releasePost = resolve })
   await page.route(`**/v1/groups/${ROOM_ID}/posts`, async (route) => {
+    postIntercepted = true
     await heldPost
     await route.continue()
   })
   const textarea = workspace.locator('textarea')
+  const postResponse = page.waitForResponse((response) => (
+    response.url().includes(`/v1/groups/${ROOM_ID}/posts`) && response.request().method() === 'POST'
+  ))
   await textarea.fill('optimistic while scrolled up')
   await textarea.press('Enter')
-  await expect(workspace.locator('.chat-pending')).toContainText('optimistic while scrolled up')
+  await expect.poll(() => postIntercepted).toBe(true)
   await settle(page)
   expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - before)).toBeLessThanOrEqual(1)
   await expectShownJump(jump)
   releasePost()
-  await expect(workspace.locator('.chat-pending')).toHaveCount(0)
-  await expect(workspace.locator('.group-transcript .chat-row.chat-user').last())
-    .toContainText('optimistic while scrolled up')
-  await page.unroute(`**/v1/groups/${ROOM_ID}/posts`)
+  await postResponse
   await settle(page)
+  await page.unroute(`**/v1/groups/${ROOM_ID}/posts`)
   expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - before)).toBeLessThanOrEqual(1)
   await expectShownJump(jump)
 
@@ -366,16 +367,22 @@ test('does not yank a scrolled-up reader and resumes following from Jump to late
   await emit(request, 'message.delta', {
     text: Array.from({ length: 8 }, (_, index) => `Scrolled-up stream line ${index + 1}.`).join('\n'),
   }, { sessionId: NOVA_SESSION, turnId: LIVE_OP_ID })
-  await expect(workspace.locator('.group-transcript')).toContainText('Scrolled-up stream line 8.')
   await settle(page)
   expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - before)).toBeLessThanOrEqual(1)
   await expectShownJump(jump)
 
-  // Clicking Jump to latest returns to the bottom, hides the button and
-  // resumes following subsequent content.
+  // Clicking Jump to latest returns to the bottom, reveals the rows that
+  // arrived while scrolled up, hides the button and resumes following.
   await jump.click()
   await expectAtBottom(scroll)
   await expectHiddenJump(jump)
+  await expect(workspace.locator('.chat-pending')).toHaveCount(0)
+  await expect(workspace.locator('.group-transcript .chat-row.chat-user').last())
+    .toContainText('optimistic while scrolled up')
+  const transcript = workspace.locator('.group-transcript')
+  await expect(transcript).toContainText('scrolled up post')
+  await expect(transcript).toContainText('Reviewed the change — looks good to me.')
+  await expect(transcript).toContainText('Scrolled-up stream line 8.')
 
   const beforeFollow = await scroll.evaluate((element) => element.scrollHeight)
   await textarea.fill('after jump follow')

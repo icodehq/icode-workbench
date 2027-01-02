@@ -41,7 +41,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
     id: 'grp_1', name: 'Room', hostId: 'hst_local', hostName: 'Local', hostOnline: true,
     folder: 'group-room', workspacePath: '/ws', stopped: false, replyMode: { kind: 'mentions' },
     localMemberCount: 1, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
-    members: [member()], posts: [], pendingRequests: [], files: [], ...overrides,
+    members: [member()], posts: [], pendingRequests: [], ...overrides,
   }
 }
 

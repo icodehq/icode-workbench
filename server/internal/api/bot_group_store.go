@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -533,6 +534,28 @@ FROM bot_group_attachments WHERE post_id = ? AND state = 'sent' ORDER BY created
 	return out, rows.Err()
 }
 
+func (s *store) listBotGroupAttachmentsForPostIDs(ctx context.Context, postIDs []string) ([]BotGroupAttachment, error) {
+	if len(postIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupAttachmentColumns+`
+FROM bot_group_attachments WHERE post_id IN (`+sqlPlaceholders(len(postIDs))+`) AND state = 'sent'
+ORDER BY created_at, id`, stringArgs(postIDs)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupAttachment
+	for rows.Next() {
+		rec, err := scanBotGroupAttachment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
 func (s *store) countStagedBotGroupAttachments(ctx context.Context, groupID string) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bot_group_attachments
@@ -605,6 +628,95 @@ WHERE group_id = ? ORDER BY seq, id`, groupID)
 	return out, rows.Err()
 }
 
+// listBotGroupPostsPage reads up to limit posts older than beforeSequence
+// (when > 0), newest first, then returns them in ascending seq order.
+func (s *store) listBotGroupPostsPage(ctx context.Context, groupID string, beforeSequence int64, limit int) ([]BotGroupPost, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	query := `SELECT ` + botGroupPostColumns + ` FROM bot_group_posts WHERE group_id = ?`
+	args := []any{groupID}
+	if beforeSequence > 0 {
+		query += ` AND seq < ?`
+		args = append(args, beforeSequence)
+	}
+	query += ` ORDER BY seq DESC, id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupPost
+	for rows.Next() {
+		rec, err := scanBotGroupPost(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {
+		out[left], out[right] = out[right], out[left]
+	}
+	return out, nil
+}
+
+func (s *store) hasEarlierBotGroupPost(ctx context.Context, groupID string, beforeSequence int64) (bool, error) {
+	if beforeSequence <= 0 {
+		return false, nil
+	}
+	var exists int
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM bot_group_posts
+WHERE group_id = ? AND seq < ?)`, groupID, beforeSequence).Scan(&exists)
+	return exists != 0, err
+}
+
+func sqlPlaceholders(count int) string {
+	if count <= 0 {
+		return ""
+	}
+	buf := make([]byte, 0, count*2)
+	for index := 0; index < count; index++ {
+		if index > 0 {
+			buf = append(buf, ',')
+		}
+		buf = append(buf, '?')
+	}
+	return string(buf)
+}
+
+func stringArgs(values []string) []any {
+	out := make([]any, len(values))
+	for index, value := range values {
+		out[index] = value
+	}
+	return out
+}
+
+func (s *store) listBotGroupPostsByIDs(ctx context.Context, ids []string) ([]BotGroupPost, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupPostColumns+` FROM bot_group_posts
+WHERE id IN (`+sqlPlaceholders(len(ids))+`) ORDER BY seq, id`, stringArgs(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupPost
+	for rows.Next() {
+		rec, err := scanBotGroupPost(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
 func (s *store) maxBotGroupPostSeq(ctx context.Context, groupID string) (int64, error) {
 	var seq sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM bot_group_posts WHERE group_id = ?`, groupID).Scan(&seq)
@@ -620,6 +732,15 @@ func (s *store) maxBotGroupPostSeq(ctx context.Context, groupID string) (int64, 
 const botGroupTurnColumns = `id, post_id, group_id, member_id, parent_turn_id, depth, attempt,
  queue_seq, status, trigger_kind, dispatch_id, session_id, host_turn_id, reply_text, error,
  pending_request_json, resolved_request_id, recreate_attempts, outcome, duration_ms, frozen_json,
+ queue_text, steered_into_turn_id, queue_removed, handed_off_json, created_at, started_at,
+ ended_at, updated_at`
+
+// botGroupTurnPageColumns omits frozen_json. Pages never embed frozen journals,
+// and frozen rows can be megabytes of tool output; reading them for status,
+// queue, or page queries would load the whole room's history just to discard it.
+const botGroupTurnPageColumns = `id, post_id, group_id, member_id, parent_turn_id, depth, attempt,
+ queue_seq, status, trigger_kind, dispatch_id, session_id, host_turn_id, reply_text, error,
+ pending_request_json, resolved_request_id, recreate_attempts, outcome, duration_ms, '' AS frozen_json,
  queue_text, steered_into_turn_id, queue_removed, handed_off_json, created_at, started_at,
  ended_at, updated_at`
 
@@ -677,7 +798,7 @@ func (s *store) getBotGroupTurn(ctx context.Context, id string) (BotGroupTurn, e
 }
 
 func (s *store) listBotGroupTurnsForGroup(ctx context.Context, groupID string) ([]BotGroupTurn, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnColumns+`
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
 FROM bot_group_turns WHERE group_id = ? ORDER BY created_at, queue_seq, id`, groupID)
 	if err != nil {
 		return nil, err
@@ -695,7 +816,7 @@ FROM bot_group_turns WHERE group_id = ? ORDER BY created_at, queue_seq, id`, gro
 }
 
 func (s *store) listBotGroupTurnsForPost(ctx context.Context, postID string) ([]BotGroupTurn, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnColumns+`
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
 FROM bot_group_turns WHERE post_id = ? ORDER BY queue_seq, id`, postID)
 	if err != nil {
 		return nil, err
@@ -712,8 +833,151 @@ FROM bot_group_turns WHERE post_id = ? ORDER BY queue_seq, id`, postID)
 	return out, rows.Err()
 }
 
+func (s *store) listBotGroupTurnsByPostIDs(ctx context.Context, postIDs []string) ([]BotGroupTurn, error) {
+	if len(postIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
+FROM bot_group_turns WHERE post_id IN (`+sqlPlaceholders(len(postIDs))+`)
+ORDER BY created_at, queue_seq, id`, stringArgs(postIDs)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupTurn
+	for rows.Next() {
+		rec, err := scanBotGroupTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) listBotGroupTurnsByIDs(ctx context.Context, ids []string) ([]BotGroupTurn, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
+FROM bot_group_turns WHERE id IN (`+sqlPlaceholders(len(ids))+`)`, stringArgs(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupTurn
+	for rows.Next() {
+		rec, err := scanBotGroupTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) listBotGroupActiveTurnsForGroup(ctx context.Context, groupID string) ([]BotGroupTurn, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
+FROM bot_group_turns WHERE group_id = ? AND status IN ('delivering','running','waiting')
+ORDER BY created_at, queue_seq, id`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupTurn
+	for rows.Next() {
+		rec, err := scanBotGroupTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) listBotGroupQueuedTurnsForGroup(ctx context.Context, groupID string) ([]BotGroupTurn, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
+FROM bot_group_turns WHERE group_id = ? AND status IN ('queued','waiting_host')
+ORDER BY created_at, queue_seq, id`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupTurn
+	for rows.Next() {
+		rec, err := scanBotGroupTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// botGroupTranscriptVersion returns a cheap marker that changes whenever a
+// room post, turn, receipt, attachment or worker link changes. It reads only
+// scalar aggregates and never touches frozen_json payloads.
+func (s *store) botGroupTranscriptVersion(ctx context.Context, groupID string) (string, int64, error) {
+	var (
+		latestSeq, postCount, turnCount, turnUpdated int64
+		receiptCount, receiptCreated                 int64
+		attachmentCount, attachmentSent              int64
+		linkCount, linkUpdated                       int64
+	)
+	err := s.db.QueryRowContext(ctx, `SELECT
+  COALESCE((SELECT MAX(seq) FROM bot_group_posts WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_posts WHERE group_id = ?),
+  (SELECT COUNT(*) FROM bot_group_turns WHERE group_id = ?),
+  COALESCE((SELECT MAX(updated_at) FROM bot_group_turns WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_receipts WHERE group_id = ?),
+  COALESCE((SELECT MAX(created_at) FROM bot_group_receipts WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_attachments WHERE group_id = ?),
+  COALESCE((SELECT MAX(sent_at) FROM bot_group_attachments WHERE group_id = ?), 0),
+  (SELECT COUNT(*) FROM bot_group_worker_links WHERE group_id = ?),
+  COALESCE((SELECT MAX(updated_at) FROM bot_group_worker_links WHERE group_id = ?), 0)`,
+		groupID, groupID, groupID, groupID, groupID, groupID, groupID, groupID, groupID, groupID,
+	).Scan(&latestSeq, &postCount, &turnCount, &turnUpdated, &receiptCount, &receiptCreated,
+		&attachmentCount, &attachmentSent, &linkCount, &linkUpdated)
+	if err != nil {
+		return "", 0, err
+	}
+	version := fmt.Sprintf("%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+		latestSeq, postCount, turnCount, turnUpdated, receiptCount, receiptCreated,
+		attachmentCount, attachmentSent, linkCount, linkUpdated)
+	return version, latestSeq, nil
+}
+
+func (s *store) listBotGroupRecentTurnsForGroup(ctx context.Context, groupID, memberID string, limit int) ([]BotGroupTurn, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	query := `SELECT ` + botGroupTurnPageColumns + `
+FROM bot_group_turns WHERE group_id = ? AND status IN ('completed','failed','cancelled')`
+	args := []any{groupID}
+	if memberID != "" {
+		query += ` AND member_id = ?`
+		args = append(args, memberID)
+	}
+	query += ` ORDER BY COALESCE(ended_at, updated_at) DESC, id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupTurn
+	for rows.Next() {
+		rec, err := scanBotGroupTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
 func (s *store) listActiveGroupTurnsForPoll(ctx context.Context) ([]BotGroupTurn, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnColumns+`
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botGroupTurnPageColumns+`
 FROM bot_group_turns WHERE status IN ('running','waiting') ORDER BY updated_at, created_at, id`)
 	if err != nil {
 		return nil, err
@@ -734,7 +998,7 @@ func (s *store) listDeliverableGroupTurns(ctx context.Context) ([]BotGroupTurn, 
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.post_id, t.group_id, t.member_id,
  t.parent_turn_id, t.depth, t.attempt, t.queue_seq, t.status, t.trigger_kind, t.dispatch_id,
  t.session_id, t.host_turn_id, t.reply_text, t.error, t.pending_request_json, t.resolved_request_id,
- t.recreate_attempts, t.outcome, t.duration_ms, t.frozen_json, t.queue_text, t.steered_into_turn_id,
+ t.recreate_attempts, t.outcome, t.duration_ms, '' AS frozen_json, t.queue_text, t.steered_into_turn_id,
  t.queue_removed, t.handed_off_json, t.created_at, t.started_at, t.ended_at, t.updated_at
 FROM bot_group_turns t JOIN bot_group_posts p ON p.id = t.post_id
 WHERE t.status IN ('queued','waiting_host') ORDER BY p.created_at, p.seq, t.queue_seq, t.id`)
@@ -978,6 +1242,32 @@ FROM bot_group_receipts WHERE group_id = ? ORDER BY created_at, id`, groupID)
 	return out, rows.Err()
 }
 
+func (s *store) listBotGroupReceiptsForPostIDs(ctx context.Context, postIDs []string) ([]BotGroupReceipt, error) {
+	if len(postIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, group_id, post_id, turn_id, request_id, kind,
+ member_name, detail, decision, actor, created_at
+FROM bot_group_receipts WHERE post_id IN (`+sqlPlaceholders(len(postIDs))+`)
+ORDER BY created_at, id`, stringArgs(postIDs)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotGroupReceipt
+	for rows.Next() {
+		var rec BotGroupReceipt
+		var createdAt int64
+		if err := rows.Scan(&rec.ID, &rec.GroupID, &rec.PostID, &rec.TurnID, &rec.RequestID,
+			&rec.Kind, &rec.MemberName, &rec.Detail, &rec.Decision, &rec.Actor, &createdAt); err != nil {
+			return nil, err
+		}
+		rec.CreatedAt = timeFromMS(createdAt)
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
 func (s *store) upsertBotGroupFileIndex(ctx context.Context, rec BotGroupFileEntry) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_group_file_index
 (group_id, member_id, workspace_kind, host_id, bot_id, path, change, updated_at)
@@ -992,25 +1282,43 @@ ON CONFLICT(group_id, member_id, path) DO UPDATE SET
 	return err
 }
 
-func (s *store) listBotGroupFileIndex(ctx context.Context, groupID string) ([]BotGroupFileEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT group_id, member_id, workspace_kind, host_id, bot_id,
- path, change, updated_at FROM bot_group_file_index WHERE group_id = ? ORDER BY path, updated_at, member_id`, groupID)
+// listBotGroupFileIndexPage reads one file-index page. Bot-workspace entries
+// for removed members stay excluded from the index (they no longer have a live
+// seat), and the filter runs in SQL so large indexes are not loaded whole.
+func (s *store) listBotGroupFileIndexPage(
+	ctx context.Context, groupID string, offset, limit int,
+) ([]BotGroupFileEntry, bool, error) {
+	if limit <= 0 {
+		return nil, false, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT f.group_id, f.member_id, f.workspace_kind, f.host_id, f.bot_id,
+ f.path, f.change, f.updated_at FROM bot_group_file_index f
+ LEFT JOIN bot_group_members m ON m.id = f.member_id AND m.group_id = f.group_id
+ WHERE f.group_id = ? AND (f.workspace_kind <> 'bot' OR (m.id IS NOT NULL AND m.removed_at IS NULL))
+ ORDER BY f.path, f.updated_at, f.member_id LIMIT ? OFFSET ?`, groupID, limit+1, offset)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
-	var out []BotGroupFileEntry
+	out := make([]BotGroupFileEntry, 0, limit)
 	for rows.Next() {
 		var rec BotGroupFileEntry
 		var updatedAt int64
 		if err := rows.Scan(&rec.GroupID, &rec.MemberID, &rec.WorkspaceKind, &rec.HostID,
 			&rec.BotID, &rec.Path, &rec.Change, &updatedAt); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		rec.UpdatedAt = timeFromMS(updatedAt)
 		out = append(out, rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return out, hasMore, nil
 }
 
 const botGroupCleanupColumns = `id, group_id, host_id, bot_id, kind, folder, members_json, keep_history, attempts, created_at, updated_at`

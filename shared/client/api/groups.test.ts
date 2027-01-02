@@ -9,6 +9,10 @@ import {
   deleteBotGroup,
   deleteGroupAttachment,
   getBotGroup,
+  getBotGroupFileIndex,
+  getBotGroupItems,
+  getBotGroupTranscript,
+  getBotGroupTurnRows,
   listBotGroupFiles,
   listBotGroupMemberFiles,
   listBotGroups,
@@ -172,5 +176,35 @@ describe('groups api', () => {
     await createGroupEventsTicket()
     expect(call(0)[0]).toBe('/v1/ws-tickets')
     expect(JSON.parse(String(call(0)[1].body))).toEqual({ purpose: 'group-events' })
+  })
+
+  it('loads the room shell, transcript pages, turn rows, file index and items', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { group: { id: 'grp_1' } }))
+    await getBotGroup('grp_1', { shell: true })
+    expect(call(0)[0]).toBe('/v1/groups/grp_1?shell=1')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { posts: [], hasEarlier: false }))
+    await getBotGroupTranscript('grp/1', { beforeSequence: 40, limit: 20 })
+    expect(call(1)[0]).toBe('/v1/groups/grp%2F1/transcript?beforeSequence=40&limit=20')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { posts: [], hasEarlier: false }))
+    await getBotGroupTranscript('grp_1')
+    expect(call(2)[0]).toBe('/v1/groups/grp_1/transcript')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { turnId: 'gturn_1', frozen: null }))
+    await getBotGroupTurnRows('grp_1', 'gturn/1')
+    expect(call(3)[0]).toBe('/v1/groups/grp_1/turns/gturn%2F1/rows')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { files: [], hasMore: false }))
+    await getBotGroupFileIndex('grp_1', { offset: 20, limit: 10 })
+    expect(call(4)[0]).toBe('/v1/groups/grp_1/file-index?offset=20&limit=10')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { workers: [], recent: [] }))
+    await getBotGroupItems('grp_1')
+    expect(call(5)[0]).toBe('/v1/groups/grp_1/items')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { workers: [], recent: [] }))
+    await getBotGroupItems('grp_1', { memberId: 'gmem_nova' })
+    expect(call(6)[0]).toBe('/v1/groups/grp_1/items?memberId=gmem_nova')
   })
 })

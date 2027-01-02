@@ -30,7 +30,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
     stopped: false, replyMode: { kind: 'bot', botId: 'bot_nova' }, localMemberCount: 1,
     createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
     members: [member()],
-    posts: [], pendingRequests: [], files: [],
+    posts: [], pendingRequests: [],
     ...overrides,
   }
 }

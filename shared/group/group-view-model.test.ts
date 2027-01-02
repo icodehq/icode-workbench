@@ -41,7 +41,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
       id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova plan',
       createdAt: '2026-12-01T10:00:00.000Z', attachments: [], turns: [turn()], receipts: [],
     }],
-    pendingRequests: [], files: [],
+    pendingRequests: [],
     ...overrides,
   }
 }
@@ -196,6 +196,88 @@ describe('projectGroupTurn', () => {
     expect(projectGroupTurn(turn({ status: 'queued', paused: true }), undefined).status).toBe('paused')
     expect(projectGroupTurn(turn({ status: 'cancelled', memberRemoved: true }), undefined).status)
       .toBe('member_removed')
+  })
+})
+
+describe('cross-page shell state', () => {
+  it('builds the queue dock from shell queue/activeTurns even when posts are outside the page', () => {
+    const queued = turn({
+      id: 'gturn_old_q', status: 'queued', queueText: '@Nova queued old', paused: true,
+    })
+    const active = turn({ id: 'gturn_old_a', status: 'running', endedAt: undefined })
+    const value = group({
+      posts: [],
+      queue: [{ turn: queued, postSeq: 1, postSummary: '@Nova old post' }],
+      activeTurns: [{ turn: active, postSeq: 2 }],
+    })
+    const queue = buildGroupQueueView(value, new Map([['gmem_nova', seatWithState(EMPTY_CHAT_STATE)]]))
+    expect(queue.count).toBe(1)
+    expect(queue.seats[0]).toMatchObject({ busy: true, canSteer: true, canSendNow: false })
+    expect(queue.seats[0]!.items[0]).toMatchObject({
+      queueId: 'gturn_old_q', text: '@Nova queued old', paused: true,
+    })
+  })
+
+  it('derives header status from shell activeTurns and pendingRequests across pages', () => {
+    const waiting = turn({ id: 'gturn_old_wait', status: 'waiting', endedAt: undefined })
+    const value = group({ posts: [], activeTurns: [{ turn: waiting, postSeq: 1 }] })
+    const status = buildGroupStatusView(value, undefined)
+    expect(status.state).toBe('waiting')
+    expect(status.activeTurnCount).toBe(1)
+    expect(status.waitingMembers).toEqual(['Nova'])
+  })
+
+  it('builds the Items view from the /items payload without scanning history posts', () => {
+    const value = group({
+      posts: [],
+      members: [
+        { ...group().members[0]!, activeWorkers: [{
+          id: 'wrk_legacy', title: 'Legacy worker', status: 'running',
+        }] },
+      ],
+    })
+    const items = {
+      workers: [{
+        worker: {
+          id: 'wrk_items', title: 'Room worker', status: 'running',
+          updatedAt: '2026-12-01T10:00:00.000Z',
+        },
+        memberId: 'gmem_nova',
+        memberName: 'Nova',
+      }],
+      recent: [{
+        turn: turn({
+          id: 'gturn_recent', memberId: 'gmem_other', memberName: 'Patch', status: 'completed',
+          endedAt: '2026-12-01T10:00:13.000Z',
+        }),
+        postSummary: 'Old imported post',
+      }],
+    }
+    const view = buildGroupItemsView(value, undefined, { items: { ...items, recent: [] } })
+    expect(view.workers.map((entry) => entry.worker.id)).toEqual(['wrk_items'])
+    const filtered = buildGroupItemsView(value, undefined, { items, memberId: 'gmem_nova' })
+    expect(filtered.recent).toEqual([])
+    const all = buildGroupItemsView(value, undefined, { items })
+    expect(all.recent[0]).toMatchObject({ id: 'gturn_recent', title: 'Old imported post', memberName: 'Patch' })
+  })
+
+  it('accepts a lazily loaded frozen override for a turn without server frozen data', () => {
+    const base = turn({ replyText: 'saved reply' })
+    const frozenOverride = {
+      truncated: false,
+      turn: {
+        turnId: 'trn_1', state: 'completed' as const, prompt: '',
+        startedAt: '2026-12-01T10:00:01.000Z', endedAt: '2026-12-01T10:00:13.000Z',
+      },
+      items: [{
+        ordinal: 1, turnId: 'trn_1', kind: 'message.completed',
+        payload: { messageId: 'm1', text: 'Lazy frozen answer.' },
+        createdAt: '2026-12-01T10:00:10.000Z', updatedAt: '2026-12-01T10:00:10.000Z',
+      }],
+    }
+    const projection = projectGroupTurn(base, undefined, Date.now(), undefined, frozenOverride)
+    expect(projection.source).toBe('frozen')
+    expect(projection.rows.some((row) => row.kind === 'assistant' && row.text === 'Lazy frozen answer.')).toBe(true)
   })
 })
 

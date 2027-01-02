@@ -44,9 +44,9 @@ describe('group formatting helpers', () => {
         { groupId: 'grp_1', memberId: 'gmem_nova', memberName: 'Nova', workspaceKind: 'bot', hostId: 'hst_2', botId: 'bot_nova', path: 'draft.md', change: 'created', updatedAt: '2026-12-01T10:01:00Z' },
         { groupId: 'grp_1', memberId: 'gmem_removed', memberName: 'Old', workspaceKind: 'bot', hostId: 'hst_2', botId: 'bot_old', path: 'gone.md', change: 'created', updatedAt: '2026-12-01T10:01:00Z' },
       ],
-    } as unknown as BotGroup
-    expect(groupLocalFileHints(group).get('notes/a.md')).toBe('Scribe')
-    const remote = groupRemoteFiles(group)
+    }
+    expect(groupLocalFileHints({ files: group.files }).get('notes/a.md')).toBe('Scribe')
+    const remote = groupRemoteFiles({ files: group.files, members: group.members as unknown as BotGroup['members'] })
     expect(remote).toHaveLength(1)
     expect(remote[0]).toMatchObject({ memberId: 'gmem_nova', memberName: 'Nova', hostName: 'Dev' })
     expect(remote[0]?.files.map((file) => file.path)).toEqual(['draft.md'])
@@ -60,7 +60,7 @@ describe('group formatting helpers', () => {
       members: [
         { presence: 'working' }, { presence: 'needs' }, { presence: 'idle' },
       ],
-      posts: [], pendingRequests: [], files: [],
+      posts: [], pendingRequests: [],
     } as unknown as BotGroup)
     expect(summary).toMatchObject({ id: 'grp_1', workingCount: 1, needsYouCount: 1, localMemberCount: 2 })
   })

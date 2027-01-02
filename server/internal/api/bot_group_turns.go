@@ -109,11 +109,15 @@ func (g *botGroupService) deliverGroupTurnLocked(
 	if err != nil || !claimed {
 		return false
 	}
+	g.hub.markAll()
+	g.hub.markGroup(group.ID)
 	seat, err := g.ensureMemberSeat(ctx, group, &member, true)
 	if err != nil {
 		code := rpcErrorCode(err)
 		if code == protocol.ErrHostOffline {
 			_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
 			return false
 		}
 		g.failGroupTurnLocked(ctx, group, turn, "The member session could not be started: "+groupErrorText(err))
@@ -142,6 +146,8 @@ func (g *botGroupService) deliverGroupTurnLocked(
 	if wakeErr != nil {
 		if rpcErrorCode(wakeErr) == protocol.ErrHostOffline {
 			_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
 			return false
 		}
 		g.failGroupTurnLocked(ctx, group, turn, "The member could not be woken: "+groupErrorText(wakeErr))
@@ -175,6 +181,11 @@ func (g *botGroupService) deliverGroupTurnLocked(
 		switch wake.Reason {
 		case "busy", "waiting":
 			_ = g.s.store.markBotGroupTurnQueued(ctx, turn.ID, now)
+			// The claim already flipped the turn to delivering; tell
+			// subscribers it is queued again even if the hub flushed while the
+			// wake RPC was in flight.
+			g.hub.markAll()
+			g.hub.markGroup(group.ID)
 		default:
 			g.failGroupTurnLocked(ctx, group, turn, "The member session could not accept the post ("+nonEmpty(wake.Reason, "unavailable")+").")
 		}
@@ -185,6 +196,10 @@ func (g *botGroupService) deliverGroupTurnLocked(
 		g.s.logger.Error("group turn could not be marked running", "turn", turn.ID, "error", err)
 		return false
 	}
+	// The queued→running transition must reach subscribers even when a caller
+	// drives deliverGroupTurnLocked directly (for example send-now).
+	g.hub.markAll()
+	g.hub.markGroup(group.ID)
 	return true
 }
 
@@ -1047,7 +1062,7 @@ func (g *botGroupService) respondGroupRequest(
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
-	turns, err := g.s.store.listBotGroupTurnsForGroup(ctx, group.ID)
+	turns, err := g.s.store.listBotGroupActiveTurnsForGroup(ctx, group.ID)
 	if err != nil {
 		return BotGroupSnapshot{}, err
 	}
@@ -1163,7 +1178,7 @@ func (g *botGroupService) queuedGroupTurnLocked(ctx context.Context, groupID, tu
 }
 
 func (g *botGroupService) activeGroupTurnForMember(ctx context.Context, groupID, memberID string) *BotGroupTurn {
-	turns, err := g.s.store.listBotGroupTurnsForGroup(ctx, groupID)
+	turns, err := g.s.store.listBotGroupActiveTurnsForGroup(ctx, groupID)
 	if err != nil {
 		return nil
 	}

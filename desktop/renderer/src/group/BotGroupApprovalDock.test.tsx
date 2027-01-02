@@ -25,7 +25,7 @@ function group(): BotGroup {
       avatarShape: 'squircle', avatarColor: 'amber', hostName: 'Dev', hostOnline: true,
       presence: 'needs', joinedAt: '2026-12-01T10:00:00.000Z',
     }],
-    posts: [], files: [],
+    posts: [],
     pendingRequests: [{
       turnId: 'gturn_1', postId: 'gpost_1', memberId: 'gmem_forge', memberName: 'Forge',
       createdAt: '2026-12-01T10:00:00.000Z',

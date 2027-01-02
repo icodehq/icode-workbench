@@ -264,6 +264,41 @@ WHERE bot_host_id = ? AND bot_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
 	return out, rows.Err()
 }
 
+// listBotDispatchesByIDs loads dispatches referenced by room turn/worker
+// links in chunks so SQLite's variable limit is never exceeded.
+func (s *store) listBotDispatchesByIDs(ctx context.Context, ids []string) ([]BotDispatch, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	out := make([]BotDispatch, 0, len(ids))
+	for start := 0; start < len(ids); start += 400 {
+		end := start + 400
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		rows, err := s.db.QueryContext(ctx, `SELECT `+botDispatchColumns+` FROM bot_dispatches
+WHERE id IN (`+sqlPlaceholders(len(chunk))+`)`, stringArgs(chunk)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			rec, err := scanBotDispatch(rows)
+			if err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out = append(out, rec)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
 func (s *store) listActiveBotDispatches(ctx context.Context) ([]BotDispatch, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+botDispatchColumns+` FROM bot_dispatches
 WHERE status IN ('starting','running','waiting') ORDER BY created_at, id`)

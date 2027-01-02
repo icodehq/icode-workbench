@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1200,6 +1201,59 @@ func (e *groupTestEnv) getGroup(t *testing.T, groupID string) BotGroupSnapshot {
 		t.Fatalf("get group: %d %s", status, body)
 	}
 	return decodeGroup(t, body)
+}
+
+func (e *groupTestEnv) turnRows(t *testing.T, groupID, turnID string) *BotGroupFrozenTurnSnapshot {
+	t.Helper()
+	status, body := groupHTTP(t, e, http.MethodGet,
+		"/v1/groups/"+groupID+"/turns/"+url.PathEscape(turnID)+"/rows", nil)
+	if status != http.StatusOK {
+		t.Fatalf("turn rows %s: %d %s", turnID, status, body)
+	}
+	var result BotGroupTurnRowsSnapshot
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("decode turn rows: %v (%s)", err, body)
+	}
+	return result.Frozen
+}
+
+func (e *groupTestEnv) fileIndex(t *testing.T, groupID string) BotGroupFileIndexSnapshot {
+	t.Helper()
+	status, body := groupHTTP(t, e, http.MethodGet, "/v1/groups/"+groupID+"/file-index", nil)
+	if status != http.StatusOK {
+		t.Fatalf("file index: %d %s", status, body)
+	}
+	var result BotGroupFileIndexSnapshot
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("decode file index: %v (%s)", err, body)
+	}
+	return result
+}
+
+func (e *groupTestEnv) transcriptPage(
+	t *testing.T, groupID string, beforeSequence int64, limit int,
+) BotGroupTranscriptPage {
+	t.Helper()
+	path := "/v1/groups/" + groupID + "/transcript"
+	query := url.Values{}
+	if beforeSequence > 0 {
+		query.Set("beforeSequence", strconv.FormatInt(beforeSequence, 10))
+	}
+	if limit > 0 {
+		query.Set("limit", strconv.Itoa(limit))
+	}
+	if encoded := query.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	status, body := groupHTTP(t, e, http.MethodGet, path, nil)
+	if status != http.StatusOK {
+		t.Fatalf("transcript: %d %s", status, body)
+	}
+	var page BotGroupTranscriptPage
+	if err := json.Unmarshal(body, &page); err != nil {
+		t.Fatalf("decode transcript: %v (%s)", err, body)
+	}
+	return page
 }
 
 func findMember(snap BotGroupSnapshot, botID string) *BotGroupMemberSnapshot {

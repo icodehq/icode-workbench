@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 
 import { BotAvatar } from '@shared/bot/BotAvatar'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
@@ -21,37 +22,79 @@ import {
   workerStatusTone,
   workerBranchLabel,
 } from '@shared/bot/worker-status'
+import type { GroupOptimisticPost } from '@shared/group/group-transcript'
 import {
   projectGroupTurn,
   seatViewFor,
   type GroupSeatCollection,
+  type GroupSeatView,
   type GroupTurnProjection,
 } from '@shared/group/group-view-model'
 import { BotFileLinksContext, type BotFileLinksValue } from '@shared/session/chat/transcript/bot-file-links'
 import { ChatRowView } from '@shared/session/chat/transcript/ChatRowView'
+import { useNow } from '@shared/session/chat/use-now'
 import { Badge, Button, Dialog } from '@shared/ui'
 import { Copy, ImageOff } from '@shared/ui/icons'
 import { useT } from '../i18n'
 import { groupTurnTimeLabel } from './format'
+import { GroupTurnRowsCache, useGroupTurnRows } from './group-turn-rows-cache'
 import type { OptimisticGroupAttachment } from './optimistic-attachments'
 
-export interface BotGroupOptimisticPost {
-  id: string
-  text: string
-  createdAt: string
-  attachments?: readonly OptimisticGroupAttachment[]
-  attachmentIds?: readonly string[]
-  state?: 'sending' | 'failed'
-  error?: string
+export type BotGroupOptimisticPost = GroupOptimisticPost
+
+/**
+ * Row index span covered by a DOM selection inside the virtualized transcript.
+ * The selected rows are pinned into the virtualizer range so a drag selection
+ * that leaves the viewport keeps its rows mounted for copy/quote actions.
+ */
+export function selectionRowRange(
+  root: HTMLElement | null,
+  startContainer: Node | null,
+  endContainer: Node | null,
+  rowCount: number,
+): { start: number; end: number } | null {
+  if (root === null || rowCount <= 0) return null
+  const indexFor = (node: Node | null): number | null => {
+    if (node === null) return null
+    const element = node instanceof Element ? node : node.parentElement
+    if (element === null) return null
+    const row = element.closest<HTMLElement>('[data-index]')
+    if (row === null || !root.contains(row)) return null
+    const index = Number(row.dataset.index)
+    return Number.isInteger(index) && index >= 0 && index < rowCount ? index : null
+  }
+  const startIndex = indexFor(startContainer)
+  const endIndex = indexFor(endContainer)
+  if (startIndex === null || endIndex === null) return null
+  return { start: Math.min(startIndex, endIndex), end: Math.max(startIndex, endIndex) }
+}
+
+/** Adds every selected row index to the virtualizer's visible row set. */
+export function pinSelectedRows(
+  indices: readonly number[],
+  range: { start: number; end: number } | null,
+  rowCount: number,
+): number[] {
+  if (range === null || rowCount <= 0) return [...indices]
+  const start = Math.max(0, range.start)
+  const end = Math.min(rowCount - 1, range.end)
+  if (start > end) return [...indices]
+  const next = new Set(indices)
+  for (let index = start; index <= end; index += 1) next.add(index)
+  return [...next].sort((left, right) => left - right)
 }
 
 export interface BotGroupTranscriptProps {
   group: BotGroup
   seats?: GroupSeatCollection
-  now: number
   optimisticPosts: readonly BotGroupOptimisticPost[]
   retryingTurnId: string | null
   stoppingTurnId?: string | null
+  /** Scroll viewport for the virtualized timeline. Without it rows render inline (tests). */
+  scrollElement?: HTMLElement | null
+  loadingEarlier?: boolean
+  earlierError?: string | null
+  onLoadEarlier?: () => void
   onRetryTurn: (turn: BotGroupTurn) => void
   onStopTurn: (turn: BotGroupTurn) => void
   onReplyToTurn: (turn: BotGroupTurn) => void
@@ -63,7 +106,11 @@ export interface BotGroupTranscriptProps {
   onStopWorker?: (worker: BotGroupWorker) => void
   stoppingWorkerId?: string | null
   onOpenSubagent?: (memberId: string, agentId: string) => void
+  /** Shared per-room lazy frozen-row cache. */
+  turnRowsCache?: GroupTurnRowsCache
 }
+
+const TIMELINE_OVERSCAN = 8
 
 function postTimeLabel(createdAt: string): string {
   const date = new Date(createdAt)
@@ -120,21 +167,7 @@ interface GroupPostAttachmentView {
   src: string
 }
 
-function GroupPostRow({
-  text,
-  createdAt,
-  members,
-  groupId,
-  author,
-  authorMember,
-  persistedAttachments = [],
-  optimisticAttachments = [],
-  pending = false,
-  failed = false,
-  error,
-  onRetry,
-  onDiscard,
-}: {
+interface GroupPostRowProps {
   text: string
   createdAt: string
   members: readonly GroupMentionMember[]
@@ -148,7 +181,23 @@ function GroupPostRow({
   error?: string
   onRetry?: () => void
   onDiscard?: () => void
-}) {
+}
+
+const GroupPostRow = memo(function GroupPostRow({
+  text,
+  createdAt,
+  members,
+  groupId,
+  author,
+  authorMember,
+  persistedAttachments = [],
+  optimisticAttachments = [],
+  pending = false,
+  failed = false,
+  error,
+  onRetry,
+  onDiscard,
+}: GroupPostRowProps) {
   const t = useT()
   const segments = useMemo(() => splitGroupMentions(text, members), [text, members])
   const [copied, setCopied] = useState(false)
@@ -282,22 +331,24 @@ function GroupPostRow({
       </div>
     </div>
   )
-}
+})
 
-function GroupTurnWorkers({
+const GroupTurnWorkers = memo(function GroupTurnWorkers({
   workers,
-  now,
   onOpenWorker,
   onStopWorker,
   stoppingWorkerId,
 }: {
   workers: readonly BotGroupWorker[]
-  now: number
   onOpenWorker?: (worker: BotGroupWorker) => void
   onStopWorker?: (worker: BotGroupWorker) => void
   stoppingWorkerId: string | null
 }) {
   const t = useT()
+  const hasActive = workers.some((worker) => (
+    ACTIVE_WORKER_STATUSES.includes(normalizeWorkerStatus(worker.status))
+  ))
+  const now = useNow(hasActive)
   if (workers.length === 0) return null
   return (
     <div className="group-turn-workers" data-group-turn-workers={workers.length}>
@@ -361,7 +412,7 @@ function GroupTurnWorkers({
       })}
     </div>
   )
-}
+})
 
 function TurnStatusNote({ turn, projection, t }: {
   turn: BotGroupTurn
@@ -417,27 +468,18 @@ function TurnStatusNote({ turn, projection, t }: {
   return null
 }
 
-function GroupTurnCard({
-  turn,
-  seat,
-  projection,
-  now,
-  retrying,
-  stopping,
-  onRetryTurn,
-  onStopTurn,
-  onReplyToTurn,
-  onOpenFileLink,
-  onRefuseFileLink,
-  onOpenWorker,
-  onStopWorker,
-  stoppingWorkerId,
-  onOpenSubagent,
-}: {
+function seatHasTurnRows(seat: GroupSeatView | undefined, operationId: string): boolean {
+  const state = seat?.state
+  if (state === null || state === undefined || operationId === '') return false
+  if ((state.streaming?.[operationId] ?? '') !== '') return true
+  return state.items.some((item) => item.turnId === operationId)
+}
+
+interface GroupTurnRowProps {
+  groupId: string
+  workspaceRoot: string
   turn: BotGroupTurn
-  seat: ReturnType<typeof seatViewFor>
-  projection: GroupTurnProjection
-  now: number
+  seat: GroupSeatView | undefined
   retrying: boolean
   stopping: boolean
   onRetryTurn: (turn: BotGroupTurn) => void
@@ -445,12 +487,101 @@ function GroupTurnCard({
   onReplyToTurn: (turn: BotGroupTurn) => void
   onOpenFileLink: (path: string, memberId?: string) => void
   onRefuseFileLink: (rawPath: string) => void
-  onOpenWorker?: (worker: BotGroupWorker) => void
-  onStopWorker?: (worker: BotGroupWorker) => void
-  stoppingWorkerId: string | null
+  turnRowsCache: GroupTurnRowsCache
   onOpenSubagent?: (memberId: string, agentId: string) => void
-}) {
+}
+
+function isLiveTurnStatus(turn: BotGroupTurn): boolean {
+  return turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting'
+}
+
+function sameItemRefs(left: readonly unknown[], right: readonly unknown[]): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}
+
+/** Terminal/queued turns only care about the slice of seat state for their operation. */
+function turnSeatEqual(turn: BotGroupTurn, left: GroupSeatView | undefined, right: GroupSeatView | undefined): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  if (isLiveTurnStatus(turn)) return false
+  const operationId = turn.operationId || turn.hostTurnId || ''
+  if (operationId === '') {
+    return left.state === right.state && left.harness === right.harness
+  }
+  const leftState = left.state
+  const rightState = right.state
+  if (leftState === rightState) return true
+  if (leftState === null || rightState === null || leftState === undefined || rightState === undefined) return false
+  if (leftState.supportsTaskStop !== rightState.supportsTaskStop) return false
+  if ((leftState.streaming?.[operationId] ?? '') !== (rightState.streaming?.[operationId] ?? '')) return false
+  if (leftState.compacting?.[operationId] !== rightState.compacting?.[operationId]) return false
+  if (!sameItemRefs(
+    leftState.items.filter((item) => item.turnId === operationId),
+    rightState.items.filter((item) => item.turnId === operationId),
+  )) return false
+  if (!sameItemRefs(
+    leftState.turns.filter((entry) => entry.turnId === operationId),
+    rightState.turns.filter((entry) => entry.turnId === operationId),
+  )) return false
+  return sameItemRefs(
+    leftState.requests.filter((entry) => entry.turnId === operationId),
+    rightState.requests.filter((entry) => entry.turnId === operationId),
+  )
+}
+
+function areTurnRowPropsEqual(previous: GroupTurnRowProps, next: GroupTurnRowProps): boolean {
+  return previous.groupId === next.groupId &&
+    previous.workspaceRoot === next.workspaceRoot &&
+    previous.turn === next.turn &&
+    previous.retrying === next.retrying &&
+    previous.stopping === next.stopping &&
+    previous.onRetryTurn === next.onRetryTurn &&
+    previous.onStopTurn === next.onStopTurn &&
+    previous.onReplyToTurn === next.onReplyToTurn &&
+    previous.onOpenFileLink === next.onOpenFileLink &&
+    previous.onRefuseFileLink === next.onRefuseFileLink &&
+    previous.turnRowsCache === next.turnRowsCache &&
+    previous.onOpenSubagent === next.onOpenSubagent &&
+    turnSeatEqual(next.turn, previous.seat, next.seat)
+}
+
+const GroupTurnRow = memo(function GroupTurnRow({
+  groupId,
+  workspaceRoot,
+  turn,
+  seat,
+  retrying,
+  stopping,
+  onRetryTurn,
+  onStopTurn,
+  onReplyToTurn,
+  onOpenFileLink,
+  onRefuseFileLink,
+  turnRowsCache,
+  onOpenSubagent,
+}: GroupTurnRowProps) {
   const t = useT()
+  const live = turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting'
+  const tickNow = useNow(live)
+  const now = live
+    ? tickNow
+    : (() => {
+        const parsed = Date.parse(turn.endedAt ?? turn.updatedAt ?? turn.createdAt)
+        return Number.isFinite(parsed) ? parsed : tickNow
+      })()
+  const operationId = turn.operationId || turn.hostTurnId || ''
+  const terminal = turn.status === 'completed' || turn.status === 'failed' || turn.status === 'cancelled'
+  const needsRows = terminal && operationId !== '' && !seatHasTurnRows(seat, operationId)
+  const rowsState = useGroupTurnRows(turnRowsCache, groupId, turn.id, needsRows)
+  const frozenOverride = needsRows && rowsState.status === 'ready' ? rowsState.frozen : undefined
+  const projection = useMemo(
+    () => projectGroupTurn(turn, seat, now, workspaceRoot, frozenOverride),
+    [frozenOverride, now, seat, turn, workspaceRoot],
+  )
   const links = useMemo<BotFileLinksValue>(() => ({
     openFile: (path: string) => onOpenFileLink(path, turn.memberId),
     refuse: onRefuseFileLink,
@@ -473,108 +604,106 @@ function GroupTurnCard({
   const ownedOnStop = useMemo(() => (
     active ? () => onStopTurn(turn) : undefined
   ), [active, onStopTurn, turn])
+
   return (
-    <article
-      className="group-reply"
-      data-turn-id={turn.id}
-      data-turn-status={turn.status}
-      data-group-turn-state={projection.status}
-      aria-label={t('Reply from {name}', { name: turn.memberName })}
-    >
-      <div className="group-reply-head">
-        <BotAvatar
-          sprite={turn.avatarSprite}
-          accent={turn.avatarAccent}
-          shape={turn.avatarShape}
-          color={turn.avatarColor}
-          name={turn.memberName}
-          role={turn.memberRole}
-          seed={turn.memberId}
-          variant="compact"
-        />
-        <span className="group-reply-name">{turn.memberName}</span>
-        {turn.memberRole !== '' ? <span className="group-reply-role">{turn.memberRole}</span> : null}
-        {turn.handoff === true && turn.parentMemberName !== undefined && turn.parentMemberName !== '' ? (
-          <span className="group-reply-handoff" title={t('Hand-off from {name}', { name: turn.parentMemberName })}>
-            ↪ {t('Hand-off from {name}', { name: turn.parentMemberName })}
-          </span>
-        ) : null}
-        {turn.triggerKind === 'worker_report' ? (
-          <span className="group-reply-handoff" data-group-worker-update="">
-            {t('Worker update')}
-          </span>
-        ) : null}
-        {turn.attempt > 1 ? (
-          <span className="group-reply-handoff">{t('Attempt {count}', { count: turn.attempt })}</span>
-        ) : null}
-        <span className="group-reply-time">{groupTimeLabel(turn, projection, now, t)}</span>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-label={t('Reply to {name}', { name: turn.memberName })}
-          data-group-reply-turn={turn.id}
-          onClick={() => onReplyToTurn(turn)}
+    <div className="group-replies group-turn-row" data-row-kind="turn">
+      <div className="group-turn-stack">
+        <article
+          className="group-reply"
+          data-turn-id={turn.id}
+          data-turn-status={turn.status}
+          data-group-turn-state={projection.status}
+          aria-label={t('Reply from {name}', { name: turn.memberName })}
         >
-          {t('Reply')}
-        </Button>
-      </div>
-      {projection.frozen || projection.source === 'reply' ? (
-        <div className="group-turn-note" data-group-turn-frozen={projection.frozen ? 'true' : undefined}>
-          {projection.frozen
-            ? projection.frozenTruncated
-              ? t('Frozen snapshot (partial)')
-              : t('Frozen snapshot')
-            : t('Seat session unavailable — showing the saved reply.')}
-        </div>
-      ) : null}
-      <div className="group-turn-body">
-        {projection.rows.length > 0 ? (
-          <BotFileLinksContext.Provider value={links}>
-            <div className="group-turn-rows">
-              {projection.rows.map((row) => (
-                <ChatRowView
-                  key={row.id}
-                  row={row}
-                  attachmentPreviewPath={() => ''}
-                  translate={t}
-                  onOpenSubagent={onOpenAgent}
-                  liveLine={projection.liveLine}
-                  onStopTurn={ownedOnStop}
-                  supportsTaskStop={seatsTaskStop}
-                  stoppingKeys={stoppingKeys}
-                  onStopTask={onStopTask}
-                />
-              ))}
-            </div>
-          </BotFileLinksContext.Provider>
-        ) : null}
-        <TurnStatusNote turn={turn} projection={projection} t={t} />
-        {projection.status === 'failed' ? (
-          <div className="mt-1.5">
-            <Button size="xs" disabled={retrying} loading={retrying} onClick={() => onRetryTurn(turn)}>
-              {t('Retry')}
+          <div className="group-reply-head">
+            <BotAvatar
+              sprite={turn.avatarSprite}
+              accent={turn.avatarAccent}
+              shape={turn.avatarShape}
+              color={turn.avatarColor}
+              name={turn.memberName}
+              role={turn.memberRole}
+              seed={turn.memberId}
+              variant="compact"
+            />
+            <span className="group-reply-name">{turn.memberName}</span>
+            {turn.memberRole !== '' ? <span className="group-reply-role">{turn.memberRole}</span> : null}
+            {turn.handoff === true && turn.parentMemberName !== undefined && turn.parentMemberName !== '' ? (
+              <span className="group-reply-handoff" title={t('Hand-off from {name}', { name: turn.parentMemberName })}>
+                ↪ {t('Hand-off from {name}', { name: turn.parentMemberName })}
+              </span>
+            ) : null}
+            {turn.triggerKind === 'worker_report' ? (
+              <span className="group-reply-handoff" data-group-worker-update="">
+                {t('Worker update')}
+              </span>
+            ) : null}
+            {turn.attempt > 1 ? (
+              <span className="group-reply-handoff">{t('Attempt {count}', { count: turn.attempt })}</span>
+            ) : null}
+            <span className="group-reply-time">{groupTimeLabel(turn, projection, now, t)}</span>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-label={t('Reply to {name}', { name: turn.memberName })}
+              data-group-reply-turn={turn.id}
+              onClick={() => onReplyToTurn(turn)}
+            >
+              {t('Reply')}
             </Button>
           </div>
-        ) : null}
-        {active && stopping ? (
-          <div className="group-turn-state" role="status">{t('Stopping…')}</div>
-        ) : null}
+          {projection.frozen || projection.source === 'reply' ? (
+            <div className="group-turn-note" data-group-turn-frozen={projection.frozen ? 'true' : undefined}>
+              {projection.frozen
+                ? projection.frozenTruncated
+                  ? t('Frozen snapshot (partial)')
+                  : t('Frozen snapshot')
+                : t('Seat session unavailable — showing the saved reply.')}
+            </div>
+          ) : null}
+          <div className="group-turn-body">
+            {projection.rows.length > 0 ? (
+              <BotFileLinksContext.Provider value={links}>
+                <div className="group-turn-rows">
+                  {projection.rows.map((row) => (
+                    <ChatRowView
+                      key={row.id}
+                      row={row}
+                      attachmentPreviewPath={() => ''}
+                      translate={t}
+                      onOpenSubagent={onOpenAgent}
+                      liveLine={projection.liveLine}
+                      onStopTurn={ownedOnStop}
+                      supportsTaskStop={seatsTaskStop}
+                      stoppingKeys={stoppingKeys}
+                      onStopTask={onStopTask}
+                    />
+                  ))}
+                </div>
+              </BotFileLinksContext.Provider>
+            ) : null}
+            <TurnStatusNote turn={turn} projection={projection} t={t} />
+            {projection.status === 'failed' ? (
+              <div className="mt-1.5">
+                <Button size="xs" disabled={retrying} loading={retrying} onClick={() => onRetryTurn(turn)}>
+                  {t('Retry')}
+                </Button>
+              </div>
+            ) : null}
+            {active && stopping ? (
+              <div className="group-turn-state" role="status">{t('Stopping…')}</div>
+            ) : null}
+          </div>
+          {handoffTo.length > 0 ? (
+            <div className="group-turn-handoff" data-group-handoff-to={handoffTo.join(',')}>
+              ↪ {t('Handed off to {names}', { names: handoffTo.join(', ') })}
+            </div>
+          ) : null}
+        </article>
       </div>
-      {handoffTo.length > 0 ? (
-        <div className="group-turn-handoff" data-group-handoff-to={handoffTo.join(',')}>
-          ↪ {t('Handed off to {names}', { names: handoffTo.join(', ') })}
-        </div>
-      ) : null}
-      <GroupTurnWorkers
-        workers={turn.workers ?? []}
-        now={now}
-        onOpenWorker={onOpenWorker}
-        onStopWorker={onStopWorker}
-        stoppingWorkerId={stoppingWorkerId}
-      />
-    </article>
+    </div>
   )
-}
+}, areTurnRowPropsEqual)
 
 function groupTimeLabel(
   turn: BotGroupTurn,
@@ -616,70 +745,72 @@ function groupTimeLabel(
   }
 }
 
-function GroupHandoffLine({ turn }: { turn: BotGroupTurn }) {
+const GroupHandoffRow = memo(function GroupHandoffRow({ turn }: { turn: BotGroupTurn }) {
   const t = useT()
   if (turn.handoff !== true || turn.parentMemberName === undefined || turn.parentMemberName === '') return null
   return (
-    <div className="group-handoff-line" data-group-handoff-line={turn.id}>
-      <span className="group-handoff-rule" aria-hidden="true" />
-      <span className="group-handoff-label">
-        ↪ <b>{turn.parentMemberName}</b> {t('asked')} <b>{turn.memberName}</b>{' '}
-        <span className="group-handoff-via">{t('via @{name}', { name: turn.memberName })}</span>
-      </span>
-      <span className="group-handoff-rule rev" aria-hidden="true" />
+    <div className="group-replies group-handoff-row" data-row-kind="handoff">
+      <div className="group-turn-stack">
+        <div className="group-handoff-line" data-group-handoff-line={turn.id}>
+          <span className="group-handoff-rule" aria-hidden="true" />
+          <span className="group-handoff-label">
+            ↪ <b>{turn.parentMemberName}</b> {t('asked')} <b>{turn.memberName}</b>{' '}
+            <span className="group-handoff-via">{t('via @{name}', { name: turn.memberName })}</span>
+          </span>
+          <span className="group-handoff-rule rev" aria-hidden="true" />
+        </div>
+      </div>
     </div>
   )
-}
+})
 
-function GroupPostBlock({
-  post,
-  groupId,
-  workspaceRoot,
-  members,
-  groupMembers,
-  seats,
-  now,
-  retryingTurnId,
-  stoppingTurnId,
-  onRetryTurn,
-  onStopTurn,
-  onReplyToTurn,
-  onOpenFileLink,
-  onRefuseFileLink,
+const GroupWorkersRow = memo(function GroupWorkersRow({
+  turn,
+  stoppingWorkerId,
   onOpenWorker,
   onStopWorker,
-  stoppingWorkerId,
-  onOpenSubagent,
+}: {
+  turn: BotGroupTurn
+  stoppingWorkerId: string | null
+  onOpenWorker?: (worker: BotGroupWorker) => void
+  onStopWorker?: (worker: BotGroupWorker) => void
+}) {
+  const workers = turn.workers ?? []
+  if (workers.length === 0) return null
+  return (
+    <div className="group-replies group-workers-row" data-row-kind="workers">
+      <div className="group-turn-stack">
+        <GroupTurnWorkers
+          workers={workers}
+          onOpenWorker={onOpenWorker}
+          onStopWorker={onStopWorker}
+          stoppingWorkerId={stoppingWorkerId}
+        />
+      </div>
+    </div>
+  )
+})
+
+const GroupPostBlockRow = memo(function GroupPostBlockRow({
+  post,
+  groupId,
+  members,
+  groupMembers,
 }: {
   post: BotGroupPost
   groupId: string
-  workspaceRoot: string
   members: readonly GroupMentionMember[]
   groupMembers: readonly BotGroupMember[]
-  seats?: GroupSeatCollection
-  now: number
-  retryingTurnId: string | null
-  stoppingTurnId: string | null
-  onRetryTurn: (turn: BotGroupTurn) => void
-  onStopTurn: (turn: BotGroupTurn) => void
-  onReplyToTurn: (turn: BotGroupTurn) => void
-  onOpenFileLink: (path: string, memberId?: string) => void
-  onRefuseFileLink: (rawPath: string) => void
-  onOpenWorker?: (worker: BotGroupWorker) => void
-  onStopWorker?: (worker: BotGroupWorker) => void
-  stoppingWorkerId: string | null
-  onOpenSubagent?: (memberId: string, agentId: string) => void
 }) {
   const t = useT()
   const unasked = post.unasked ?? post.turns.length === 0
-  const receipts = post.receipts ?? []
   const authorMember = post.author === undefined
     ? undefined
     : groupMembers.find((member) => (
         member.botHostId === post.author?.hostId && member.botId === post.author?.botId
       ))
   return (
-    <>
+    <div data-row-kind="post">
       <GroupPostRow
         text={post.text}
         createdAt={post.createdAt}
@@ -701,43 +832,68 @@ function GroupPostBlock({
           {t('No bot was asked. Mention one with @Name or change Replies.')}
         </p>
       ) : null}
-      {post.turns.length > 0 || receipts.length > 0 ? (
-        <div className="group-replies">
-          {post.turns.map((turn) => (
-            <div key={turn.id} className="group-turn-stack">
-              <GroupHandoffLine turn={turn} />
-              <GroupTurnCard
-                turn={turn}
-                seat={seatViewFor(seats, turn.memberId)}
-                projection={projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now, workspaceRoot)}
-                now={now}
-                retrying={retryingTurnId === turn.id}
-                stopping={stoppingTurnId === turn.memberId}
-                onRetryTurn={onRetryTurn}
-                onStopTurn={onStopTurn}
-                onReplyToTurn={onReplyToTurn}
-                onOpenFileLink={onOpenFileLink}
-                onRefuseFileLink={onRefuseFileLink}
-                onOpenWorker={onOpenWorker}
-                onStopWorker={onStopWorker}
-                stoppingWorkerId={stoppingWorkerId}
-                onOpenSubagent={onOpenSubagent}
-              />
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </>
+    </div>
   )
+})
+
+type TranscriptRow =
+  | { kind: 'post'; key: string; post: BotGroupPost }
+  | { kind: 'handoff'; key: string; turn: BotGroupTurn }
+  | { kind: 'turn'; key: string; turn: BotGroupTurn }
+  | { kind: 'workers'; key: string; turn: BotGroupTurn }
+  | { kind: 'optimistic'; key: string; post: BotGroupOptimisticPost }
+
+function buildTranscriptRows(
+  posts: readonly BotGroupPost[],
+  optimisticPosts: readonly BotGroupOptimisticPost[],
+): TranscriptRow[] {
+  const rows: TranscriptRow[] = []
+  for (const post of posts) {
+    rows.push({ kind: 'post', key: `post:${post.id}`, post })
+    for (const turn of post.turns) {
+      if (turn.handoff === true && turn.parentMemberName !== undefined && turn.parentMemberName !== '') {
+        rows.push({ kind: 'handoff', key: `handoff:${turn.id}`, turn })
+      }
+      rows.push({ kind: 'turn', key: `turn:${turn.id}`, turn })
+      if ((turn.workers?.length ?? 0) > 0) {
+        rows.push({ kind: 'workers', key: `workers:${turn.id}`, turn })
+      }
+    }
+  }
+  for (const post of optimisticPosts) {
+    rows.push({ kind: 'optimistic', key: `optimistic:${post.id}`, post })
+  }
+  return rows
+}
+
+function estimateRowHeight(row: TranscriptRow | undefined): number {
+  if (row === undefined) return 120
+  switch (row.kind) {
+    case 'post':
+      return row.post.author === undefined ? 84 : 130
+    case 'handoff':
+      return 36
+    case 'turn': {
+      const reply = row.turn.replyText ?? row.turn.streamingText ?? ''
+      return 150 + Math.min(360, Math.ceil(reply.length / 3))
+    }
+    case 'workers':
+      return 76 + (row.turn.workers?.length ?? 0) * 64
+    case 'optimistic':
+      return 84
+  }
 }
 
 export function BotGroupTranscript({
   group,
   seats,
-  now,
   optimisticPosts,
   retryingTurnId,
   stoppingTurnId = null,
+  scrollElement = null,
+  loadingEarlier = false,
+  earlierError = null,
+  onLoadEarlier,
   onRetryTurn,
   onStopTurn,
   onReplyToTurn,
@@ -749,12 +905,152 @@ export function BotGroupTranscript({
   onStopWorker,
   stoppingWorkerId = null,
   onOpenSubagent,
+  turnRowsCache,
 }: BotGroupTranscriptProps) {
   const t = useT()
-  const members = useMemo(() => groupMentionMembers(group), [group])
-  const empty = group.posts.length === 0 && optimisticPosts.length === 0
+  const localCacheRef = useRef<GroupTurnRowsCache | null>(null)
+  if (turnRowsCache === undefined && localCacheRef.current === null) {
+    localCacheRef.current = new GroupTurnRowsCache()
+  }
+  const rowsCache = turnRowsCache ?? localCacheRef.current ?? new GroupTurnRowsCache()
+  const members = useMemo(() => groupMentionMembers(group), [group.members])
+  const rows = useMemo(
+    () => buildTranscriptRows(group.posts, optimisticPosts),
+    [group.posts, optimisticPosts],
+  )
+  const selectionRootRef = useRef<HTMLDivElement | null>(null)
+  const [selectedRowRange, setSelectedRowRange] = useState<{ start: number; end: number } | null>(null)
+  // Without a laid-out viewport (tests, hidden panes) the virtualizer cannot
+  // measure a window; fall back to inline rows rather than an empty timeline.
+  const scrollRectHeight = scrollElement !== null && scrollElement !== undefined &&
+    typeof scrollElement.getBoundingClientRect === 'function'
+    ? scrollElement.getBoundingClientRect().height
+    : 0
+  const scrollClientHeight = scrollElement?.clientHeight ?? 0
+  const virtual = scrollElement !== null && scrollElement !== undefined &&
+    (scrollRectHeight > 0 || scrollClientHeight > 0)
+  const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => (
+    pinSelectedRows(defaultRangeExtractor(range), selectedRowRange, rows.length)
+  ), [rows.length, selectedRowRange])
+  useEffect(() => {
+    if (!virtual) {
+      setSelectedRowRange(null)
+      return
+    }
+    const updateSelectionRange = (): void => {
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+        setSelectedRowRange(null)
+        return
+      }
+      const range = selection.getRangeAt(0)
+      const next = selectionRowRange(
+        selectionRootRef.current, range.startContainer, range.endContainer, rows.length,
+      )
+      setSelectedRowRange((current) => {
+        if (next === null && current === null) return current
+        if (next !== null && current !== null && next.start === current.start && next.end === current.end) {
+          return current
+        }
+        return next
+      })
+    }
+    document.addEventListener('selectionchange', updateSelectionRange)
+    return () => document.removeEventListener('selectionchange', updateSelectionRange)
+  }, [rows.length, virtual])
+  useEffect(() => {
+    setSelectedRowRange(null)
+  }, [group.id])
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollElement ?? null,
+    estimateSize: (index) => estimateRowHeight(rows[index]),
+    getItemKey: (index) => rows[index]?.key ?? index,
+    rangeExtractor,
+    overscan: TIMELINE_OVERSCAN,
+    enabled: virtual,
+    useAnimationFrameWithResizeObserver: true,
+    measureElement: (element) => {
+      const rect = element.getBoundingClientRect()
+      if (rect.height > 0) return rect.height
+      const index = Number(element.getAttribute('data-index') ?? '')
+      if (Number.isInteger(index) && index >= 0 && index < rows.length) {
+        return estimateRowHeight(rows[index])
+      }
+      return 120
+    },
+  })
+  const virtualItems = virtual ? virtualizer.getVirtualItems() : []
+  const empty = rows.length === 0
+
+  const renderRow = useCallback((row: TranscriptRow) => {
+    switch (row.kind) {
+      case 'post':
+        return (
+          <GroupPostBlockRow
+            post={row.post}
+            groupId={group.id}
+            members={members}
+            groupMembers={group.members}
+          />
+        )
+      case 'handoff':
+        return <GroupHandoffRow turn={row.turn} />
+      case 'turn':
+        return (
+          <GroupTurnRow
+            groupId={group.id}
+            workspaceRoot={group.workspacePath}
+            turn={row.turn}
+            seat={seatViewFor(seats, row.turn.memberId)}
+            retrying={retryingTurnId === row.turn.id}
+            stopping={stoppingTurnId === row.turn.memberId}
+            onRetryTurn={onRetryTurn}
+            onStopTurn={onStopTurn}
+            onReplyToTurn={onReplyToTurn}
+            onOpenFileLink={onOpenFileLink}
+            onRefuseFileLink={onRefuseFileLink}
+            turnRowsCache={rowsCache}
+            onOpenSubagent={onOpenSubagent}
+          />
+        )
+      case 'workers':
+        return (
+          <GroupWorkersRow
+            turn={row.turn}
+            stoppingWorkerId={stoppingWorkerId}
+            onOpenWorker={onOpenWorker}
+            onStopWorker={onStopWorker}
+          />
+        )
+      case 'optimistic':
+        return (
+          <GroupPostRow
+            text={row.post.text}
+            createdAt={row.post.createdAt}
+            members={members}
+            groupId={group.id}
+            optimisticAttachments={row.post.attachments ?? []}
+            pending={row.post.state !== 'failed' && row.post.state !== 'sending'
+              ? true
+              : row.post.state === 'sending'}
+            failed={row.post.state === 'failed'}
+            error={row.post.error}
+            onRetry={onRetryPost === undefined ? undefined : () => onRetryPost(row.post)}
+            onDiscard={onDiscardPost === undefined ? undefined : () => onDiscardPost(row.post)}
+          />
+        )
+    }
+  }, [
+    group.id, group.members, group.workspacePath, members, onDiscardPost, onLoadEarlier,
+    onOpenFileLink, onOpenSubagent, onOpenWorker, onRefuseFileLink, onReplyToTurn,
+    onRetryPost, onRetryTurn, onStopTurn, onStopWorker, retryingTurnId, rowsCache, seats,
+    stoppingTurnId, stoppingWorkerId,
+  ])
+
+  const showEarlier = group.hasEarlier === true || loadingEarlier || earlierError !== null
   return (
-    <div className="chat-transcript group-transcript" id="groupTranscript" aria-live="polite">
+    <div ref={selectionRootRef} className="chat-transcript group-transcript" id="groupTranscript" aria-live="polite">
       {empty ? (
         <div className="chat-empty">
           <BotGroupFaces members={group.members} large />
@@ -762,44 +1058,59 @@ export function BotGroupTranscript({
           <p>{t('Mention a bot to wake it — @Name for one, @everyone for all.')}</p>
         </div>
       ) : null}
-      {group.posts.map((post) => (
-        <GroupPostBlock
-          key={post.id}
-          post={post}
-          groupId={group.id}
-          workspaceRoot={group.workspacePath}
-          members={members}
-          groupMembers={group.members}
-          seats={seats}
-          now={now}
-          retryingTurnId={retryingTurnId}
-          stoppingTurnId={stoppingTurnId}
-          onRetryTurn={onRetryTurn}
-          onStopTurn={onStopTurn}
-          onReplyToTurn={onReplyToTurn}
-          onOpenFileLink={onOpenFileLink}
-          onRefuseFileLink={onRefuseFileLink}
-          onOpenWorker={onOpenWorker}
-          onStopWorker={onStopWorker}
-          stoppingWorkerId={stoppingWorkerId}
-          onOpenSubagent={onOpenSubagent}
-        />
-      ))}
-      {optimisticPosts.map((post) => (
-        <GroupPostRow
-          key={post.id}
-          text={post.text}
-          createdAt={post.createdAt}
-          members={members}
-          groupId={group.id}
-          optimisticAttachments={post.attachments ?? []}
-          pending={post.state !== 'failed' && post.state !== 'sending' ? true : post.state === 'sending'}
-          failed={post.state === 'failed'}
-          error={post.error}
-          onRetry={onRetryPost === undefined ? undefined : () => onRetryPost(post)}
-          onDiscard={onDiscardPost === undefined ? undefined : () => onDiscardPost(post)}
-        />
-      ))}
+      {showEarlier ? (
+        <div className="group-load-earlier" data-group-load-earlier="">
+          {loadingEarlier ? (
+            <span className="group-load-earlier-text">{t('Loading earlier…')}</span>
+          ) : earlierError !== null ? (
+            <>
+              <span className="group-load-earlier-error" role="alert">{earlierError}</span>
+              {onLoadEarlier !== undefined ? (
+                <Button size="xs" onClick={onLoadEarlier}>{t('Retry')}</Button>
+              ) : null}
+            </>
+          ) : (
+            <Button size="xs" variant="ghost" onClick={onLoadEarlier}>
+              {t('Load earlier messages')}
+            </Button>
+          )}
+        </div>
+      ) : null}
+      {virtual ? (
+        <div
+          data-group-timeline=""
+          style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}
+        >
+          {virtualItems.map((item) => {
+            const row = rows[item.index]
+            if (row === undefined) return null
+            return (
+              <div
+                key={item.key}
+                data-index={item.index}
+                data-virtual-row={row.kind}
+                ref={virtualizer.measureElement}
+                className="group-virtual-row"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${item.start}px)`,
+                }}
+              >
+                {renderRow(row)}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        rows.map((row) => (
+          <div key={row.key} className="group-virtual-row" data-virtual-row={row.kind}>
+            {renderRow(row)}
+          </div>
+        ))
+      )}
     </div>
   )
 }

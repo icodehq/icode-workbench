@@ -58,12 +58,105 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupGet(w http.ResponseWriter, r *http.Request) {
-	snap, err := s.groups.snapshot(r.Context(), r.PathValue("groupId"))
+	shellOnly := false
+	if raw := r.URL.Query().Get("shell"); raw != "" {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid shell")
+			return
+		}
+		shellOnly = value
+	}
+	var (
+		snap BotGroupSnapshot
+		err  error
+	)
+	if shellOnly {
+		snap, err = s.groups.snapshotShell(r.Context(), r.PathValue("groupId"))
+	} else {
+		snap, err = s.groups.snapshot(r.Context(), r.PathValue("groupId"))
+	}
 	if err != nil {
 		writeMappedError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"group": snap})
+}
+
+func parseGroupNonNegativeInt(query url.Values, name string) (int, error) {
+	raw := query.Get(name)
+	if raw == "" {
+		return 0, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 {
+		return 0, protocol.Errorf(protocol.ErrInvalidRequest, "invalid "+name)
+	}
+	return value, nil
+}
+
+func (s *Server) handleGroupTranscript(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	var beforeSequence int64
+	if raw := query.Get("beforeSequence"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value <= 0 {
+			writeAPIError(w, r, http.StatusBadRequest, protocol.ErrInvalidRequest, "invalid beforeSequence")
+			return
+		}
+		beforeSequence = value
+	}
+	limit, err := parseGroupNonNegativeInt(query, "limit")
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	page, err := s.groups.transcriptPage(r.Context(), r.PathValue("groupId"), beforeSequence, limit)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (s *Server) handleGroupTurnRows(w http.ResponseWriter, r *http.Request) {
+	turnID := r.PathValue("turnId")
+	frozen, err := s.groups.turnRows(r.Context(), r.PathValue("groupId"), turnID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, BotGroupTurnRowsSnapshot{TurnID: turnID, Frozen: frozen})
+}
+
+func (s *Server) handleGroupFileIndex(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	offset, err := parseGroupNonNegativeInt(query, "offset")
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	limit, err := parseGroupNonNegativeInt(query, "limit")
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	index, err := s.groups.fileIndex(r.Context(), r.PathValue("groupId"), offset, limit)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, index)
+}
+
+func (s *Server) handleGroupItems(w http.ResponseWriter, r *http.Request) {
+	memberID := strings.TrimSpace(r.URL.Query().Get("memberId"))
+	items, err := s.groups.items(r.Context(), r.PathValue("groupId"), memberID)
+	if err != nil {
+		writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
 }
 
 func (s *Server) handleGroupPatch(w http.ResponseWriter, r *http.Request) {

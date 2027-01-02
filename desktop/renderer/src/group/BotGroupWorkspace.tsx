@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 
 import {
   createBotGroupPost,
@@ -6,6 +6,9 @@ import {
   createGroupMemberFileSource,
   deleteBotGroupQueuedTurn,
   getBotGroup,
+  getBotGroupFileIndex,
+  getBotGroupItems,
+  getBotGroupTranscript,
   removeBotGroupMember,
   respondBotGroupRequest,
   resumeBotGroupQueue,
@@ -22,19 +25,36 @@ import { ApiError } from '@shared/client/api/client'
 import { normalizeBotWorkspacePath } from '@shared/bot/bot-files'
 import { BotGroupFaces } from '@shared/bot/BotGroupFaces'
 import { groupBadgeStatus, type GroupStatusTone } from '@shared/bot/group-status'
-import type { BotGroup, BotGroupMember, BotGroupReplyMode, BotGroupRespondInput, BotGroupTurn, BotGroupWorker } from '@shared/client/types/group'
+import type {
+  BotGroup,
+  BotGroupFileEntry,
+  BotGroupItems,
+  BotGroupMember,
+  BotGroupReplyMode,
+  BotGroupRespondInput,
+  BotGroupTurn,
+  BotGroupWorker,
+} from '@shared/client/types/group'
 import type { Host } from '@shared/client/types/host'
 import type { WorkspaceFileSource } from '@shared/client/types/files'
 import type { ChatRow } from '@shared/chat/projection'
 import {
+  emptyGroupTranscript,
+  groupMembersKey,
+  latestPageJoinsWindow,
+  reduceGroupTranscript,
+  type GroupTranscriptMeta,
+} from '@shared/group/group-transcript'
+import { structuralValuesEqual } from '@shared/group/structural-equal'
+import {
   buildGroupStatusView,
+  groupHasActiveTurns,
   groupStatusNote,
   type GroupStatusState,
 } from '@shared/group/group-view-model'
 import type { ChatComposerHandle } from '@shared/session/chat/composer/ChatComposer'
 import { ChatSelectionQuote } from '@shared/session/chat/transcript/actions/ChatSelectionQuote'
 import { useChatTranscriptContextMenu } from '@shared/session/chat/transcript/use-chat-transcript-context-menu'
-import { useNow } from '@shared/session/chat/use-now'
 import { ChatSubagentStatusBar } from '@shared/session/chat/work/ChatSubagentStatusBar'
 import { ChatSubagentView } from '@shared/session/chat/work/ChatSubagentView'
 import { Alert, Badge, Button, Dialog, IconButton, Menu, type MenuAnchor, type MenuItem } from '@shared/ui'
@@ -62,11 +82,37 @@ import {
   useGroupSeatRegistry,
   type GroupSeatRecord,
 } from './GroupSeatRegistry'
+import { GroupTurnRowsCache } from './group-turn-rows-cache'
 import { GroupWorkerStrip } from './GroupWorkerStrip'
 import { forgetOptimisticGroupAttachment, takeOptimisticGroupAttachments } from './optimistic-attachments'
 import { useGroupEvents } from './use-group-events'
 
 const NO_ROWS: ChatRow[] = []
+const GROUP_TRANSCRIPT_PAGE_LIMIT = 40
+const GROUP_EVENT_DEBOUNCE_MS = 150
+const GROUP_EARLIER_REFRESH_DEBOUNCE_MS = 150
+const GROUP_SHELL_POLL_MS = 15_000
+const GROUP_DISCONNECTED_POLL_MS = 10_000
+const FILE_INDEX_TTL_MS = 15_000
+
+type BotGroupShell = Omit<BotGroup, 'posts' | 'hasEarlier' | 'beforeSequence'>
+
+function shellFromSnapshot(group: BotGroup): BotGroupShell {
+  const copy: Partial<BotGroup> = { ...group }
+  delete copy.posts
+  delete copy.hasEarlier
+  delete copy.beforeSequence
+  return copy as BotGroupShell
+}
+
+function mergedGroup(shell: BotGroupShell, transcriptPosts: BotGroup['posts'], hasEarlier: boolean, beforeSequence?: number): BotGroup {
+  return {
+    ...shell,
+    posts: transcriptPosts,
+    hasEarlier,
+    ...(beforeSequence === undefined ? {} : { beforeSequence }),
+  }
+}
 
 type GroupSidePanel = 'items' | 'members' | 'files'
 
@@ -144,9 +190,13 @@ export function BotGroupWorkspace({
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [group, setGroup] = useState<BotGroup | null>(null)
+  const [shell, setShell] = useState<BotGroupShell | null>(null)
+  const [transcript, dispatchTranscript] = useReducer(
+    reduceGroupTranscript,
+    undefined,
+    () => emptyGroupTranscript(null),
+  )
   const [loadNonce, setLoadNonce] = useState(0)
-  const [snapshotNonce, setSnapshotNonce] = useState(0)
   const [snapshotVersion, setSnapshotVersion] = useState(0)
   const [sidePanel, setSidePanel] = useState<GroupSidePanel | null>('items')
   const [fileTabs, setFileTabs] = useState<{ open: GroupFileTab[]; activeKey: string | null }>({
@@ -154,7 +204,14 @@ export function BotGroupWorkspace({
     activeKey: null,
   })
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'info'; message: string } | null>(null)
-  const [optimisticPosts, setOptimisticPosts] = useState<BotGroupOptimisticPost[]>([])
+  const [fileIndex, setFileIndex] = useState<{
+    files: BotGroupFileEntry[]
+    loading: boolean
+    error: string | null
+    loaded: boolean
+  }>({ files: [], loading: false, error: null, loaded: false })
+  const [items, setItems] = useState<BotGroupItems | null>(null)
+  const [itemsLoading, setItemsLoading] = useState(false)
   const [retryingTurnId, setRetryingTurnId] = useState<string | null>(null)
   const [stoppingMemberId, setStoppingMemberId] = useState<string | null>(null)
   const [stoppingWorkerId, setStoppingWorkerId] = useState<string | null>(null)
@@ -174,20 +231,76 @@ export function BotGroupWorkspace({
   const seatRegistry = useGroupSeatRegistry()
   const seats = seatRegistry.seats
 
+  const groupIdRef = useRef(groupId)
+  groupIdRef.current = groupId
+  const shellRef = useRef<BotGroupShell | null>(shell)
   const groupRef = useRef<BotGroup | null>(null)
+  const transcriptRef = useRef(transcript)
+  transcriptRef.current = transcript
+  const fileIndexRef = useRef(fileIndex)
+  fileIndexRef.current = fileIndex
+  const itemsRef = useRef<BotGroupItems | null>(items)
+  itemsRef.current = items
+  const itemsMemberFilterRef = useRef<string | null>(itemsMemberFilter)
+  itemsMemberFilterRef.current = itemsMemberFilter
+  const sidePanelRef = useRef<GroupSidePanel | null>(sidePanel)
+  sidePanelRef.current = sidePanel
   const fetchSeqRef = useRef(0)
+  const fileFetchSeqRef = useRef(0)
+  const itemsFetchSeqRef = useRef(0)
+  const fileIndexAbortRef = useRef<AbortController | null>(null)
+  const fileIndexPromiseRef = useRef<Promise<BotGroupFileEntry[]> | null>(null)
+  const fileIndexLoadedAtRef = useRef(0)
+  const latestPageBeforeSeqRef = useRef<number | undefined>(undefined)
+  const earlierRefreshTimerRef = useRef<number | null>(null)
+  const earlierRefreshControllerRef = useRef<AbortController | null>(null)
+  const earlierRefreshRunningRef = useRef(false)
+  const earlierRefreshQueuedRef = useRef(false)
+  const earlierRefreshPendingRef = useRef(false)
+  const transcriptSyncedVersionRef = useRef<string | undefined>(undefined)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
+  const layoutMetricsRef = useRef<{ scrollHeight: number; clientHeight: number } | null>(null)
   const quoteRootRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<ChatComposerHandle | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const openMembersHandledRef = useRef(0)
   const lastSidePanelRef = useRef<GroupSidePanel>('items')
   const postSeqRef = useRef(0)
+  const eventDebounceRef = useRef<number | null>(null)
+  const auxDebounceRef = useRef<number | null>(null)
+  const earlierControllerRef = useRef<AbortController | null>(null)
+  const earlierAnchorRef = useRef<{ element: HTMLDivElement | null; height: number; cursor: number } | null>(null)
+  const turnRowsCacheRef = useRef<GroupTurnRowsCache | null>(null)
+  if (turnRowsCacheRef.current === null) turnRowsCacheRef.current = new GroupTurnRowsCache()
+  const refreshFileIndexRef = useRef<((options?: { force?: boolean }) => void) | null>(null)
+  const refreshItemsRef = useRef<(() => void) | null>(null)
+  const requestRoomRef = useRef<((options?: { shellOnly?: boolean }) => void) | null>(null)
+  const runEarlierRefreshRef = useRef<(() => void) | null>(null)
+  const scheduleEarlierRefreshRef = useRef<(() => void) | null>(null)
   const onGroupUpdatedRef = useRef(onGroupUpdated)
   onGroupUpdatedRef.current = onGroupUpdated
   const onGroupsChangedRef = useRef(onGroupsChanged)
   onGroupsChangedRef.current = onGroupsChanged
+
+  const group = useMemo<BotGroup | null>(() => (
+    shell === null
+      ? null
+      : mergedGroup(shell, transcript.posts, transcript.hasEarlier, transcript.beforeSequence)
+  ), [shell, transcript.posts, transcript.hasEarlier, transcript.beforeSequence])
+  groupRef.current = group
+  if (shell !== null) shellRef.current = shell
+
+  // Pinning scrollTop programmatically can fire a scroll event after virtual
+  // rows re-measure; remember the layout size so that event is not mistaken
+  // for the reader scrolling away from the bottom.
+  function scrollToLatest(element: HTMLDivElement): void {
+    element.scrollTop = element.scrollHeight
+    layoutMetricsRef.current = {
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+    }
+  }
 
   const showToast = useCallback((message: string): void => {
     setToast(message)
@@ -202,6 +315,12 @@ export function BotGroupWorkspace({
 
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    if (eventDebounceRef.current !== null) window.clearTimeout(eventDebounceRef.current)
+    if (auxDebounceRef.current !== null) window.clearTimeout(auxDebounceRef.current)
+    if (earlierRefreshTimerRef.current !== null) window.clearTimeout(earlierRefreshTimerRef.current)
+    earlierControllerRef.current?.abort()
+    earlierRefreshControllerRef.current?.abort()
+    fileIndexAbortRef.current?.abort()
   }, [])
 
   const setScrollNodeRef = useCallback((node: HTMLDivElement | null): void => {
@@ -216,79 +335,317 @@ export function BotGroupWorkspace({
 
   const showSidePanel = useCallback((panel: GroupSidePanel): void => {
     lastSidePanelRef.current = panel
+    sidePanelRef.current = panel
     setSidePanel(panel)
   }, [])
 
   const toggleSidePanel = useCallback((): void => {
-    setSidePanel((current) => (current === null ? lastSidePanelRef.current : null))
+    setSidePanel((current) => {
+      const next = current === null ? lastSidePanelRef.current : null
+      sidePanelRef.current = next
+      return next
+    })
   }, [])
 
-  const applyGroup = useCallback((next: BotGroup): void => {
-    groupRef.current = next
-    setGroup(next)
+  const loadFileIndex = useCallback((options: { force?: boolean } = {}): Promise<BotGroupFileEntry[]> => {
+    const inFlight = fileIndexPromiseRef.current
+    if (inFlight !== null) return inFlight
+    const current = fileIndexRef.current
+    const targetGroupId = groupId
+    const recentAttempt = fileIndexLoadedAtRef.current > 0 &&
+      Date.now() - fileIndexLoadedAtRef.current < FILE_INDEX_TTL_MS
+    if (options.force !== true && recentAttempt) {
+      return Promise.resolve(current.files)
+    }
+    const request = ++fileFetchSeqRef.current
+    const controller = new AbortController()
+    fileIndexAbortRef.current = controller
+    setFileIndex((value) => ({ ...value, loading: true, error: null }))
+    let promise: Promise<BotGroupFileEntry[]>
+    const finish = (): void => {
+      if (fileIndexAbortRef.current === controller) fileIndexAbortRef.current = null
+      if (fileIndexPromiseRef.current === promise) fileIndexPromiseRef.current = null
+    }
+    const load = async (): Promise<BotGroupFileEntry[]> => {
+      const files: BotGroupFileEntry[] = []
+      let offset = 0
+      for (let page = 0; page < 20; page += 1) {
+        const result = await getBotGroupFileIndex(targetGroupId, {
+          offset, limit: 5000, signal: controller.signal,
+        })
+        if (controller.signal.aborted || groupIdRef.current !== targetGroupId ||
+          request !== fileFetchSeqRef.current) {
+          return fileIndexRef.current.files
+        }
+        files.push(...result.files)
+        offset += result.files.length
+        if (!result.hasMore || result.files.length === 0) break
+      }
+      if (controller.signal.aborted || groupIdRef.current !== targetGroupId ||
+        request !== fileFetchSeqRef.current) {
+        return fileIndexRef.current.files
+      }
+      const next = { files, loading: false, error: null, loaded: true }
+      fileIndexRef.current = next
+      fileIndexLoadedAtRef.current = Date.now()
+      setFileIndex(next)
+      setSnapshotVersion((value) => value + 1)
+      return files
+    }
+    promise = load().then(
+      (files) => {
+        finish()
+        return files
+      },
+      (cause: unknown) => {
+        finish()
+        if (controller.signal.aborted || groupIdRef.current !== targetGroupId ||
+          request !== fileFetchSeqRef.current) {
+          return fileIndexRef.current.files
+        }
+        const next = {
+          files: fileIndexRef.current.files,
+          loading: false,
+          loaded: false,
+          error: describeGroupError(cause, t('The file index could not be loaded.'), t),
+        }
+        fileIndexRef.current = next
+        // Failures do not start the TTL window: the next click/refresh retries.
+        fileIndexLoadedAtRef.current = 0
+        setFileIndex(next)
+        return next.files
+      },
+    )
+    fileIndexPromiseRef.current = promise
+    return promise
+  }, [groupId, t])
+
+  const refreshFileIndex = useCallback((options: { force?: boolean } = {}): void => {
+    void loadFileIndex(options)
+  }, [loadFileIndex])
+  refreshFileIndexRef.current = refreshFileIndex
+
+  const refreshItems = useCallback((): void => {
+    if (sidePanelRef.current !== 'items') return
+    const targetGroupId = groupId
+    const memberId = itemsMemberFilterRef.current
+    const request = ++itemsFetchSeqRef.current
+    setItemsLoading(true)
+    void getBotGroupItems(targetGroupId, memberId === null ? {} : { memberId }).then(
+      (result) => {
+        if (groupIdRef.current !== targetGroupId || request !== itemsFetchSeqRef.current) return
+        itemsRef.current = result
+        setItems(result)
+        setItemsLoading(false)
+      },
+      (cause: unknown) => {
+        if (groupIdRef.current !== targetGroupId || request !== itemsFetchSeqRef.current) return
+        setItemsLoading(false)
+        setFeedback({
+          tone: 'error',
+          message: describeGroupError(cause, t('The room items could not be loaded.'), t),
+        })
+      },
+    )
+  }, [groupId, t])
+  refreshItemsRef.current = refreshItems
+
+  const refreshAux = useCallback((): void => {
+    if (sidePanelRef.current === 'files') refreshFileIndexRef.current?.()
+    refreshItemsRef.current?.()
+  }, [])
+
+  const scheduleAuxRefresh = useCallback((): void => {
+    if (auxDebounceRef.current !== null) window.clearTimeout(auxDebounceRef.current)
+    auxDebounceRef.current = window.setTimeout(() => {
+      auxDebounceRef.current = null
+      refreshAux()
+    }, 800)
+  }, [refreshAux])
+
+  const runEarlierRefresh = useCallback((): void => {
+    const currentGroup = groupRef.current
+    const currentTranscript = transcriptRef.current
+    const beforeSequence = latestPageBeforeSeqRef.current
+    const oldestSequence = currentTranscript.posts[0]?.seq
+    if (currentGroup === null || !currentTranscript.earlierLoaded ||
+      beforeSequence === undefined || oldestSequence === undefined ||
+      beforeSequence <= oldestSequence) {
+      earlierRefreshPendingRef.current = false
+      return
+    }
+    if (earlierRefreshRunningRef.current) {
+      earlierRefreshQueuedRef.current = true
+      return
+    }
+    earlierRefreshRunningRef.current = true
+    const targetGroupId = currentGroup.id
+    const controller = new AbortController()
+    earlierRefreshControllerRef.current = controller
+    const meta: GroupTranscriptMeta = {
+      groupId: targetGroupId,
+      ...(currentGroup.revision === undefined ? {} : { revision: currentGroup.revision }),
+      membersKey: groupMembersKey(currentGroup.members),
+    }
+    const load = async (): Promise<void> => {
+      let cursor = beforeSequence
+      let pages = 0
+      while (cursor > oldestSequence && pages < 200) {
+        pages += 1
+        const page = await getBotGroupTranscript(targetGroupId, {
+          beforeSequence: cursor,
+          limit: GROUP_TRANSCRIPT_PAGE_LIMIT,
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted || groupIdRef.current !== targetGroupId) return
+        if (page.posts.length === 0) break
+        // Only refresh the already-loaded range; the page may reach past its
+        // oldest edge when boundaries shift, and those older posts must not be
+        // silently inserted ahead of the retained Load-earlier frontier.
+        const inRange = page.posts.filter((post) => post.seq >= oldestSequence)
+        if (inRange.length > 0) dispatchTranscript({ type: 'merge', meta, posts: inRange })
+        const nextCursor = page.beforeSequence ?? page.posts[0]?.seq
+        if (nextCursor === undefined || nextCursor >= cursor) break
+        cursor = nextCursor
+        if (!page.hasEarlier) break
+      }
+      if (!controller.signal.aborted && groupIdRef.current === targetGroupId &&
+        !earlierRefreshQueuedRef.current && earlierRefreshTimerRef.current === null) {
+        earlierRefreshPendingRef.current = false
+      }
+    }
+    void load().catch((cause: unknown) => {
+      if (controller.signal.aborted || groupIdRef.current !== targetGroupId) return
+      setFeedback({
+        tone: 'error',
+        message: describeGroupError(cause, t('Earlier messages could not be loaded.'), t),
+      })
+    }).finally(() => {
+      if (earlierRefreshControllerRef.current === controller) {
+        earlierRefreshControllerRef.current = null
+        earlierRefreshRunningRef.current = false
+      }
+      if (groupIdRef.current === targetGroupId && earlierRefreshQueuedRef.current) {
+        earlierRefreshQueuedRef.current = false
+        scheduleEarlierRefreshRef.current?.()
+      }
+    })
+  }, [t])
+  runEarlierRefreshRef.current = runEarlierRefresh
+
+  const scheduleEarlierRefresh = useCallback((): void => {
+    if (earlierRefreshTimerRef.current !== null) {
+      window.clearTimeout(earlierRefreshTimerRef.current)
+    }
+    earlierRefreshTimerRef.current = window.setTimeout(() => {
+      earlierRefreshTimerRef.current = null
+      runEarlierRefreshRef.current?.()
+    }, GROUP_EARLIER_REFRESH_DEBOUNCE_MS)
+  }, [])
+  scheduleEarlierRefreshRef.current = scheduleEarlierRefresh
+
+  const feed = useCallback((next: BotGroup, options: { shellOnly?: boolean } = {}): boolean => {
+    const nextShell = shellFromSnapshot(next)
+    const currentShell = shellRef.current
+    const shellChanged = currentShell === null || currentShell.id !== nextShell.id ||
+      !structuralValuesEqual(currentShell, nextShell)
+    if (shellChanged) {
+      shellRef.current = nextShell
+      setShell(nextShell)
+      setSnapshotVersion((value) => value + 1)
+      const activeMembers = new Set(nextShell.members.map((member) => member.id))
+      setFileTabs((current) => {
+        const open = current.open.filter((tab) => tab.kind === 'group' || activeMembers.has(tab.memberId))
+        const activeKey = current.activeKey !== null && open.some((tab) => tab.key === current.activeKey)
+          ? current.activeKey
+          : null
+        if (open.length === current.open.length && activeKey === current.activeKey) return current
+        return { open, activeKey }
+      })
+    }
+    if (options.shellOnly !== true) {
+      const meta: GroupTranscriptMeta = {
+        groupId: next.id,
+        ...(next.revision === undefined ? {} : { revision: next.revision }),
+        membersKey: groupMembersKey(nextShell.members),
+      }
+      const posts = next.posts ?? []
+      const hasEarlier = next.hasEarlier ?? false
+      const beforeSequence = next.beforeSequence ?? posts[0]?.seq
+      latestPageBeforeSeqRef.current = beforeSequence
+      transcriptSyncedVersionRef.current = next.transcriptVersion
+      const previousTranscript = transcriptRef.current
+      const nextMembersKey = groupMembersKey(nextShell.members)
+      const membersChanged = previousTranscript.membersKey !== '' &&
+        previousTranscript.membersKey !== nextMembersKey
+      const windowReset = previousTranscript.posts.length > 0 && posts.length > 0 &&
+        (membersChanged || !latestPageJoinsWindow(previousTranscript.posts, posts))
+      dispatchTranscript({
+        type: 'recent',
+        meta,
+        posts,
+        hasEarlier,
+        ...(beforeSequence === undefined ? {} : { beforeSequence }),
+      })
+      if (previousTranscript.earlierLoaded && !windowReset && posts.length > 0) {
+        earlierRefreshPendingRef.current = true
+        scheduleEarlierRefreshRef.current?.()
+      } else if (!previousTranscript.earlierLoaded || windowReset || posts.length === 0) {
+        // A gap reset discards older pages; no earlier-range refresh is needed.
+        earlierRefreshPendingRef.current = false
+      }
+    }
+    if (shellChanged) {
+      const currentTranscript = transcriptRef.current
+      const callbackGroup = mergedGroup(
+        nextShell,
+        options.shellOnly === true ? currentTranscript.posts : (next.posts ?? currentTranscript.posts),
+        options.shellOnly === true ? currentTranscript.hasEarlier : (next.hasEarlier ?? false),
+        options.shellOnly === true ? currentTranscript.beforeSequence : next.beforeSequence,
+      )
+      onGroupUpdatedRef.current?.(callbackGroup)
+    }
     setPhase('ready')
     setMissing(false)
     setLoadError(null)
-    setSnapshotVersion((value) => value + 1)
-    const activeMembers = new Set(next.members.map((member) => member.id))
-    setFileTabs((current) => {
-      const open = current.open.filter((tab) => tab.kind === 'group' || activeMembers.has(tab.memberId))
-      const activeKey = current.activeKey !== null && open.some((tab) => tab.key === current.activeKey)
-        ? current.activeKey
-        : null
-      if (open.length === current.open.length && activeKey === current.activeKey) return current
-      return { open, activeKey }
-    })
-    onGroupUpdatedRef.current?.(next)
+    return shellChanged
   }, [])
 
-  // Reset per-room UI state whenever the selected room changes.
-  useEffect(() => {
-    groupRef.current = null
-    setGroup(null)
-    setPhase('loading')
-    setMissing(false)
-    setLoadError(null)
-    lastSidePanelRef.current = 'items'
-    setSidePanel('items')
-    setFileTabs({ open: [], activeKey: null })
-    setFeedback(null)
-    setOptimisticPosts([])
-    setRetryingTurnId(null)
-    setStoppingMemberId(null)
-    setStoppingWorkerId(null)
-    setToast(null)
-    setMembersOpen(false)
-    setRemoveTarget(null)
-    setRemoveError(null)
-    setHeaderMenu(null)
-    setSelectedRequestMemberId(null)
-    setItemsMemberFilter(null)
-    setSubagentTarget(null)
-    setSnapshotVersion(0)
-    openMembersHandledRef.current = 0
-    pinnedRef.current = true
-    setPinned(true)
-    const scroll = scrollRef.current
-    if (scroll !== null) scroll.scrollTop = scroll.scrollHeight
-  }, [groupId])
-
-  // Load/refresh the room snapshot.
-  useEffect(() => {
+  const requestRoom = useCallback((options: { shellOnly?: boolean } = {}): void => {
+    const targetGroupId = groupId
     const request = ++fetchSeqRef.current
-    let cancelled = false
-    const firstLoad = groupRef.current === null || groupRef.current.id !== groupId
+    const firstLoad = shellRef.current === null || shellRef.current.id !== targetGroupId
     if (firstLoad) {
       setPhase('loading')
       setLoadError(null)
     }
-    getBotGroup(groupId).then(
+    void getBotGroup(
+      targetGroupId,
+      options.shellOnly === true ? { shell: true } : undefined,
+    ).then(
       (result) => {
-        if (cancelled || request !== fetchSeqRef.current) return
-        applyGroup(result.group)
+        if (groupIdRef.current !== targetGroupId || request !== fetchSeqRef.current) return
+        const shellChanged = feed(result.group, { shellOnly: options.shellOnly === true })
+        if (options.shellOnly === true) {
+          // A lost group.changed event still shows up in the lightweight shell.
+          // Fetch the bounded latest page once so the transcript converges; if
+          // that follow-up failed, a remaining version mismatch retries it on
+          // the next shell poll instead of stalling forever.
+          const version = result.group.transcriptVersion
+          const versionMismatch = version !== undefined &&
+            version !== transcriptSyncedVersionRef.current
+          if ((shellChanged || versionMismatch) && groupIdRef.current === targetGroupId) {
+            if (sidePanelRef.current === 'files') refreshFileIndexRef.current?.()
+            requestRoomRef.current?.()
+          } else if (earlierRefreshPendingRef.current) {
+            scheduleEarlierRefreshRef.current?.()
+          }
+        } else if (!firstLoad) {
+          refreshItemsRef.current?.()
+        }
       },
       (cause: unknown) => {
-        if (cancelled || request !== fetchSeqRef.current) return
+        if (groupIdRef.current !== targetGroupId || request !== fetchSeqRef.current) return
         if (isMissingGroupError(cause)) {
           setMissing(true)
           setPhase('error')
@@ -303,42 +660,160 @@ export function BotGroupWorkspace({
         }
       },
     )
-    return () => { cancelled = true }
-  }, [applyGroup, groupId, loadNonce, snapshotNonce, t])
+  }, [feed, groupId, t])
+  requestRoomRef.current = requestRoom
+
+  // Reset per-room UI state whenever the selected room changes.
+  useEffect(() => {
+    shellRef.current = null
+    groupRef.current = null
+    transcriptRef.current = emptyGroupTranscript(groupId)
+    dispatchTranscript({ type: 'reset', groupId })
+    setShell(null)
+    setPhase('loading')
+    setMissing(false)
+    setLoadError(null)
+    lastSidePanelRef.current = 'items'
+    sidePanelRef.current = 'items'
+    setSidePanel('items')
+    setFileTabs({ open: [], activeKey: null })
+    setFeedback(null)
+    setRetryingTurnId(null)
+    setStoppingMemberId(null)
+    setStoppingWorkerId(null)
+    setToast(null)
+    setMembersOpen(false)
+    setRemoveTarget(null)
+    setRemoveError(null)
+    setHeaderMenu(null)
+    setSelectedRequestMemberId(null)
+    setItemsMemberFilter(null)
+    setSubagentTarget(null)
+    setSnapshotVersion(0)
+    setFileIndex({ files: [], loading: false, error: null, loaded: false })
+    fileIndexRef.current = { files: [], loading: false, error: null, loaded: false }
+    setItems(null)
+    itemsRef.current = null
+    setItemsLoading(false)
+    earlierControllerRef.current?.abort()
+    earlierControllerRef.current = null
+    earlierAnchorRef.current = null
+    earlierRefreshControllerRef.current?.abort()
+    earlierRefreshControllerRef.current = null
+    earlierRefreshRunningRef.current = false
+    earlierRefreshQueuedRef.current = false
+    earlierRefreshPendingRef.current = false
+    transcriptSyncedVersionRef.current = undefined
+    latestPageBeforeSeqRef.current = undefined
+    if (earlierRefreshTimerRef.current !== null) {
+      window.clearTimeout(earlierRefreshTimerRef.current)
+      earlierRefreshTimerRef.current = null
+    }
+    fileIndexAbortRef.current?.abort()
+    fileIndexAbortRef.current = null
+    fileIndexPromiseRef.current = null
+    fileIndexLoadedAtRef.current = 0
+    fileFetchSeqRef.current += 1
+    itemsFetchSeqRef.current += 1
+    if (eventDebounceRef.current !== null) {
+      window.clearTimeout(eventDebounceRef.current)
+      eventDebounceRef.current = null
+    }
+    if (auxDebounceRef.current !== null) {
+      window.clearTimeout(auxDebounceRef.current)
+      auxDebounceRef.current = null
+    }
+    openMembersHandledRef.current = 0
+    pinnedRef.current = true
+    setPinned(true)
+    const scroll = scrollRef.current
+    if (scroll !== null) scrollToLatest(scroll)
+  }, [groupId])
+
+  // Initial load and manual retry.
+  useEffect(() => {
+    requestRoom()
+  }, [loadNonce, requestRoom])
+
+  const scheduleEventRefresh = useCallback((): void => {
+    if (eventDebounceRef.current !== null) window.clearTimeout(eventDebounceRef.current)
+    eventDebounceRef.current = window.setTimeout(() => {
+      eventDebounceRef.current = null
+      requestRoom()
+    }, GROUP_EVENT_DEBOUNCE_MS)
+    scheduleAuxRefresh()
+  }, [requestRoom, scheduleAuxRefresh])
+
+  const resyncRoom = useCallback((): void => {
+    requestRoom()
+    refreshAux()
+  }, [refreshAux, requestRoom])
 
   const eventsConnected = useGroupEvents({
     enabled: !missing,
     currentGroupId: groupId,
     onGroupChanged: (changedId) => {
-      if (changedId === groupId) setSnapshotNonce((value) => value + 1)
+      if (changedId === groupId) scheduleEventRefresh()
     },
     onGroupsChanged: () => {
       onGroupsChangedRef.current?.()
     },
     onSync: () => {
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
       onGroupsChangedRef.current?.()
     },
   })
 
-  // Fallback polling while the live socket is disconnected; a slower safety
-  // poll while connected keeps host online/offline state fresh.
+  // Low-frequency safety polling: connected clients poll only the lightweight
+  // shell; disconnected clients re-read the bounded latest page. Events drive
+  // normal updates.
   useEffect(() => {
     if (missing) return
-    const interval = eventsConnected ? 5000 : 2000
+    const interval = eventsConnected ? GROUP_SHELL_POLL_MS : GROUP_DISCONNECTED_POLL_MS
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'hidden') return
-      setSnapshotNonce((value) => value + 1)
+      requestRoom({ shellOnly: eventsConnected })
     }, interval)
     const onVisible = (): void => {
-      if (document.visibilityState === 'visible') setSnapshotNonce((value) => value + 1)
+      if (document.visibilityState !== 'visible') return
+      resyncRoom()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [eventsConnected, missing])
+  }, [eventsConnected, missing, requestRoom, resyncRoom])
+
+  // The file index loads on demand only while the Files panel is open; closing
+  // the panel cancels any in-flight walk.
+  useEffect(() => {
+    if (phase !== 'ready' || sidePanel !== 'files') return
+    void loadFileIndex({ force: true })
+    return () => {
+      if (fileIndexAbortRef.current !== null) {
+        fileIndexAbortRef.current.abort()
+        fileIndexAbortRef.current = null
+        fileIndexPromiseRef.current = null
+        fileFetchSeqRef.current += 1
+        setFileIndex((value) => ({ ...value, loading: false }))
+      }
+    }
+  }, [loadFileIndex, phase, sidePanel])
+
+  // A member filter switches the server-side recent window; drop the previous
+  // suite's rows so the loading state is honest while the filtered 8 load.
+  useEffect(() => {
+    setItems(null)
+    itemsRef.current = null
+  }, [itemsMemberFilter])
+
+  // Items are loaded/changed while the Items panel is visible, including a
+  // server-side member filter so each member keeps their own recent 8 turns.
+  useEffect(() => {
+    if (phase !== 'ready' || sidePanel !== 'items') return
+    refreshItems()
+  }, [itemsMemberFilter, phase, refreshItems, sidePanel])
 
   useEffect(() => {
     if (openMembersSignal <= openMembersHandledRef.current || openMembersSignal <= 0) return
@@ -420,7 +895,7 @@ export function BotGroupWorkspace({
   }, [openMemberTab])
 
   // Chat/file links resolve inside the room workspace, or into a remote member's
-  // workspace when the file index attributes the path to that member.
+  // workspace when the lazy file index attributes the path to that member.
   const openFileLink = useCallback((rawPath: string, preferredMemberId?: string): void => {
     const current = groupRef.current
     const path = normalizeBotWorkspacePath(rawPath)
@@ -431,31 +906,50 @@ export function BotGroupWorkspace({
       })
       return
     }
-    const activeMembers = new Set(current.members.map((member) => member.id))
-    const entriesForPath = current.files.filter((entry) => entry.path === path)
-    let memberId = ''
-    if (preferredMemberId !== undefined && preferredMemberId !== '') {
-      const match = entriesForPath.find((entry) => entry.memberId === preferredMemberId && entry.workspaceKind === 'bot')
-      if (match !== undefined && activeMembers.has(match.memberId)) memberId = match.memberId
-    }
-    if (memberId === '') {
-      const hasGroupEntry = entriesForPath.some((entry) => entry.workspaceKind === 'group')
-      if (!hasGroupEntry) {
-        const botEntry = [...entriesForPath]
-          .filter((entry) => entry.workspaceKind === 'bot' && activeMembers.has(entry.memberId))
-          .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0]
-        if (botEntry !== undefined) memberId = botEntry.memberId
+    const targetGroupId = current.id
+    const openWithEntries = (entries: readonly BotGroupFileEntry[]): void => {
+      const latestGroup = groupRef.current
+      if (latestGroup === null || latestGroup.id !== targetGroupId) return
+      const activeMembers = new Set(latestGroup.members.map((member) => member.id))
+      const entriesForPath = entries.filter((entry) => entry.path === path)
+      let memberId = ''
+      if (preferredMemberId !== undefined && preferredMemberId !== '') {
+        const match = entriesForPath.find((entry) => entry.memberId === preferredMemberId && entry.workspaceKind === 'bot')
+        if (match !== undefined && activeMembers.has(match.memberId)) memberId = match.memberId
       }
-    }
-    if (memberId !== '') {
-      const member = current.members.find((candidate) => candidate.id === memberId)
-      if (member !== undefined) {
-        openMemberFile(member, path)
-        return
+      if (memberId === '') {
+        const hasGroupEntry = entriesForPath.some((entry) => entry.workspaceKind === 'group')
+        if (!hasGroupEntry) {
+          const botEntry = [...entriesForPath]
+            .filter((entry) => entry.workspaceKind === 'bot' && activeMembers.has(entry.memberId))
+            .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0]
+          if (botEntry !== undefined) memberId = botEntry.memberId
+        }
       }
+      if (memberId !== '') {
+        const member = latestGroup.members.find((candidate) => candidate.id === memberId)
+        if (member !== undefined) {
+          openMemberFile(member, path)
+          return
+        }
+      }
+      openGroupFile(path)
     }
-    openGroupFile(path)
-  }, [openGroupFile, openMemberFile, t])
+    const index = fileIndexRef.current
+    if (index.loaded) {
+      openWithEntries(index.files)
+      if (Date.now() - fileIndexLoadedAtRef.current >= FILE_INDEX_TTL_MS) {
+        void loadFileIndex()
+      }
+      return
+    }
+    // The index is needed to attribute remote-member links. Resolve after the
+    // bounded index load settles, falling back to the shared room workspace if
+    // it fails or the path has no member attribution.
+    void loadFileIndex().then((files) => {
+      if (groupIdRef.current === targetGroupId) openWithEntries(files)
+    })
+  }, [loadFileIndex, openGroupFile, openMemberFile, t])
 
   const refuseFileLink = useCallback((rawPath: string): void => {
     setFeedback({
@@ -483,22 +977,22 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await createBotGroupPost(current.id, temp.text, [...(temp.attachmentIds ?? [])])
-      setOptimisticPosts((posts) => posts.filter((post) => post.id !== temp.id))
-      applyGroup(result.group)
+      dispatchTranscript({ type: 'optimistic-remove', id: temp.id })
+      feed(result.group)
       return true
     } catch (cause) {
       const message = describeGroupError(cause, t('The post could not be sent.'), t)
       if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500) {
         // A rejected post (for example a /compact without an audience) keeps
         // the composer draft and staged attachments so it can be fixed.
-        setOptimisticPosts((posts) => posts.filter((post) => post.id !== temp.id))
+        dispatchTranscript({ type: 'optimistic-remove', id: temp.id })
         for (const id of temp.attachmentIds ?? []) forgetOptimisticGroupAttachment(id)
         setFeedback({ tone: 'error', message })
         return false
       }
-      setOptimisticPosts((posts) => posts.map((post) => (
-        post.id === temp.id ? { ...post, state: 'failed', error: message } : post
-      )))
+      dispatchTranscript({
+        type: 'optimistic-update', id: temp.id, patch: { state: 'failed', error: message },
+      })
       return true
     }
   }
@@ -515,20 +1009,20 @@ export function BotGroupWorkspace({
       attachmentIds: [...attachmentIds],
       state: 'sending',
     }
-    setOptimisticPosts((posts) => [...posts, temp])
+    dispatchTranscript({ type: 'optimistic-add', post: temp })
     return submitOptimisticPost(temp)
   }
 
   async function retryOptimisticPost(post: BotGroupOptimisticPost): Promise<void> {
-    setOptimisticPosts((posts) => posts.map((entry) => (
-      entry.id === post.id ? { ...entry, state: 'sending', error: undefined } : entry
-    )))
+    dispatchTranscript({
+      type: 'optimistic-update', id: post.id, patch: { state: 'sending', error: undefined },
+    })
     await submitOptimisticPost({ ...post, state: 'sending', error: undefined })
   }
 
   function discardOptimisticPost(post: BotGroupOptimisticPost): void {
     for (const id of post.attachmentIds ?? []) forgetOptimisticGroupAttachment(id)
-    setOptimisticPosts((posts) => posts.filter((entry) => entry.id !== post.id))
+    dispatchTranscript({ type: 'optimistic-remove', id: post.id })
   }
 
   async function retryTurn(turn: BotGroupTurn): Promise<void> {
@@ -537,7 +1031,7 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await retryBotGroupTurn(groupId, turn.id)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
@@ -572,7 +1066,7 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       await stopBotWorker(hostId, botId, worker.id)
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     } catch (cause) {
       setFeedback({
         tone: 'error',
@@ -586,9 +1080,9 @@ export function BotGroupWorkspace({
   async function respondRequest(requestId: string, input: BotGroupRespondInput): Promise<void> {
     try {
       const result = await respondBotGroupRequest(groupId, requestId, input)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
       throw new Error(describeGroupError(cause, t('The response could not be sent.'), t))
     }
   }
@@ -599,7 +1093,7 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await stopBotGroup(current.id)
-      applyGroup(result.group)
+      feed(result.group)
       showToast(t('Stopped {room}', { room: result.group.name }))
     } catch (cause) {
       setFeedback({
@@ -616,7 +1110,7 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await stopBotGroup(current.id, memberId)
-      applyGroup(result.group)
+      feed(result.group)
       if (memberName !== undefined && memberName !== '') {
         showToast(t('Stopped {name}', { name: memberName }))
       }
@@ -625,7 +1119,7 @@ export function BotGroupWorkspace({
         tone: 'error',
         message: describeGroupError(cause, t('The member could not be stopped.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     } finally {
       setStoppingMemberId(null)
     }
@@ -637,13 +1131,13 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await resumeBotGroupQueue(current.id, memberId)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
         message: describeGroupError(cause, t('Queued posts could not be resumed.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     }
   }
 
@@ -653,13 +1147,13 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await steerBotGroupTurn(current.id, turnId)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
         message: describeGroupError(cause, t('This message could not be steered into the running turn.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     }
   }
 
@@ -669,13 +1163,13 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await sendBotGroupTurnNow(current.id, turnId)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
         message: describeGroupError(cause, t('The member is busy — stop or wait for the current turn first.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     }
   }
 
@@ -685,13 +1179,13 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await updateBotGroupQueuedTurn(current.id, turnId, text)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
         message: describeGroupError(cause, t('The queued message could not be updated.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     }
   }
 
@@ -701,13 +1195,13 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await deleteBotGroupQueuedTurn(current.id, turnId)
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
         message: describeGroupError(cause, t('The queued message could not be removed.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     }
   }
 
@@ -734,9 +1228,7 @@ export function BotGroupWorkspace({
   function escapeStop(): void {
     const current = groupRef.current
     if (current === null) return
-    const active = current.posts.some((post) => post.turns.some((turn) =>
-      turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting')) ||
-      current.pendingRequests.length > 0
+    const active = groupHasActiveTurns(current) || current.pendingRequests.length > 0
     if (!active) return
     void stopRoom()
   }
@@ -754,12 +1246,12 @@ export function BotGroupWorkspace({
     setRemoveError(null)
     try {
       const result = await removeBotGroupMember(room.id, target.id)
-      applyGroup(result.group)
+      feed(result.group)
       setRemoveTarget(null)
       showToast(t('Removed {name} from {room}', { name: target.name, room: result.group.name }))
     } catch (cause) {
       setRemoveError(describeGroupError(cause, t('The member could not be removed.'), t))
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
     } finally {
       setRemoveBusy(false)
     }
@@ -779,14 +1271,14 @@ export function BotGroupWorkspace({
     setFeedback(null)
     try {
       const result = await updateBotGroup(current.id, { replyMode: mode })
-      applyGroup(result.group)
+      feed(result.group)
       return true
     } catch (cause) {
       setFeedback({
         tone: 'error',
         message: describeGroupError(cause, t('The reply settings could not be updated.'), t),
       })
-      setSnapshotNonce((value) => value + 1)
+      resyncRoom()
       return false
     }
   }
@@ -799,7 +1291,7 @@ export function BotGroupWorkspace({
       const result = await updateBotGroup(current.id, {
         replyMode: { kind: 'bot', botId: member.botId },
       })
-      applyGroup(result.group)
+      feed(result.group)
     } catch (cause) {
       setFeedback({
         tone: 'error',
@@ -826,13 +1318,6 @@ export function BotGroupWorkspace({
       rawPath,
     )
   }
-
-  const hasLiveTurns = group !== null && group.posts.some((post) =>
-    post.turns.some((turn) => turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting'))
-  const hasActiveWorkers = group !== null && group.posts.some((post) =>
-    post.turns.some((turn) => (turn.workers ?? []).some((worker) =>
-      worker.status === 'starting' || worker.status === 'running' || worker.status === 'waiting')))
-  const now = useNow(hasLiveTurns || hasActiveWorkers)
 
   const subagentSeat = subagentTarget === null ? undefined : seats.get(subagentTarget.memberId)
   const subagentOpen = subagentTarget !== null && subagentSeat !== undefined &&
@@ -887,52 +1372,179 @@ export function BotGroupWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeTab, subagentOpen, subagentSeat])
 
-  const postSignature = group === null
-    ? ''
-    : [
-        group.id,
-        group.posts.map((post) => [
-          post.id,
-          post.turns.map((turn) => `${turn.id}:${turn.status}:${turn.replyText?.length ?? 0}:${turn.streamingText?.length ?? 0}:${(turn.handoffTo ?? []).length}:${turn.pendingRequest?.requestId ?? ''}`).join(','),
-          post.receipts.length,
-        ].join('|')).join(';'),
-        optimisticPosts.map((post) => `${post.id}:${post.state ?? ''}`).join(','),
-      ].join('\u0000')
+  const earlierInFlightRef = useRef(false)
+  const loadEarlier = useCallback((): void => {
+    const currentGroup = groupRef.current
+    const currentTranscript = transcriptRef.current
+    if (currentGroup === null || earlierInFlightRef.current ||
+      currentTranscript.loadingEarlier || !currentTranscript.hasEarlier) return
+    const cursor = currentTranscript.posts[0]?.seq
+    if (cursor === undefined) return
+    earlierControllerRef.current?.abort()
+    const controller = new AbortController()
+    earlierControllerRef.current = controller
+    earlierInFlightRef.current = true
+    const element = scrollRef.current
+    earlierAnchorRef.current = { element, height: element?.scrollHeight ?? 0, cursor }
+    const meta: GroupTranscriptMeta = {
+      groupId: currentGroup.id,
+      ...(currentGroup.revision === undefined ? {} : { revision: currentGroup.revision }),
+      membersKey: groupMembersKey(currentGroup.members),
+    }
+    dispatchTranscript({ type: 'earlier-start', meta, cursor })
+    void getBotGroupTranscript(currentGroup.id, {
+      beforeSequence: cursor,
+      limit: GROUP_TRANSCRIPT_PAGE_LIMIT,
+      signal: controller.signal,
+    }).then((page) => {
+      earlierInFlightRef.current = false
+      if (controller.signal.aborted || groupRef.current?.id !== currentGroup.id) return
+      dispatchTranscript({
+        type: 'earlier',
+        meta,
+        cursor,
+        posts: page.posts,
+        hasEarlier: page.hasEarlier,
+        ...(page.beforeSequence === undefined ? {} : { beforeSequence: page.beforeSequence }),
+      })
+    }, (cause: unknown) => {
+      earlierInFlightRef.current = false
+      if (controller.signal.aborted || groupRef.current?.id !== currentGroup.id) return
+      dispatchTranscript({
+        type: 'earlier-error',
+        meta,
+        cursor,
+        error: describeGroupError(cause, t('Earlier messages could not be loaded.'), t),
+      })
+    })
+  }, [t])
+  const loadEarlierRef = useRef(loadEarlier)
+  loadEarlierRef.current = loadEarlier
+
+  useLayoutEffect(() => {
+    const anchor = earlierAnchorRef.current
+    if (anchor === null) return
+    if (transcript.loadingEarlier) return
+    earlierAnchorRef.current = null
+    if (transcript.earlierError !== null) return
+    const element = scrollRef.current ?? anchor.element
+    if (element === null) return
+    const firstSeq = transcript.posts[0]?.seq
+    if (firstSeq !== undefined && firstSeq < anchor.cursor) {
+      element.scrollTop += element.scrollHeight - anchor.height
+    }
+  }, [transcript.earlierError, transcript.loadingEarlier, transcript.posts])
+
+  // Keep stable callback identities so only the affected turn rows re-render
+  // while seats stream deltas.
+  const transcriptHandlerRef = useRef<{
+    retryTurn: (turn: BotGroupTurn) => void
+    stopTurn: (turn: BotGroupTurn) => void
+    replyToTurn: (turn: BotGroupTurn) => void
+    retryPost: (post: BotGroupOptimisticPost) => void
+    discardPost: (post: BotGroupOptimisticPost) => void
+    openWorker?: (worker: BotGroupWorker) => void
+    stopWorker: (worker: BotGroupWorker) => void
+    openSubagent: (memberId: string, agentId: string) => void
+  } | null>(null)
+  transcriptHandlerRef.current = {
+    retryTurn: (turn) => { void retryTurn(turn) },
+    stopTurn: (turn) => { void stopMember(turn.memberId, turn.memberName) },
+    replyToTurn,
+    retryPost: (post) => { void retryOptimisticPost(post) },
+    discardPost: discardOptimisticPost,
+    ...(onOpenWorker === undefined
+      ? {}
+      : { openWorker: (worker: BotGroupWorker) => { void openWorker(worker) } }),
+    stopWorker: (worker) => { void stopWorker(worker) },
+    openSubagent: openGroupSubagent,
+  }
+  const transcriptHandlers = useMemo(() => ({
+    onRetryTurn: (turn: BotGroupTurn) => transcriptHandlerRef.current?.retryTurn(turn),
+    onStopTurn: (turn: BotGroupTurn) => transcriptHandlerRef.current?.stopTurn(turn),
+    onReplyToTurn: (turn: BotGroupTurn) => transcriptHandlerRef.current?.replyToTurn(turn),
+    onRetryPost: (post: BotGroupOptimisticPost) => transcriptHandlerRef.current?.retryPost(post),
+    onDiscardPost: (post: BotGroupOptimisticPost) => transcriptHandlerRef.current?.discardPost(post),
+    onOpenWorker: onOpenWorker === undefined
+      ? undefined
+      : (worker: BotGroupWorker) => transcriptHandlerRef.current?.openWorker?.(worker),
+    onStopWorker: (worker: BotGroupWorker) => transcriptHandlerRef.current?.stopWorker(worker),
+    onOpenSubagent: (memberId: string, agentId: string) => (
+      transcriptHandlerRef.current?.openSubagent(memberId, agentId)
+    ),
+  }), [onOpenWorker])
 
   const onScroll = useCallback((): void => {
     const element = scrollRef.current
     if (element === null) return
-    const nextPinned = element.scrollHeight - element.scrollTop - element.clientHeight <= 90
+    const metrics = { scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }
+    const previous = layoutMetricsRef.current
+    const layoutChanged = previous !== null && previous.scrollHeight > 0 && previous.clientHeight > 0 &&
+      (Math.abs(metrics.scrollHeight - previous.scrollHeight) > 1 ||
+        Math.abs(metrics.clientHeight - previous.clientHeight) > 1)
+    layoutMetricsRef.current = metrics
+    const distance = metrics.scrollHeight - element.scrollTop - metrics.clientHeight
+    if (pinnedRef.current && layoutChanged) {
+      if (distance > 1) scrollToLatest(element)
+      pinnedRef.current = true
+      setPinned(true)
+      return
+    }
+    const nextPinned = distance <= 90
     pinnedRef.current = nextPinned
     setPinned(nextPinned)
+    const current = transcriptRef.current
+    if (!nextPinned && element.scrollTop <= 160 && current.hasEarlier &&
+      !current.loadingEarlier && current.earlierError === null) {
+      loadEarlierRef.current()
+    }
   }, [])
 
   const jumpToLatest = useCallback((): void => {
     pinnedRef.current = true
     setPinned(true)
     const element = scrollRef.current
-    if (element !== null) element.scrollTop = element.scrollHeight
+    if (element !== null) scrollToLatest(element)
   }, [])
 
   useEffect(() => {
     if (!pinnedRef.current) return
     const scroll = scrollRef.current
     if (scroll === null) return
-    scroll.scrollTop = scroll.scrollHeight
-  }, [postSignature])
+    scrollToLatest(scroll)
+    const frame = window.requestAnimationFrame(() => {
+      if (pinnedRef.current && scrollRef.current !== null) {
+        scrollToLatest(scrollRef.current)
+      }
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [transcript.optimistic, transcript.posts, scrollNode])
 
   // Paced text and live rows grow without a snapshot change; keep a pinned
-  // transcript at the bottom while they reveal.
+  // transcript at the bottom while they reveal. Deferring the pin to the next
+  // animation frame avoids ResizeObserver notification loops.
   useEffect(() => {
     if (phase !== 'ready' || transcriptNode === null || scrollNode === null) return
     if (typeof ResizeObserver === 'undefined') return
+    let pinFrame: number | null = null
     const observer = new ResizeObserver(() => {
       if (!pinnedRef.current || scrollNode.clientHeight === 0) return
-      scrollNode.scrollTop = scrollNode.scrollHeight
+      if (pinFrame !== null) return
+      pinFrame = window.requestAnimationFrame(() => {
+        pinFrame = null
+        if (!pinnedRef.current || scrollNode.clientHeight === 0) return
+        const current = transcriptRef.current
+        if (current.loadingEarlier) return
+        const distance = scrollNode.scrollHeight - scrollNode.scrollTop - scrollNode.clientHeight
+        if (distance > 1) scrollToLatest(scrollNode)
+      })
     })
     observer.observe(transcriptNode)
     observer.observe(scrollNode)
-    return () => observer.disconnect()
+    return () => {
+      if (pinFrame !== null) window.cancelAnimationFrame(pinFrame)
+      observer.disconnect()
+    }
   }, [phase, scrollNode, transcriptNode])
 
   const statusView = group === null ? null : buildGroupStatusView(group, seats)
@@ -1162,25 +1774,24 @@ export function BotGroupWorkspace({
                 <div className="chat-viewport">
                   <div className="chat-scroll" ref={setScrollNodeRef} onScroll={onScroll}>
                     <div ref={setTranscriptRootRef} onContextMenu={transcriptContextMenu.onContextMenu}>
-                      <BotGroupTranscript
-                        group={group}
-                        seats={seats}
-                        now={now}
-                        optimisticPosts={optimisticPosts}
-                        retryingTurnId={retryingTurnId}
-                        stoppingTurnId={stoppingMemberId}
-                        onRetryTurn={(turn) => { void retryTurn(turn) }}
-                        onStopTurn={(turn) => { void stopMember(turn.memberId, turn.memberName) }}
-                        onReplyToTurn={replyToTurn}
-                        onRetryPost={(post) => { void retryOptimisticPost(post) }}
-                        onDiscardPost={discardOptimisticPost}
-                        onOpenFileLink={openFileLink}
-                        onRefuseFileLink={refuseFileLink}
-                        onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
-                        onStopWorker={(worker) => { void stopWorker(worker) }}
-                        stoppingWorkerId={stoppingWorkerId}
-                        onOpenSubagent={openGroupSubagent}
-                      />
+                      {scrollNode === null ? null : (
+                        <BotGroupTranscript
+                          group={group}
+                          seats={seats}
+                          optimisticPosts={transcript.optimistic}
+                          retryingTurnId={retryingTurnId}
+                          stoppingTurnId={stoppingMemberId}
+                          scrollElement={scrollNode}
+                          loadingEarlier={transcript.loadingEarlier}
+                          earlierError={transcript.earlierError}
+                          onLoadEarlier={loadEarlier}
+                          onOpenFileLink={openFileLink}
+                          onRefuseFileLink={refuseFileLink}
+                          stoppingWorkerId={stoppingWorkerId}
+                          turnRowsCache={turnRowsCacheRef.current}
+                          {...transcriptHandlers}
+                        />
+                      )}
                     </div>
                   </div>
                   <ChatSelectionQuote
@@ -1204,6 +1815,7 @@ export function BotGroupWorkspace({
                 </div>
                 <GroupWorkerStrip
                   group={group}
+                  {...(items === null ? {} : { items })}
                   stoppingWorkerId={stoppingWorkerId}
                   onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
                   onStopWorker={(worker) => { void stopWorker(worker) }}
@@ -1335,6 +1947,8 @@ export function BotGroupWorkspace({
               <BotGroupActivityPanel
                 group={group}
                 seats={seats}
+                {...(items === null ? {} : { items })}
+                loading={itemsLoading}
                 stoppingWorkerId={stoppingWorkerId}
                 onOpenWorker={onOpenWorker === undefined ? undefined : (worker) => { void openWorker(worker) }}
                 onStopWorker={(worker) => { void stopWorker(worker) }}
@@ -1365,6 +1979,8 @@ export function BotGroupWorkspace({
             files: (
               <BotGroupFilesPanel
                 group={group}
+                files={fileIndex.files}
+                indexError={fileIndex.error}
                 active={sidePanel === 'files'}
                 activeFileKey={activeTab?.key ?? null}
                 localHostId={localHostId}
@@ -1391,7 +2007,7 @@ export function BotGroupWorkspace({
         hosts={hosts}
         localHostId={localHostId}
         onClose={() => setMembersOpen(false)}
-        onGroupUpdated={(updated) => applyGroup(updated)}
+        onGroupUpdated={(updated) => feed(updated)}
         onApplied={() => setFeedback(null)}
         onRequestDelete={(target) => {
           setMembersOpen(false)

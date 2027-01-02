@@ -125,6 +125,7 @@ export interface BotGroupTurn {
   queueRemoved?: boolean
   paused?: boolean
   memberRemoved?: boolean
+  /** Client-side overlay from the lazy turn rows cache; never sent in pages. */
   frozen?: BotGroupFrozenTurn
   createdAt: string
   startedAt?: string
@@ -196,6 +197,54 @@ export interface BotGroupFileEntry {
   updatedAt: string
 }
 
+/** One queued/waiting turn anywhere in the room, with its owning post summary. */
+export interface BotGroupQueuedTurn {
+  turn: BotGroupTurn
+  postSeq: number
+  postSummary?: string
+}
+
+/** One delivering/running/waiting turn anywhere in the room. */
+export interface BotGroupActiveTurn {
+  turn: BotGroupTurn
+  postSeq: number
+}
+
+/** One seq-cursor page of room posts. */
+export interface BotGroupTranscriptPage {
+  posts: BotGroupPost[]
+  hasEarlier: boolean
+  beforeSequence?: number
+}
+
+export interface BotGroupTurnRowsResult {
+  turnId?: string
+  frozen: BotGroupFrozenTurn | null
+}
+
+export interface BotGroupFileIndex {
+  files: BotGroupFileEntry[]
+  hasMore: boolean
+}
+
+export interface BotGroupItemWorker {
+  worker: BotGroupWorker
+  memberId: string
+  memberName: string
+}
+
+export interface BotGroupRecentTurn {
+  turn: BotGroupTurn
+  postSummary?: string
+}
+
+export interface BotGroupItems {
+  workers: BotGroupItemWorker[]
+  recent: BotGroupRecentTurn[]
+  /** True when the server capped the room-wide worker list. */
+  workersTruncated?: boolean
+}
+
 export interface BotGroup {
   id: string
   name: string
@@ -211,9 +260,16 @@ export interface BotGroup {
   createdAt: string
   updatedAt: string
   members: BotGroupMember[]
+  /** Latest loaded page (or the full transcript when merged by the reducer). */
   posts: BotGroupPost[]
+  hasEarlier?: boolean
+  beforeSequence?: number
   pendingRequests: BotGroupPendingRequestEntry[]
-  files: BotGroupFileEntry[]
+  queue?: BotGroupQueuedTurn[]
+  activeTurns?: BotGroupActiveTurn[]
+  /** Lightweight server change marker for lost-event convergence. */
+  transcriptVersion?: string
+  latestPostSeq?: number
 }
 
 export interface BotGroupSummary {

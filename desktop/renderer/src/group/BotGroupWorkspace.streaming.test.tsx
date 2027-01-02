@@ -1,7 +1,7 @@
 import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BotGroup, BotGroupMember, BotGroupPost, BotGroupTurn } from '@shared/client/types/group'
+import type { BotGroup, BotGroupMember, BotGroupPost, BotGroupTurn, BotGroupWorker } from '@shared/client/types/group'
 import type { Session } from '@shared/client/types/session'
 
 const groupsApi = vi.hoisted(() => ({
@@ -22,6 +22,10 @@ const groupsApi = vi.hoisted(() => ({
   sendBotGroupTurnNow: vi.fn(),
   steerBotGroupTurn: vi.fn(),
   updateBotGroupQueuedTurn: vi.fn(),
+  getBotGroupTranscript: vi.fn(),
+  getBotGroupTurnRows: vi.fn(),
+  getBotGroupFileIndex: vi.fn(),
+  getBotGroupItems: vi.fn(),
   botGroupImagePreviewPath: vi.fn((groupId: string, path: string) =>
     `/v1/groups/${encodeURIComponent(groupId)}/file/preview?path=${encodeURIComponent(path)}`),
 }))
@@ -116,7 +120,7 @@ function makeGroup(posts: BotGroupPost[]): BotGroup {
     folder: 'icode-team', workspacePath: '/home/u/.icode/group',
     stopped: false, replyMode: { kind: 'mentions' }, localMemberCount: 4,
     createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
-    members: memberIds.map(member), posts, pendingRequests: [], files: [],
+    members: memberIds.map(member), posts, pendingRequests: [],
   }
 }
 
@@ -143,7 +147,8 @@ const baseChatHistory = (id: string) => ({
 })
 
 
-const POLL_MS = 5000
+const POLL_MS = 10_000
+const LATEST_PAGE_LIMIT = 40
 const FINAL_REPLY = 'Done: merged PR #102 and pushed the branch.'
 
 function richTurn(index: number, seat: typeof memberIds[number], overrides: Partial<BotGroupTurn> = {}): BotGroupTurn {
@@ -266,11 +271,11 @@ function buildRoomFixture() {
   return { basePosts, histories }
 }
 
-function makeLiveSnapshot(
+function materializePosts(
   fixture: ReturnType<typeof buildRoomFixture>,
   completed: boolean,
-): BotGroup {
-  const posts = fixture.basePosts.map((entry) => ({
+): BotGroup['posts'] {
+  return fixture.basePosts.map((entry) => ({
     ...entry,
     turns: entry.turns.map((entryTurn) => {
       if (entryTurn.id !== 'gturn_live') return entryTurn
@@ -291,7 +296,23 @@ function makeLiveSnapshot(
       }
     }),
   }))
+}
+
+function makeLiveSnapshot(
+  fixture: ReturnType<typeof buildRoomFixture>,
+  completed: boolean,
+): BotGroup {
+  const allPosts = materializePosts(fixture, completed)
+  const posts = allPosts.slice(-LATEST_PAGE_LIMIT)
+  const activeTurns = allPosts.flatMap((entry) => entry.turns
+    .filter((entryTurn) => ['delivering', 'running', 'waiting'].includes(entryTurn.status))
+    .map((entryTurn) => ({ turn: entryTurn, postSeq: entry.seq })))
   const group = makeGroup(posts)
+  group.hasEarlier = allPosts.length > posts.length
+  group.beforeSequence = posts[0]?.seq
+  group.activeTurns = activeTurns
+  group.queue = []
+  group.pendingRequests = []
   group.members = group.members.map((entry) => (
     entry.id === 'gmem_yancy'
       ? {
@@ -302,6 +323,37 @@ function makeLiveSnapshot(
       : entry
   ))
   return group
+}
+
+function makeLiveItems(
+  fixture: ReturnType<typeof buildRoomFixture>,
+  completed: boolean,
+): {
+  workers: Array<{ worker: BotGroupWorker; memberId: string; memberName: string }>
+  recent: Array<{ turn: BotGroupTurn; postSummary: string }>
+} {
+  const allPosts = materializePosts(fixture, completed)
+  const byId = new Map<string, { worker: BotGroupWorker; memberId: string; memberName: string }>()
+  for (const entry of allPosts) {
+    for (const entryTurn of entry.turns) {
+      for (const worker of entryTurn.workers ?? []) {
+        byId.set(worker.id, { worker, memberId: entryTurn.memberId, memberName: entryTurn.memberName })
+      }
+    }
+  }
+  const workers = [...byId.values()].sort((left, right) => {
+    const leftActive = ['starting', 'running', 'waiting'].includes(left.worker.status) ? 0 : 1
+    const rightActive = ['starting', 'running', 'waiting'].includes(right.worker.status) ? 0 : 1
+    if (leftActive !== rightActive) return leftActive - rightActive
+    return (right.worker.updatedAt ?? '').localeCompare(left.worker.updatedAt ?? '')
+  })
+  const recent = allPosts
+    .flatMap((entry) => entry.turns
+      .filter((entryTurn) => ['completed', 'failed', 'cancelled'].includes(entryTurn.status))
+      .map((entryTurn) => ({ turn: entryTurn, postSummary: entry.text })))
+    .sort((left, right) => (right.turn.endedAt ?? right.turn.updatedAt).localeCompare(left.turn.endedAt ?? left.turn.updatedAt))
+    .slice(0, 8)
+  return { workers, recent }
 }
 
 async function flushFake(ms = 0): Promise<void> {
@@ -339,6 +391,14 @@ describe('group room streaming regression', () => {
       }],
     })
     groupsApi.getBotGroup.mockReset()
+    groupsApi.getBotGroupTranscript.mockReset()
+    groupsApi.getBotGroupTurnRows.mockReset()
+    groupsApi.getBotGroupFileIndex.mockReset()
+    groupsApi.getBotGroupItems.mockReset()
+    groupsApi.getBotGroupTranscript.mockResolvedValue({ posts: [], hasEarlier: false })
+    groupsApi.getBotGroupTurnRows.mockResolvedValue({ frozen: null })
+    groupsApi.getBotGroupFileIndex.mockResolvedValue({ files: [], hasMore: false })
+    groupsApi.getBotGroupItems.mockResolvedValue({ workers: [], recent: [] })
     chatApi.listChatQueue.mockResolvedValue({ queue: [], pause: null })
     chatApi.listChatAttachments.mockResolvedValue({ attachments: [] })
     chatApi.getSubagentChatHistory.mockResolvedValue({ items: [], hasMore: false })
@@ -348,7 +408,17 @@ describe('group room streaming regression', () => {
     vi.useFakeTimers()
     const fixture = buildRoomFixture()
     let completed = false
-    groupsApi.getBotGroup.mockImplementation(() => Promise.resolve({ group: structuredClone(makeLiveSnapshot(fixture, completed)) }))
+    let maxSnapshotBytes = 0
+    let maxPagePosts = 0
+    groupsApi.getBotGroup.mockImplementation(() => {
+      const group = structuredClone(makeLiveSnapshot(fixture, completed))
+      maxSnapshotBytes = Math.max(maxSnapshotBytes, JSON.stringify(group).length)
+      maxPagePosts = Math.max(maxPagePosts, group.posts.length)
+      return Promise.resolve({ group })
+    })
+    groupsApi.getBotGroupItems.mockImplementation(() => Promise.resolve(
+      structuredClone(makeLiveItems(fixture, completed)),
+    ))
     chatApi.getChatHistory.mockImplementation((_hostId: string, id: string) => Promise.resolve(
       structuredClone(fixture.histories[id] ?? baseChatHistory(id)),
     ))
@@ -385,8 +455,11 @@ describe('group room streaming regression', () => {
 
       const workspace = container.querySelector<HTMLElement>('section[aria-label="Group workspace"]')
       expect(workspace).not.toBeNull()
-      expect(workspace!.textContent).toContain('Post 1')
-      expect(workspace!.textContent).toContain('Reply 1')
+      const firstPagePost = fixture.basePosts.length - LATEST_PAGE_LIMIT + 1
+      expect(workspace!.textContent).toContain(`Post ${firstPagePost}`)
+      expect(workspace!.textContent).toContain(`Reply ${firstPagePost}`)
+      expect(maxPagePosts).toBeLessThanOrEqual(LATEST_PAGE_LIMIT)
+      expect(maxSnapshotBytes).toBeLessThan(1 << 20)
       // Yancy is working (active turn + running worker), so the header and
       // the sidebar summary derived from the same snapshot agree.
       expect(workspace!.textContent).toContain('Working')
@@ -413,8 +486,8 @@ describe('group room streaming regression', () => {
       await flushFake(500)
       expect(workspace!.textContent).toContain('Streaming token 23')
 
-      // Advance several 5s safety polls and seat snapshot polls.
-      const pollCount = 6
+      // Advance several 10s safety polls and seat snapshot polls.
+      const pollCount = 3
       for (let index = 0; index < pollCount; index += 1) {
         await flushFake(POLL_MS)
       }
@@ -425,8 +498,8 @@ describe('group room streaming regression', () => {
       expect(groupCallsAfterPolls - initialGroupCalls).toBeLessThanOrEqual(pollCount + 2)
       expect(historyCallsAfterPolls - initialHistoryCalls).toBeLessThanOrEqual(2)
       expect(sessionCallsAfterPolls - initialSessionCalls).toBeLessThanOrEqual(4 * (pollCount + 2))
-      expect(workspace!.textContent).toContain('Post 1')
-      expect(workspace!.textContent).toContain('Reply 1')
+      expect(workspace!.textContent).toContain(`Post ${firstPagePost}`)
+      expect(workspace!.textContent).toContain(`Reply ${firstPagePost}`)
       expect(workspace!.textContent).toContain('Streaming token 23')
 
       // Finish the turn: the group snapshot flips to idle with the completed
@@ -454,8 +527,8 @@ describe('group room streaming regression', () => {
       await flushFake(500)
 
       expect(workspace!.textContent).toContain(FINAL_REPLY)
-      expect(workspace!.textContent).toContain('Post 1')
-      expect(workspace!.textContent).toContain('Reply 1')
+      expect(workspace!.textContent).toContain(`Post ${firstPagePost}`)
+      expect(workspace!.textContent).toContain(`Reply ${firstPagePost}`)
       expect(workspace!.textContent).toContain('All members idle')
       expect(container.querySelector('[data-testid="sidebar-group-status"]')?.textContent).toBe('Idle')
       const strip = workspace!.querySelector('[data-group-worker-strip]')
