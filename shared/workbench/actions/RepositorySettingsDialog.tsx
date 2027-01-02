@@ -181,10 +181,12 @@ export function RepositorySettingsDialog({
   const defaultBranchMatched = branches.some(
     (branch) => branch.name === trimmedDefaultBranch || branch.fullName === trimmedDefaultBranch,
   )
+  const branchExplicitlyChosen = branchDirty && selectedRef !== null
   const defaultBranchMissing = !refsLoading
     && refsError === null
     && branches.length > 0
     && !defaultBranchMatched
+    && !branchExplicitlyChosen
   const branchHint = refsLoading
     ? t('Loading branches…')
     : refsError !== null

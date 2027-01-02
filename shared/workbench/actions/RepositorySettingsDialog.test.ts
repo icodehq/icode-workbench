@@ -333,7 +333,11 @@ describe('RepositorySettingsDialog', () => {
       },
     }))
     const { onSaved, onClose } = await render({ repo: staleRepo })
+    expect(dialog().textContent)
+      .toContain('The current default branch was not found in the branch list.')
     await chooseBranch('feature')
+    expect(dialog().textContent)
+      .not.toContain('The current default branch was not found in the branch list.')
     await submit()
     expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', {
       defaultBranch: 'feature',
