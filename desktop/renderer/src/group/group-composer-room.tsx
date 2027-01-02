@@ -210,12 +210,15 @@ export function useRoomChatComposer({
   return { room, transport }
 }
 
-export interface BotGroupRoomComposerProps extends RoomChatComposerOptions {}
+export interface BotGroupRoomComposerProps extends RoomChatComposerOptions {
+  /** False while a file tab or subagent view hides the room chat. */
+  visible?: boolean
+}
 
 /** Group room composer: the shared `ChatComposer` wired to the room transport. */
 export const BotGroupRoomComposer = forwardRef<ChatComposerHandle, BotGroupRoomComposerProps>(
   function BotGroupRoomComposer(props, ref) {
     const { room, transport } = useRoomChatComposer(props)
-    return <ChatComposer ref={ref} room={room} transport={transport} />
+    return <ChatComposer ref={ref} room={room} transport={transport} visible={props.visible} />
   },
 )

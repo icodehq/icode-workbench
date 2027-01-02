@@ -323,7 +323,7 @@ export function ChatSessionPane({
             needsYou={needsYou}
             terminal={terminal}
             terminalPlaceholder={terminalPlaceholder}
-            visible={visible}
+            visible={mainVisible}
             attachments={state.attachments}
             store={store}
             contextUsage={viewModel.context.usage}

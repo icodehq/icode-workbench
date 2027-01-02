@@ -46,6 +46,13 @@ const {
   resolveKeepaliveIntervalMs,
 } = require('./runtime-keepalive.cjs');
 const {
+  VOICE_MODEL_ROUTE_PREFIX,
+  buildVoiceModelResponse,
+  createVoiceModelManager,
+  mediaPermissionCheckAllowed,
+  mediaPermissionRequestAllowed,
+} = require('./voice-models.cjs');
+const {
   DEFAULT_COOLDOWN_MS: RUNTIME_RECOVERY_COOLDOWN_MS,
   DEFAULT_LAUNCH_TIMEOUT_MS: RUNTIME_LAUNCH_TIMEOUT_MS,
   DEFAULT_RETRY_AFTER_SECONDS: RUNTIME_RETRY_AFTER_SECONDS,
@@ -127,6 +134,9 @@ app.setPath('sessionData', PROFILE_DIR);
 // The host data directory can move; this pointer stays in the fixed profile.
 const HOST_LOCATION_FILE = path.join(PROFILE_DIR, 'host-location.json');
 const PENDING_MOVE_FILE = `${HOST_LOCATION_FILE}.pending`;
+const VOICE_MODELS_DIR = process.env.ICODE_VOICE_MODELS_DIR
+  ? path.resolve(process.env.ICODE_VOICE_MODELS_DIR)
+  : path.join(PROFILE_DIR, 'voice-models');
 
 function readHostLocation() {
   try {
@@ -151,6 +161,33 @@ const WSL_SCOPE = crypto.createHash('sha256').update(path.resolve(PROFILE_DIR)).
 let win = null;
 let previewSession = null;
 let previewProtocolRegistered = false;
+const voiceModelManager = createVoiceModelManager({
+  rootDir: VOICE_MODELS_DIR,
+  onState: (state) => broadcastVoiceState(state),
+});
+
+function broadcastVoiceState(state) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('voice:state', state);
+  }
+}
+
+function configureMainSessionPermissions() {
+  const mainSession = session.defaultSession;
+  mainSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (permission !== 'media') {
+      callback(true);
+      return;
+    }
+    const sender = Boolean(win && !win.isDestroyed() && webContents === win.webContents);
+    callback(sender && mediaPermissionRequestAllowed(permission, details));
+  });
+  mainSession.setPermissionCheckHandler((webContents, permission, _origin, details) => {
+    if (permission !== 'media') return true;
+    const sender = Boolean(win && !win.isDestroyed() && webContents === win.webContents);
+    return sender && mediaPermissionCheckAllowed(permission, details);
+  });
+}
 const previewOrigins = new Map();
 const PREVIEW_PRELOAD_PATH = path.join(__dirname, 'preview-preload.cjs');
 let logDir = null;
@@ -994,6 +1031,13 @@ function installWebContentsGuard(contents) {
 function registerAppProtocol() {
   protocol.handle('icode', async (request) => {
     const url = new URL(request.url);
+    if (url.pathname.startsWith(VOICE_MODEL_ROUTE_PREFIX)) {
+      return buildVoiceModelResponse({
+        request,
+        pathname: url.pathname,
+        modelsRoot: VOICE_MODELS_DIR,
+      });
+    }
     if (url.pathname === '/v1' || url.pathname.startsWith('/v1/')) {
       return proxyApi(request, url);
     }
@@ -1496,6 +1540,12 @@ ipcMain.handle('app:version', (event) => {
   if (!isShellSender(event)) return '';
   return app.getVersion();
 });
+ipcMain.handle('voice:status', (event) => (isShellSender(event) ? voiceModelManager.status() : null));
+ipcMain.handle('voice:download', (event) => (isShellSender(event) ? voiceModelManager.download() : null));
+ipcMain.handle('voice:cancel-download', (event) => (
+  isShellSender(event) ? voiceModelManager.cancelDownload() : null
+));
+ipcMain.handle('voice:remove', (event) => (isShellSender(event) ? voiceModelManager.remove() : null));
 ipcMain.handle('updates:state', (event) => (isShellSender(event) ? updateSnapshot() : null));
 ipcMain.handle('updates:check', (event) => {
   if (!isShellSender(event)) return null;
@@ -2110,6 +2160,7 @@ if (!hasLock) {
   app.on('before-quit', () => {
     appQuitting = true;
     stopRuntimeKeepalive();
+    voiceModelManager.dispose();
     cleanupDownloadTempDirs();
     if (wslManager) {
       // The desktop WSL manager still owns per-distro wsl-bridge children;
@@ -2141,6 +2192,7 @@ if (!hasLock) {
     });
     if (THEME === 'dark' || THEME === 'light') nativeTheme.themeSource = THEME;
     installMenu();
+    configureMainSessionPermissions();
     if (EMBEDDED) {
       registerAppProtocol();
       configurePreviewSession();

@@ -453,11 +453,13 @@ jobs:
           node --check desktop/main.cjs
           node --check desktop/preload.cjs
           node --check desktop/clipboard-files.cjs
+          node --check desktop/voice-models.cjs
+          node --check desktop/voice-models.test.cjs
           node --check desktop/wsl-manager.cjs
           node --check desktop/runtime-keepalive.cjs
           node --check desktop/runtime-guard.cjs
           node --check desktop/packaging-files.test.cjs
-          node --test desktop/clipboard-files.test.cjs desktop/wsl-manager.test.cjs desktop/runtime-keepalive.test.cjs desktop/runtime-guard.test.cjs desktop/packaging-files.test.cjs
+          node --test desktop/clipboard-files.test.cjs desktop/voice-models.test.cjs desktop/wsl-manager.test.cjs desktop/runtime-keepalive.test.cjs desktop/runtime-guard.test.cjs desktop/packaging-files.test.cjs
           node --check desktop/electron-builder.cjs
           node --check desktop/scripts/package.cjs
           node - <<'NODE'

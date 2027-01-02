@@ -29,6 +29,7 @@ export {
   ExternalLink,
   ImageOff,
   MessageSquare,
+  Mic,
   Trash2,
   UserPlus,
   Users,

@@ -5,6 +5,7 @@ import { defineConfig, type PluginOption } from 'vite'
 
 import { createPdfjsAssetsPlugin } from '../../shared/build/pdfjs-assets.mjs'
 import { createOfficeAssetsPlugin } from '../../shared/build/office-assets.mjs'
+import { createVoiceAssetsPlugin, resolveOrtExternEntry } from '../../shared/build/voice-assets.mjs'
 
 const apiURL = process.env.ICODE_API_URL ?? 'http://127.0.0.1:8787'
 
@@ -56,11 +57,16 @@ const sharedAliases = Object.fromEntries(
   ]),
 )
 
+// Use ONNX Runtime's external-WASM entry so the worker chunk does not emit a
+// second 28 MB copy of ort-wasm; the voice plugin serves vendor/ort/.
+const ortExternEntry = resolveOrtExternEntry(fileURLToPath(new URL('.', import.meta.url)))
+
 const plugins: PluginOption[] = [
   react(),
   tailwindcss(),
   createPdfjsAssetsPlugin(),
   createOfficeAssetsPlugin(),
+  createVoiceAssetsPlugin(),
 ]
 
 export default defineConfig({
@@ -70,6 +76,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: [
       ...monacoAliases,
+      ...(ortExternEntry === null ? [] : [{ find: 'onnxruntime-web/webgpu', replacement: ortExternEntry }]),
       { find: '@shared', replacement: fileURLToPath(new URL('../../shared', import.meta.url)) },
       // shared/terminal imports these, and Vite resolves bare specifiers
       // relative to the importing file; shared/ has no node_modules.
@@ -84,6 +91,10 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: 'assets',
     sourcemap: false,
+  },
+  // The voice worker is a module worker so it can lazy-import transformers.js.
+  worker: {
+    format: 'es',
   },
   server: {
     port: 5175,

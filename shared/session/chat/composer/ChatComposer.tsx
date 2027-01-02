@@ -1,4 +1,13 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 
 import type { ChatAttachment } from '@shared/client/types/chat'
 import { chatAttachmentPreviewPath } from '@shared/client/api/chat'
@@ -9,10 +18,12 @@ import type { ChatContextUsageView } from '@shared/chat/view-model'
 import type { SessionTranslate } from '@shared/session/session-status'
 import { Button, IconButton } from '@shared/ui'
 import { Plus } from '@shared/ui/icons'
+import { useComposerVoice } from '@shared/voice/useComposerVoice'
 
 import { ChatAttachmentStrip } from './ChatAttachmentStrip'
 import { ChatComposerPrimaryButton } from './ChatComposerPrimaryButton'
 import { ChatComposerToolbar } from './ChatComposerToolbar'
+import { ChatComposerVoiceBar, ChatComposerVoiceButton } from './ChatComposerVoice'
 import { ChatContextUsageRing } from './ChatContextUsageRing'
 import { ChatPermissionPicker } from './ChatPermissionPicker'
 import { ComposerFileInput } from './ComposerFileInput'
@@ -28,6 +39,8 @@ export interface ChatComposerHandle {
   acceptsText: () => boolean
   /** Append a quoted selection as a draft, never sending it. */
   appendQuote: (text: string) => boolean
+  /** Insert text at the caret/selection (voice transcripts), never sending it. */
+  insertText: (text: string) => boolean
   focus: () => void
   /** Room mode: append `@Name ` to the draft (Members panel mention action). */
   insertMention?: (name: string) => void
@@ -57,6 +70,8 @@ export interface ChatComposerSessionProps {
 export interface ChatComposerRoomProps {
   room: ChatComposerRoomConfig
   transport: ChatComposerRoomTransport
+  /** False while the room view is hidden behind a file tab or subagent view. */
+  visible?: boolean
 }
 
 export type ChatComposerProps = ChatComposerSessionProps | ChatComposerRoomProps
@@ -94,6 +109,12 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
       onSnapshotRefresh,
       onRevealLatest,
     })
+    const insertComposerText = (text: string): boolean => {
+      if (composer.disabled) return false
+      composer.closePicker()
+      composer.insertDraftText(text)
+      return true
+    }
     useImperativeHandle(ref, () => ({
       acceptsText: () => !composer.disabled,
       appendQuote: (text: string) => {
@@ -101,8 +122,15 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
         composer.appendQuote(text)
         return true
       },
+      insertText: insertComposerText,
       focus: () => composer.editorRef.current?.focus(),
     }), [composer])
+    const voice = useComposerVoice({
+      disabled: composer.disabled,
+      visible,
+      scopeKey: `${hostId}:${session?.worktreeId ?? ''}:${sessionId}`,
+      insertText: insertComposerText,
+    })
 
     useEffect(
       () => subscribeComposerText(hostId, sessionId, (text) => {
@@ -120,9 +148,18 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
           ? translate('Start a session to send a message')
           : session.state === 'starting'
             ? translate('The session is starting')
-            : !composer.hasDraft
-              ? translate('Type a message to send')
-              : null
+            : voice.busy
+              ? translate('Wait for voice input to finish')
+              : !composer.hasDraft
+                ? translate('Type a message to send')
+                : null
+    const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+      if (voice.busy && event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault()
+        return
+      }
+      composer.onKeyDown(event)
+    }
     const [dropActive, setDropActive] = useState(false)
     const dragDepthRef = useRef(0)
     const hasDraggedFiles = (event: DragEvent<HTMLFormElement>): boolean => (
@@ -146,6 +183,7 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
         className={`chat-composer${dropActive ? ' is-dropping' : ''}`}
         onSubmit={(event: FormEvent) => {
           event.preventDefault()
+          if (voice.busy) return
           if (!composer.stops) void composer.send(composer.draft)
         }}
         onBlur={(event) => {
@@ -210,11 +248,12 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
             ariaActiveDescendant={ariaActiveDescendant}
             onChange={composer.onEditorChange}
             onSelect={composer.onEditorSelect}
-            onKeyDown={composer.onKeyDown}
+            onKeyDown={onEditorKeyDown}
             onPaste={composer.onPaste}
             onCompositionStart={composer.onCompositionStart}
             onCompositionEnd={composer.onCompositionEnd}
           />
+          <ChatComposerVoiceBar voice={voice} translate={translate} />
           <ChatComposerToolbar
             left={(
               <>
@@ -235,12 +274,15 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
               </>
             )}
             right={(
-              <ChatContextUsageRing usage={contextUsage} translate={translate} />
+              <>
+                <ChatContextUsageRing usage={contextUsage} translate={translate} />
+                <ChatComposerVoiceButton voice={voice} translate={translate} />
+              </>
             )}
             primary={(
               <ChatComposerPrimaryButton
                 stops={false}
-                sendDisabled={composer.sendDisabled}
+                sendDisabled={composer.sendDisabled || voice.busy}
                 disabledReason={disabledReason}
                 onSend={() => void composer.send(composer.draft)}
                 onStop={() => undefined}
@@ -280,16 +322,36 @@ const SessionChatComposer = forwardRef<ChatComposerHandle, ChatComposerSessionPr
 )
 
 const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
-  function RoomChatComposer({ room, transport }, ref) {
+  function RoomChatComposer({ room, transport, visible = true }, ref) {
     const composer = useRoomComposer({ room, transport })
     const translate = composer.translate
+    const insertComposerText = (text: string): boolean => {
+      if (room.disabled || composer.submitting) return false
+      composer.closePicker()
+      composer.insertDraftText(text)
+      return true
+    }
     useImperativeHandle(ref, () => ({
       acceptsText: () => !room.disabled && !composer.submitting,
       appendQuote: (text: string) => composer.appendQuote(text),
+      insertText: insertComposerText,
       focus: () => composer.editorRef.current?.focus(),
       insertMention: composer.insertMention,
       replyTo: composer.replyTo,
     }), [composer])
+    const voice = useComposerVoice({
+      disabled: room.disabled || composer.submitting,
+      visible,
+      scopeKey: room.groupId,
+      insertText: insertComposerText,
+    })
+    const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+      if (voice.busy && event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault()
+        return
+      }
+      composer.onKeyDown(event)
+    }
 
     const liveAudience = room.audienceFor?.(composer.draft, composer.attachments.length > 0)
     const audienceNode = liveAudience?.label ?? room.audience
@@ -312,6 +374,7 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
         aria-label={composer.ariaLabel}
         onSubmit={(event: FormEvent) => {
           event.preventDefault()
+          if (voice.busy) return
           void composer.submit()
         }}
         onBlur={(event) => {
@@ -350,11 +413,12 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
             autoSize={{ minRows: 1, maxRows: 10 }}
             onChange={composer.onEditorChange}
             onSelect={composer.onEditorSelect}
-            onKeyDown={composer.onKeyDown}
+            onKeyDown={onEditorKeyDown}
             onPaste={composer.onPaste}
             onCompositionStart={composer.onCompositionStart}
             onCompositionEnd={composer.onCompositionEnd}
           />
+          <ChatComposerVoiceBar voice={voice} translate={translate} />
           <ChatComposerToolbar
             left={(
               <>
@@ -381,13 +445,16 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
               <>
                 {recipientMeta}
                 <ChatContextUsageRing usage={contextUsage} translate={translate} />
+                <ChatComposerVoiceButton voice={voice} translate={translate} />
               </>
             )}
             primary={(
               <ChatComposerPrimaryButton
                 stops={false}
-                sendDisabled={composer.sendDisabled}
-                disabledReason={composer.sendDisabledReason}
+                sendDisabled={composer.sendDisabled || voice.busy}
+                disabledReason={voice.busy
+                  ? translate('Wait for voice input to finish')
+                  : composer.sendDisabledReason}
                 onSend={() => void composer.submit()}
                 onStop={() => undefined}
                 translate={translate}
@@ -425,7 +492,14 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
 export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
   function ChatComposer(props, ref) {
     if ('room' in props) {
-      return <RoomChatComposer ref={ref} room={props.room} transport={props.transport} />
+      return (
+        <RoomChatComposer
+          ref={ref}
+          room={props.room}
+          transport={props.transport}
+          visible={props.visible}
+        />
+      )
     }
     return <SessionChatComposer ref={ref} {...props} />
   },
