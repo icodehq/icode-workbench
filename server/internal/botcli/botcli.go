@@ -289,6 +289,8 @@ func Run(version string, args []string, getenv func(string) string, stdin io.Rea
 		return runBot(cfg, args[1:], stdin, stdout, stderr)
 	case "group":
 		return runGroup(cfg, args[1:], stdout, stderr)
+	case "layout":
+		return runLayout(cfg, args[1:], stdout, stderr)
 	case "me":
 		return runMe(cfg, args[1:], stdout, stderr)
 	default:
@@ -354,6 +356,16 @@ commands:
                                     Retry, steer, or send a queued room turn now
   group respond <groupId> --request <requestId> --answer <text>
                                     Answer a room member's question (answer only)
+  layout show [--json]              Show the Bots sidebar folders and order
+  layout move <bot|group> --folder <name|root> [--after <ref> | --before <ref> | --first | --last]
+                                    Move a bot or group chat into a folder or reorder it
+  layout folder create <name> [--icon <icon>]
+                                    Create a Bots sidebar folder
+  layout folder rename <old> <new>  Rename a folder
+  layout folder icon <name> <icon>  Set or clear a folder icon (default clears)
+  layout folder move <name> [--after <ref> | --before <ref> | --first | --last]
+                                    Reorder a folder in the root
+  layout folder delete <name>       Delete a folder; members return to root in place
   version                           Print the icodectl version
 
 worker start options:

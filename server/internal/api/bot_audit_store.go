@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -20,11 +21,23 @@ type BotAuditEntry struct {
 }
 
 func (s *store) insertBotAuditEntry(ctx context.Context, rec BotAuditEntry) error {
+	return insertBotAuditEntryExec(ctx, s.db, rec)
+}
+
+type sqlExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func insertBotAuditEntryTx(ctx context.Context, tx *sql.Tx, rec BotAuditEntry) error {
+	return insertBotAuditEntryExec(ctx, tx, rec)
+}
+
+func insertBotAuditEntryExec(ctx context.Context, exec sqlExecer, rec BotAuditEntry) error {
 	detail := rec.DetailJSON
 	if detail == "" {
 		detail = "{}"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO bot_audit_entries
+	_, err := exec.ExecContext(ctx, `INSERT INTO bot_audit_entries
 (id, actor_host_id, actor_bot_id, actor_chat_id, action, target_host_id, target_bot_id,
  target_group_id, detail_json, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

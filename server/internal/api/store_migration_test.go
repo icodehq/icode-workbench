@@ -239,8 +239,8 @@ VALUES ('grp_old', 'hst_old', 'Old room', 'group-old', '/data/group-old', 0, 1, 
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 15 {
-		t.Fatalf("schemaVersion = %d, want 15", schemaVersion)
+	if schemaVersion != 16 {
+		t.Fatalf("schemaVersion = %d, want 16", schemaVersion)
 	}
 	rows, err := st.db.Query(`PRAGMA table_info(bot_group_attachments)`)
 	if err != nil {
@@ -527,8 +527,8 @@ func TestSchemaV14MigratesMasterV13BotIdentityProfile(t *testing.T) {
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 15 || schemaVersion != 15 {
-		t.Fatalf("user_version = %d, want 15", version)
+	if version != schemaVersion || schemaVersion != 16 {
+		t.Fatalf("user_version = %d, schemaVersion = %d, want 16", version, schemaVersion)
 	}
 	var protocol int
 	if err := st.db.QueryRow(`SELECT protocol FROM hosts WHERE id = 'hst_old'`).Scan(&protocol); err != nil {
@@ -603,8 +603,8 @@ func TestSchemaV14HealsFeatureV13ProtocolProfileWithBotIdentityColumns(t *testin
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 15 {
-		t.Fatalf("user_version = %d, want 15", version)
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
 	host, err := st.hostByID(context.Background(), "hst_feature")
 	if err != nil {
@@ -656,8 +656,8 @@ func TestSchemaV11V0102ProfileMigratesToV14WithBothFeatures(t *testing.T) {
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 15 {
-		t.Fatalf("user_version = %d, want 15", version)
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
 	host, err := st.hostByID(context.Background(), "hst_v102")
 	if err != nil {
@@ -734,8 +734,8 @@ func TestSchemaV15AddsPostAuthorAndBotAudit(t *testing.T) {
 	if version != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", version, schemaVersion)
 	}
-	if schemaVersion != 15 {
-		t.Fatalf("schemaVersion = %d, want 15", schemaVersion)
+	if schemaVersion != 16 {
+		t.Fatalf("schemaVersion = %d, want 16", schemaVersion)
 	}
 	ctx := context.Background()
 	old, err := st.getBotGroupPost(ctx, "gpost_old")
@@ -759,5 +759,51 @@ func TestSchemaV15AddsPostAuthorAndBotAudit(t *testing.T) {
 	targetEntries, err := st.listBotAuditEntries(ctx, "hst_old", "bot_scout", 50)
 	if err != nil || len(targetEntries) != 1 || targetEntries[0].ActorBotID != "bot_yancy" {
 		t.Fatalf("target audit entries = %+v, %v", targetEntries, err)
+	}
+}
+
+
+func TestSchemaV16AddsWorkbenchLayoutTables(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, schema := range []string{
+		schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6,
+		schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15,
+	} {
+		if _, err := db.Exec(schema); err != nil {
+			t.Fatalf("exec schema: %v", err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 15"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var version int
+	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 16 {
+		t.Fatalf("user_version = %d, want 16", version)
+	}
+	for _, table := range []string{"workbench_layouts", "workbench_layout_ops"} {
+		var name string
+		if err := st.db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&name); err != nil {
+			t.Fatalf("missing table %s: %v", table, err)
+		}
+	}
+	ctx := context.Background()
+	record, exists, err := st.getWorkbenchLayout(ctx, workbenchLayoutOwnerID)
+	if err != nil || exists || record.Revision != 0 || len(record.Layout.Folders) != 0 || len(record.Layout.Root) != 0 {
+		t.Fatalf("fresh layout = %+v exists=%v err=%v", record, exists, err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 15
+const schemaVersion = 16
 
 const schemaV1 = `
 CREATE TABLE hosts (
@@ -600,6 +600,11 @@ func (s *store) migrate() error {
 			return err
 		}
 	}
+	if version < 16 {
+		if err := migrateV16(tx); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -1072,6 +1077,38 @@ func migrateV15(tx *sql.Tx) error {
 		return err
 	}
 	if _, err := tx.Exec("PRAGMA user_version = 15"); err != nil {
+		return err
+	}
+	return nil
+}
+
+
+// schemaV16 adds the owner-scoped Workbench Bots sidebar layout and its
+// idempotency ledger. The layout itself is stored as versioned JSON and never
+// contains per-client folded state.
+const schemaV16 = `
+CREATE TABLE workbench_layouts (
+  owner_id    TEXT PRIMARY KEY NOT NULL,
+  layout_json TEXT NOT NULL,
+  revision    INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE workbench_layout_ops (
+  owner_id    TEXT NOT NULL,
+  op_id       TEXT NOT NULL,
+  revision    INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, op_id)
+) STRICT;
+`
+
+// migrateV16 adds the Workbench Bots sidebar layout tables.
+func migrateV16(tx *sql.Tx) error {
+	if _, err := tx.Exec(schemaV16); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("PRAGMA user_version = 16"); err != nil {
 		return err
 	}
 	return nil

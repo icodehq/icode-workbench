@@ -24,10 +24,12 @@ const (
 // groupEventHub fans coalesced group change notifications out to WebSocket
 // subscribers. Frames are flushed once per service tick.
 type groupEventHub struct {
-	mu          sync.Mutex
-	subs        map[chan []byte]struct{}
-	dirtyAll    bool
-	dirtyGroups map[string]struct{}
+	mu             sync.Mutex
+	subs           map[chan []byte]struct{}
+	dirtyAll       bool
+	dirtyGroups    map[string]struct{}
+	layoutRevision int64
+	dirtyLayout    bool
 }
 
 func newGroupEventHub() *groupEventHub {
@@ -68,13 +70,22 @@ func (h *groupEventHub) markGroup(groupID string) {
 	h.mu.Unlock()
 }
 
+func (h *groupEventHub) markLayout(revision int64) {
+	h.mu.Lock()
+	h.dirtyLayout = true
+	if revision > h.layoutRevision {
+		h.layoutRevision = revision
+	}
+	h.mu.Unlock()
+}
+
 func (h *groupEventHub) flush() {
 	h.mu.Lock()
-	if !h.dirtyAll && len(h.dirtyGroups) == 0 {
+	if !h.dirtyAll && len(h.dirtyGroups) == 0 && !h.dirtyLayout {
 		h.mu.Unlock()
 		return
 	}
-	frames := make([][]byte, 0, 1+len(h.dirtyGroups))
+	frames := make([][]byte, 0, 2+len(h.dirtyGroups))
 	if h.dirtyAll {
 		frames = append(frames, []byte(`{"type":"groups.changed"}`))
 	}
@@ -89,12 +100,21 @@ func (h *groupEventHub) flush() {
 			frames = append(frames, payload)
 		}
 	}
+	if h.dirtyLayout {
+		payload, err := json.Marshal(map[string]any{
+			"type": "workbench.layout.changed", "revision": h.layoutRevision,
+		})
+		if err == nil {
+			frames = append(frames, payload)
+		}
+	}
 	subs := make([]chan []byte, 0, len(h.subs))
 	for ch := range h.subs {
 		subs = append(subs, ch)
 	}
 	h.dirtyAll = false
 	h.dirtyGroups = make(map[string]struct{})
+	h.dirtyLayout = false
 	h.mu.Unlock()
 	for _, frame := range frames {
 		for _, ch := range subs {

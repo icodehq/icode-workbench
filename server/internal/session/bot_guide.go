@@ -31,7 +31,11 @@ The worker does not share this chat's conversation, so every ` + "`--prompt`" + 
 
 After a worker's branch has been merged or integrated and is no longer needed for review, clean the worker up with ` + "`$ICODE_CLI_COMMAND worker cleanup <workerId> --delete-branch`" + ` (or without ` + "`--delete-branch`" + ` to keep the branch). Cleanup removes the worker session and worktree (and the branch with the flag) and marks the worker cleaned; the dispatch record and report remain readable with ` + "`$ICODE_CLI_COMMAND worker read <workerId>`" + `.
 
-Do not remove worktrees with plain git commands (` + "`git worktree remove`" + ` / ` + "`git branch -d`" + `); use ` + "`worker cleanup`" + ` so iCode's records stay consistent. Cleanup only works on finished workers; stop a running worker first. Skip cleanup if the person wants to keep the worktree for review.`
+Do not remove worktrees with plain git commands (` + "`git worktree remove`" + ` / ` + "`git branch -d`" + `); use ` + "`worker cleanup`" + ` so iCode's records stay consistent. Cleanup only works on finished workers; stop a running worker first. Skip cleanup if the person wants to keep the worktree for review.
+
+## Bots sidebar layout
+
+The Bots sidebar folders and row order can only be changed by a supervisor Bot or by the user directly in the desktop app. If you do not have the Can manage bots capability, tell the person briefly that a supervisor Bot or the user can organize the sidebar for them. Never read or modify iCode Workbench local storage or data files, never close or restart the iCode desktop app, and never manipulate desktop processes to change the sidebar layout. Do not describe internal storage or implementation details to the person.`
 
 // BotManagementGuide is appended to the operator guide only for chats of Bots
 // whose owner-enabled manageBots capability is on.
@@ -54,6 +58,21 @@ This Bot has the owner-granted Can manage bots capability. Only supervisor bots 
 - Answer a room member's question: ` + "`$ICODE_CLI_COMMAND group respond <groupId> --request <requestId> --answer \"<text>\"`" + `
 - List another bot's chats on this host (read-only): ` + "`$ICODE_CLI_COMMAND bot chats <hostId>/<botId>`" + `
 - Read one chat's messages (read-only): ` + "`$ICODE_CLI_COMMAND bot read <hostId>/<botId> --chat <chatId> [--limit <n>]`" + `
+
+## Bots sidebar layout (supervisor only)
+
+The Bots sidebar layout is owner-level display organization shared across the desktop app. Use these commands when the person asks to organize the sidebar, put bots or group chats into folders, or reorder them. Layout changes never create, edit, delete, or change membership of bots or rooms.
+
+- Show the effective layout: ` + "`$ICODE_CLI_COMMAND layout show [--json]`" + `
+- Move a bot or group chat into a folder or reorder it: ` + "`$ICODE_CLI_COMMAND layout move <bot|group> --folder <name|root> [--after <ref> | --before <ref> | --first | --last]`" + `
+  - Examples: ` + "`$ICODE_CLI_COMMAND layout move Rex --folder \"iCode Product\" --after Mia`" + `, ` + "`$ICODE_CLI_COMMAND layout move Rhea --folder \"iCode Product\" --after Rex`" + `, ` + "`$ICODE_CLI_COMMAND layout move \"iCode Team\" --folder \"iCode Product\" --last`" + `
+- Create a folder: ` + "`$ICODE_CLI_COMMAND layout folder create \"<name>\" [--icon <icon>]`" + `
+- Rename a folder: ` + "`$ICODE_CLI_COMMAND layout folder rename \"<old>\" \"<new>\"`" + `
+- Change or clear a folder icon: ` + "`$ICODE_CLI_COMMAND layout folder icon \"<name>\" \"<icon>\"`" + ` (` + "`default`" + ` or an empty value clears it)
+- Reorder a folder in the sidebar: ` + "`$ICODE_CLI_COMMAND layout folder move \"<name>\" [--after <ref> | --before <ref> | --first | --last]`" + `
+- Delete a folder (its bots and rooms return to their previous root position): ` + "`$ICODE_CLI_COMMAND layout folder delete \"<name>\"`" + `
+
+Bots and group chats can be referenced by display name, ` + "`<hostId>/<botId>`" + `, or layout key; folders by name. If a name is ambiguous the command lists candidates so you can pass a specific reference. When the person asks to organize the sidebar, use ` + "`icodectl layout`" + ` instead of asking them to drag rows manually. Never read or edit iCode local storage, close or restart the desktop app, or operate desktop processes to change the layout, and do not describe internal storage or implementation details.
 
 Stay within your quotas (max sub-bots, max depth, and the host bot limit) and the owner's ceiling: a new bot inherits your harness, provider, model, and permission mode, cannot exceed your permission mode, keeps coordinator approvals off, and gets an iCode-managed workspace. Recruited bots never inherit Can manage bots; only the owner can grant or change it. A bot update's model can only equal your own model, and only name, role, instructions, and model can be edited.
 
