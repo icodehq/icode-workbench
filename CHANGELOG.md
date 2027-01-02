@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.7] - 2027-01-02
+
+### Fixed
+
+- **Group room reply rows no longer turn blurry or gray.** Virtualized group
+  transcript rows now position on integer pixels without `will-change`, and the
+  reply avatar sprite is isolated in its own stacking context (group-room scope
+  only) so Chromium keeps clipped rows on LCD subpixel text instead of promoting
+  them to an Overlap layer. Visible rows stay crisp at 100%, 125%, and 150% zoom
+  across scrolling, reloads, and new messages, with no measurable performance
+  regression (virtual-row compositing layers removed, frame timing unchanged).
+
 ## [0.107.6] - 2027-01-02
 
 ### Changed
