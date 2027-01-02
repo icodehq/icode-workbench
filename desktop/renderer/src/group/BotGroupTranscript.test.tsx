@@ -1,7 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BotGroup, BotGroupTurn } from '@shared/client/types/group'
+import type { BotGroup, BotGroupReceipt, BotGroupTurn } from '@shared/client/types/group'
 import { EMPTY_CHAT_STATE } from '@shared/chat/types'
 import { BotGroupTranscript, pinSelectedRows, selectionRowRange } from './BotGroupTranscript'
 
@@ -25,6 +27,22 @@ function turn(overrides: Partial<BotGroupTurn> = {}): BotGroupTurn {
     updatedAt: '2026-12-01T10:00:13.000Z',
     ...overrides,
   }
+}
+
+function receipt(overrides: Partial<BotGroupReceipt> = {}): BotGroupReceipt {
+  return {
+    id: 'grct_1', postId: 'gpost_1', turnId: 'gturn_1', requestId: 'req_1',
+    kind: 'approval', memberName: 'Nova', detail: 'pnpm build:release',
+    decision: 'Allow once', actor: 'You', createdAt: '2026-12-01T10:00:10.000Z',
+    ...overrides,
+  }
+}
+
+async function flushDisclosure(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
 }
 
 function group(overrides: Partial<BotGroup> = {}): BotGroup {
@@ -224,7 +242,7 @@ describe('BotGroupTranscript', () => {
     expect(onOpenFileLink).toHaveBeenCalledWith('notes/tag-check.md', 'gmem_nova')
   })
 
-  it('shows hand-off attribution and receipts', async () => {
+  it('shows hand-off attribution and renders receipts inside their turn card', async () => {
     const groupValue = group({
       posts: [{
         id: 'gpost_1', groupId: 'grp_1', seq: 1,
@@ -247,8 +265,16 @@ describe('BotGroupTranscript', () => {
     })
     const host = await renderTranscript({ group: groupValue })
     expect(host.textContent).toContain('Hand-off from Nova')
-    // Approval receipts live in the approval dock, not the transcript.
-    expect(host.querySelector('.chat-receipt[data-receipt-id]')).toBeNull()
+    const turnCard = host.querySelector<HTMLElement>('article[data-turn-id="gturn_1"]')
+    expect(turnCard).not.toBeNull()
+    const line = turnCard?.querySelector<HTMLElement>('.chat-receipt[data-receipt-id="grct_1"]')
+    expect(line).not.toBeNull()
+    expect(line?.textContent).toContain('Approval')
+    expect(line?.textContent).toContain('pnpm build:release')
+    expect(line?.textContent).toContain('Allow once')
+    expect(line?.textContent).toContain('You')
+    expect(line?.textContent).not.toContain('Forge approval')
+    expect(host.querySelector('.group-request-receipts')).toBeNull()
     expect(host.textContent).toContain('Queued')
   })
 
@@ -525,5 +551,181 @@ describe('BotGroupTranscript bot-authored posts', () => {
     expect(host.querySelector('[data-group-post-author]')).toBeNull()
     expect(host.querySelector('.chat-user .chat-user-text')?.textContent).toBe('@Nova prepare the notes')
     expect(host.querySelector('.chat-user [aria-label="Post from Nova"]')).toBeNull()
+  })
+})
+
+describe('BotGroupTranscript receipts', () => {
+  it('aggregates multiple receipts behind a collapsed summary and expands details inside the turn', async () => {
+    const longDetail = `pnpm --filter @icode/desktop-renderer exec vitest run --reporter=verbose ${'x'.repeat(140)}`
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova run checks',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [turn({ id: 'gturn_1' })],
+        receipts: [
+          receipt({ id: 'grct_a', turnId: 'gturn_1', detail: 'pnpm lint', decision: 'Allow for session' }),
+          receipt({ id: 'grct_b', turnId: 'gturn_1', detail: longDetail, decision: 'Allow for session' }),
+        ],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    const card = host.querySelector<HTMLElement>('article[data-turn-id="gturn_1"]')!
+    const area = card.querySelector<HTMLElement>('.group-receipts')
+    expect(area?.getAttribute('aria-label')).toBe('Request receipts')
+    const summary = area?.querySelector<HTMLButtonElement>('button.chat-disclosure-summary')
+    expect(summary).not.toBeNull()
+    expect(summary?.getAttribute('aria-expanded')).toBe('false')
+    expect(summary?.textContent).toContain('2 approvals')
+    expect(summary?.textContent).toContain('Allow for session')
+    expect(summary?.textContent).toContain('You')
+    expect(card.querySelectorAll('[data-receipt-id]')).toHaveLength(0)
+    expect(card.textContent).not.toContain(longDetail)
+
+    await act(async () => { summary?.click() })
+    await flushDisclosure()
+    expect(summary?.getAttribute('aria-expanded')).toBe('true')
+    const details = Array.from(card.querySelectorAll<HTMLElement>('.group-receipt-list [data-receipt-id]'))
+    expect(details.map((entry) => entry.getAttribute('data-receipt-id'))).toEqual(['grct_a', 'grct_b'])
+    expect(details[0]?.textContent).toContain('Approval')
+    expect(details[0]?.textContent).toContain('pnpm lint')
+    expect(details[0]?.textContent).toContain('Allow for session')
+    expect(details[1]?.textContent).toContain(longDetail)
+    const longNode = details[1]?.querySelector<HTMLElement>('.group-receipt-detail')
+    expect(longNode?.getAttribute('title')).toBe(longDetail)
+    expect(longNode?.textContent).toBe(longDetail)
+
+    await act(async () => { summary?.click() })
+    expect(summary?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('uses a decision count when receipts in one turn have different decisions', async () => {
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova run checks',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [turn({ id: 'gturn_1' })],
+        receipts: [
+          receipt({ id: 'grct_1', decision: 'Allow once' }),
+          receipt({ id: 'grct_2', detail: 'rm -rf build', decision: 'Deny' }),
+        ],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    const summary = host.querySelector<HTMLElement>(
+      'article[data-turn-id="gturn_1"] button.chat-disclosure-summary',
+    )!
+    expect(summary.getAttribute('aria-expanded')).toBe('false')
+    expect(summary.textContent).toContain('2 approvals')
+    expect(summary.textContent).toContain('2 decisions')
+    expect(summary.textContent).not.toContain('Allow once')
+    expect(summary.textContent).not.toContain('Deny')
+    const summaryLine = summary.querySelector<HTMLElement>('.group-receipt-summary-line')
+    expect(summaryLine?.getAttribute('data-tone')).toBe('error')
+    const icon = summary.querySelector<HTMLElement>('.group-receipt-icon')
+    expect(icon?.textContent).toBe('×')
+    expect(icon?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('falls back to the owning post block when a receipt turn is not rendered', async () => {
+    const groupValue = group({
+      posts: [
+        {
+          id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova first',
+          attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+          turns: [turn({ id: 'gturn_1' })],
+          receipts: [receipt({ id: 'grct_match', turnId: 'gturn_1', detail: 'pnpm test' })],
+        },
+        {
+          id: 'gpost_2', groupId: 'grp_1', seq: 2, text: '@Nova second',
+          attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+          turns: [turn({ id: 'gturn_2', postId: 'gpost_2' })],
+          receipts: [receipt({
+            id: 'grct_missing', postId: 'gpost_2', turnId: 'gturn_missing', detail: 'pnpm lint',
+          })],
+        },
+      ],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    const card = host.querySelector<HTMLElement>('article[data-turn-id="gturn_1"]')!
+    expect(card.querySelector('.chat-receipt[data-receipt-id="grct_match"]')).not.toBeNull()
+    expect(host.querySelector('article[data-turn-id="gturn_2"] [data-receipt-id]')).toBeNull()
+    const postBlocks = Array.from(host.querySelectorAll<HTMLElement>('[data-row-kind="post"]'))
+    const secondPost = postBlocks[1]
+    expect(secondPost).toBeDefined()
+    const fallback = secondPost?.querySelector<HTMLElement>('.chat-receipt[data-receipt-id="grct_missing"]')
+    expect(fallback).not.toBeNull()
+    expect(fallback?.textContent).toContain('pnpm lint')
+    expect(postBlocks[0]?.querySelector('[data-receipt-id="grct_missing"]')).toBeNull()
+  })
+
+  it('renders answer receipts with truncated detail titles and long answer titles', async () => {
+    const longQuestion = 'Which release channel should the rollout target when both beta and stable are configured in the workspace?'
+    const answer = 'stable-2026-12-01\nwith canary verification'
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova pick a release channel',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [turn({ id: 'gturn_1' })],
+        receipts: [receipt({
+          id: 'grct_answer', kind: 'answer', detail: longQuestion, decision: answer,
+        })],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    const row = host.querySelector<HTMLElement>('.chat-receipt[data-receipt-id="grct_answer"]')!
+    expect(row.textContent).toContain('Answer')
+    expect(row.textContent).toContain(longQuestion)
+    expect(row.textContent).toContain('stable-2026-12-01')
+    expect(row.textContent).toContain('You')
+    expect(row.getAttribute('data-tone')).toBe('success')
+    const icon = row.querySelector<HTMLElement>('.group-receipt-icon')
+    expect(icon?.textContent).toBe('✓')
+    expect(icon?.getAttribute('aria-hidden')).toBe('true')
+    const detail = row.querySelector<HTMLElement>('.group-receipt-detail')
+    expect(detail?.getAttribute('title')).toBe(longQuestion)
+    expect(detail?.classList.contains('min-w-0')).toBe(true)
+    expect(detail?.classList.contains('truncate')).toBe(true)
+    const decision = row.querySelector<HTMLElement>('.group-receipt-decision')
+    expect(decision?.getAttribute('title')).toBe(answer)
+    expect(decision?.textContent).toBe(answer)
+    expect(decision?.classList.contains('min-w-0')).toBe(true)
+    expect(decision?.classList.contains('truncate')).toBe(true)
+  })
+
+  it('marks denied approvals with error tone and icon', async () => {
+    const groupValue = group({
+      posts: [{
+        id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Nova clean build',
+        attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
+        turns: [turn({ id: 'gturn_1' })],
+        receipts: [receipt({ id: 'grct_deny', detail: 'rm -rf dist', decision: 'Deny' })],
+      }],
+    })
+    const host = await renderTranscript({ group: groupValue })
+    const row = host.querySelector<HTMLElement>('.chat-receipt[data-receipt-id="grct_deny"]')!
+    expect(row.textContent).toContain('Deny')
+    expect(row.textContent).toContain('rm -rf dist')
+    expect(row.getAttribute('data-tone')).toBe('error')
+    const icon = row.querySelector<HTMLElement>('.group-receipt-icon')
+    expect(icon?.textContent).toBe('×')
+    expect(icon?.classList.contains('chat-receipt-icon-error')).toBe(true)
+    expect(icon?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('keeps the flat receipt CSS, wrapping expanded details, and virtual-row blur fixes', () => {
+    const cssPath = [
+      resolve(process.cwd(), '../../shared/bot/group.css'),
+      resolve(process.cwd(), 'shared/bot/group.css'),
+    ].find((candidate) => existsSync(candidate))
+    expect(cssPath).toBeDefined()
+    const css = readFileSync(cssPath ?? '', 'utf8')
+    expect(css).not.toContain('.group-request-receipts')
+    expect(css).toMatch(
+      /\.group-receipt \.group-receipt-body \.group-receipt-detail,[\s\S]*?\{[^}]*overflow-wrap:\s*anywhere/,
+    )
+    expect(css).toMatch(
+      /\.group-receipt\.is-compact \.group-receipt-detail,[\s\S]*?\{[^}]*white-space:\s*nowrap/,
+    )
+    expect(css).toMatch(/\.group-virtual-row \.bot-avatar\s*\{\s*isolation:\s*isolate;\s*\}/)
   })
 })

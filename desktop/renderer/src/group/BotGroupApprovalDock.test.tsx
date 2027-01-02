@@ -68,7 +68,7 @@ describe('BotGroupApprovalDock', () => {
     expect(onRespond).toHaveBeenCalledWith('req_perm_1', { decision: 'deny' })
   })
 
-  it('switches between waiting members without losing card state and lists dock receipts', async () => {
+  it('switches between waiting members without losing card state and never renders processed receipts', async () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     const base = group()
     container = document.createElement('div')
@@ -113,8 +113,10 @@ describe('BotGroupApprovalDock', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)) })
     const chips = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-request-member]'))
     expect(chips.map((chip) => chip.getAttribute('data-request-member'))).toEqual(['gmem_forge', 'gmem_patch'])
-    expect(container.querySelector('.chat-receipt[data-receipt-id="grct_old"]')?.textContent)
-      .toContain('Forge approval')
+    expect(container.querySelector('.group-request-receipts')).toBeNull()
+    expect(container.querySelector('.chat-receipt')).toBeNull()
+    expect(container.querySelector('[data-receipt-id="grct_old"]')).toBeNull()
+    expect(container.textContent).not.toContain('pnpm lint')
     await act(async () => { chips[1]?.click() })
     const patchCard = container.querySelector<HTMLElement>('[data-group-request-card="gmem_patch"]')!
     expect(patchCard.hidden).toBe(false)
@@ -129,6 +131,40 @@ describe('BotGroupApprovalDock', () => {
     await act(async () => { chips[1]?.click() })
     expect(patchCard.hidden).toBe(false)
     expect(other.value).toBe('v9-custom')
+  })
+
+  it('renders nothing when only processed receipts exist and no request is pending', async () => {
+    const onRespond = vi.fn().mockResolvedValue(undefined)
+    const base = group()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(createElement(BotGroupApprovalDock, {
+        group: {
+          ...base,
+          pendingRequests: [],
+          posts: [{
+            id: 'gpost_1', groupId: 'grp_1', seq: 1, text: '@Forge build',
+            attachments: [], createdAt: '2026-12-01T10:00:00.000Z', turns: [],
+            receipts: [{
+              id: 'grct_old', postId: 'gpost_1', turnId: 'gturn_0', requestId: 'req_old',
+              kind: 'approval', memberName: 'Forge', detail: 'pnpm lint', decision: 'Allow once',
+              actor: 'You', createdAt: '2026-12-01T09:59:00.000Z',
+            }],
+          }],
+        },
+        onRespond,
+      }))
+    })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)) })
+    expect(container.querySelector('.chat-dock')).toBeNull()
+    expect(container.querySelector('.group-request-receipts')).toBeNull()
+    expect(container.querySelector('.chat-receipt')).toBeNull()
+    expect(container.querySelector('[data-group-request-card]')).toBeNull()
+    expect(container.querySelector('button')).toBeNull()
+    expect(container.textContent).toBe('')
+    expect(onRespond).not.toHaveBeenCalled()
   })
 
   it('renders question cards with option answers', async () => {

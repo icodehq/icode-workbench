@@ -446,7 +446,7 @@ test('[C14][C16][I02][I04][I05][I06] active edit cards, subagent full history an
   await expect(dock.locator('.chat-task-dock-stop-all')).toHaveCount(0)
 })
 
-test('[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write dock receipts', async ({ page, request }) => {
+test('[C12][I07][I08][I09][I10] multi-member approvals switch without losing card state and write receipts into replies', async ({ page, request }) => {
   const group = baseGroup({
     members: [member(NOVA), member(PATCH), member(FORGE)],
     posts: [
@@ -507,22 +507,27 @@ test('[C12][I07][I08][I09][I10] multi-member approvals switch without losing car
   await dock.locator('[data-request-member="gmem_patch"]').click()
   await expect(patchCard.getByPlaceholder('Other answer…')).toHaveValue('v9-custom')
 
-  // I08: Allow once answers Forge directly and leaves a dock receipt; the question card survives.
+  // I08: Allow once answers Forge directly and leaves a receipt in Forge's reply; the question card survives.
   await dock.locator('[data-request-member="gmem_forge"]').click()
   await dock.getByRole('button', { name: 'Allow once' }).click()
   await expect(dock.locator('[data-group-request-card="gmem_forge"]')).toHaveCount(0)
-  const receipt = workspace.locator('.chat-receipt', { hasText: 'Forge approval' })
-  await expect(receipt).toContainText('pnpm build:release')
-  await expect(receipt).toContainText('Allow once')
-  await expect(receipt).toContainText('You')
+  const forgeReceipt = workspace.getByRole('article', { name: 'Reply from Forge' }).last().locator('.chat-receipt')
+  await expect(forgeReceipt).toContainText('Approval')
+  await expect(forgeReceipt).toContainText('pnpm build:release')
+  await expect(forgeReceipt).toContainText('Allow once')
+  await expect(forgeReceipt).toContainText('You')
   await expect(workspace.locator('[data-group-request-card="gmem_patch"]')).toBeVisible()
   await expect(workspace.locator('[data-group-request-card="gmem_patch"]').getByPlaceholder('Other answer…'))
     .toHaveValue('v9-custom')
   await workspace.locator('[data-group-request-card="gmem_patch"]').getByRole('button', { name: 'Submit' }).click()
   await expect(dock).toHaveCount(0)
-  await expect(workspace.locator('.chat-receipt', { hasText: 'Patch answered' })).toContainText('v9-custom')
-  // User C4 decision: answers go directly to the host with a durable dock
-  // receipt and intentionally do not add a room owner post.
+  const patchReceipt = workspace.getByRole('article', { name: 'Reply from Patch' }).last().locator('.chat-receipt')
+  await expect(patchReceipt).toContainText('Answer')
+  await expect(patchReceipt).toContainText('Which release tag should I use?')
+  await expect(patchReceipt).toContainText('v9-custom')
+  await expect(patchReceipt).toContainText('You')
+  // User C4 decision: answers go directly to the host with a durable receipt
+  // in the reply and intentionally do not add a room owner post.
   await expect(workspace.locator('.group-transcript .chat-row.chat-user')).toHaveCount(2)
 
   // I09 / I10: runtime requests for Allow for session and Deny through the real API.
@@ -532,16 +537,20 @@ test('[C12][I07][I08][I09][I10] multi-member approvals switch without losing car
   await expect(dock).toBeVisible()
   await dock.getByRole('button', { name: 'Allow for session' }).click()
   await expect(dock).toHaveCount(0)
-  await expect(workspace.locator('.chat-receipt', { hasText: 'Forge approval' }).last()).toContainText('Allow for session')
-  await expect(workspace.getByRole('article', { name: 'Reply from Forge' }).last()).toContainText('Allowed for this session')
+  const sessionReply = workspace.getByRole('article', { name: 'Reply from Forge' }).last()
+  await expect(sessionReply.locator('.chat-receipt')).toContainText('Allow for session')
+  await expect(sessionReply).toContainText('Allowed for this session')
 
   await textarea.fill('@Forge build one more')
   await textarea.press('Enter')
   await expect(dock).toBeVisible()
   await dock.getByRole('button', { name: 'Deny' }).click()
   await expect(dock).toHaveCount(0)
-  await expect(workspace.locator('.chat-receipt', { hasText: 'Forge approval' }).last()).toContainText('Deny')
-  await expect(workspace.getByRole('article', { name: 'Reply from Forge' }).last()).toContainText('Denied.')
+  const deniedReply = workspace.getByRole('article', { name: 'Reply from Forge' }).last()
+  const deniedReceipt = deniedReply.locator('.chat-receipt')
+  await expect(deniedReceipt).toContainText('Deny')
+  await expect(deniedReceipt).toHaveAttribute('data-tone', 'error')
+  await expect(deniedReply).toContainText('Denied.')
 })
 
 test('[C07][C11][C13][I11][I12][I13][I16] per-seat queue steer/send-now/edit/delete, member stop and Escape', async ({ page, request }) => {

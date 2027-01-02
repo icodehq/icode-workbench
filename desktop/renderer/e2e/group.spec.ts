@@ -142,7 +142,8 @@ test('posts with mention chips, answers approvals, retries failures, and stops a
   await expect(workspace.getByRole('article', { name: 'Reply from Nova' }).last()).toContainText('Plan updated')
   await expect(workspace.getByRole('article', { name: 'Reply from Patch' }).last()).toContainText('Hand-off from Nova')
 
-  // A build request from Forge waits in the approval dock; the first answer adds a receipt.
+  // A build request from Forge waits in the approval dock; the answer moves the
+  // receipt into Forge's reply card instead of stacking it above the composer.
   await textarea.fill('@Forge run the release build')
   await textarea.press('Enter')
   const dock = workspace.locator('[aria-label="Member approvals"]')
@@ -153,11 +154,14 @@ test('posts with mention chips, answers approvals, retries failures, and stops a
   await expect(dock.getByText('Every member in the room sees this request; the first answer wins.')).toBeVisible()
   await dock.getByRole('button', { name: 'Allow once' }).click()
   await expect(dock).toHaveCount(0)
-  const receipt = workspace.locator('.chat-receipt', { hasText: 'Forge approval' })
+  const forgeReply = workspace.getByRole('article', { name: 'Reply from Forge' }).last()
+  const receipt = forgeReply.locator('.chat-receipt')
+  await expect(receipt).toContainText('Approval')
   await expect(receipt).toContainText('pnpm build:release')
   await expect(receipt).toContainText('Allow once')
   await expect(receipt).toContainText('You')
-  await expect(workspace.getByRole('article', { name: 'Reply from Forge' }).last()).toContainText('Approved')
+  await expect(forgeReply).toContainText('Approved')
+  await expect(workspace.locator('.group-request-receipts')).toHaveCount(0)
 
   // A failed turn can be retried in place.
   await textarea.fill('@Forge fail this')
