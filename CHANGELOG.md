@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.6] - 2027-01-02
+
+### Changed
+
+- **Files and watcher reconciliation are now path-scoped.** With compact folders
+  enabled, the tree follows only genuine unary chains and no longer prefetches
+  sibling directories when the root opens; ignored files remain hidden by default,
+  and compact folder and compact row toggles join the Files actions menu. Watch
+  bursts are coalesced, only the loaded directories affected by a batch are
+  refreshed, polling probes just the current scope root and returns changed paths
+  without a full refresh, the first watcher connection refreshes only missing or
+  stale cached directories, and a full refresh is reserved for reconnect, rescan,
+  or an explicit refresh. The files watch controller now distinguishes initial
+  connect and reconnect from poll ticks. A bounded per-worktree cache keeps
+  directory listings, selection, and scroll position (8 worktrees × 160
+  directories, 30 s TTL, invalidated by option changes, watcher batches, and
+  mutations), so returning to a worktree paints from cache. File tree rows are
+  memoized with stable callbacks and rendered through a fixed-row-height virtual
+  window that follows the 2K row metrics.
+- **Inspector panels load on demand and long lists are virtualized.** Files,
+  Search, Changes, and History panels are code-split with `React.lazy` and
+  lazy-mounted, stay mounted but hidden when switching tabs, and a worktree switch
+  loads only the active tab. Changes and History long lists use a virtual window,
+  and their commit and change rows are memoized for stable updates.
+- **Right inspector adopts the iCode design system.** A scoped `.ic-inspector`
+  token sheet aligns the right inspector with the sidebar and chat styling (Geist
+  type, hairlines, soft surfaces, 8px panels, 6px controls, 4px chips, and
+  semantic status colors). Files gains a grouped toolbar with context breadcrumb,
+  filter, and labelled icon buttons, neutral file icons, and faded ignored rows;
+  Changes, History, and Search share unified headers, rows, review shelf, commit
+  composer, detail bar, filters, and hit highlighting. The inspector scales type
+  and row metrics on 2K displays, defaults to a 384px width on 2K with stored
+  widths still taking priority, and includes dark tokens, reduced-motion, and
+  pointer-coarse rules. There are no breaking API changes and no new dependencies.
+
 ## [0.107.5] - 2027-01-02
 
 ### Added

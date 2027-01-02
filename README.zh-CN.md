@@ -30,7 +30,7 @@
   <img alt="平台：Windows、Linux、macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-08C?style=flat">
   <img alt="移动端：预览" src="https://img.shields.io/badge/mobile-preview-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.107.5" src="https://img.shields.io/badge/version-v0.107.5-08C?style=flat">
+  <img alt="Version: v0.107.6" src="https://img.shields.io/badge/version-v0.107.6-08C?style=flat">
   <img alt="Pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
@@ -128,7 +128,7 @@ harness 会话。每个会话都是智能体自己的 TUI，运行在真实的 P
 真实编辑器与预览；跨主机协作的 Bot 和群聊；以及来自 harness 而不是靠抓屏得到的
 注意力信号。
 
-**状态：v0.107.5。** 桌面应用是主要客户端，运行在 Windows、Linux（包括
+**状态：v0.107.6。** 桌面应用是主要客户端，运行在 Windows、Linux（包括
 WSL2/WSLg）以及 macOS x64/arm64 上。**iCode Mobile（预览）** 为 Android 和 iOS
 提供原生 Expo 伴侣应用，连接已配对的桌面端：跨主机的实时注意力、内联处理权限和
 提问审批、原生会话聊天，以及由主机提供的 Terminal、Changes 和 Files 工作台外壳。
