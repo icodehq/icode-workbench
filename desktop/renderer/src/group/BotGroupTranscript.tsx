@@ -1096,7 +1096,7 @@ export function BotGroupTranscript({
                   top: 0,
                   left: 0,
                   width: '100%',
-                  transform: `translateY(${item.start}px)`,
+                  transform: `translateY(${Math.round(item.start)}px)`,
                 }}
               >
                 {renderRow(row)}

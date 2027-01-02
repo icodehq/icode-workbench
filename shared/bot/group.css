@@ -540,7 +540,10 @@ html[data-motion='reduced'] .group-toast { animation: none; }
   white-space: nowrap;
 }
 /* Virtualized group timeline rows keep the per-turn bracket look. */
-.group-virtual-row { will-change: transform; }
+/* Keep each sprite's SVG paint inside its own stacking context: without this,
+   Chromium can promote a partially clipped reply row to an Overlap layer, which
+   turns off LCD subpixel text for the row. Group-scoped so 1:1 chat is untouched. */
+.group-virtual-row .bot-avatar { isolation: isolate; }
 .group-virtual-row[data-virtual-row='handoff'] .group-replies { margin-bottom: 0; }
 .group-virtual-row[data-virtual-row='turn'] .group-replies { margin-bottom: 4px; }
 .group-virtual-row[data-virtual-row='workers'] .group-replies {
