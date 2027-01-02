@@ -492,7 +492,14 @@ const RoomChatComposer = forwardRef<ChatComposerHandle, ChatComposerRoomProps>(
 export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
   function ChatComposer(props, ref) {
     if ('room' in props) {
-      return <RoomChatComposer ref={ref} room={props.room} transport={props.transport} />
+      return (
+        <RoomChatComposer
+          ref={ref}
+          room={props.room}
+          transport={props.transport}
+          visible={props.visible}
+        />
+      )
     }
     return <SessionChatComposer ref={ref} {...props} />
   },

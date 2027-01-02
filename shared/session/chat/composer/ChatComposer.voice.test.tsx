@@ -102,6 +102,16 @@ function voiceHarness(options: {
   })
 }
 
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined
+  let reject: (error: unknown) => void = () => undefined
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 beforeEach(() => {
   resetVoicePreferencesCacheForTests()
   window.localStorage.clear()
@@ -228,7 +238,11 @@ async function rerenderSession(props: SessionRenderProps, store: ChatStoreStub):
   await flush()
 }
 
-function roomProps(groupId = 'grp_1', onSubmit = vi.fn().mockResolvedValue(true)) {
+function roomProps(
+  groupId = 'grp_1',
+  onSubmit = vi.fn().mockResolvedValue(true),
+  visible?: boolean,
+) {
   return {
     room: {
       groupId,
@@ -244,29 +258,50 @@ function roomProps(groupId = 'grp_1', onSubmit = vi.fn().mockResolvedValue(true)
       deleteAttachment: vi.fn(),
       previewUrl: vi.fn(() => ''),
     },
+    ...(visible === undefined ? {} : { visible }),
   }
+}
+
+interface RoomRenderOptions {
+  ref?: ReturnType<typeof createRef<ChatComposerHandle>>
+  groupId?: string
+  visible?: boolean
+  onSubmit?: ReturnType<typeof vi.fn>
 }
 
 async function renderRoom(
   voice: ReturnType<typeof createVoiceTestHarness>,
-  options: { ref?: ReturnType<typeof createRef<ChatComposerHandle>>; groupId?: string } = {},
-): Promise<{ onSubmit: ReturnType<typeof vi.fn> }> {
+  options: RoomRenderOptions = {},
+): Promise<{
+  onSubmit: ReturnType<typeof vi.fn>
+  rerender: (next?: { visible?: boolean; groupId?: string }) => Promise<void>
+}> {
   await disposeCurrentRender()
   await voice.ready
-  const onSubmit = vi.fn().mockResolvedValue(true)
+  const onSubmit = options.onSubmit ?? vi.fn().mockResolvedValue(true)
+  let current = { groupId: options.groupId, visible: options.visible }
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  const props = { ...roomProps(options.groupId, onSubmit), ref: options.ref }
-  await act(async () => {
-    root?.render(createElement(
-      VoiceProvider,
-      { controller: voice.controller },
-      createElement(ChatComposer, props),
-    ))
-  })
-  await flush()
-  return { onSubmit }
+  const render = async (): Promise<void> => {
+    const props = { ...roomProps(current.groupId, onSubmit, current.visible), ref: options.ref }
+    await act(async () => {
+      root?.render(createElement(
+        VoiceProvider,
+        { controller: voice.controller },
+        createElement(ChatComposer, props),
+      ))
+    })
+    await flush()
+  }
+  await render()
+  return {
+    onSubmit,
+    rerender: async (next = {}) => {
+      current = { ...current, ...next }
+      await render()
+    },
+  }
 }
 
 describe('ChatComposer voice entry', () => {
@@ -505,6 +540,141 @@ describe('ChatComposer voice entry', () => {
     expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
     expect(voice.audio.closedContexts).toBeGreaterThan(0)
   })
+
+  it('starts normal recording after a pending model-status check resolves ready', async () => {
+    const voice = voiceHarness()
+    const startVoiceSpy = vi.spyOn(voice.controller, 'startVoice')
+    await renderSession({ voice })
+    const gate = deferred<ReturnType<typeof makeVoiceModelStatus> | null>()
+    voice.bridge.statusImpl = () => gate.promise
+    await act(async () => { voiceButton()?.click() })
+    expect(startVoiceSpy).not.toHaveBeenCalled()
+    expect(voice.media.requests).toHaveLength(0)
+    await act(async () => {
+      gate.resolve(makeVoiceModelStatus({ phase: 'ready', bytes: 4096 }))
+    })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(startVoiceSpy).toHaveBeenCalledTimes(1)
+    expect(voice.media.requests).toHaveLength(1)
+    expect(voice.media.allTracks.some((track) => !track.stopped)).toBe(true)
+    await act(async () => { keydown(textarea(), 'Escape') })
+    await flush()
+    expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
+  })
+
+  it('drops a pending model-status check when the tab is hidden and recovers when visible again', async () => {
+    const voice = voiceHarness()
+    const startVoiceSpy = vi.spyOn(voice.controller, 'startVoice')
+    const store = await renderSession({ voice })
+    const gate = deferred<ReturnType<typeof makeVoiceModelStatus> | null>()
+    voice.bridge.statusImpl = () => gate.promise
+    await act(async () => { voiceButton()?.click() })
+    await rerenderSession({ voice, visible: false }, store)
+    await act(async () => {
+      gate.resolve(makeVoiceModelStatus({ phase: 'ready', bytes: 4096 }))
+    })
+    await flush()
+    expect(startVoiceSpy).not.toHaveBeenCalled()
+    expect(voice.media.requests).toHaveLength(0)
+    expect(voice.media.allTracks).toHaveLength(0)
+    expect(voice.engine.requests).toHaveLength(0)
+    expect(container?.textContent).not.toContain('Recording…')
+
+    voice.bridge.statusImpl = null
+    await rerenderSession({ voice, visible: true }, store)
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(startVoiceSpy).toHaveBeenCalledTimes(1)
+    expect(voice.media.requests).toHaveLength(1)
+    await act(async () => { keydown(textarea(), 'Escape') })
+    await flush()
+  })
+
+  it('drops a pending model-status check after unmount without requesting the microphone', async () => {
+    const voice = voiceHarness()
+    const startVoiceSpy = vi.spyOn(voice.controller, 'startVoice')
+    await renderSession({ voice })
+    const gate = deferred<ReturnType<typeof makeVoiceModelStatus> | null>()
+    voice.bridge.statusImpl = () => gate.promise
+    await act(async () => { voiceButton()?.click() })
+    await act(async () => { root?.unmount() })
+    root = null
+    await act(async () => {
+      gate.resolve(makeVoiceModelStatus({ phase: 'ready', bytes: 4096 }))
+    })
+    await flush()
+    expect(startVoiceSpy).not.toHaveBeenCalled()
+    expect(voice.media.requests).toHaveLength(0)
+    expect(voice.media.allTracks).toHaveLength(0)
+    expect(voice.engine.requests).toHaveLength(0)
+  })
+
+  it('drops a pending model-status check after switching scope or disabling, and on rejection while hidden', async () => {
+    const voice = voiceHarness()
+    const startVoiceSpy = vi.spyOn(voice.controller, 'startVoice')
+    const store = await renderSession({ voice })
+    const gate = deferred<ReturnType<typeof makeVoiceModelStatus> | null>()
+    voice.bridge.statusImpl = () => gate.promise
+    await act(async () => { voiceButton()?.click() })
+    await rerenderSession({ voice, sessionId: 'ses_2' }, store)
+    await act(async () => {
+      gate.resolve(makeVoiceModelStatus({ phase: 'ready', bytes: 4096 }))
+    })
+    await flush()
+    expect(startVoiceSpy).not.toHaveBeenCalled()
+    expect(voice.media.requests).toHaveLength(0)
+    expect(container?.textContent).not.toContain('Recording…')
+
+    // A rejected status check after hiding must not leave a model prompt or a stuck check.
+    voice.bridge.statusImpl = null
+    await rerenderSession({ voice, sessionId: 'ses_2', visible: true }, store)
+    const rejecting = deferred<ReturnType<typeof makeVoiceModelStatus> | null>()
+    voice.bridge.statusImpl = () => rejecting.promise
+    await act(async () => { voiceButton()?.click() })
+    await rerenderSession({ voice, sessionId: 'ses_2', visible: false }, store)
+    await act(async () => { rejecting.reject(new Error('status unavailable')) })
+    await flush()
+    expect(startVoiceSpy).not.toHaveBeenCalled()
+    expect(container?.textContent).not.toContain('is needed for local recognition')
+    expect(container?.textContent).not.toContain('Recording…')
+
+    // Clearing the pending state on hide lets a restored, still-enabled composer record.
+    voice.bridge.statusImpl = null
+    await rerenderSession({ voice, sessionId: 'ses_2', visible: true }, store)
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(startVoiceSpy).toHaveBeenCalledTimes(1)
+    await act(async () => { keydown(textarea(), 'Escape') })
+    await flush()
+  })
+
+  it('drops a pending model-status check when voice input is disabled in preferences', async () => {
+    const voice = voiceHarness()
+    const startVoiceSpy = vi.spyOn(voice.controller, 'startVoice')
+    await renderSession({ voice })
+    const gate = deferred<ReturnType<typeof makeVoiceModelStatus> | null>()
+    voice.bridge.statusImpl = () => gate.promise
+    await act(async () => { voiceButton()?.click() })
+    await act(async () => { updateVoicePreferences({ enabled: false }) })
+    await flush()
+    expect(voiceButton()).toBeUndefined()
+    await act(async () => {
+      gate.resolve(makeVoiceModelStatus({ phase: 'ready', bytes: 4096 }))
+    })
+    await flush()
+    expect(startVoiceSpy).not.toHaveBeenCalled()
+    expect(voice.media.requests).toHaveLength(0)
+    expect(voice.media.allTracks).toHaveLength(0)
+
+    voice.bridge.statusImpl = null
+    await act(async () => { updateVoicePreferences({ enabled: true }) })
+    await flush()
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(startVoiceSpy).toHaveBeenCalledTimes(1)
+    await act(async () => { keydown(textarea(), 'Escape') })
+    await flush()
+  })
 })
 
 describe('Room ChatComposer voice entry', () => {
@@ -556,6 +726,82 @@ describe('Room ChatComposer voice entry', () => {
     expect(voice.media.allTracks.length).toBe(before)
     expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
     expect(container?.textContent).not.toContain('Recording…')
+  })
+
+  it('cancels a room recording when the room view is hidden and ignores late results', async () => {
+    const engine = createFakeEngine({ manual: true, resultText: 'hidden room words' })
+    const voice = voiceHarness({ engine })
+    const { onSubmit, rerender } = await renderRoom(voice)
+    await act(async () => { setTextareaValue('draft ') })
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(voice.media.allTracks.some((track) => !track.stopped)).toBe(true)
+    expect(voice.media.requests).toHaveLength(1)
+
+    await rerender({ visible: false })
+    expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
+    expect(container?.textContent).not.toContain('Recording…')
+    expect(voice.engine.requests).toHaveLength(0)
+
+    // Clicking the hidden composer's mic must not start capture.
+    await act(async () => { voiceButton()?.click() })
+    await flush()
+    expect(voice.media.requests).toHaveLength(1)
+    expect(voice.media.allTracks).toHaveLength(1)
+    expect(voice.engine.requests).toHaveLength(0)
+    expect(textarea().value).toBe('draft ')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    // Showing the room again restores normal recording.
+    await rerender({ visible: true })
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(voice.media.requests).toHaveLength(2)
+    await act(async () => { keydown(textarea(), 'Escape') })
+    await flush()
+    expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
+
+    // Hiding during transcription cancels the result before insertion.
+    const transcribeEngine = createFakeEngine({ manual: true, resultText: 'late hidden result' })
+    const transcribeVoice = voiceHarness({ engine: transcribeEngine })
+    const { onSubmit: onSubmitLate, rerender: rerenderLate } = await renderRoom(transcribeVoice)
+    await act(async () => { setTextareaValue('keep ') })
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Transcribing…') === true)
+    expect(transcribeEngine.pending).toHaveLength(1)
+    await rerenderLate({ visible: false })
+    await flush()
+    expect(transcribeEngine.cancelCalls).toBeGreaterThanOrEqual(1)
+    expect(transcribeEngine.pending).toHaveLength(0)
+    expect(container?.textContent).not.toContain('Transcribing…')
+    expect(container?.textContent).not.toContain('late hidden result')
+    expect(textarea().value).toBe('keep ')
+    expect(onSubmitLate).not.toHaveBeenCalled()
+  })
+
+  it('does not start a room recording while the room view is hidden', async () => {
+    const voice = voiceHarness()
+    const { onSubmit, rerender } = await renderRoom(voice, { visible: false })
+    await act(async () => { setTextareaValue('hidden draft') })
+    expect(container?.textContent).not.toContain('Recording…')
+    await act(async () => { voiceButton()?.click() })
+    await flush()
+    expect(voice.media.requests).toHaveLength(0)
+    expect(voice.media.allTracks).toHaveLength(0)
+    expect(voice.engine.requests).toHaveLength(0)
+    expect(container?.textContent).not.toContain('Recording…')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await rerender({ visible: true })
+    await act(async () => { voiceButton()?.click() })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(voice.media.requests).toHaveLength(1)
+    expect(button('Send')?.disabled).toBe(true)
+    await act(async () => { keydown(textarea(), 'Escape') })
+    await flush()
+    expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
   })
 
   it('hides room voice input without the bridge', async () => {

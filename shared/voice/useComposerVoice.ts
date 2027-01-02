@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { useVoiceActiveOwner, useVoiceController, useVoiceModelStatus } from './context'
 import { getVoicePreferencesSnapshot, useVoicePreferences } from './preferences'
@@ -65,7 +65,19 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
   insertRef.current = options.insertText
   const sessionRef = useRef<VoiceSession | null>(null)
   const checkingRef = useRef(false)
+  const checkTokenRef = useRef(0)
+  const mountedRef = useRef(true)
   const lastScopeRef = useRef(scopeKey)
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
+  const disabledRef = useRef(disabled)
+  disabledRef.current = disabled
+  const enabledRef = useRef(preferences.enabled)
+  enabledRef.current = preferences.enabled
+  const scopeKeyRef = useRef(scopeKey)
+  scopeKeyRef.current = scopeKey
+  const controllerRef = useRef(controller)
+  controllerRef.current = controller
   const [view, setView] = useState<ComposerVoiceView>({ kind: 'idle' })
   const [elapsedMs, setElapsedMs] = useState(0)
   const [enginePhase, setEnginePhase] = useState<VoiceEnginePhase | null>(null)
@@ -74,6 +86,11 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
   const [downloadError, setDownloadError] = useState<string | null>(null)
   const viewRef = useRef(view)
   viewRef.current = view
+
+  const invalidatePendingChecks = useCallback(() => {
+    checkTokenRef.current += 1
+    checkingRef.current = false
+  }, [])
 
   const cancelOwnSession = useCallback((dispose = false) => {
     const current = sessionRef.current
@@ -95,12 +112,20 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
   }, [])
 
   const startRecording = useCallback(() => {
-    if (controller === null) return
+    if (
+      controller === null
+      || !mountedRef.current
+      || !visibleRef.current
+      || disabledRef.current
+      || !getVoicePreferencesSnapshot().enabled
+    ) return
     const stale = sessionRef.current
     if (stale !== null) {
       sessionRef.current = null
       stale.dispose()
     }
+    const scope = scopeKeyRef.current
+    const active = (): boolean => mountedRef.current && scopeKeyRef.current === scope
     const prefs = getVoicePreferencesSnapshot()
     setDownloadError(null)
     setFallbackNotice(false)
@@ -113,6 +138,7 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
         language: prefs.language,
         callbacks: {
           onPhase: (phase) => {
+            if (!active()) return
             switch (phase) {
               case 'requesting':
                 setElapsedMs(0)
@@ -140,14 +166,20 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
                 break
             }
           },
-          onFallback: () => setFallbackNotice(true),
-          onEnginePhase: (phase) => setEnginePhase(phase),
+          onFallback: () => {
+            if (active()) setFallbackNotice(true)
+          },
+          onEnginePhase: (phase) => {
+            if (active()) setEnginePhase(phase)
+          },
           onProgress: (progress) => {
+            if (!active()) return
             if (typeof progress.percent === 'number' && Number.isFinite(progress.percent)) {
               setProgressPercent(Math.max(0, Math.min(100, Math.round(progress.percent))))
             }
           },
           onResult: (result) => {
+            if (!active() || !visibleRef.current) return
             const text = result.text.trim()
             if (text === '') {
               const error = new VoiceError('no-speech', 'No speech was detected.')
@@ -169,6 +201,7 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
             setView({ kind: 'idle' })
           },
           onError: (error) => {
+            if (!active()) return
             resetTransient()
             setView({
               kind: 'error',
@@ -190,7 +223,14 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
   }, [controller, resetTransient])
 
   const beginVoice = useCallback(() => {
-    if (controller === null || disabled || checkingRef.current) return
+    if (
+      controller === null
+      || disabled
+      || !visible
+      || !preferences.enabled
+      || !mountedRef.current
+      || checkingRef.current
+    ) return
     const current = viewRef.current
     if (current.kind === 'recording') {
       sessionRef.current?.stop()
@@ -202,19 +242,35 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
       sessionRef.current = null
       setView({ kind: 'idle' })
     }
+    const token = checkTokenRef.current + 1
+    checkTokenRef.current = token
     checkingRef.current = true
+    const scope = scopeKeyRef.current
+    const alive = (): boolean => (
+      mountedRef.current
+      && token === checkTokenRef.current
+      && controllerRef.current === controller
+      && visibleRef.current
+      && !disabledRef.current
+      && enabledRef.current
+      && scopeKeyRef.current === scope
+    )
     void controller.refreshModelStatus().then((status) => {
+      if (token !== checkTokenRef.current) return
       checkingRef.current = false
+      if (!alive()) return
       if (status !== null && status.phase === 'ready') {
         startRecording()
       } else {
         setView({ kind: 'model' })
       }
     }, () => {
+      if (token !== checkTokenRef.current) return
       checkingRef.current = false
+      if (!alive()) return
       setView({ kind: 'model' })
     })
-  }, [controller, disabled, startRecording])
+  }, [controller, disabled, preferences.enabled, startRecording, visible])
 
   const toggleMic = useCallback(() => {
     if (viewRef.current.kind === 'recording') {
@@ -223,7 +279,13 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
     }
     if (viewRef.current.kind === 'transcribing') return
     if (viewRef.current.kind === 'model' || viewRef.current.kind === 'model-ready') {
-      if (modelStatus?.phase === 'ready') {
+      if (
+        modelStatus?.phase === 'ready'
+        && mountedRef.current
+        && visibleRef.current
+        && !disabledRef.current
+        && getVoicePreferencesSnapshot().enabled
+      ) {
         startRecording()
       }
       return
@@ -232,12 +294,19 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
   }, [beginVoice, modelStatus, startRecording])
 
   const cancel = useCallback(() => {
+    invalidatePendingChecks()
     cancelOwnSession()
     resetTransient()
     setView({ kind: 'idle' })
-  }, [cancelOwnSession, resetTransient])
+  }, [cancelOwnSession, invalidatePendingChecks, resetTransient])
 
   const retry = useCallback(() => {
+    if (
+      !mountedRef.current
+      || !visibleRef.current
+      || disabledRef.current
+      || !getVoicePreferencesSnapshot().enabled
+    ) return
     const current = sessionRef.current
     if (viewRef.current.kind === 'error' && current !== null && current.canRetry()) {
       current.retry()
@@ -264,7 +333,9 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
     if (controller === null) return
     setDownloadError(null)
     void controller.downloadModel().catch((cause: unknown) => {
-      setDownloadError(cause instanceof Error ? cause.message : String(cause))
+      if (mountedRef.current) {
+        setDownloadError(cause instanceof Error ? cause.message : String(cause))
+      }
     })
   }, [controller])
 
@@ -315,36 +386,54 @@ export function useComposerVoice(options: UseComposerVoiceOptions): ComposerVoic
   // Hidden tabs / switching session or room cancels and releases the microphone.
   useEffect(() => {
     if (visible) return
+    invalidatePendingChecks()
     cancelOwnSession()
     resetTransient()
     setView({ kind: 'idle' })
-  }, [cancelOwnSession, resetTransient, visible])
+  }, [cancelOwnSession, invalidatePendingChecks, resetTransient, visible])
+
+  useEffect(() => {
+    if (!disabled) return
+    invalidatePendingChecks()
+  }, [disabled, invalidatePendingChecks])
 
   useEffect(() => {
     if (lastScopeRef.current === scopeKey) return
     lastScopeRef.current = scopeKey
+    invalidatePendingChecks()
     cancelOwnSession()
     resetTransient()
     setDownloadError(null)
     setView({ kind: 'idle' })
-  }, [cancelOwnSession, resetTransient, scopeKey])
+  }, [cancelOwnSession, invalidatePendingChecks, resetTransient, scopeKey])
+
+  // Layout cleanup runs at the unmount/scope commit so no pending model check
+  // can start capture after the surface disappears.
+  useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      invalidatePendingChecks()
+    }
+  }, [invalidatePendingChecks])
 
   // Unmount cleanup releases every track and AudioContext immediately.
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     const current = sessionRef.current
     sessionRef.current = null
     if (current !== null) {
       current.cancel()
       current.dispose()
     }
-  }, [scopeKey])
+  }, [invalidatePendingChecks, scopeKey])
 
   useEffect(() => {
     if (preferences.enabled) return
+    invalidatePendingChecks()
     cancelOwnSession()
     resetTransient()
     setView({ kind: 'idle' })
-  }, [cancelOwnSession, preferences.enabled, resetTransient])
+  }, [cancelOwnSession, invalidatePendingChecks, preferences.enabled, resetTransient])
 
   const recording = view.kind === 'recording'
   const transcribing = view.kind === 'transcribing'

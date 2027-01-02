@@ -57,6 +57,13 @@ import {
 } from '@shared/files/quick-open-history'
 import { resetChatDisclosures } from './chat-disclosure-store'
 import { resetChatPacedText } from './use-chat-paced-text'
+import { VoiceProvider } from '@shared/voice/context'
+import {
+  createFakeBridge,
+  createVoiceTestHarness,
+  makeVoiceModelStatus,
+  waitForCondition,
+} from '@shared/voice/testing'
 import { ChatSessionPane } from './ChatSessionPane'
 import { injectComposerText } from './composer/composer-injection'
 
@@ -2624,6 +2631,96 @@ describe('ChatSessionPane', () => {
     expect(toggle?.getAttribute('aria-expanded')).toBe('true')
     expect(card?.querySelector('.chat-diff-line.add')?.textContent).toContain('new')
     expect(card?.querySelector('.chat-diff-line.del')?.textContent).toContain('old')
+  })
+
+  it('cancels an active voice recording and releases tracks when opening the subagent view', async () => {
+    const startedAt = Date.now() - 1_000
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_voice', state: 'completed', prompt: 'Delegate',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [
+        {
+          ordinal: 1, turnId: 'trn_voice', kind: 'message.completed',
+          payload: { messageId: 'm_v1', text: 'Delegating work' },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          ordinal: 2, turnId: 'trn_voice', kind: 'subagent.updated',
+          payload: {
+            id: 'agent_voice', groupId: 'trn_voice', label: 'Audit', state: 'working',
+            prompt: 'Inspect auth', startedAt, taskId: 'task_voice',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      requests: [],
+      hasMore: false,
+      supportsTaskStop: true,
+    })
+    chatApi.getSubagentChatHistory.mockResolvedValue({
+      hasMore: false,
+      items: [{
+        ordinal: 10, turnId: 'trn_voice', kind: 'message.completed', agentId: 'agent_voice',
+        payload: { messageId: 'cm_voice', text: 'Found the auth bug' },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    })
+    const voice = createVoiceTestHarness({
+      bridge: createFakeBridge(makeVoiceModelStatus({ phase: 'ready', bytes: 4096 })),
+    })
+    await voice.ready
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(createElement(
+        VoiceProvider,
+        {
+          controller: voice.controller,
+          children: createElement(ChatSessionPane, {
+            hostId: 'hst_1',
+            sessionId: 'ses_chat',
+            title: 'Fix the rule',
+            visible: true,
+            isAdmin: false,
+            labels,
+            translate: (key: string) => key,
+            onAction: () => undefined,
+          }),
+        },
+      ))
+    })
+    await flush()
+    await flush()
+
+    const mic = container.querySelector<HTMLButtonElement>('[data-composer-voice-button]')
+    expect(mic).not.toBeNull()
+    await act(async () => { click(mic) })
+    await waitForCondition(() => container?.textContent?.includes('Recording…') === true)
+    expect(voice.media.allTracks.some((track) => !track.stopped)).toBe(true)
+    expect(voice.controller.getActiveOwner()).toBe('composer')
+
+    await act(async () => { click(container?.querySelector('.chat-subagent-group-summary')) })
+    await flush()
+    const openAudit = container?.querySelector(
+      '.chat-subagent-row[data-chat-subagent-id="agent_voice"] .chat-subagent-open',
+    )
+    expect(openAudit).not.toBeNull()
+    await act(async () => { click(openAudit) })
+    await flush()
+    await flush()
+
+    expect(container?.querySelector<HTMLElement>('.chat-main-pane')?.hidden).toBe(true)
+    expect(container?.querySelector('textarea')).toBeNull()
+    expect(container?.textContent).not.toContain('Recording…')
+    expect(voice.media.allTracks.every((track) => track.stopped)).toBe(true)
+    expect(voice.audio.closedContexts).toBeGreaterThan(0)
+    expect(voice.engine.requests).toHaveLength(0)
+    expect(voice.controller.getActiveOwner()).toBeNull()
+    expect(chatApi.promptSession).not.toHaveBeenCalled()
+    voice.controller.dispose()
   })
 
 })
