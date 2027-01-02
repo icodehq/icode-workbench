@@ -34,7 +34,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
       member(),
       member({ id: 'gmem_scribe', botHostId: 'hst_remote', botId: 'bot_scribe', name: 'Scribe', role: 'Writer', hostName: 'Studio Mac', presence: 'offline' }),
     ],
-    posts: [], pendingRequests: [], files: [],
+    posts: [], pendingRequests: [],
     ...overrides,
   }
 }

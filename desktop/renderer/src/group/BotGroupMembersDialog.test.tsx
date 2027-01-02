@@ -60,7 +60,7 @@ function group(): BotGroup {
         joinedAt: '2026-12-01T10:00:00Z',
       },
     ],
-    posts: [], pendingRequests: [], files: [],
+    posts: [], pendingRequests: [],
   }
 }
 

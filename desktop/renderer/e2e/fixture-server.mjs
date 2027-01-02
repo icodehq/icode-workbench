@@ -441,6 +441,159 @@ function groupSummary(group) {
   }
 }
 
+const GROUP_PAGE_LIMIT = 40
+const GROUP_PAGE_BUDGET = 1 << 20
+
+function groupPostSummaryText(post) {
+  if (post.command !== undefined && post.command !== null) {
+    const instructions = String(post.command.instructions ?? '').trim()
+    return instructions === '' ? `/${post.command.name}` : `/${post.command.name} ${instructions}`
+  }
+  const text = String(post.text ?? '').trim()
+  if (text !== '') return text
+  return (post.attachments ?? []).map((attachment) => attachment.name).join(', ')
+}
+
+function stripFrozenTurn(turn) {
+  const { frozen: _frozen, ...rest } = turn
+  return rest
+}
+
+function stripFrozenPost(post) {
+  return {
+    ...post,
+    attachments: post.attachments ?? [],
+    receipts: post.receipts ?? [],
+    turns: (post.turns ?? []).map(stripFrozenTurn),
+  }
+}
+
+function groupPage(group, options = {}) {
+  syncGroup(group)
+  const { shellOnly = false, beforeSequence = 0, limit = GROUP_PAGE_LIMIT } = options
+  const activeTurns = []
+  const queue = []
+  const pendingRequests = group.pendingRequests ?? []
+  for (const post of group.posts ?? []) {
+    const summary = groupPostSummaryText(post)
+    for (const turn of post.turns ?? []) {
+      if (['delivering', 'running', 'waiting'].includes(turn.status)) {
+        activeTurns.push({ turn: stripFrozenTurn(turn), postSeq: post.seq })
+      }
+      if (['queued', 'waiting_host'].includes(turn.status)) {
+        queue.push({ turn: stripFrozenTurn(turn), postSeq: post.seq, postSummary: summary })
+      }
+    }
+  }
+  let posts = []
+  let hasEarlier = false
+  let pageBeforeSequence
+  if (!shellOnly) {
+    const capped = Math.max(1, Math.min(Number(limit) || GROUP_PAGE_LIMIT, GROUP_PAGE_LIMIT))
+    const eligible = (group.posts ?? [])
+      .filter((post) => beforeSequence <= 0 || post.seq < beforeSequence)
+      .sort((left, right) => left.seq - right.seq)
+    const selected = eligible.slice(-capped).map(stripFrozenPost)
+    // Keep the newest post even when one post alone exceeds the budget.
+    let start = selected.length
+    let bytes = 2
+    let count = 0
+    for (let index = selected.length - 1; index >= 0; index -= 1) {
+      let size = Buffer.byteLength(JSON.stringify(selected[index]))
+      if (count > 0) size += 1
+      if (count > 0 && bytes + size > GROUP_PAGE_BUDGET) break
+      bytes += size
+      count += 1
+      start = index
+    }
+    posts = selected.slice(start)
+    const firstSeq = posts[0]?.seq
+    hasEarlier = firstSeq !== undefined && (group.posts ?? []).some((post) => post.seq < firstSeq)
+    pageBeforeSequence = firstSeq
+  }
+  return {
+    id: group.id,
+    name: group.name,
+    hostId: group.hostId,
+    hostName: group.hostName,
+    hostOnline: group.hostOnline,
+    folder: group.folder,
+    workspacePath: group.workspacePath,
+    stopped: group.stopped,
+    replyMode: group.replyMode,
+    revision: group.revision ?? 1,
+    localMemberCount: group.localMemberCount,
+    createdAt: group.createdAt,
+    updatedAt: group.updatedAt,
+    members: group.members ?? [],
+    posts,
+    hasEarlier,
+    ...(pageBeforeSequence === undefined ? {} : { beforeSequence: pageBeforeSequence }),
+    pendingRequests,
+    queue,
+    activeTurns,
+  }
+}
+
+function groupTranscriptPage(group, beforeSequence = 0, limit = GROUP_PAGE_LIMIT) {
+  const page = groupPage(group, { beforeSequence, limit })
+  return {
+    posts: page.posts,
+    hasEarlier: page.hasEarlier,
+    ...(page.beforeSequence === undefined ? {} : { beforeSequence: page.beforeSequence }),
+  }
+}
+
+function groupTurnRows(group, turnId) {
+  for (const post of group.posts ?? []) {
+    for (const turn of post.turns ?? []) {
+      if (turn.id === turnId) {
+        return { turnId, frozen: turn.frozen ?? null }
+      }
+    }
+  }
+  return null
+}
+
+function groupItems(group) {
+  syncGroup(group)
+  const workerById = new Map()
+  for (const member of group.members ?? []) {
+    for (const worker of member.activeWorkers ?? []) {
+      workerById.set(worker.id, { worker, memberId: member.id, memberName: member.name })
+    }
+  }
+  for (const post of group.posts ?? []) {
+    for (const turn of post.turns ?? []) {
+      for (const worker of turn.workers ?? []) {
+        workerById.set(worker.id, { worker, memberId: turn.memberId, memberName: turn.memberName })
+      }
+    }
+  }
+  const workers = [...workerById.values()].sort((left, right) => {
+    const active = (worker) => ['starting', 'running', 'waiting'].includes(worker.status) ? 0 : 1
+    const delta = active(left.worker) - active(right.worker)
+    if (delta !== 0) return delta
+    return String(right.worker.updatedAt ?? '').localeCompare(String(left.worker.updatedAt ?? ''))
+  })
+  const recent = []
+  for (const post of group.posts ?? []) {
+    for (const turn of post.turns ?? []) {
+      if (!['completed', 'failed', 'cancelled'].includes(turn.status)) continue
+      recent.push({
+        turn: stripFrozenTurn(turn),
+        postSummary: groupPostSummaryText(post),
+        endedAt: turn.endedAt ?? turn.updatedAt,
+      })
+    }
+  }
+  recent.sort((left, right) => String(right.endedAt ?? '').localeCompare(String(left.endedAt ?? '')))
+  return {
+    workers,
+    recent: recent.slice(0, 8).map(({ endedAt: _endedAt, ...rest }) => rest),
+  }
+}
+
 function wsEncodeFrame(text, opcode = 0x1) {
   const payload = Buffer.from(text)
   if (payload.length < 126) {
@@ -1037,7 +1190,7 @@ async function handleGroupRequest(request, response, url, path, method) {
       groupState.attachmentFiles[groupId] = {}
       syncGroup(group)
       publishGroupChange(group.id)
-      json(response, 200, { group })
+      json(response, 200, { group: groupPage(group) })
       return true
     }
   }
@@ -1054,7 +1207,58 @@ async function handleGroupRequest(request, response, url, path, method) {
 
   if (tail === '' && method === 'GET') {
     syncGroup(group)
-    json(response, 200, { group })
+    const shellRaw = url.searchParams.get('shell')
+    const shellOnly = shellRaw === '1' || shellRaw === 'true'
+    json(response, 200, { group: groupPage(group, { shellOnly }) })
+    return true
+  }
+  if (tail === '/transcript' && method === 'GET') {
+    const rawBefore = url.searchParams.get('beforeSequence')
+    let beforeSequence = 0
+    if (rawBefore !== null && rawBefore !== '') {
+      beforeSequence = Number(rawBefore)
+      if (!Number.isInteger(beforeSequence) || beforeSequence <= 0) {
+        groupError(response, 400, 'invalid_request', 'invalid beforeSequence')
+        return true
+      }
+    }
+    const rawLimit = url.searchParams.get('limit')
+    let limit = GROUP_PAGE_LIMIT
+    if (rawLimit !== null && rawLimit !== '') {
+      limit = Number(rawLimit)
+      if (!Number.isInteger(limit) || limit <= 0) {
+        groupError(response, 400, 'invalid_request', 'invalid limit')
+        return true
+      }
+    }
+    json(response, 200, groupTranscriptPage(group, beforeSequence, limit))
+    return true
+  }
+  if (tail === '/file-index' && method === 'GET') {
+    const files = group.files ?? []
+    const rawOffset = Number(url.searchParams.get('offset') ?? '0')
+    const rawLimit = Number(url.searchParams.get('limit') ?? '1000')
+    const offset = Number.isInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 5000) : 1000
+    json(response, 200, {
+      files: files.slice(offset, offset + limit),
+      hasMore: offset + limit < files.length,
+    })
+    return true
+  }
+  if (tail === '/items' && method === 'GET') {
+    json(response, 200, groupItems(group))
+    return true
+  }
+  const rowsMatch = tail.match(/^\/turns\/([^/]+)\/rows$/)
+  if (rowsMatch !== null && method === 'GET') {
+    const turnId = decodeURIComponent(rowsMatch[1])
+    const rows = groupTurnRows(group, turnId)
+    if (rows === null) {
+      groupError(response, 404, 'not_found', 'turn not found')
+      return true
+    }
+    json(response, 200, rows)
     return true
   }
   if (tail === '' && method === 'PATCH') {
@@ -1096,7 +1300,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     if (hasMode) group.replyMode = replyMode
     group.updatedAt = now()
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   if (tail === '' && method === 'DELETE') {
@@ -1145,7 +1349,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   if (tail === '/queue/resume' && method === 'POST') {
@@ -1183,7 +1387,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   const groupSteerMatch = tail.match(/^\/turns\/([^/]+)\/steer$/)
@@ -1238,7 +1442,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   const groupSendNowMatch = tail.match(/^\/turns\/([^/]+)\/send-now$/)
@@ -1284,7 +1488,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   const groupQueueMatch = tail.match(/^\/turns\/([^/]+)\/queue$/)
@@ -1323,7 +1527,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   if (tail === '/posts' && method === 'POST') {
@@ -1363,7 +1567,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     }
     createGroupPost(group, text, selected, compact)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   if (tail === '/attachments' && method === 'POST') {
@@ -1453,7 +1657,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   if (tail === '/members' && method === 'POST') {
@@ -1486,7 +1690,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = now()
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   const memberMatch = tail.match(/^\/members\/([^/]+)(\/.*)?$/)
@@ -1525,7 +1729,7 @@ async function handleGroupRequest(request, response, url, path, method) {
       group.updatedAt = stamp
       syncGroup(group)
       publishGroupChange(group.id)
-      json(response, 200, { group })
+      json(response, 200, { group: groupPage(group) })
       return true
     }
     if (memberTail === '/files' && method === 'GET') {
@@ -1617,7 +1821,7 @@ async function handleGroupRequest(request, response, url, path, method) {
     group.updatedAt = stamp
     syncGroup(group)
     publishGroupChange(group.id)
-    json(response, 200, { group })
+    json(response, 200, { group: groupPage(group) })
     return true
   }
   if (tail === '/files' && method === 'GET') {

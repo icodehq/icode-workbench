@@ -16,6 +16,10 @@ const groupsApi = vi.hoisted(() => ({
   updateBotGroup: vi.fn(),
   uploadGroupAttachment: vi.fn(),
   deleteGroupAttachment: vi.fn(),
+  getBotGroupTranscript: vi.fn(),
+  getBotGroupTurnRows: vi.fn(),
+  getBotGroupFileIndex: vi.fn(),
+  getBotGroupItems: vi.fn(),
   botGroupImagePreviewPath: vi.fn((groupId: string, path: string) =>
     `/v1/groups/${encodeURIComponent(groupId)}/file/preview?path=${encodeURIComponent(path)}`),
 }))
@@ -46,7 +50,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
       avatarShape: 'orb', avatarColor: 'ink', hostName: 'Ubuntu WSL', hostOnline: true, presence: 'idle',
       joinedAt: '2026-12-01T10:00:00Z',
     }],
-    posts: [], pendingRequests: [], files: [],
+    posts: [], pendingRequests: [],
     ...overrides,
   }
 }
@@ -201,6 +205,10 @@ describe('BotGroupWorkspace', () => {
       (groupId: string, path: string) =>
         `/v1/groups/${encodeURIComponent(groupId)}/file/preview?path=${encodeURIComponent(path)}`,
     )
+    groupsApi.getBotGroupTranscript.mockResolvedValue({ posts: [], hasEarlier: false })
+    groupsApi.getBotGroupTurnRows.mockResolvedValue({ frozen: null })
+    groupsApi.getBotGroupFileIndex.mockResolvedValue({ files: [], hasMore: false })
+    groupsApi.getBotGroupItems.mockResolvedValue({ workers: [], recent: [] })
   })
 
   it('renders an offline room host read-only with a banner', async () => {
@@ -768,5 +776,35 @@ describe('BotGroupWorkspace', () => {
       })
     })
     await flush()
+  })
+
+  it('shows earlier-page loading errors with a retry action', async () => {
+    const post = (seq: number, text: string) => ({
+      id: `gpost_${seq}`, groupId: 'grp_1', seq, text,
+      attachments: [], createdAt: '2026-12-01T10:00:00Z', turns: [], receipts: [],
+    })
+    groupsApi.getBotGroupTranscript.mockRejectedValueOnce(new Error('Network down'))
+    groupsApi.getBotGroupTranscript.mockResolvedValueOnce({
+      posts: [post(1, 'Older message')], hasEarlier: false, beforeSequence: 1,
+    })
+    const host = await renderWorkspace(group({
+      hasEarlier: true,
+      posts: [post(2, 'Latest message'), post(3, 'Newest message')],
+    }))
+    const loadEarlier = host.querySelector<HTMLButtonElement>('[data-group-load-earlier] button')
+    expect(loadEarlier?.textContent).toContain('Load earlier messages')
+    await act(async () => { loadEarlier?.click() })
+    await flush()
+    expect(host.querySelector('[data-group-load-earlier] [role="alert"]')?.textContent)
+      .toContain('Network down')
+    const retry = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-group-load-earlier] button'))
+      .find((button) => button.textContent?.trim() === 'Retry')
+    expect(retry).toBeDefined()
+    await act(async () => { retry?.click() })
+    await flush()
+    expect(host.textContent).toContain('Older message')
+    expect(groupsApi.getBotGroupTranscript).toHaveBeenCalledWith('grp_1', expect.objectContaining({
+      beforeSequence: 2, limit: 40,
+    }))
   })
 })

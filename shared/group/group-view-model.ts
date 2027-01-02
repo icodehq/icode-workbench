@@ -12,6 +12,8 @@ import type {
 } from '@shared/client/types/chat'
 import type {
   BotGroup,
+  BotGroupFrozenTurn,
+  BotGroupItems,
   BotGroupPendingRequestEntry,
   BotGroupPost,
   BotGroupReceipt,
@@ -134,8 +136,8 @@ function frozenTurnState(turn: BotGroupTurn): ChatTurn {
   }
 }
 
-function frozenStateForTurn(turn: BotGroupTurn): ChatTranscriptState | null {
-  const frozen = turn.frozen
+function frozenStateForTurn(turn: BotGroupTurn, frozenOverride?: BotGroupFrozenTurn | null): ChatTranscriptState | null {
+  const frozen = frozenOverride === undefined ? turn.frozen : frozenOverride ?? undefined
   if (frozen === undefined && turn.replyText === undefined) return null
   if (frozen === undefined || (frozen.items === undefined || frozen.items.length === 0) && frozen.turn === undefined) {
     return null
@@ -220,6 +222,7 @@ export function projectGroupTurn(
   seat: GroupSeatView | undefined,
   now: number = Date.now(),
   workspaceRoot?: string,
+  frozenOverride?: BotGroupFrozenTurn | null,
 ): GroupTurnProjection {
   const operationId = turn.operationId || turn.hostTurnId
   const prefix = `gturn:${turn.id}`
@@ -237,7 +240,7 @@ export function projectGroupTurn(
   if (operationId !== undefined && operationId !== '' && seat?.state !== null && seat?.state !== undefined) {
     liveProjection = projectChatTurn(liveStateForTurn(seat.state, turn, operationId), operationId, chatOptions)
   }
-  const frozenState = frozenStateForTurn(turn)
+  const frozenState = frozenStateForTurn(turn, frozenOverride)
   const frozenProjection = frozenState === null || operationId === undefined || operationId === ''
     ? null
     : projectChatTurn(frozenState, operationId, chatOptions)
@@ -250,7 +253,8 @@ export function projectGroupTurn(
     liveLine = frozenProjection.liveLine
     source = 'frozen'
     frozen = true
-    frozenTruncated = turn.frozen?.truncated === true
+    const frozenValue = frozenOverride === undefined ? turn.frozen : frozenOverride
+    frozenTruncated = frozenValue?.truncated === true
   } else if (liveProjection !== null) {
     rows = liveProjection.rows
     liveLine = liveProjection.liveLine
@@ -407,49 +411,75 @@ export interface GroupQueueView {
   pause: ChatQueuePause | null
 }
 
+function activeTurnList(group: BotGroup): BotGroupTurn[] {
+  if (group.activeTurns !== undefined) return group.activeTurns.map((entry) => entry.turn)
+  return group.posts.flatMap((post) => post.turns).filter(groupTurnIsActive)
+}
+
+interface GroupQueuedTurnEntry {
+  turn: BotGroupTurn
+  postSeq: number
+  postSummary: string
+}
+
+function queuedTurnEntries(group: BotGroup): GroupQueuedTurnEntry[] {
+  if (group.queue !== undefined) {
+    return group.queue.map((entry) => ({
+      turn: entry.turn,
+      postSeq: entry.postSeq,
+      postSummary: entry.postSummary ?? '',
+    }))
+  }
+  const entries: GroupQueuedTurnEntry[] = []
+  for (const post of [...group.posts].sort((left, right) => left.seq - right.seq)) {
+    for (const turn of post.turns) {
+      entries.push({ turn, postSeq: post.seq, postSummary: postSummaryText(post) })
+    }
+  }
+  return entries
+}
+
 /** Per-seat delivery queue derived from queued group turns (paused by Stop cutoff). */
 export function buildGroupQueueView(group: BotGroup, seats: GroupSeatCollection | undefined): GroupQueueView {
   const activeMembers = new Set<string>()
   const memberById = new Map(group.members.map((member) => [member.id, member]))
-  for (const post of group.posts) {
-    for (const turn of post.turns) {
-      if (groupTurnIsActive(turn)) activeMembers.add(turn.memberId)
-    }
+  for (const turn of activeTurnList(group)) {
+    if (groupTurnIsActive(turn)) activeMembers.add(turn.memberId)
   }
   const buckets = new Map<string, { memberName: string; items: GroupQueueItem[]; paused: ChatQueuePause | null; busy: boolean }>()
   let position = 0
-  for (const post of [...group.posts].sort((left, right) => left.seq - right.seq)) {
-    for (const turn of post.turns) {
-      if (!groupTurnIsQueued(turn) || turn.queueRemoved === true || turn.outcome === 'steered') continue
-      const member = memberById.get(turn.memberId)
-      const seat = seatViewFor(seats, turn.memberId)
-      const paused = turn.paused === true ||
-        group.stopped ||
-        (member?.stoppedThroughSequence !== undefined && member.stoppedThroughSequence > 0 &&
-          member.stoppedThroughSequence >= post.seq)
-      const busy = activeMembers.has(turn.memberId) || seat?.viewModel?.composer.busy === true
-      const text = (turn.queueText ?? '').trim() || postSummaryText(post) || 'Image'
-      position += 1
-      let bucket = buckets.get(turn.memberId)
-      if (bucket === undefined) {
-        bucket = { memberName: turn.memberName, items: [], paused: null, busy }
-        buckets.set(turn.memberId, bucket)
-      }
-      bucket.items.push({
-        queueId: turn.id,
-        position,
-        text,
-        author: turn.memberName,
-        memberId: turn.memberId,
-        memberName: turn.memberName,
-        paused,
-        createdAt: turn.createdAt,
-      })
-      if (paused && bucket.paused === null) {
-        bucket.paused = { reason: group.stopped ? 'stopped' : 'stopped', at: turn.updatedAt }
-      }
-      bucket.busy = bucket.busy || busy
+  for (const entry of queuedTurnEntries(group)) {
+    const { turn, postSeq } = entry
+    if (!groupTurnIsQueued(turn) || turn.queueRemoved === true || turn.outcome === 'steered') continue
+    const member = memberById.get(turn.memberId)
+    const seat = seatViewFor(seats, turn.memberId)
+    const paused = turn.paused === true ||
+      group.stopped ||
+      (member?.stoppedThroughSequence !== undefined && member.stoppedThroughSequence > 0 &&
+        member.stoppedThroughSequence >= postSeq)
+    const busy = activeMembers.has(turn.memberId) || seat?.viewModel?.composer.busy === true
+    const text = (turn.queueText ?? '').trim() || entry.postSummary.trim() || 'Image'
+    const memberName = turn.memberName !== '' ? turn.memberName : member?.name ?? ''
+    position += 1
+    let bucket = buckets.get(turn.memberId)
+    if (bucket === undefined) {
+      bucket = { memberName, items: [], paused: null, busy }
+      buckets.set(turn.memberId, bucket)
     }
+    bucket.items.push({
+      queueId: turn.id,
+      position,
+      text,
+      author: memberName,
+      memberId: turn.memberId,
+      memberName,
+      paused,
+      createdAt: turn.createdAt,
+    })
+    if (paused && bucket.paused === null) {
+      bucket.paused = { reason: group.stopped ? 'stopped' : 'stopped', at: turn.updatedAt }
+    }
+    bucket.busy = bucket.busy || busy
   }
   const out: GroupQueueSeatView[] = []
   for (const [memberId, bucket] of buckets) {
@@ -538,28 +568,40 @@ export interface GroupItemsView {
 export function buildGroupItemsView(
   group: BotGroup,
   seats: GroupSeatCollection | undefined,
-  options: { memberId?: string | null; now?: number } = {},
+  options: { memberId?: string | null; now?: number; items?: BotGroupItems } = {},
 ): GroupItemsView {
   const filter = options.memberId ?? null
   const now = options.now ?? Date.now()
   const memberName = new Map(group.members.map((member) => [member.id, member.name]))
   const needsYou = group.pendingRequests.filter((entry) => filter === null || entry.memberId === filter)
   const workerById = new Map<string, GroupItemWorker>()
-  for (const member of group.members) {
-    if (filter !== null && member.id !== filter) continue
-    for (const worker of member.activeWorkers ?? []) {
-      workerById.set(worker.id, { worker, memberId: member.id, memberName: member.name })
+  const items = options.items
+  if (items !== undefined) {
+    for (const entry of items.workers) {
+      if (filter !== null && entry.memberId !== filter) continue
+      workerById.set(entry.worker.id, {
+        worker: entry.worker,
+        memberId: entry.memberId,
+        memberName: entry.memberName !== '' ? entry.memberName : memberName.get(entry.memberId) ?? '',
+      })
     }
-  }
-  for (const post of group.posts) {
-    for (const turn of post.turns) {
-      if (filter !== null && turn.memberId !== filter) continue
-      for (const worker of turn.workers ?? []) {
-        workerById.set(worker.id, {
-          worker,
-          memberId: turn.memberId,
-          memberName: memberName.get(turn.memberId) ?? turn.memberName,
-        })
+  } else {
+    for (const member of group.members) {
+      if (filter !== null && member.id !== filter) continue
+      for (const worker of member.activeWorkers ?? []) {
+        workerById.set(worker.id, { worker, memberId: member.id, memberName: member.name })
+      }
+    }
+    for (const post of group.posts) {
+      for (const turn of post.turns) {
+        if (filter !== null && turn.memberId !== filter) continue
+        for (const worker of turn.workers ?? []) {
+          workerById.set(worker.id, {
+            worker,
+            memberId: turn.memberId,
+            memberName: memberName.get(turn.memberId) ?? turn.memberName,
+          })
+        }
       }
     }
   }
@@ -584,20 +626,38 @@ export function buildGroupItemsView(
   }
   background.sort((left, right) => Number(isTaskActive(right.task)) - Number(isTaskActive(left.task)))
   const recent: GroupItemRecent[] = []
-  for (const post of group.posts) {
-    for (const turn of post.turns) {
+  if (items !== undefined) {
+    for (const entry of items.recent) {
+      const { turn } = entry
       if (filter !== null && turn.memberId !== filter) continue
       if (turn.status === 'queued' || turn.status === 'waiting_host' || turn.status === 'delivering' ||
         turn.status === 'running' || turn.status === 'waiting') continue
       recent.push({
         id: turn.id,
         memberId: turn.memberId,
-        memberName: turn.memberName,
-        title: postSummaryText(post),
+        memberName: turn.memberName !== '' ? turn.memberName : memberName.get(turn.memberId) ?? '',
+        title: entry.postSummary ?? '',
         status: projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now).status,
         durationMs: turnDuration(turn, now),
         endedAt: turn.endedAt ?? turn.updatedAt,
       })
+    }
+  } else {
+    for (const post of group.posts) {
+      for (const turn of post.turns) {
+        if (filter !== null && turn.memberId !== filter) continue
+        if (turn.status === 'queued' || turn.status === 'waiting_host' || turn.status === 'delivering' ||
+          turn.status === 'running' || turn.status === 'waiting') continue
+        recent.push({
+          id: turn.id,
+          memberId: turn.memberId,
+          memberName: turn.memberName,
+          title: postSummaryText(post),
+          status: projectGroupTurn(turn, seatViewFor(seats, turn.memberId), now).status,
+          durationMs: turnDuration(turn, now),
+          endedAt: turn.endedAt ?? turn.updatedAt,
+        })
+      }
     }
   }
   recent.sort((left, right) => right.endedAt.localeCompare(left.endedAt))
@@ -640,14 +700,13 @@ export function buildGroupStatusView(
     const tasks = seat?.viewModel?.work.tasks ?? []
     activeTaskCount += tasks.filter(isTaskActive).length
   }
-  for (const post of group.posts) {
-    for (const turn of post.turns) {
-      if (turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting') {
-        activeTurnCount += 1
-        if (turn.status === 'waiting') {
-          const member = group.members.find((entry) => entry.id === turn.memberId)
-          if (member !== undefined && !waitingMembers.includes(member.name)) waitingMembers.push(member.name)
-        }
+  for (const turn of activeTurnList(group)) {
+    if (turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting') {
+      activeTurnCount += 1
+      if (turn.status === 'waiting') {
+        const member = group.members.find((entry) => entry.id === turn.memberId)
+        const name = member?.name ?? turn.memberName
+        if (name !== '' && !waitingMembers.includes(name)) waitingMembers.push(name)
       }
     }
   }
@@ -666,6 +725,13 @@ export function buildGroupStatusView(
     return { state: 'stopped', workingMembers, waitingMembers, activeTaskCount, activeTurnCount }
   }
   return { state: 'idle', workingMembers, waitingMembers, activeTaskCount, activeTurnCount }
+}
+
+/** Whether the room has active turns (cross-page shell aware). */
+export function groupHasActiveTurns(group: Pick<BotGroup, 'posts' | 'activeTurns'>): boolean {
+  if (group.activeTurns !== undefined) return group.activeTurns.length > 0
+  return group.posts.some((post) => post.turns.some((turn) => (
+    turn.status === 'delivering' || turn.status === 'running' || turn.status === 'waiting')))
 }
 
 export function groupStatusNote(

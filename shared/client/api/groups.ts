@@ -1,8 +1,12 @@
 import type {
   BotGroup,
   BotGroupCreateInput,
+  BotGroupFileIndex,
+  BotGroupItems,
   BotGroupRespondInput,
   BotGroupSummary,
+  BotGroupTranscriptPage,
+  BotGroupTurnRowsResult,
   BotGroupUpdateInput,
   BotGroupUploadedAttachment,
 } from '../types/group'
@@ -30,8 +34,66 @@ export function createBotGroup(
   )
 }
 
-export function getBotGroup(groupId: string): Promise<{ group: BotGroup }> {
-  return request<{ group: BotGroup }>(groupPath(groupId))
+export function getBotGroup(
+  groupId: string,
+  options: { shell?: boolean; signal?: AbortSignal } = {},
+): Promise<{ group: BotGroup }> {
+  const query = options.shell === true ? '?shell=1' : ''
+  return request<{ group: BotGroup }>(groupPath(groupId, query), { signal: options.signal })
+}
+
+/** One seq-cursor page of older posts (newest first selection, ascending result). */
+export function getBotGroupTranscript(
+  groupId: string,
+  options: { beforeSequence?: number; limit?: number; signal?: AbortSignal } = {},
+): Promise<BotGroupTranscriptPage> {
+  const query = new URLSearchParams()
+  if (options.beforeSequence !== undefined && options.beforeSequence > 0) {
+    query.set('beforeSequence', String(options.beforeSequence))
+  }
+  if (options.limit !== undefined && options.limit > 0) {
+    query.set('limit', String(options.limit))
+  }
+  const suffix = query.toString()
+  return request<BotGroupTranscriptPage>(
+    groupPath(groupId, suffix === '' ? '/transcript' : `/transcript?${suffix}`),
+    { signal: options.signal },
+  )
+}
+
+/** Lazily loads one turn's frozen journal rows. */
+export function getBotGroupTurnRows(
+  groupId: string,
+  turnId: string,
+  signal?: AbortSignal,
+): Promise<BotGroupTurnRowsResult> {
+  return request<BotGroupTurnRowsResult>(
+    groupPath(groupId, `/turns/${encodeURIComponent(turnId)}/rows`),
+    { signal },
+  )
+}
+
+/** Paginated room file attribution index (replaces files in the room shell). */
+export function getBotGroupFileIndex(
+  groupId: string,
+  options: { offset?: number; limit?: number; signal?: AbortSignal } = {},
+): Promise<BotGroupFileIndex> {
+  const query = new URLSearchParams()
+  if (options.offset !== undefined && options.offset > 0) query.set('offset', String(options.offset))
+  if (options.limit !== undefined && options.limit > 0) query.set('limit', String(options.limit))
+  const suffix = query.toString()
+  return request<BotGroupFileIndex>(
+    groupPath(groupId, suffix === '' ? '/file-index' : `/file-index?${suffix}`),
+    { signal: options.signal },
+  )
+}
+
+/** Room-wide workers and recent turns for the Items panel. */
+export function getBotGroupItems(
+  groupId: string,
+  signal?: AbortSignal,
+): Promise<BotGroupItems> {
+  return request<BotGroupItems>(groupPath(groupId, '/items'), { signal })
 }
 
 export function updateBotGroup(

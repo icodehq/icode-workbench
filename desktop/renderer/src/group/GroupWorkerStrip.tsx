@@ -9,13 +9,15 @@ import {
   workerStatusTone,
   workerBranchLabel,
 } from '@shared/bot/worker-status'
-import type { BotGroup, BotGroupWorker } from '@shared/client/types/group'
+import type { BotGroup, BotGroupItems, BotGroupWorker } from '@shared/client/types/group'
 import { useNow } from '@shared/session/chat/use-now'
 import { Badge, Button } from '@shared/ui'
 import { useT } from '../i18n'
 
 export interface GroupWorkerStripProps {
   group: BotGroup
+  /** Room-wide workers from GET /v1/groups/{id}/items (cross-page). */
+  items?: BotGroupItems
   stoppingWorkerId: string | null
   onOpenWorker?: (worker: BotGroupWorker) => void
   onStopWorker: (worker: BotGroupWorker) => void
@@ -23,6 +25,7 @@ export interface GroupWorkerStripProps {
 
 export function GroupWorkerStrip({
   group,
+  items,
   stoppingWorkerId,
   onOpenWorker,
   onStopWorker,
@@ -30,6 +33,12 @@ export function GroupWorkerStrip({
   const t = useT()
   const rows = useMemo(() => {
     const byId = new Map<string, { worker: BotGroupWorker; memberName: string }>()
+    if (items !== undefined) {
+      for (const entry of items.workers) {
+        byId.set(entry.worker.id, { worker: entry.worker, memberName: entry.memberName })
+      }
+    }
+    // The loaded page and shell are fresher than a cached /items response.
     for (const member of group.members) {
       for (const worker of member.activeWorkers ?? []) {
         byId.set(worker.id, { worker, memberName: member.name })
@@ -50,7 +59,7 @@ export function GroupWorkerStrip({
     })
     const active = list.filter(({ worker }) => ACTIVE_WORKER_STATUSES.includes(normalizeWorkerStatus(worker.status)))
     return active.length > 0 ? active : list.slice(0, 1)
-  }, [group.members, group.posts])
+  }, [group.members, group.posts, items])
   const hasActive = rows.some(({ worker }) =>
     ACTIVE_WORKER_STATUSES.includes(normalizeWorkerStatus(worker.status)))
   const now = useNow(hasActive)

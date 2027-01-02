@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 
 import { createGroupFileSource } from '@shared/client/api/groups'
-import type { BotGroup, BotGroupMember } from '@shared/client/types/group'
+import type { BotGroup, BotGroupFileEntry, BotGroupMember } from '@shared/client/types/group'
 import { FileTypeIcon } from '@shared/workbench/files/FileTypeIcon'
 import { useT } from '../i18n'
 import { BotFilesPanel } from '../bot/BotFilesPanel'
@@ -14,6 +14,9 @@ import {
 
 export interface BotGroupFilesPanelProps {
   group: BotGroup
+  /** Lazily loaded room file attribution index (not part of the room shell). */
+  files: readonly BotGroupFileEntry[]
+  indexError?: string | null
   active: boolean
   activeFileKey: string | null
   localHostId: string | null
@@ -25,6 +28,8 @@ export interface BotGroupFilesPanelProps {
 
 export function BotGroupFilesPanel({
   group,
+  files,
+  indexError = null,
   active,
   activeFileKey,
   localHostId,
@@ -35,8 +40,8 @@ export function BotGroupFilesPanel({
 }: BotGroupFilesPanelProps) {
   const t = useT()
   const source = useMemo(() => createGroupFileSource(group.id), [group.id])
-  const hints = useMemo(() => groupLocalFileHints(group), [group])
-  const remote = useMemo(() => groupRemoteFiles(group), [group])
+  const hints = useMemo(() => groupLocalFileHints({ files }), [files])
+  const remote = useMemo(() => groupRemoteFiles({ files, members: group.members }), [files, group.members])
   const memberById = useMemo(
     () => new Map(group.members.map((member) => [member.id, member])),
     [group.members],
@@ -48,8 +53,11 @@ export function BotGroupFilesPanel({
     'Shared workspace for this room ({folder} on {host}). Every member runs in this folder, so files any member writes show up here with who wrote them. Click a file to open it in a tab — room chat links stay inside this folder.',
     { folder: group.folder, host: group.hostName },
   )
-  const sections = remote.length === 0 ? undefined : (
+  const sections = remote.length === 0 && indexError === null ? undefined : (
     <div aria-label={t('Files from members on other computers')}>
+      {indexError !== null ? (
+        <div className="group-remote-head text-danger" role="alert">{indexError}</div>
+      ) : null}
       {remote.map((bucket) => {
         const member = memberById.get(bucket.memberId)
         if (member === undefined) return null

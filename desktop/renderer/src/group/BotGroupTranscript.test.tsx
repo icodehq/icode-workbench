@@ -45,7 +45,7 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
       attachments: [], createdAt: '2026-12-01T10:00:00.000Z',
       turns: [turn()], receipts: [],
     }],
-    pendingRequests: [], files: [],
+    pendingRequests: [],
     ...overrides,
   }
 }
@@ -59,7 +59,6 @@ async function renderTranscript(
   await act(async () => {
     root?.render(createElement(BotGroupTranscript, {
       group: group(),
-      now: Date.parse('2026-12-01T10:00:20.000Z'),
       optimisticPosts: [],
       retryingTurnId: null,
       onRetryTurn: vi.fn(),
@@ -200,6 +199,8 @@ describe('BotGroupTranscript', () => {
   })
 
   it('shows linked workers as cards with open and stop actions', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-01T10:00:20.000Z'))
     const onOpenWorker = vi.fn()
     const onStopWorker = vi.fn()
     const groupValue = group({
@@ -243,6 +244,7 @@ describe('BotGroupTranscript', () => {
     const failed = host.querySelector('[data-group-worker="wrk_2"]')
     expect(failed?.textContent).toContain('model crashed')
     expect(failed?.querySelector('button[aria-label="Stop worker IT-003 checks"]')).toBeNull()
+    vi.useRealTimers()
   })
 
   it('renders failed, waiting, cancelled and offline turn states with Retry', async () => {

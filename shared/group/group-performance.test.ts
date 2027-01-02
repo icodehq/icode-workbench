@@ -71,7 +71,6 @@ describe('group turn projection scale smoke', () => {
       folder: 'group-scale', workspacePath: '/ws', stopped: false, replyMode: { kind: 'mentions' },
       localMemberCount: 4, createdAt: STAMP, updatedAt: STAMP,
       members, posts, pendingRequests: [],
-      files: [],
     }
     const seats = new Map<string, GroupSeatView>()
     for (let index = 0; index < members.length; index += 1) {

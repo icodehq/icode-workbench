@@ -42,14 +42,15 @@ function group(overrides: Partial<BotGroup> = {}): BotGroup {
       },
     ],
     posts: [], pendingRequests: [],
-    files: [
-      { groupId: 'grp_1', memberId: 'gmem_nova', memberName: 'Nova', workspaceKind: 'group', hostId: 'hst_local', botId: 'bot_nova', path: 'notes/plan.md', change: 'created', updatedAt: '2026-12-01T10:00:00Z' },
-      { groupId: 'grp_1', memberId: 'gmem_scribe', memberName: 'Scribe', workspaceKind: 'bot', hostId: 'hst_remote', botId: 'bot_scribe', path: 'drafts/outline.md', change: 'created', updatedAt: '2026-12-01T10:01:00Z' },
-      { groupId: 'grp_1', memberId: 'gmem_removed', memberName: 'Old', workspaceKind: 'bot', hostId: 'hst_remote', botId: 'bot_old', path: 'gone.md', change: 'created', updatedAt: '2026-12-01T10:01:00Z' },
-    ],
     ...overrides,
   }
 }
+
+const groupFiles = [
+  { groupId: 'grp_1', memberId: 'gmem_nova', memberName: 'Nova', workspaceKind: 'group', hostId: 'hst_local', botId: 'bot_nova', path: 'notes/plan.md', change: 'created', updatedAt: '2026-12-01T10:00:00Z' },
+  { groupId: 'grp_1', memberId: 'gmem_scribe', memberName: 'Scribe', workspaceKind: 'bot', hostId: 'hst_remote', botId: 'bot_scribe', path: 'drafts/outline.md', change: 'created', updatedAt: '2026-12-01T10:01:00Z' },
+  { groupId: 'grp_1', memberId: 'gmem_removed', memberName: 'Old', workspaceKind: 'bot', hostId: 'hst_remote', botId: 'bot_old', path: 'gone.md', change: 'created', updatedAt: '2026-12-01T10:01:00Z' },
+]
 
 function listing(path: string, entries: FileEntry[]): FileListing {
   return { path, entries, truncated: false }
@@ -81,6 +82,7 @@ async function renderPanel(overrides: Partial<Parameters<typeof BotGroupFilesPan
   root = createRoot(container)
   const props: Parameters<typeof BotGroupFilesPanel>[0] = {
     group: group(),
+    files: groupFiles,
     active: true,
     activeFileKey: null,
     localHostId: 'hst_local',
@@ -149,7 +151,7 @@ describe('BotGroupFilesPanel', () => {
     await renderPanel()
     const calls = source.list.mock.calls.length
     await act(async () => { root?.render(createElement(BotGroupFilesPanel, {
-      group: group(), active: true, activeFileKey: null, localHostId: 'hst_local', refreshKey: 1,
+      group: group(), files: groupFiles, active: true, activeFileKey: null, localHostId: 'hst_local', refreshKey: 1,
       onOpenGroupFile: vi.fn(), onOpenMemberFile: vi.fn(), onRevealPath: vi.fn(),
     })) })
     await flush()
