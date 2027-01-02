@@ -47,19 +47,18 @@ func (h *repoUpdateHost) lastParams() protocol.RepoUpdateParams {
 	return h.last
 }
 
-func connectRepoUpdateHost(
+func connectHostHandler(
 	t *testing.T,
 	server *httptest.Server,
 	app *Server,
 	capabilities string,
-	updateFn func(protocol.RepoUpdateParams) (any, error),
-) (string, *repoUpdateHost) {
+	handler func(context.Context, string, json.RawMessage) (any, error),
+) string {
 	t.Helper()
 	hostID, hostToken := enrollHost(t, server)
-	fake := &repoUpdateHost{updateFn: updateFn}
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/host/connect"
 	conn, err := protocol.Dial(context.Background(), wsURL,
-		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{Handler: fake.handle})
+		http.Header{"Authorization": []string{"Bearer " + hostToken}}, protocol.Options{Handler: handler})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +81,19 @@ func connectRepoUpdateHost(
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	return hostID
+}
+
+func connectRepoUpdateHost(
+	t *testing.T,
+	server *httptest.Server,
+	app *Server,
+	capabilities string,
+	updateFn func(protocol.RepoUpdateParams) (any, error),
+) (string, *repoUpdateHost) {
+	t.Helper()
+	fake := &repoUpdateHost{updateFn: updateFn}
+	hostID := connectHostHandler(t, server, app, capabilities, fake.handle)
 	return hostID, fake
 }
 
@@ -262,6 +274,77 @@ func TestRepoUpdateAPIOldHostCompatibility(t *testing.T) {
 			map[string]any{"name": "renamed", "defaultBranch": "feature"})
 		if status != http.StatusBadGateway || !strings.Contains(string(body), protocol.ErrHostUnsupported) {
 			t.Fatalf("partial stale response = %d %s", status, body)
+		}
+	})
+
+	t.Run("legacy host without capability map rejects default-branch-only safely", func(t *testing.T) {
+		app, server, _ := newTestServer(t)
+		var mu sync.Mutex
+		calls := 0
+		name := "atlas"
+		branch := "main"
+		hostID := connectHostHandler(t, server, app, "",
+			func(_ context.Context, method string, params json.RawMessage) (any, error) {
+				if method != protocol.MethodRepoUpdate {
+					return nil, &protocol.RPCError{Code: protocol.CodeMethodNotFound, Message: "method not found"}
+				}
+				// The pre-defaultBranch host decoded Name as a string, ignored
+				// unknown fields such as defaultBranch, and validated the name
+				// before writing anything.
+				var legacy struct {
+					RepoID string `json:"repoId"`
+					Name   string `json:"name"`
+				}
+				if err := protocol.Decode(params, &legacy); err != nil || legacy.RepoID == "" {
+					return nil, protocol.InvalidParamsError("invalid repository request")
+				}
+				mu.Lock()
+				calls++
+				mu.Unlock()
+				if strings.TrimSpace(legacy.Name) == "" {
+					return nil, protocol.Errorf(protocol.ErrInvalidRequest, "repository name is required")
+				}
+				mu.Lock()
+				name = strings.TrimSpace(legacy.Name)
+				currentName, currentBranch := name, branch
+				mu.Unlock()
+				repo := baseRepoUpdateSnapshot()
+				repo.Name = currentName
+				repo.DefaultBranch = currentBranch
+				return repo, nil
+			})
+
+		// Default-branch-only fails in the legacy name validation before any
+		// write; the API maps it as 400 invalid_request instead of 502.
+		status, body := adminDo(t, server, http.MethodPatch,
+			"/v1/hosts/"+hostID+"/repos/repo_1", map[string]any{"defaultBranch": "feature"})
+		if status != http.StatusBadRequest || !strings.Contains(string(body), protocol.ErrInvalidRequest) {
+			t.Fatalf("default-branch-only = %d %s", status, body)
+		}
+		if strings.Contains(string(body), protocol.ErrHostUnsupported) {
+			t.Fatalf("legacy error shape changed: %s", body)
+		}
+		mu.Lock()
+		gotName, gotBranch, gotCalls := name, branch, calls
+		mu.Unlock()
+		if gotName != "atlas" || gotBranch != "main" || gotCalls != 1 {
+			t.Fatalf("legacy host state changed: name=%q branch=%q calls=%d", gotName, gotBranch, gotCalls)
+		}
+
+		// Existing name-only clients keep working on the legacy host.
+		status, body = adminDo(t, server, http.MethodPatch,
+			"/v1/hosts/"+hostID+"/repos/repo_1", map[string]any{"name": "renamed"})
+		if status != http.StatusOK || !strings.Contains(string(body), `"renamed"`) {
+			t.Fatalf("legacy name-only = %d %s", status, body)
+		}
+
+		// Combined updates may apply the name on such a host, but the response
+		// check still refuses to report success.
+		status, body = adminDo(t, server, http.MethodPatch,
+			"/v1/hosts/"+hostID+"/repos/repo_1",
+			map[string]any{"name": "renamed-2", "defaultBranch": "feature"})
+		if status != http.StatusBadGateway || !strings.Contains(string(body), protocol.ErrHostUnsupported) {
+			t.Fatalf("legacy combined = %d %s", status, body)
 		}
 	})
 

@@ -282,6 +282,8 @@ export const zhCN: Record<string, string> = {
   'Danger': '危险',
   'Repository name is required.': '仓库名称不能为空。',
   'Choose a default branch.': '请选择默认分支。',
+  'The current default branch was not found in the branch list. Choose a new default branch.':
+    '未在当前分支列表中找到当前默认分支，请重新选择默认分支。',
   'The selected branch does not exist in this repository.': '所选分支在此仓库中不存在。',
   'Used as the default base ref for new worktrees.': '新建工作区时默认以此为基准分支。',
   'Remove this repository from iCode. Files on disk are kept.': '从 iCode 中移除此仓库，磁盘上的文件会保留。',

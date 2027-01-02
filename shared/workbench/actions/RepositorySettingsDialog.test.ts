@@ -243,12 +243,148 @@ describe('RepositorySettingsDialog', () => {
     expect(dialog().textContent).toContain('Repository name is required.')
   })
 
-  it('requires a default branch before saving', async () => {
+  it('saves name-only when the repository has no branches', async () => {
     branchApi.listBranches.mockResolvedValue([])
-    await render()
+    const { onSaved, onClose } = await render()
+    await type(nameInput(), 'renamed')
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', { name: 'renamed' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ name: 'renamed' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes without a request when nothing changed and no branch is selected', async () => {
+    branchApi.listBranches.mockResolvedValue([])
+    const { onSaved, onClose } = await render()
     await submit()
     expect(reposApi.updateRepo).not.toHaveBeenCalled()
-    expect(dialog().textContent).toContain('Choose a default branch.')
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(dialog().textContent).not.toContain('Choose a default branch.')
+  })
+
+  it('saves name-only while branches are still loading', async () => {
+    let resolveBranches: ((value: BranchInfo[]) => void) | null = null
+    branchApi.listBranches.mockReturnValueOnce(new Promise<BranchInfo[]>((resolve) => {
+      resolveBranches = resolve
+    }))
+    const { onSaved, onClose } = await render()
+    await type(nameInput(), 'renamed')
+    const save = buttonByText('Save')
+    expect(save?.disabled).toBe(false)
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', { name: 'renamed' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ name: 'renamed' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveBranches?.(branches)
+    })
+    await flush()
+  })
+
+  it('saves name-only when branch loading fails', async () => {
+    branchApi.listBranches.mockRejectedValue(
+      new ApiError(503, 'host_offline', 'host is offline'),
+    )
+    const { onSaved, onClose } = await render()
+    expect(dialog().textContent).toContain('Unable to load branches.')
+    await type(nameInput(), 'renamed')
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', { name: 'renamed' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ name: 'renamed' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not rewrite a stale default branch on a name-only save', async () => {
+    const staleRepo = { ...repo, defaultBranch: 'gone' }
+    branchApi.listBranches.mockResolvedValue([branch('main', true), branch('feature', true)])
+    reposApi.updateRepo.mockImplementation(async (_hostId: string, _repoId: string, input: {
+      name?: string; defaultBranch?: string
+    }) => ({
+      repo: {
+        ...staleRepo,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.defaultBranch !== undefined ? { defaultBranch: input.defaultBranch } : {}),
+      },
+    }))
+    const { onSaved, onClose } = await render({ repo: staleRepo })
+    expect(dialog().textContent)
+      .toContain('The current default branch was not found in the branch list.')
+    await type(nameInput(), 'renamed')
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', { name: 'renamed' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'renamed',
+      defaultBranch: 'gone',
+    }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends defaultBranch when the user picks a branch over a stale default', async () => {
+    const staleRepo = { ...repo, defaultBranch: 'gone' }
+    branchApi.listBranches.mockResolvedValue([branch('main', true), branch('feature', true)])
+    reposApi.updateRepo.mockImplementation(async (_hostId: string, _repoId: string, input: {
+      name?: string; defaultBranch?: string
+    }) => ({
+      repo: {
+        ...staleRepo,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.defaultBranch !== undefined ? { defaultBranch: input.defaultBranch } : {}),
+      },
+    }))
+    const { onSaved, onClose } = await render({ repo: staleRepo })
+    await chooseBranch('feature')
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', {
+      defaultBranch: 'feature',
+    })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ defaultBranch: 'feature' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not normalize a bare remote default branch on a name-only save', async () => {
+    const bareRemoteRepo = { ...repo, defaultBranch: 'release' }
+    branchApi.listBranches.mockResolvedValue([branch('origin/release', false)])
+    reposApi.updateRepo.mockImplementation(async (_hostId: string, _repoId: string, input: {
+      name?: string; defaultBranch?: string
+    }) => ({
+      repo: {
+        ...bareRemoteRepo,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.defaultBranch !== undefined ? { defaultBranch: input.defaultBranch } : {}),
+      },
+    }))
+    const { onSaved, onClose } = await render({ repo: bareRemoteRepo })
+    expect(combobox().textContent).toContain('origin/release')
+    expect(dialog().textContent)
+      .toContain('The current default branch was not found in the branch list.')
+    await type(nameInput(), 'renamed')
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenCalledWith('hst_1', 'repo_1', { name: 'renamed' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'renamed',
+      defaultBranch: 'release',
+    }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats an unchanged bare remote default as a no-op', async () => {
+    const bareRemoteRepo = { ...repo, defaultBranch: 'release' }
+    branchApi.listBranches.mockResolvedValue([branch('origin/release', false)])
+    const { onSaved, onClose } = await render({ repo: bareRemoteRepo })
+    await submit()
+    expect(reposApi.updateRepo).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send defaultBranch when the current valid default is reselected', async () => {
+    const { onSaved, onClose } = await render()
+    await chooseBranch('main')
+    await submit()
+    expect(reposApi.updateRepo).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('retries branch loading after an error', async () => {
@@ -277,6 +413,33 @@ describe('RepositorySettingsDialog', () => {
     expect(onSaved).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(dialog().textContent).toContain('branch not found')
+  })
+
+  it('reloads branches after branch_not_found and lets the user choose a new branch', async () => {
+    branchApi.listBranches.mockReset()
+    branchApi.listBranches
+      .mockResolvedValueOnce([branch('main', true), branch('feature', true)])
+      .mockResolvedValueOnce([branch('main', true), branch('release', true)])
+    reposApi.updateRepo.mockRejectedValueOnce(
+      new ApiError(400, 'branch_not_found', 'branch not found'),
+    )
+    const { onSaved, onClose } = await render()
+    await chooseBranch('feature')
+    await submit()
+
+    expect(branchApi.listBranches).toHaveBeenCalledTimes(2)
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(dialog().textContent).toContain('branch not found')
+    await flush()
+
+    await chooseBranch('release')
+    await submit()
+    expect(reposApi.updateRepo).toHaveBeenNthCalledWith(2, 'hst_1', 'repo_1', {
+      defaultBranch: 'release',
+    })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ defaultBranch: 'release' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('does not report success when the response ignores the default branch change', async () => {

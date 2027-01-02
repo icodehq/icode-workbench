@@ -33,6 +33,7 @@ export function RepositorySettingsDialog({
   const [name, setName] = useState(repo.name)
   const [branches, setBranches] = useState<BranchInfo[]>([])
   const [selectedRef, setSelectedRef] = useState<BranchInfo | null>(null)
+  const [branchDirty, setBranchDirty] = useState(false)
   const [refsLoading, setRefsLoading] = useState(false)
   const [refsError, setRefsError] = useState<string | null>(null)
   const [refsReload, setRefsReload] = useState(0)
@@ -48,6 +49,7 @@ export function RepositorySettingsDialog({
     setError(null)
     setSaving(false)
     setCopied(false)
+    setBranchDirty(false)
     setRemoveOpen(false)
     removedRef.current = false
   }, [open, repo.id])
@@ -57,6 +59,7 @@ export function RepositorySettingsDialog({
     let cancelled = false
     setBranches([])
     setSelectedRef(null)
+    setBranchDirty(false)
     setRefsLoading(true)
     setRefsError(null)
     listBranches(host.id, repo.id, { includeRemotes: true })
@@ -64,6 +67,7 @@ export function RepositorySettingsDialog({
         if (cancelled) return
         setBranches(result)
         setSelectedRef(defaultBranchRef(result, repo.defaultBranch || ''))
+        setBranchDirty(false)
       })
       .catch((cause: unknown) => {
         if (cancelled) return
@@ -103,19 +107,23 @@ export function RepositorySettingsDialog({
       setError(t('Repository name is required.'))
       return
     }
-    if (selectedRef === null) {
-      setError(t('Choose a default branch.'))
-      return
-    }
-    if (!branches.some((branch) => branch.fullName === selectedRef.fullName)) {
-      setError(t('The selected branch does not exist in this repository.'))
-      return
-    }
     const update: UpdateRepoInput = {}
     if (trimmedName !== repo.name.trim()) update.name = trimmedName
-    const nextDefaultBranch = selectedRef.name
-    if (nextDefaultBranch !== repo.defaultBranch.trim()) {
-      update.defaultBranch = nextDefaultBranch
+    // Only an explicit picker choice can change the default branch. A resolved
+    // display ref (including fallback/missing or remote-normalized defaults)
+    // must not be sent implicitly when the user only edits the name.
+    if (branchDirty) {
+      if (selectedRef === null) {
+        setError(t('Choose a default branch.'))
+        return
+      }
+      if (!branches.some((branch) => branch.fullName === selectedRef.fullName)) {
+        setError(t('The selected branch does not exist in this repository.'))
+        return
+      }
+      if (selectedRef.name !== repo.defaultBranch.trim()) {
+        update.defaultBranch = selectedRef.name
+      }
     }
     if (update.name === undefined && update.defaultBranch === undefined) {
       onClose()
@@ -135,7 +143,14 @@ export function RepositorySettingsDialog({
       onSaved(result.repo)
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : t('The repository could not be updated.'))
+      if (cause instanceof ApiError) {
+        setError(cause.message)
+        if (cause.code === 'branch_not_found') {
+          setRefsReload((value) => value + 1)
+        }
+      } else {
+        setError(t('The repository could not be updated.'))
+      }
     } finally {
       setSaving(false)
     }
@@ -162,13 +177,23 @@ export function RepositorySettingsDialog({
     )
   }
 
+  const trimmedDefaultBranch = repo.defaultBranch.trim()
+  const defaultBranchMatched = branches.some(
+    (branch) => branch.name === trimmedDefaultBranch || branch.fullName === trimmedDefaultBranch,
+  )
+  const defaultBranchMissing = !refsLoading
+    && refsError === null
+    && branches.length > 0
+    && !defaultBranchMatched
   const branchHint = refsLoading
     ? t('Loading branches…')
     : refsError !== null
       ? t('Unable to load branches.')
       : branches.length === 0
         ? t('This repository has no branches yet.')
-        : t('Used as the default base ref for new worktrees.')
+        : defaultBranchMissing
+          ? t('The current default branch was not found in the branch list. Choose a new default branch.')
+          : t('Used as the default base ref for new worktrees.')
 
   return (
     <Dialog
@@ -182,7 +207,7 @@ export function RepositorySettingsDialog({
             type="submit"
             form={formId}
             loading={saving}
-            disabled={saving || refsLoading}
+            disabled={saving}
           >
             {t('Save')}
           </Button>
@@ -237,7 +262,11 @@ export function RepositorySettingsDialog({
               defaultBranch={repo.defaultBranch || ''}
               loading={refsLoading}
               disabled={saving}
-              onChange={setSelectedRef}
+              onChange={(branch) => {
+                setSelectedRef(branch)
+                setBranchDirty(true)
+                setError(null)
+              }}
             />
           </Field>
           {refsError !== null ? (
