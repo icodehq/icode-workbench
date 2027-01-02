@@ -12,7 +12,7 @@ export interface ChatComposerToolbarProps {
  */
 export function ChatComposerToolbar({ left, right, primary }: ChatComposerToolbarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-x-1 gap-y-1 pt-0.5">
+    <div className="chat-composer-toolbar flex flex-wrap items-center gap-x-1 gap-y-1 pt-0.5">
       <div className="flex min-w-0 items-center gap-1">{left}</div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {right}

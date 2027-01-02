@@ -2087,6 +2087,48 @@ describe('ChatSessionPane', () => {
     expect(copy?.getAttribute('aria-label')).toBe('Copied')
   })
 
+  it('gives plain code blocks the same header and wrap/copy controls', async () => {
+    const writeText = vi.fn(async () => true)
+    Object.defineProperty(window, 'icodeShell', {
+      configurable: true,
+      value: { platform: 'linux', clipboard: { writeText } },
+    })
+    chatApi.getChatHistory.mockResolvedValue({
+      turns: [{
+        turnId: 'trn_plain_code', state: 'completed', prompt: 'Show a plain block',
+        startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+      }],
+      items: [{
+        ordinal: 1, turnId: 'trn_plain_code', kind: 'message.completed',
+        payload: {
+          messageId: 'm_plain_code',
+          text: 'Plain output:\n\n```\nplain = 1\nvalue = 2\n```',
+        },
+        createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      requests: [],
+      hasMore: false,
+    })
+    await mountPane()
+    const block = container?.querySelector('.chat-code-block')
+    expect(block?.classList.contains('chat-code-block-bare')).toBe(true)
+    expect(block?.querySelector('.chat-code-head')).not.toBeNull()
+    expect(block?.querySelector('.chat-code-language')?.textContent).toBe('Code')
+    expect(block?.querySelector('.chat-code-actions-floating')).toBeNull()
+    const actions = block?.querySelector('.chat-code-actions')
+    expect(actions?.querySelectorAll('button')).toHaveLength(2)
+    const wrap = block?.querySelector<HTMLButtonElement>('.chat-code-wrap-button')
+    const copy = block?.querySelector<HTMLButtonElement>('.chat-copy-button')
+    expect(wrap?.getAttribute('aria-label')).toBe('Wrap lines')
+    expect(copy?.getAttribute('aria-label')).toBe('Copy code')
+    await act(async () => { click(wrap) })
+    expect(block?.classList.contains('is-wrapped')).toBe(true)
+    expect(wrap?.getAttribute('aria-label')).toBe('Disable line wrap')
+    await act(async () => { click(copy) })
+    await flush()
+    expect(writeText).toHaveBeenCalledWith('plain = 1\nvalue = 2\n')
+  })
+
   it('offers copy link, code, and message actions from the transcript context menu', async () => {
     const writeText = vi.fn(async () => true)
     Object.defineProperty(window, 'icodeShell', {

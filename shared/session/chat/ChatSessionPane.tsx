@@ -180,7 +180,7 @@ export function ChatSessionPane({
   }
 
   return (
-    <section className="chat-pane" aria-label={title}>
+    <section className="chat-pane chat-session-pane" aria-label={title}>
       <ChatSessionHeader
         title={title}
         activity={viewModel.session.activity}

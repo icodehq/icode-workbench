@@ -27,12 +27,14 @@ test('uses the centered column and a windowed transcript at 2K', async ({ page, 
 
   const viewport = page.viewportSize()
   expect(viewport).toMatchObject({ width: 2560, height: 1440 })
+  const paneWidth = (await page.locator('.chat-pane').boundingBox())?.width ?? 0
+  const scrollWidth = await page.locator('.chat-scroll').evaluate((element) => element.clientWidth)
   const transcript = await page.locator('.chat-transcript').boundingBox()
   const composer = await page.locator('.chat-composer-card').boundingBox()
-  expect(transcript?.width ?? 0).toBeGreaterThanOrEqual(1118)
-  expect(transcript?.width ?? 0).toBeLessThanOrEqual(1122)
-  expect(composer?.width ?? 0).toBeGreaterThanOrEqual(1118)
-  expect(composer?.width ?? 0).toBeLessThanOrEqual(1122)
+  expect(transcript?.width ?? 0).toBeGreaterThanOrEqual(scrollWidth - 66)
+  expect(transcript?.width ?? 0).toBeLessThanOrEqual(scrollWidth - 62)
+  expect(composer?.width ?? 0).toBeGreaterThanOrEqual(paneWidth - 66)
+  expect(composer?.width ?? 0).toBeLessThanOrEqual(paneWidth - 62)
   const transcriptCenter = (transcript?.x ?? 0) + (transcript?.width ?? 0) / 2
   const scrollCenter = await page.locator('.chat-scroll').evaluate((element) => (
     element.getBoundingClientRect().left + element.clientWidth / 2
@@ -88,9 +90,10 @@ test('keeps background tasks and subagent rows inside the 2K column', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(1)
 
+  const paneWidth = (await page.locator('.chat-pane').boundingBox())?.width ?? 0
   const dock = await page.locator('.chat-task-dock').boundingBox()
-  expect(dock?.width ?? 0).toBeGreaterThanOrEqual(1118)
-  expect(dock?.width ?? 0).toBeLessThanOrEqual(1122)
+  expect(dock?.width ?? 0).toBeGreaterThanOrEqual(paneWidth - 66)
+  expect(dock?.width ?? 0).toBeLessThanOrEqual(paneWidth - 62)
   const composerBox = await page.locator('.chat-composer').boundingBox()
   const composerCenter = (composerBox?.x ?? 0) + (composerBox?.width ?? 0) / 2
   expect(Math.abs((dock?.x ?? 0) + (dock?.width ?? 0) / 2 - composerCenter)).toBeLessThanOrEqual(2)
@@ -98,8 +101,8 @@ test('keeps background tasks and subagent rows inside the 2K column', async ({ p
   await page.locator('.chat-subagent-open').click()
   await expect(page.locator('.chat-subagent-view')).toContainText('Found the auth bug')
   const bar = await page.locator('.chat-subagent-bar-status').boundingBox()
-  expect(bar?.width ?? 0).toBeGreaterThanOrEqual(1118)
-  expect(bar?.width ?? 0).toBeLessThanOrEqual(1122)
+  expect(bar?.width ?? 0).toBeGreaterThanOrEqual(paneWidth - 66)
+  expect(bar?.width ?? 0).toBeLessThanOrEqual(paneWidth - 62)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(1)
   expect(errors).toEqual([])

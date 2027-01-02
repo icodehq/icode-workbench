@@ -1165,12 +1165,17 @@ test('[I17] 2560x1440 and narrow layouts stay within bounds in light and dark th
   await gotoChat(page, 'light')
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(1)
+  // At 2K the session chat fills the pane minus the 32px gutters instead of
+  // capping at a fixed 1120px column.
+  const paneWidth = (await page.locator('.chat-pane').boundingBox())?.width ?? 0
+  const scrollWidth = await page.locator('.chat-scroll').evaluate((element) => element.clientWidth)
   const transcript = await page.locator('.chat-transcript').boundingBox()
   const composerBox = await page.locator('.chat-composer-card').boundingBox()
-  expect(transcript?.width ?? 0).toBeGreaterThanOrEqual(1118)
-  expect(transcript?.width ?? 0).toBeLessThanOrEqual(1122)
-  expect(composerBox?.width ?? 0).toBeGreaterThanOrEqual(1118)
-  expect(composerBox?.width ?? 0).toBeLessThanOrEqual(1122)
+  expect(transcript?.width ?? 0).toBeGreaterThanOrEqual(scrollWidth - 66)
+  expect(transcript?.width ?? 0).toBeLessThanOrEqual(scrollWidth - 62)
+  expect(composerBox?.width ?? 0).toBeGreaterThanOrEqual(paneWidth - 66)
+  expect(composerBox?.width ?? 0).toBeLessThanOrEqual(paneWidth - 62)
+  expect(Math.abs((transcript?.x ?? 0) - (composerBox?.x ?? 0))).toBeLessThanOrEqual(2)
 
   await gotoChat(page, 'dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -1191,12 +1196,22 @@ test('[I17] 2560x1440 and narrow layouts stay within bounds in light and dark th
   })
   expect(darkBackground).not.toBe(lightBackground)
 
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await gotoChat(page, 'light')
+  const laptopTranscript = await page.locator('.chat-transcript').boundingBox()
+  expect(laptopTranscript?.width ?? 0).toBeGreaterThanOrEqual(798)
+  expect(laptopTranscript?.width ?? 0).toBeLessThanOrEqual(802)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(1)
+
   await page.setViewportSize({ width: 390, height: 844 })
   await gotoChat(page, 'light')
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(1)
   await expect(page.locator('.chat-composer-card')).toBeVisible()
   await expect(page.locator('.chat-session-header')).toBeVisible()
+  const narrowTranscript = await page.locator('.chat-transcript').boundingBox()
+  expect(narrowTranscript?.width ?? 0).toBeLessThanOrEqual(390)
 })
 
 test('[I18] /compact enters Compacting state and finishes with a compacted row', async ({ page, request }) => {

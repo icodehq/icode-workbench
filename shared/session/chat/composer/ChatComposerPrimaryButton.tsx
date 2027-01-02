@@ -29,7 +29,7 @@ export function ChatComposerPrimaryButton({
     <Button
       variant={stops ? 'secondary' : 'primary'}
       size="round"
-      className={stops ? 'border-line-strong bg-panel-raised hover:border-ink/35 hover:bg-line' : undefined}
+      className={`chat-composer-primary${stops ? ' border-line-strong bg-panel-raised hover:border-ink/35 hover:bg-line' : ''}`}
       disabled={disabled}
       aria-label={label}
       aria-describedby={disabled && disabledReason !== null ? reasonId : undefined}

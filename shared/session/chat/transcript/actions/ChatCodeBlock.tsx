@@ -150,18 +150,15 @@ function ChatMarkdownPre({
       className={`chat-code-block${language === null ? ' chat-code-block-bare' : ''}${wrapped ? ' is-wrapped' : ''}`}
       data-chat-code-block=""
     >
-      {language !== null ? (
-        <div className="chat-code-head">
-          <span className="chat-code-language">{languageLabel(language)}</span>
-          <div className="chat-code-actions">{actions}</div>
-        </div>
-      ) : null}
+      <div className="chat-code-head">
+        <span className="chat-code-language">
+          {language === null ? translate('Code') : languageLabel(language)}
+        </span>
+        <div className="chat-code-actions">{actions}</div>
+      </div>
       <pre {...props} className="chat-code-pre" data-chat-code-content="">
         {children}
       </pre>
-      {language === null ? (
-        <div className="chat-code-actions chat-code-actions-floating">{actions}</div>
-      ) : null}
     </div>
   )
 }
