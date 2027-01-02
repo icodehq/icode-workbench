@@ -762,7 +762,6 @@ func TestSchemaV15AddsPostAuthorAndBotAudit(t *testing.T) {
 	}
 }
 
-
 func TestSchemaV16AddsWorkbenchLayoutTables(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
 	db, err := sql.Open("sqlite", path)

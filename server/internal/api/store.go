@@ -1082,7 +1082,6 @@ func migrateV15(tx *sql.Tx) error {
 	return nil
 }
 
-
 // schemaV16 adds the owner-scoped Workbench Bots sidebar layout and its
 // idempotency ledger. The layout itself is stored as versioned JSON and never
 // contains per-client folded state.
