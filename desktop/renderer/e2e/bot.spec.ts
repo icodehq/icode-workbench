@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { resetFixture } from './helpers'
+import { openNewMenu, resetFixture } from './helpers'
 
 async function gotoBotWorkbench(page: Page, novaStatus = 'Idle'): Promise<void> {
   await page.addInitScript(() => {
@@ -124,7 +124,8 @@ test('edits Bot settings and creates and deletes a bot', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'What should Atlas work on?' })).toBeVisible()
 
   // New bot dialog uses real hosts and harnesses, and blocks unsupported instructions.
-  await page.getByRole('button', { name: 'New bot' }).click()
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New bot' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('radio')).toHaveCount(18)
@@ -943,10 +944,13 @@ test('renders prompt sprites, picks sprite + accent in the flat picker, and sync
   await expect(novaAvatar).toHaveAttribute('data-variant', 'compact')
   const forgeAvatar = page.getByRole('button', { name: 'Forge, Stopped' }).locator('.bot-avatar')
   await expect(forgeAvatar).toHaveAttribute('data-sprite', 'hash')
-  // Stopped keeps the sprite fully readable: no state class, opacity 1.
+  // Stopped keeps the sprite fully readable: no state class, opacity 1, no printed status word.
   await expect(forgeAvatar).not.toHaveClass(/is-(stopped|working|needs|idle)/)
   expect(await forgeAvatar.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
-  await expect(page.getByRole('button', { name: 'Forge, Stopped' })).toContainText('Stopped')
+  const forgeRow = page.getByRole('button', { name: 'Forge, Stopped' })
+  await expect(forgeRow).not.toContainText('Stopped')
+  await expect(forgeRow.locator('.bot-avatar-status')).toHaveCount(0)
+  await expect(forgeRow.locator('.bot-row-meta')).toContainText('Builder · E2E Desktop')
 
   // Bot settings: 112px full preview, 12 sprite radios + 6 accent radios, flat picker.
   await novaRow.click({ button: 'right' })
@@ -978,8 +982,9 @@ test('renders prompt sprites, picks sprite + accent in the flat picker, and sync
   await expect(workspaceHeaderAvatar).toHaveAttribute('data-sprite', 'at')
   await expect(workspaceHeaderAvatar).toHaveAttribute('data-variant', 'compact')
 
-  // New bot: pick an explicit sprite/accent and verify the 28px row syncs.
-  await page.getByRole('button', { name: 'New bot' }).click()
+  // New bot: pick an explicit sprite/accent and verify the row syncs.
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New bot' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await dialog.getByPlaceholder('e.g. Nova').fill('Relay')

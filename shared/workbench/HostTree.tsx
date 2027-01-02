@@ -1534,15 +1534,15 @@ export function HostTree({
 
   return (
     <section className="flex min-h-0 flex-col">
-      <div className="workbench-sticky sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between px-2">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">{t('Projects')}</span>
+      <div className="ic-sidebar-section-header workbench-sticky sticky top-0 z-10 flex shrink-0 items-center justify-between px-2">
+        <span className="ic-sidebar-title">{t('Projects')}</span>
         <button
           ref={addProjectButtonRef}
           type="button"
           aria-label={t('Add project')}
           title={t('Add project')}
           onClick={openAddProject}
-          className="grid h-6 w-6 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          className="ic-sidebar-icon-button"
         >
           <PlusIcon className="h-3.5 w-3.5" />
         </button>
@@ -1620,16 +1620,16 @@ export function HostTree({
       {initialLoading ? (
         <div className="space-y-1 px-1 py-1" aria-label={t('Loading hosts')}>
           {[0, 1, 2].map((row) => (
-            <div key={row} className="h-11 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none sm:h-9" />
+            <div key={row} className="h-11 animate-pulse rounded-[8px] bg-panel-raised/60 motion-reduce:animate-none" />
           ))}
         </div>
       ) : hosts.length === 0 ? (
-        <div className="mx-1 mt-2 rounded-md border border-dashed border-line px-3 py-4 text-center">
-          <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-md bg-panel-raised text-muted">
+        <div className="mx-1 mt-2 rounded-[8px] border border-dashed border-line px-3 py-4 text-center">
+          <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-[6px] bg-panel-raised text-muted">
             <ServerIcon />
           </span>
-          <p className="mt-2 text-[10px] font-medium text-ink">{t('No hosts enrolled')}</p>
-          <p className="mt-1 text-[9px] leading-relaxed text-muted">{t('Enroll an icodelet host to start.')}</p>
+          <p className="mt-2 text-[11px] font-medium text-ink">{t('No hosts enrolled')}</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">{t('Enroll an icodelet host to start.')}</p>
         </div>
       ) : (
         <Tree

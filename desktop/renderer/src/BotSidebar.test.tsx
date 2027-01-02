@@ -7,6 +7,7 @@ import type { Host } from '@shared/client/types/host'
 import type { Session } from '@shared/client/types/session'
 import type { BotWorker } from '@shared/client/types/worker'
 import { BotSidebar } from './BotSidebar'
+import { setLocale } from './i18n'
 import {
   BOT_FOLDERS_INVALID_KEY,
   BOT_FOLDERS_STORAGE_KEY,
@@ -27,6 +28,7 @@ afterEach(async () => {
   document.querySelectorAll('[role="menu"]').forEach((node) => node.remove())
   document.querySelectorAll('[role="dialog"]').forEach((node) => node.remove())
   window.localStorage.clear()
+  setLocale('en')
 })
 
 const BOT_A = 'hst_local:bot_a'
@@ -175,9 +177,9 @@ function host(online = true): Host {
   }
 }
 
-function bot(id: string, name: string): Bot {
+function bot(id: string, name: string, role = 'Coordinator'): Bot {
   return {
-    id, name, role: 'Coordinator', avatarShape: 'orb', avatarColor: 'ink', harness: 'claude',
+    id, name, role, avatarShape: 'orb', avatarColor: 'ink', harness: 'claude',
     providerId: '', permissionMode: 'ask', model: '', instructions: '',
     workspacePath: `/w/${id}`, workspaceManaged: true,
     createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
@@ -207,9 +209,12 @@ function worker(status: BotWorker['status']): BotWorker {
   }
 }
 
-function entry(name: string, overrides: { chats?: Session[]; workers?: BotWorker[]; host?: Host } = {}): BotEntry {
+function entry(
+  name: string,
+  overrides: { chats?: Session[]; workers?: BotWorker[]; host?: Host; role?: string } = {},
+): BotEntry {
   const targetHost = overrides.host ?? host()
-  const targetBot = bot(`bot_${name.toLowerCase()}`, name)
+  const targetBot = bot(`bot_${name.toLowerCase()}`, name, overrides.role)
   return {
     key: `${targetHost.id}:${targetBot.id}`,
     host: targetHost,
@@ -247,11 +252,18 @@ describe('BotSidebar bot rows', () => {
       'Patch, Stopped',
       'Relay, Idle',
     ])
-    expect(rows.map((row) => row.querySelector('.bot-state-row')?.getAttribute('data-activity')))
+    expect(rows.map((row) => row.getAttribute('data-activity')))
       .toEqual(['idle', 'idle', 'stopped', 'idle'])
+    // Quiet states print no Idle/Stopped text and draw no avatar badge.
+    for (const row of rows) {
+      expect(row.querySelector('.bot-state-row')).toBeNull()
+      expect(row.querySelector('.bot-avatar-status')).toBeNull()
+      expect(row.querySelector('.bot-needs-badge')).toBeNull()
+      expect(row.textContent).not.toMatch(/Idle|Stopped/u)
+    }
   })
 
-  it('keeps Working and Needs you from the Bot Chat itself', async () => {
+  it('keeps Working and Needs you from the Bot Chat itself on avatar badges and needs badges', async () => {
     await renderSidebar({
       entries: [
         entry('Nova', {
@@ -271,8 +283,75 @@ describe('BotSidebar bot rows', () => {
       'Forge, Needs you',
       'Patch, Offline',
     ])
-    expect(rows.map((row) => row.querySelector('.bot-state-row')?.getAttribute('data-activity')))
-      .toEqual(['working', 'needs', 'stopped'])
+    expect(rows.map((row) => row.getAttribute('data-activity')))
+      .toEqual(['working', 'needs', 'offline'])
+    expect(rows.map((row) => row.querySelector('.bot-avatar-status')?.getAttribute('data-activity')))
+      .toEqual(['working', 'needs', 'offline'])
+    expect(rows[0]?.querySelector('.bot-avatar-status')?.getAttribute('aria-label')).toBe('Working')
+    expect(rows[1]?.querySelector('.bot-avatar-status')?.getAttribute('aria-label')).toBe('Needs you')
+    expect(rows[2]?.querySelector('.bot-avatar-status')?.getAttribute('aria-label')).toBe('Offline')
+    const needsBadge = rows[1]?.querySelector<HTMLElement>('.bot-needs-badge')
+    expect(needsBadge?.textContent).toBe('1')
+    expect(needsBadge?.getAttribute('aria-label')).toBe('1 needs you')
+    expect(needsBadge?.getAttribute('title')).toBe('1 needs you')
+    // Status words are never printed in the row body.
+    expect(rows[0]?.textContent).not.toContain('Working')
+    expect(rows[1]?.textContent).not.toContain('Needs you')
+    expect(rows[2]?.textContent).not.toContain('Offline')
+  })
+
+  it('renders the two-line row structure with role · host and a full-name tooltip', async () => {
+    const longName = 'Remy (iCode Workbench Product Engineering)'
+    await renderSidebar({
+      entries: [entry(longName, { chats: [chat()], role: 'Product lead' })],
+      groups: [],
+    })
+    const row = botRows()[0]!
+    const name = row.querySelector<HTMLElement>('.bot-row-name')
+    expect(row.querySelector('.bot-row-body')).not.toBeNull()
+    expect(row.querySelector('.bot-row-top')).not.toBeNull()
+    expect(name?.textContent).toBe(longName)
+    expect(name?.getAttribute('title')).toBe(longName)
+    expect(row.querySelector('.bot-row-meta')?.textContent).toBe('Product lead · Ubuntu WSL')
+    expect(row.querySelector('.bot-row-avatar')).not.toBeNull()
+  })
+
+  it('caps the needs badge at 999+', async () => {
+    await renderSidebar({
+      entries: [],
+      groups: [summary({ needsYouCount: 1200 })],
+    })
+    const row = groupRow()
+    expect(row.querySelector('.bot-needs-badge')?.textContent).toBe('999+')
+  })
+
+  it('localizes the row aria labels while keeping quiet statuses out of the text', async () => {
+    setLocale('zh-CN')
+    await renderSidebar({
+      entries: [
+        entry('Nova', { chats: [chat()], role: '产品负责人' }),
+        entry('Forge', { chats: [chat()], host: host(false) }),
+        entry('Patch', {
+          chats: [chat({ activity: { ...chat().activity!, state: 'working' } })],
+        }),
+      ],
+      groups: [summary({ needsYouCount: 2 })],
+    })
+    const rows = botRows()
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Nova，空闲',
+      'Forge，离线',
+      'Patch，工作中',
+    ])
+    expect(rows[0]?.textContent).not.toContain('空闲')
+    expect(rows[1]?.textContent).not.toContain('离线')
+    expect(rows[2]?.textContent).not.toContain('工作中')
+    expect(rows[2]?.querySelector('.bot-avatar-status')?.getAttribute('aria-label')).toBe('工作中')
+    expect(rows[1]?.querySelector('.bot-avatar-status')?.getAttribute('aria-label')).toBe('离线')
+    expect(groupRow().getAttribute('aria-label')).toBe('Release room，需要你')
+    expect(groupRow().querySelector('.bot-needs-badge')?.getAttribute('aria-label')).toBe('2 个需要你')
+    expect(groupRow().textContent).not.toContain('需要你')
+    expect(rows[0]?.querySelector('.bot-row-meta')?.textContent).toBe('产品负责人 · Ubuntu WSL')
   })
 })
 
@@ -385,6 +464,10 @@ async function contextMenu(element: Element): Promise<void> {
   })
 }
 
+async function openNewMenu(): Promise<void> {
+  await click(buttonByLabel(container!, 'New bot, group chat or folder'))
+}
+
 const FOLDER_TOP = 100
 const FOLDER_HEIGHT = 40
 const FOLDER_BEFORE_Y = FOLDER_TOP + 4
@@ -393,7 +476,7 @@ const ROW_BEFORE_Y = FOLDER_TOP + 8
 const ROW_AFTER_Y = FOLDER_TOP + 32
 
 describe('BotSidebar group rooms', () => {
-  it('renders rooms after bots with status and opens the group creation dialog', async () => {
+  it('renders rooms after bots with quiet rows, badges, and a two-line meta', async () => {
     const callbacks = await renderSidebar({
       groups: [
         summary(),
@@ -407,15 +490,69 @@ describe('BotSidebar group rooms', () => {
       'Build watchers, 2 working',
       'Old room, Offline',
     ])
-    expect(rows[1]?.textContent).toContain('2 working')
+    // Quiet room: no status text, no badge, no status dot.
+    expect(rows[0]?.textContent).not.toContain('Idle')
+    expect(rows[0]?.querySelector('.bot-avatar-status')).toBeNull()
+    expect(rows[0]?.querySelector('.bot-state-row')).toBeNull()
+    // Working room: corner badge with tooltip/aria, never printed text.
+    expect(rows[1]?.textContent).not.toContain('2 working')
+    const workingBadge = rows[1]?.querySelector('.bot-avatar-status')
+    expect(workingBadge?.getAttribute('data-activity')).toBe('working')
+    expect(workingBadge?.getAttribute('aria-label')).toBe('2 working')
+    // Offline room: corner badge only.
+    expect(rows[2]?.querySelector('.bot-avatar-status')?.getAttribute('data-activity')).toBe('offline')
+    expect(rows[2]?.textContent).not.toContain('Offline')
+    expect(rows[0]?.querySelector('.bot-row-meta')?.textContent).toBe('1 member · Ubuntu WSL')
     expect(rows[0]?.title).toBe('Group chat · Nova')
     await act(async () => { rows[1]?.click() })
     expect(callbacks.onSelectGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'grp_2' }))
 
-    const newGroup = container!.querySelector<HTMLButtonElement>('button[aria-label="New group chat"]')
-    expect(newGroup).not.toBeNull()
-    await act(async () => { newGroup?.click() })
+    await openNewMenu()
+    expect(menuItems().map((item) => item.textContent?.trim())).toEqual([
+      'New bot', 'New group chat', 'New folder',
+    ])
+    await click(menuItem('New group chat'))
     expect(callbacks.onNewGroup).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders overlapping member faces with +N and an accessible name', async () => {
+    const members = ['Nova', 'Patch', 'Forge', 'Scribe'].map((name, index) => ({
+      id: `gmem_${index}`,
+      botHostId: 'hst_local',
+      botId: `bot_${name.toLowerCase()}`,
+      name,
+      role: 'Member',
+      avatarShape: 'orb',
+      avatarColor: 'ink',
+      hostName: 'Ubuntu WSL',
+      hostOnline: true,
+      presence: 'idle' as const,
+      joinedAt: '2026-12-01T10:00:00Z',
+    }))
+    await renderSidebar({ groups: [summary({ members })] })
+    const row = groupRow()
+    const faces = row.querySelector('.group-faces')
+    expect(faces?.getAttribute('role')).toBe('img')
+    expect(faces?.getAttribute('aria-label')).toBe('Nova, Patch, Forge +1')
+    expect(faces?.querySelectorAll('.group-faces-brace')).toHaveLength(0)
+    expect(faces?.querySelectorAll('.group-faces-avatar')).toHaveLength(3)
+    expect(faces?.querySelector('.group-faces-more')?.textContent).toBe('+1')
+    // No status text; group meta carries the member count and host.
+    expect(row.querySelector('.bot-row-meta')?.textContent).toBe('4 members · Ubuntu WSL')
+    expect(row.querySelector('.bot-avatar-status')).toBeNull()
+  })
+
+  it('shows a pale needs number badge with the room count', async () => {
+    await renderSidebar({
+      groups: [summary({ needsYouCount: 3 })],
+    })
+    const row = groupRow()
+    expect(row.getAttribute('aria-label')).toBe('Release room, Needs you')
+    const badge = row.querySelector('.bot-needs-badge')
+    expect(badge?.textContent).toBe('3')
+    expect(badge?.getAttribute('aria-label')).toBe('3 need you')
+    expect(row.querySelector('.bot-avatar-status')?.getAttribute('data-activity')).toBe('needs')
+    expect(row.textContent).not.toContain('Needs you')
   })
 
   it('opens the room context menu with existing and reorder actions', async () => {
@@ -505,8 +642,10 @@ describe('BotSidebar folders rendering and dialogs', () => {
       entries: [botEntry('bot_a', 'Nova', { activity: 'idle' }), botEntry('bot_b', 'Patch', { activity: 'idle' })],
       groups: [summary()],
     })
-    expect(container!.querySelector('button[aria-label="New bot"]')).not.toBeNull()
-    await click(buttonByLabel(container!, 'New folder'))
+    const newMenu = buttonByLabel(container!, 'New bot, group chat or folder')
+    expect(newMenu.getAttribute('aria-haspopup')).toBe('menu')
+    await openNewMenu()
+    await click(menuItem('New folder'))
     expect(dialog().textContent).toContain('New folder')
 
     await click(dialogButton('Create folder'))
@@ -529,7 +668,8 @@ describe('BotSidebar folders rendering and dialogs', () => {
     expect(members?.textContent).toContain('Patch')
     expect(members?.textContent).toContain('Release room')
 
-    await click(buttonByLabel(container!, 'New folder'))
+    await openNewMenu()
+    await click(menuItem('New folder'))
     await setInputValue(folderNameInput(), ' team ')
     await click(dialogButton('Create folder'))
     expect(dialog().textContent).toContain('A folder named “team” already exists.')
@@ -537,8 +677,13 @@ describe('BotSidebar folders rendering and dialogs', () => {
     await click(dialogButton('Cancel'))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
 
-    await click(container!.querySelector<HTMLButtonElement>('button[aria-label="New group chat"]')!)
+    await openNewMenu()
+    await click(menuItem('New group chat'))
     expect(callbacks.onNewGroup).toHaveBeenCalledTimes(1)
+
+    await openNewMenu()
+    await click(menuItem('New bot'))
+    expect(callbacks.onNewBot).toHaveBeenCalledTimes(1)
   })
 
   it('renames, changes the icon, edits members, and deletes a folder from its menu', async () => {

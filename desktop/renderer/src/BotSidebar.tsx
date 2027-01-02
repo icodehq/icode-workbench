@@ -133,6 +133,7 @@ export function BotSidebar({
 }: BotSidebarProps) {
   const t = useT()
   const [menu, setMenu] = useState<SidebarMenu | null>(null)
+  const [newMenuAnchor, setNewMenuAnchor] = useState<MenuAnchor | null>(null)
   const [pending, setPending] = useState<{ sessionId: string; action: 'stop' | 'resume' } | null>(null)
   const [stoppingGroupId, setStoppingGroupId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -502,19 +503,46 @@ export function BotSidebar({
     return folderAggregate(activities)
   }
 
+  function needsCountLabel(count: number): string {
+    return count === 1 ? t('1 needs you') : t('{count} need you', { count })
+  }
+
+  function renderNeedsBadge(count: number) {
+    if (count <= 0) return null
+    const label = needsCountLabel(count)
+    return (
+      <span
+        className="bot-needs-badge"
+        data-needs-badge=""
+        role="img"
+        aria-label={label}
+        title={label}
+      >
+        <span aria-hidden="true">{count > 999 ? '999+' : count}</span>
+      </span>
+    )
+  }
+
   function renderBotRow(entry: BotEntry, inFolder: boolean) {
-    const status = statusFor(entry)
+    const offline = !entry.host.online
+    const status = offline ? offlineStatus() : deriveBotStatus(entry.chats)
     const label = t(status.labelKey)
     const selected = entry.key === selectedKey
     const rowKey = entry.key
     const dragging = drag.isDraggingRow(rowKey)
     const dropHint = drag.rowDropHint(rowKey)
+    const activity = offline ? 'offline' : status.activity
+    const showStatusBadge = activity === 'needs' || activity === 'working' || activity === 'offline'
+    const needsCount = !offline && status.activity === 'needs' ? 1 : 0
+    const role = entry.bot.role.trim()
+    const meta = role !== '' ? `${role} · ${entry.host.name}` : entry.host.name
     return (
       <button
         key={rowKey}
         type="button"
         className={`bot-row ${dragging ? 'opacity-50' : ''}`}
         data-row-key={rowKey}
+        data-activity={activity}
         data-folder-member={inFolder ? 'true' : undefined}
         data-selected={selected}
         data-drop-hint={dropHint ?? undefined}
@@ -522,7 +550,7 @@ export function BotSidebar({
         draggable
         aria-current={selected ? 'true' : undefined}
         aria-label={t('{name}, {status}', { name: entry.bot.name, status: label })}
-        title={`${entry.bot.role !== '' ? `${entry.bot.role} · ` : ''}${entry.host.name}`}
+        title={meta}
         onClick={() => onSelectBot(entry)}
         onDragStart={(event) => drag.beginDrag(event, { kind: 'key', key: rowKey })}
         onDragEnd={drag.endDrag}
@@ -548,21 +576,35 @@ export function BotSidebar({
           })
         }}
       >
-        <BotAvatar
-          sprite={entry.bot.avatarSprite}
-          accent={entry.bot.avatarAccent}
-          shape={entry.bot.avatarShape}
-          color={entry.bot.avatarColor}
-          name={entry.bot.name}
-          role={entry.bot.role}
-          seed={entry.bot.id}
-          variant="compact"
-          className="bot-row-avatar"
-        />
-        <span className="bot-row-name">{entry.bot.name}</span>
-        <span className="bot-state-row" data-activity={status.activity}>
-          <span className="bot-dot" data-tone={status.dotTone ?? undefined} aria-hidden="true" />
-          {label}
+        <span className="bot-row-avatar-slot">
+          <BotAvatar
+            sprite={entry.bot.avatarSprite}
+            accent={entry.bot.avatarAccent}
+            shape={entry.bot.avatarShape}
+            color={entry.bot.avatarColor}
+            name={entry.bot.name}
+            role={entry.bot.role}
+            seed={entry.bot.id}
+            variant="compact"
+            className="bot-row-avatar"
+          />
+          {showStatusBadge ? (
+            <span
+              className="bot-avatar-status"
+              data-avatar-status=""
+              data-activity={activity}
+              role="img"
+              aria-label={label}
+              title={label}
+            />
+          ) : null}
+        </span>
+        <span className="bot-row-body">
+          <span className="bot-row-top">
+            <span className="bot-row-name" title={entry.bot.name}>{entry.bot.name}</span>
+            {renderNeedsBadge(needsCount)}
+          </span>
+          <span className="bot-row-meta" title={meta}>{meta}</span>
         </span>
       </button>
     )
@@ -576,12 +618,24 @@ export function BotSidebar({
     const memberNames = group.members.map((member) => member.name).join(', ')
     const dragging = drag.isDraggingRow(rowKey)
     const dropHint = drag.rowDropHint(rowKey)
+    const showStatusBadge = status.activity === 'needs'
+      || status.activity === 'working'
+      || status.activity === 'offline'
+    const needsCount = status.activity === 'needs' ? group.needsYouCount : 0
+    const memberCount = group.members.length
+    const memberLabel = memberCount === 1
+      ? t('1 member')
+      : t('{count} members', { count: memberCount })
+    const meta = memberCount > 0
+      ? `${memberLabel} · ${group.hostName}`
+      : group.hostName
     return (
       <button
         key={rowKey}
         type="button"
         className={`bot-row group ${dragging ? 'opacity-50' : ''}`}
         data-row-key={rowKey}
+        data-activity={status.activity}
         data-folder-member={inFolder ? 'true' : undefined}
         data-selected={selected}
         data-drop-hint={dropHint ?? undefined}
@@ -615,11 +669,25 @@ export function BotSidebar({
           })
         }}
       >
-        <BotGroupFaces members={group.members} />
-        <span className="bot-row-name">{group.name}</span>
-        <span className="bot-state-row" data-activity={status.activity}>
-          <span className="bot-dot" data-tone={status.dotTone ?? undefined} aria-hidden="true" />
-          {label}
+        <span className="bot-row-avatar-slot">
+          <BotGroupFaces members={group.members} />
+          {showStatusBadge ? (
+            <span
+              className="bot-avatar-status"
+              data-avatar-status=""
+              data-activity={status.activity}
+              role="img"
+              aria-label={label}
+              title={label}
+            />
+          ) : null}
+        </span>
+        <span className="bot-row-body">
+          <span className="bot-row-top">
+            <span className="bot-row-name" title={group.name}>{group.name}</span>
+            {renderNeedsBadge(needsCount)}
+          </span>
+          <span className="bot-row-meta" title={meta}>{meta}</span>
         </span>
       </button>
     )
@@ -652,13 +720,10 @@ export function BotSidebar({
           onOpenMenu={(anchor) => setMenu({ kind: 'folder', id: folder.id, anchor })}
         />
         {!folder.folded ? (
-          <div className="flex flex-col gap-0.5 pl-3" data-folder-members={folder.id}>
+          <div className="bot-folder-members" data-folder-members={folder.id}>
             {folder.keys.filter(isKnownKey).map((key) => renderKnownRow(key, true))}
             {knownMemberCount === 0 ? (
-              <div
-                className="px-2 py-1.5 pl-5 text-[11px] text-muted"
-                data-folder-empty={folder.id}
-              >
+              <div className="bot-folder-empty" data-folder-empty={folder.id}>
                 {t('No bots or group chats')}
               </div>
             ) : null}
@@ -725,11 +790,31 @@ export function BotSidebar({
         : menuFolder === undefined ? [] : folderMenuItemsFor(menuFolder)
 
   const hasRows = entries.length > 0 || groups.length > 0 || layout.folders.length > 0
+  const newMenuItems: MenuItem[] = [
+    {
+      key: 'new-bot',
+      label: t('New bot'),
+      icon: <PlusIcon className="h-3.5 w-3.5" />,
+      onSelect: onNewBot,
+    },
+    {
+      key: 'new-group',
+      label: t('New group chat'),
+      icon: <Users className="h-3.5 w-3.5" />,
+      onSelect: onNewGroup,
+    },
+    {
+      key: 'new-folder',
+      label: t('New folder'),
+      icon: <NewFolderIcon className="h-3.5 w-3.5" />,
+      onSelect: () => setFolderDialog({ kind: 'create' }),
+    },
+  ]
 
   return (
     <section aria-label={t('Bots')} className="flex min-h-0 flex-col">
       <div
-        className="workbench-sticky sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between px-2"
+        className="ic-sidebar-section-header workbench-sticky sticky top-0 z-10 flex shrink-0 items-center justify-between px-2"
         data-bots-root-drop="end"
         data-root-drop-active={drag.rootEndActive ? 'true' : undefined}
         style={drag.rootEndActive ? { boxShadow: 'inset 0 -2px 0 var(--ic-accent)' } : undefined}
@@ -737,38 +822,27 @@ export function BotSidebar({
         onDragLeave={drag.rootEndDragLeave}
         onDrop={drag.rootEndDrop}
       >
-        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
+        <span className="ic-sidebar-title">
           {t('Bots')}
         </span>
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            aria-label={t('New folder')}
-            title={t('New folder')}
-            onClick={() => setFolderDialog({ kind: 'create' })}
-            className="grid h-6 w-6 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <NewFolderIcon className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label={t('New group chat')}
-            title={t('New group chat')}
-            onClick={onNewGroup}
-            className="grid h-6 w-6 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <Users className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label={t('New bot')}
-            title={t('New bot')}
-            onClick={onNewBot}
-            className="grid h-6 w-6 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <PlusIcon className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-label={t('New bot, group chat or folder')}
+          title={t('New bot, group chat or folder')}
+          aria-haspopup="menu"
+          aria-expanded={newMenuAnchor !== null}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            setNewMenuAnchor({
+              x: Math.max(8, rect.right - 208),
+              y: rect.bottom + 4,
+              element: event.currentTarget,
+            })
+          }}
+          className="ic-sidebar-icon-button"
+        >
+          <PlusIcon className="h-3.5 w-3.5" />
+        </button>
       </div>
       {error !== null ? (
         <div className="px-1 pb-1">
@@ -805,7 +879,7 @@ export function BotSidebar({
       {loading && !hasRows ? (
         <div className="space-y-1 px-1 py-1" aria-label={t('Loading bots')}>
           {[0, 1].map((row) => (
-            <div key={row} className="h-9 animate-pulse rounded bg-panel-raised/60 motion-reduce:animate-none" />
+            <div key={row} className="h-11 animate-pulse rounded-[8px] bg-panel-raised/60 motion-reduce:animate-none" />
           ))}
         </div>
       ) : !hasRows ? (
@@ -837,6 +911,13 @@ export function BotSidebar({
           />
         </div>
       )}
+      <Menu
+        open={newMenuAnchor !== null}
+        anchor={newMenuAnchor}
+        items={newMenuItems}
+        onClose={() => setNewMenuAnchor(null)}
+        ariaLabel={t('New bot, group chat or folder')}
+      />
       <Menu
         open={menuOpen}
         anchor={menu?.anchor ?? null}

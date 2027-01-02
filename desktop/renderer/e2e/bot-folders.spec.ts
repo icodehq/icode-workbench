@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { openNewMenu } from './helpers'
 
 interface StoredFolder {
   id: string
@@ -107,7 +108,8 @@ async function dragRow(source: Locator, target: Locator, band: DropBand): Promis
 }
 
 async function createFolder(page: Page, name: string, options: { icon?: string; keys?: string[] } = {}): Promise<void> {
-  await page.getByRole('button', { name: 'New folder' }).click()
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New folder' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'New folder' })).toBeVisible()
   await dialog.getByLabel('Folder name').fill(name)
@@ -127,18 +129,23 @@ test.beforeEach(async ({ request }) => {
 
 test('creates folders, drags bots and rooms, interleaves root order, deletes, and persists across reload', async ({ page }) => {
   await gotoBotWorkbench(page)
-  await expect(page.getByRole('button', { name: 'New group chat' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New bot' })).toBeVisible()
+  const newMenu = page.getByRole('button', { name: 'New bot, group chat or folder' })
+  await expect(newMenu).toBeVisible()
+  await openNewMenu(page)
+  await expect(page.getByRole('menuitem', { name: 'New bot' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'New group chat' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'New folder' })).toBeVisible()
 
   // Header New folder dialog: validation, name, icon.
-  await page.getByRole('button', { name: 'New folder' }).click()
+  await page.getByRole('menuitem', { name: 'New folder' }).click()
   let dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Create folder' }).click()
   await expect(dialog.getByText('Enter a folder name.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await createFolder(page, 'Alpha', { icon: '🚀' })
   // Duplicate names are rejected with normalized comparison.
-  await page.getByRole('button', { name: 'New folder' }).click()
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New folder' }).click()
   dialog = page.getByRole('dialog')
   await dialog.getByLabel('Folder name').fill(' alpha ')
   await dialog.getByRole('button', { name: 'Create folder' }).click()

@@ -3,6 +3,7 @@
 @import '../../../shared/ui/tokens.css';
 @import '../../../shared/ui/theme.css';
 @import '../../../shared/ui/components.css';
+@import '../../../shared/workbench/sidebar.css';
 
 :root {
   background: transparent;
@@ -416,20 +417,6 @@ html[data-motion='reduced'] .scm-composer {
     background: transparent;
     box-shadow: none;
   }
-}
-
-.desktop-workbench .desktop-tree .tree-row {
-  min-height: 36px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-.desktop-workbench .desktop-tree .tree-row.tree-row {
-  padding-right: 6px;
-}
-
-.desktop-workbench .desktop-tree .tree-row .truncate {
-  line-height: 1.35;
 }
 
 .desktop-workbench .workbench-sticky {

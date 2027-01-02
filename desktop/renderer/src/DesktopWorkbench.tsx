@@ -80,12 +80,21 @@ import { describeBotError } from './bot/form'
 const RAIL_MIN_WIDTH = 220
 const RAIL_MAX_WIDTH = 420
 const RAIL_DEFAULT_WIDTH = 280
+const RAIL_WIDE_DEFAULT_WIDTH = 320
+const RAIL_WIDE_BREAKPOINT = 2000
 const RAIL_WIDTH_KEY = 'icode.web.railWidth'
 const BOTS_HEIGHT_KEY = 'icode.web.sidebarBotsHeight'
 const BOTS_MIN_HEIGHT = 64
 
 function clampRailWidth(next: number): number {
   return Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(next)))
+}
+
+function defaultRailWidth(): number {
+  if (typeof window !== 'undefined' && window.innerWidth >= RAIL_WIDE_BREAKPOINT) {
+    return RAIL_WIDE_DEFAULT_WIDTH
+  }
+  return RAIL_DEFAULT_WIDTH
 }
 
 function readRailWidth(): number {
@@ -95,7 +104,7 @@ function readRailWidth(): number {
   } catch {
     // Per-browser layout preference only.
   }
-  return RAIL_DEFAULT_WIDTH
+  return defaultRailWidth()
 }
 
 function readBotsHeight(): number | null {
@@ -1197,7 +1206,7 @@ export function DesktopWorkbench() {
           className={`relative min-h-0 shrink-0 ${railOpen ? 'flex' : 'hidden'}`}
           style={{ width: `${String(railWidth)}px` }}
         >
-          <aside className="flex min-h-0 w-full flex-col overflow-hidden">
+          <aside className="ic-sidebar flex min-h-0 w-full flex-col overflow-hidden">
           <div className="flex min-h-0 flex-1 flex-col">
             <div
               ref={botsSectionRef}
@@ -1334,13 +1343,13 @@ export function DesktopWorkbench() {
               aria-label={t('Settings')}
               aria-pressed={settingsOpen}
               title={t('Settings')}
-              className={`ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-md transition-colors ${
+              className={`ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors ${
                 settingsOpen
                   ? 'bg-panel-raised text-ink'
                   : 'text-muted hover:bg-panel-raised hover:text-ink'
               }`}
             >
-              <GearIcon className="h-5 w-5" />
+              <GearIcon className="h-4 w-4" />
             </button>
           </div>
           </aside>
@@ -1391,9 +1400,10 @@ export function DesktopWorkbench() {
               }
             }}
             onDoubleClick={() => {
-              setRailWidth(RAIL_DEFAULT_WIDTH)
+              const reset = defaultRailWidth()
+              setRailWidth(reset)
               try {
-                window.localStorage.setItem(RAIL_WIDTH_KEY, String(RAIL_DEFAULT_WIDTH))
+                window.localStorage.setItem(RAIL_WIDTH_KEY, String(reset))
               } catch {
                 // Per-browser layout preference only.
               }

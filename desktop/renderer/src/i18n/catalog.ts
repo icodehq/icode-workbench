@@ -1465,6 +1465,9 @@ export const zhCN: Record<string, string> = {
   // Bot identity, workspace, and settings
   'Bots': 'Bot',
   'New bot': '新建 Bot',
+  'New bot, group chat or folder': '新建 Bot、群聊或文件夹',
+  '1 member': '1 名成员',
+  '{count} members': '{count} 名成员',
   'No bots yet': '还没有 Bot',
   'Loading bots': '正在加载 Bot',
   'Bot actions': 'Bot 操作',

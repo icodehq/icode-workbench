@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { resetFixture } from './helpers'
+import { openNewMenu, resetFixture } from './helpers'
 
 async function gotoGroupWorkbench(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -27,10 +27,12 @@ test.beforeEach(async ({ request }) => {
 test('opens a room, groups replies under mentions, and browses shared and member files', async ({ page }) => {
   await gotoGroupWorkbench(page)
 
-  // Sidebar group mark: `{` 3 member sprites `}` + mono +N for the rest.
+  // Sidebar group mark: 3 overlapping member faces + +N circle, no braces.
   const releaseRow = page.getByRole('button', { name: 'Release room, Idle' })
   const groupMark = releaseRow.locator('.group-faces')
-  await expect(groupMark.locator('.group-faces-brace')).toHaveCount(2)
+  await expect(groupMark).toHaveAttribute('role', 'img')
+  await expect(groupMark).toHaveAttribute('aria-label', /Nova/)
+  await expect(groupMark.locator('.group-faces-brace')).toHaveCount(0)
   await expect(groupMark.locator('.group-faces-avatar')).toHaveCount(3)
   await expect(groupMark.locator('.group-faces-more')).toHaveText('+1')
   await expect(groupMark.locator('.group-faces-avatar').first()).toHaveAttribute('data-variant', 'compact')
@@ -49,7 +51,7 @@ test('opens a room, groups replies under mentions, and browses shared and member
   await expect(header.getByRole('button')).toHaveCount(2)
   await expect(header).not.toContainText('Members')
   const headerMark = workspace.locator('.group-faces-lg').first()
-  await expect(headerMark.locator('.group-faces-brace')).toHaveCount(2)
+  await expect(headerMark.locator('.group-faces-brace')).toHaveCount(0)
   await expect(headerMark.locator('.group-faces-avatar')).toHaveCount(3)
   await expect(headerMark.locator('.group-faces-avatar').first()).toHaveAttribute('data-variant', 'compact')
 
@@ -248,7 +250,8 @@ test('creates, renames, and deletes group rooms from the sidebar', async ({ page
   await gotoGroupWorkbench(page)
 
   // Create a room from the Bots section.
-  await page.getByRole('button', { name: 'New group chat' }).click()
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New group chat' }).click()
   const createDialog = page.getByRole('dialog', { name: 'New group' })
   await expect(createDialog).toBeVisible()
   await createDialog.locator('input[placeholder="Name your group"]').fill('Launch room')
@@ -559,7 +562,8 @@ test('creates a room on another computer when the local computer has no bots', a
   })
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Release room, Idle' })).toBeVisible()
-  await page.getByRole('button', { name: 'New group chat' }).click()
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New group chat' }).click()
   const dialog = page.getByRole('dialog', { name: 'New group' })
   await expect(dialog).toBeVisible()
   await dialog.locator('input[placeholder="Name your group"]').fill('Studio room')
@@ -589,7 +593,8 @@ test('creates a room on another computer when the local computer has no bots', a
 
 test('chooses a coordinator, switches Replies, shows unasked posts, and falls back on removal', async ({ page }) => {
   await gotoGroupWorkbench(page)
-  await page.getByRole('button', { name: 'New group chat' }).click()
+  await openNewMenu(page)
+  await page.getByRole('menuitem', { name: 'New group chat' }).click()
   const createDialog = page.getByRole('dialog', { name: 'New group' })
   await createDialog.locator('input[placeholder="Name your group"]').fill('Desk room')
   await createDialog.getByRole('checkbox', { name: /Nova/ }).check()
@@ -680,7 +685,7 @@ test('edits a bot sprite in settings and syncs the sidebar row, group mark and r
   const novaRowAvatar = page.getByRole('button', { name: 'Nova, Idle' }).locator('.bot-avatar')
   await expect(novaRowAvatar).toHaveAttribute('data-sprite', 'at')
   await expect(novaRowAvatar).toHaveAttribute('data-accent', 'rosewood')
-  // The group mark (17px member face) and the 18px reply-head sprite follow.
+  // The group mark (overlapping member faces) and the 18px reply-head sprite follow.
   await expect(releaseRow.locator('.group-faces-avatar').first()).toHaveAttribute('data-sprite', 'at')
   const replyAvatar = workspace.locator('.group-transcript')
     .getByRole('article', { name: 'Reply from Nova' })

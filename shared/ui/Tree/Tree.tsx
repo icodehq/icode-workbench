@@ -6,6 +6,7 @@ import {
   type Key,
   type ReactNode,
 } from 'react'
+import { useT } from '@shared/i18n'
 import type { MenuAnchor } from '../Menu/Menu'
 
 export interface TreeNode {
@@ -20,6 +21,12 @@ export interface TreeNode {
   menu?: boolean
   /** Accessible label for the trigger, e.g. the session title. */
   menuLabel?: string
+  /** Presentation kind for sidebar rows (repo / worktree / session …). */
+  kind?: string
+  /** Two-line rows use the taller sidebar row rhythm. */
+  multiline?: boolean
+  /** Optional accessible name for the treeitem (keeps quiet statuses available). */
+  ariaLabel?: string
 }
 
 export interface TreeProps {
@@ -123,6 +130,7 @@ export function Tree({
   className = '',
   ariaLabel,
 }: TreeProps) {
+  const t = useT()
   const [internalExpanded, setInternalExpanded] = useState<Key[]>(defaultExpandedKeys)
   const [internalSelected, setInternalSelected] = useState<Key[]>(defaultSelectedKeys)
   const [focusedKey, setFocusedKey] = useState<Key | undefined>(undefined)
@@ -395,13 +403,16 @@ export function Tree({
             role="treeitem"
             aria-level={level + 1}
             aria-expanded={isLeaf ? undefined : isExpanded}
+            aria-label={node.ariaLabel}
             aria-selected={node.selectable === false ? undefined : isSelected}
             aria-disabled={isDisabled || undefined}
             data-selected={isSelected ? 'true' : undefined}
+            data-node-kind={node.kind}
+            data-multiline={node.multiline === true ? 'true' : undefined}
             tabIndex={activeKey === node.key ? 0 : -1}
-            className={`tree-row flex min-h-11 items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent sm:min-h-9 ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${dragKey === node.key ? 'opacity-50' : ''} ${blockNode ? 'w-full' : ''}`}
+            className={`tree-row flex items-center gap-1 rounded-[3px] pr-1.5 text-[12px] outline-none transition-colors active:bg-panel-raised focus-visible:ring-1 focus-visible:ring-accent ${isDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${isSelected ? 'bg-panel-raised text-ink' : 'text-ink hover:bg-panel-raised/70'} ${dragKey === node.key ? 'opacity-50' : ''} ${blockNode ? 'w-full' : ''}`}
             style={{
-              paddingLeft: 8 + level * 14,
+              paddingLeft: `calc(var(--sidebar-tree-base, 8px) + ${level} * var(--sidebar-tree-indent, 12px))`,
               ...(dropHint?.key === node.key
                 ? { boxShadow: `inset 0 ${dropHint.after ? '-2px' : '2px'} 0 var(--ic-accent)` }
                 : {}),
@@ -442,6 +453,18 @@ export function Tree({
             onPointerCancel={clearLongPress}
             onPointerLeave={clearLongPress}
           >
+            {level > 0
+              ? Array.from({ length: level }, (_, index) => (
+                  <span
+                    key={`guide-${String(index)}`}
+                    aria-hidden="true"
+                    className="tree-row-guide"
+                    style={{
+                      left: `calc(var(--sidebar-tree-base, 8px) + ${index} * var(--sidebar-tree-indent, 12px) + 8px)`,
+                    }}
+                  />
+                ))
+              : null}
             <span
               role="button"
               aria-hidden="true"
@@ -456,7 +479,7 @@ export function Tree({
                 : <DefaultSwitcher expanded={isExpanded} isLeaf={isLeaf} loading={loading} />}
             </span>
             {showIcon && node.icon ? (
-              <span className={`inline-flex shrink-0 items-center transition-colors ${isSelected ? 'text-accent' : 'text-muted'}`}>
+              <span className={`tree-node-icon inline-flex shrink-0 items-center transition-colors ${isSelected ? 'text-accent' : 'text-muted'}`}>
                 {node.icon}
               </span>
             ) : null}
@@ -467,7 +490,7 @@ export function Tree({
               <button
                 type="button"
                 tabIndex={isSelected ? 0 : -1}
-                aria-label={`Actions for ${node.menuLabel ?? 'item'}`}
+                aria-label={t('Actions for {label}', { label: node.menuLabel ?? 'item' })}
                 aria-haspopup="menu"
                 aria-expanded={activeMenuKey === node.key || undefined}
                 className="tree-row-menu inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"

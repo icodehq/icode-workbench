@@ -1,9 +1,11 @@
 import { useId } from 'react'
 
 /**
- * Harness identity for session rows. The core agents and the shell use their
- * own marks; any other harness (the catalog keeps growing) falls back to a
- * letter tile, so a new agent never renders an empty hole.
+ * Harness identity for session rows. Every harness shares one rounded-square
+ * tile (same size, surface and hairline); only the mark inside differs. The
+ * core agents and the shell use their own marks; any other harness (the
+ * catalog keeps growing) falls back to a letter tile, so a new agent never
+ * renders an empty hole.
  *
  * Claude and Codex artwork comes from the frozen workbench prototype
  * (design/workbench-v2.html); the marks are used only to identify the tools
@@ -19,15 +21,12 @@ const HARNESS_LABELS: Record<string, string> = {
   shell: 'Shell',
 }
 
-/** Brand colors match the marks; they are identity, not theme tokens. */
-const BRAND_TILES: Record<string, string> = {
+/** Brand colors belong to the mark, not the shared tile. */
+const GLYPH_COLORS: Record<string, string> = {
   opencode: '#9a86ff',
   pi: '#62b89a',
   shell: 'var(--ic-muted)',
 }
-
-const CLAUDE_TILE_BACKGROUND =
-  'radial-gradient(120% 120% at 30% 18%, #fffaf5 0, #f3e7dc 58%, #e7d4c5 100%)'
 
 export interface HarnessAvatarProps {
   harness: string
@@ -55,10 +54,6 @@ function CodexMark({ size }: { size: number }) {
   const gradientId = `harness-codex-${useId().replace(/:/g, '')}`
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#fff"
-        d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z"
-      />
       <path
         fill={`url(#${gradientId})`}
         d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z"
@@ -105,13 +100,13 @@ function AntigravityMark({ size }: { size: number }) {
   )
 }
 
-function GlyphMark({ harness, size }: { harness: string; size: number }) {
+function GlyphMark({ harness, size, color }: { harness: string; size: number; color: string }) {
   const common = {
     width: size,
     height: size,
     viewBox: '0 0 24 24',
     fill: 'none',
-    stroke: '#fff',
+    stroke: color,
     strokeWidth: 2.2,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
@@ -138,76 +133,50 @@ function GlyphMark({ harness, size }: { harness: string; size: number }) {
   )
 }
 
+/**
+ * One rounded-square tile for every harness. The tile stays neutral so a row
+ * of sessions reads as one list; the mark inside carries the brand identity.
+ */
 export function HarnessAvatar({ harness, size = 20, className = '' }: HarnessAvatarProps) {
   const label = harnessLabel(harness)
-  const radius = Math.round(size * 0.3)
   const shell = {
     width: size,
     height: size,
-    borderRadius: radius,
+    borderRadius: Math.round(size * 0.28),
+    backgroundColor: 'var(--ic-surface)',
+    boxShadow: 'inset 0 0 0 1px var(--ic-border)',
   } as const
+  const tileClass = `harness-avatar inline-flex shrink-0 items-center justify-center overflow-hidden ${className}`.trim()
 
   if (harness === 'claude') {
     return (
-      <span
-        role="img"
-        aria-label={label}
-        title={label}
-        className={`inline-flex shrink-0 items-center justify-center ${className}`}
-        style={{
-          ...shell,
-          backgroundImage: CLAUDE_TILE_BACKGROUND,
-          boxShadow: 'inset 0 0 0 1px rgba(80, 45, 25, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6)',
-        }}
-      >
-        <ClaudeMark size={Math.round(size * 0.8)} />
+      <span role="img" aria-label={label} title={label} className={tileClass} style={shell}>
+        <ClaudeMark size={Math.round(size * 0.72)} />
       </span>
     )
   }
 
   if (harness === 'codex') {
     return (
-      <span
-        role="img"
-        aria-label={label}
-        title={label}
-        className={`inline-flex shrink-0 items-center justify-center ${className}`}
-        style={shell}
-      >
-        <CodexMark size={size} />
+      <span role="img" aria-label={label} title={label} className={tileClass} style={shell}>
+        <CodexMark size={Math.round(size * 0.72)} />
       </span>
     )
   }
 
   if (harness === 'antigravity') {
     return (
-      <span
-        role="img"
-        aria-label={label}
-        title={label}
-        className={`inline-flex shrink-0 items-center justify-center ${className}`}
-        style={{
-          ...shell,
-          backgroundColor: '#ffffff',
-          boxShadow: 'inset 0 0 0 1px rgba(20, 30, 50, 0.1)',
-        }}
-      >
-        <AntigravityMark size={Math.round(size * 0.84)} />
+      <span role="img" aria-label={label} title={label} className={tileClass} style={shell}>
+        <AntigravityMark size={Math.round(size * 0.72)} />
       </span>
     )
   }
 
-  const tile = BRAND_TILES[harness]
-  if (tile !== undefined) {
+  const glyph = GLYPH_COLORS[harness]
+  if (glyph !== undefined) {
     return (
-      <span
-        role="img"
-        aria-label={label}
-        title={label}
-        className={`inline-flex shrink-0 items-center justify-center ${className}`}
-        style={{ ...shell, backgroundColor: tile }}
-      >
-        <GlyphMark harness={harness} size={Math.round(size * 0.62)} />
+      <span role="img" aria-label={label} title={label} className={tileClass} style={shell}>
+        <GlyphMark harness={harness} size={Math.round(size * 0.62)} color={glyph} />
       </span>
     )
   }
@@ -218,10 +187,10 @@ export function HarnessAvatar({ harness, size = 20, className = '' }: HarnessAva
       role="img"
       aria-label={label}
       title={label}
-      className={`inline-flex shrink-0 items-center justify-center font-bold text-white ${className}`}
+      className={`${tileClass} font-semibold`}
       style={{
         ...shell,
-        backgroundColor: 'var(--ic-muted)',
+        color: 'var(--ic-muted)',
         fontSize: Math.max(9, Math.round(size * 0.45)),
         lineHeight: 1,
       }}

@@ -31,6 +31,8 @@ export interface BotAvatarProps {
   /** compact for 18–28px rows, full for 40px+ and the 112px picker preview. */
   variant?: BotAvatarVariant
   className?: string
+  /** Placement inside a cluster (group faces); merged with the sprite variables. */
+  style?: CSSProperties
 }
 
 function blinkDelay(seed: string): number {
@@ -56,12 +58,14 @@ export function BotAvatar({
   seed,
   variant = 'compact',
   className = '',
+  style: placementStyle,
 }: BotAvatarProps) {
   const resolved = resolveBotAvatar({ id: seed, name, role, sprite, accent, shape, color })
   const Art = variant === 'full' ? SPRITE_FULL[resolved.sprite] : SPRITE_COMPACT[resolved.sprite]
   const style = {
     '--sprite-accent': ACCENT_HEX[resolved.accent],
     '--sprite-blink-delay': `${blinkDelay(seed ?? `${resolved.sprite}:${resolved.accent}`).toFixed(2)}s`,
+    ...placementStyle,
   } as CSSProperties
   return (
     <span
