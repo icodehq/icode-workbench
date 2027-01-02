@@ -1241,25 +1241,43 @@ ON CONFLICT(group_id, member_id, path) DO UPDATE SET
 	return err
 }
 
-func (s *store) listBotGroupFileIndex(ctx context.Context, groupID string) ([]BotGroupFileEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT group_id, member_id, workspace_kind, host_id, bot_id,
- path, change, updated_at FROM bot_group_file_index WHERE group_id = ? ORDER BY path, updated_at, member_id`, groupID)
+// listBotGroupFileIndexPage reads one file-index page. Bot-workspace entries
+// for removed members stay excluded from the index (they no longer have a live
+// seat), and the filter runs in SQL so large indexes are not loaded whole.
+func (s *store) listBotGroupFileIndexPage(
+	ctx context.Context, groupID string, offset, limit int,
+) ([]BotGroupFileEntry, bool, error) {
+	if limit <= 0 {
+		return nil, false, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT f.group_id, f.member_id, f.workspace_kind, f.host_id, f.bot_id,
+ f.path, f.change, f.updated_at FROM bot_group_file_index f
+ LEFT JOIN bot_group_members m ON m.id = f.member_id AND m.group_id = f.group_id
+ WHERE f.group_id = ? AND (f.workspace_kind <> 'bot' OR (m.id IS NOT NULL AND m.removed_at IS NULL))
+ ORDER BY f.path, f.updated_at, f.member_id LIMIT ? OFFSET ?`, groupID, limit+1, offset)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
-	var out []BotGroupFileEntry
+	out := make([]BotGroupFileEntry, 0, limit)
 	for rows.Next() {
 		var rec BotGroupFileEntry
 		var updatedAt int64
 		if err := rows.Scan(&rec.GroupID, &rec.MemberID, &rec.WorkspaceKind, &rec.HostID,
 			&rec.BotID, &rec.Path, &rec.Change, &updatedAt); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		rec.UpdatedAt = timeFromMS(updatedAt)
 		out = append(out, rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return out, hasMore, nil
 }
 
 const botGroupCleanupColumns = `id, group_id, host_id, bot_id, kind, folder, members_json, keep_history, attempts, created_at, updated_at`

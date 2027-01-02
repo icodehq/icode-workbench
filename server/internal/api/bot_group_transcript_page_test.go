@@ -549,3 +549,53 @@ func TestGroupDeliveryMarksGroupChangedWhenTurnStarts(t *testing.T) {
 		t.Fatal("queued→running delivery did not emit group.changed")
 	}
 }
+
+func TestGroupFileIndexPageExcludesRemovedBotSeatFiles(t *testing.T) {
+	env := newGroupTestEnv(t)
+	host := env.enrollHost(t, "file-index-host",
+		testGroupBot("bot_nova", "Nova", "Coordinator"),
+		testGroupBot("bot_patch", "Patch", "Builder"))
+	snap := env.createRoom(t, host.hostID, "File index room",
+		map[string]string{"hostId": host.hostID, "botId": "bot_nova"},
+		map[string]string{"hostId": host.hostID, "botId": "bot_patch"})
+	nova := findMember(snap, "bot_nova")
+	patch := findMember(snap, "bot_patch")
+	now := time.UnixMilli(1_700_000_000_000).UTC()
+	for _, entry := range []BotGroupFileEntry{
+		{GroupID: snap.ID, MemberID: nova.ID, WorkspaceKind: "group", HostID: host.hostID,
+			BotID: "bot_nova", Path: "notes/shared.md", Change: "created", UpdatedAt: now},
+		{GroupID: snap.ID, MemberID: patch.ID, WorkspaceKind: "group", HostID: host.hostID,
+			BotID: "bot_patch", Path: "notes/patch-group.md", Change: "created", UpdatedAt: now},
+		{GroupID: snap.ID, MemberID: patch.ID, WorkspaceKind: "bot", HostID: host.hostID,
+			BotID: "bot_patch", Path: "notes/patch-seat.md", Change: "created", UpdatedAt: now},
+	} {
+		if err := env.app.store.upsertBotGroupFileIndex(context.Background(), entry); err != nil {
+			t.Fatalf("upsert file %s: %v", entry.Path, err)
+		}
+	}
+	if err := env.app.store.markBotGroupMemberRemoved(context.Background(), patch.ID, now); err != nil {
+		t.Fatalf("remove member: %v", err)
+	}
+	status, body := groupHTTP(t, env, http.MethodGet, "/v1/groups/"+snap.ID+"/file-index?limit=1", nil)
+	if status != http.StatusOK {
+		t.Fatalf("file index page 1: %d %s", status, body)
+	}
+	var page1 BotGroupFileIndexSnapshot
+	if err := json.Unmarshal(body, &page1); err != nil {
+		t.Fatalf("decode file index page 1: %v", err)
+	}
+	if len(page1.Files) != 1 || page1.Files[0].Path != "notes/patch-group.md" || !page1.HasMore {
+		t.Fatalf("file index page 1 = %+v", page1)
+	}
+	status, body = groupHTTP(t, env, http.MethodGet, "/v1/groups/"+snap.ID+"/file-index?limit=1&offset=1", nil)
+	if status != http.StatusOK {
+		t.Fatalf("file index page 2: %d %s", status, body)
+	}
+	var page2 BotGroupFileIndexSnapshot
+	if err := json.Unmarshal(body, &page2); err != nil {
+		t.Fatalf("decode file index page 2: %v", err)
+	}
+	if len(page2.Files) != 1 || page2.Files[0].Path != "notes/shared.md" || page2.HasMore {
+		t.Fatalf("file index page 2 = %+v", page2)
+	}
+}

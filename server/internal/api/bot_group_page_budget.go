@@ -17,25 +17,30 @@ const (
 	maxGroupPageRequestLimit   = groupTranscriptPageLimit
 )
 
-// trimGroupPostPageToBudget keeps the newest posts whose serialized JSON fits
-// within budget bytes (counting one separator byte per post). The newest post
-// is always kept, even when it alone exceeds the budget.
+// trimGroupPostPageToBudget keeps the newest posts whose serialized JSON array
+// fits within budget bytes. The newest post is always kept, even when it alone
+// exceeds the budget.
 func trimGroupPostPageToBudget(posts []BotGroupPostSnapshot, budget int) (kept []BotGroupPostSnapshot, trimmed bool) {
 	if len(posts) == 0 {
 		return posts, false
 	}
-	total := 0
+	total := 2 // enclosing JSON array brackets
+	count := 0
 	start := len(posts)
 	for index := len(posts) - 1; index >= 0; index-- {
 		data, err := json.Marshal(posts[index])
-		size := len(data) + 1
+		size := len(data)
 		if err != nil {
 			size = 0
 		}
-		if start < len(posts) && total+size > budget {
+		if count > 0 {
+			size += 1 // comma between elements
+		}
+		if count > 0 && total+size > budget {
 			break
 		}
 		total += size
+		count++
 		start = index
 	}
 	return posts[start:], start > 0

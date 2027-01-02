@@ -1196,42 +1196,20 @@ func (g *botGroupService) fileIndex(
 	for _, member := range allMembers {
 		memberByID[member.ID] = member
 	}
-	fileIndex, err := g.s.store.listBotGroupFileIndex(ctx, group.ID)
+	entries, hasMore, err := g.s.store.listBotGroupFileIndexPage(ctx, group.ID, offset, limit)
 	if err != nil {
 		return BotGroupFileIndexSnapshot{}, err
 	}
-	filesOut := make([]BotGroupFileEntrySnapshot, 0, len(fileIndex))
-	for _, entry := range fileIndex {
-		member, ok := memberByID[entry.MemberID]
-		if entry.WorkspaceKind == "bot" && (!ok || member.RemovedAt != nil) {
-			continue
-		}
+	filesOut := make([]BotGroupFileEntrySnapshot, 0, len(entries))
+	for _, entry := range entries {
+		member := memberByID[entry.MemberID]
 		filesOut = append(filesOut, BotGroupFileEntrySnapshot{
 			GroupID: entry.GroupID, MemberID: entry.MemberID, MemberName: member.Name,
 			WorkspaceKind: entry.WorkspaceKind, HostID: entry.HostID, BotID: entry.BotID,
 			Path: entry.Path, Change: entry.Change, UpdatedAt: entry.UpdatedAt,
 		})
 	}
-	sort.SliceStable(filesOut, func(i, j int) bool {
-		if filesOut[i].Path != filesOut[j].Path {
-			return filesOut[i].Path < filesOut[j].Path
-		}
-		if !filesOut[i].UpdatedAt.Equal(filesOut[j].UpdatedAt) {
-			return filesOut[i].UpdatedAt.Before(filesOut[j].UpdatedAt)
-		}
-		return filesOut[i].MemberID < filesOut[j].MemberID
-	})
-	if offset > len(filesOut) {
-		offset = len(filesOut)
-	}
-	end := offset + limit
-	if end > len(filesOut) {
-		end = len(filesOut)
-	}
-	return BotGroupFileIndexSnapshot{
-		Files:   append([]BotGroupFileEntrySnapshot{}, filesOut[offset:end]...),
-		HasMore: end < len(filesOut),
-	}, nil
+	return BotGroupFileIndexSnapshot{Files: filesOut, HasMore: hasMore}, nil
 }
 
 // items returns the room-wide workers list and the most recently finished
