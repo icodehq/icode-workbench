@@ -205,4 +205,19 @@ describe('BotGroupVirtualRow positioning', () => {
     expect(css).not.toMatch(/\.group-virtual-row\s*\{[^}]*translateY/)
     expect(css).not.toMatch(/\.group-virtual-row\s*\{[^}]*translate3d/)
   })
+
+  it('isolates group-row avatar sprites in their own stacking context, scoped to virtual rows', () => {
+    const cssPath = [
+      resolve(process.cwd(), '../../shared/bot/group.css'),
+      resolve(process.cwd(), 'shared/bot/group.css'),
+    ].find((candidate) => existsSync(candidate))
+    expect(cssPath).toBeDefined()
+    const css = readFileSync(cssPath ?? '', 'utf8')
+    const rulePattern = /\.group-virtual-row\s+\.bot-avatar\s*\{([^}]*)\}/g
+    const rules = Array.from(css.matchAll(rulePattern), (match) => (match[1] ?? '').trim())
+    expect(rules).toHaveLength(1)
+    expect(rules[0]).toBe('isolation: isolate;')
+    // Group-scoped only: 1:1 session chat must not inherit this rule.
+    expect(css).not.toMatch(/(^|\n)\s*\.bot-avatar\s*\{[^}]*isolation/)
+  })
 })
