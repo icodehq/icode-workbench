@@ -282,7 +282,9 @@ html[data-motion='reduced'] .ic-sidebar .desktop-tree .tree-row {
 }
 
 .ic-sidebar .desktop-tree .tree-row[data-node-kind='session'] .tree-node-name {
-  flex: 1;
+  /* Shrink to fit long names, never grow: a quiet status dot stays 6px after
+     the name instead of being pushed to the row's end. */
+  flex: 0 1 auto;
   font-size: var(--sidebar-session-name-size);
   font-weight: 500;
 }

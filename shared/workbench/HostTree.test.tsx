@@ -317,8 +317,10 @@ describe('HostTree', () => {
     const worktreeRow = container.querySelector<HTMLElement>('[data-node-kind="worktree"]')
     const sessionRows = [...container.querySelectorAll<HTMLElement>('[data-node-kind="session"]')]
     expect(repoRow?.textContent).toContain('icode')
+    expect(repoRow?.getAttribute('aria-label')).toBe('icode, master')
     expect(repoRow?.querySelector('.tree-repo-branch')?.textContent).toBe('master')
     expect(worktreeRow?.textContent).toContain('master')
+    expect(worktreeRow?.getAttribute('aria-label')).toBe('master, 2 sessions · 1 running')
     expect(worktreeRow?.querySelector('.tree-primary-chip')?.textContent).toBe('Primary')
     expect(worktreeRow?.getAttribute('data-selected')).toBe('true')
     expect(sessionRows).toHaveLength(2)
@@ -330,7 +332,9 @@ describe('HostTree', () => {
     const workingRow = sessionRows.find((row) => row.textContent?.includes('Fix sidebar overflow'))
     const stoppedRow = sessionRows.find((row) => row.textContent?.includes('Review auth flow'))
     expect(workingRow?.querySelector('.tree-node-meta')?.textContent).toContain('Working · Bash')
+    expect(workingRow?.getAttribute('aria-label')).toBe('Fix sidebar overflow, Working · Bash')
     expect(stoppedRow?.querySelector('.tree-quiet-dot')?.getAttribute('aria-label')).toBe('Stopped')
+    expect(stoppedRow?.getAttribute('aria-label')).toBe('Review auth flow, Stopped')
     expect(stoppedRow?.querySelector('.tree-node-meta')).toBeNull()
     expect(stoppedRow?.textContent).not.toContain('Stopped')
 
@@ -350,5 +354,51 @@ describe('HostTree', () => {
       repoRow?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(container.querySelectorAll('[data-node-kind="worktree"]')).toHaveLength(1)
+  })
+
+  it('keeps repo badges and worktree state/no-sessions info in treeitem aria labels', async () => {
+    hostsApi.listHosts.mockResolvedValue({
+      hosts: [{
+        id: 'hst_1', name: 'dev-wsl', online: true, platform: 'linux', arch: 'amd64',
+        version: '0.60.3', revoked: false, lastSeenAt: '2026-01-01T00:00:00.000Z',
+      }],
+    })
+    hostsApi.listHostSessions.mockResolvedValue({ sessions: [] })
+    reposApi.listRepos.mockResolvedValue({
+      repositories: [{
+        id: 'repo_1', path: '/home/me/sandbox', name: 'sandbox', defaultBranch: 'main',
+        available: false,
+        preparation: { state: 'preparing', phase: 'clone', detail: '', attempts: 1 },
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    })
+    worktreesApi.listWorktrees.mockResolvedValue({
+      worktrees: [{
+        id: 'wt_1', repoId: 'repo_1', kind: 'managed', path: '/home/me/wt', branch: 'feature/x',
+        baseRef: 'main', baseOid: 'abc', state: 'creating', locked: false,
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      truncated: false,
+    })
+    sessionsApi.listSessions.mockResolvedValue({ sessions: [], truncated: false })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root?.render(createElement(HostTree, {
+        selectedKey: null,
+        isAdmin: false,
+        onSelect: () => undefined,
+      }))
+    })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+
+    const repoRow = container.querySelector<HTMLElement>('[data-node-kind="repo"]')
+    const worktreeRow = container.querySelector<HTMLElement>('[data-node-kind="worktree"]')
+    expect(repoRow?.getAttribute('aria-label')).toBe('sandbox, main, Preparing, Unavailable')
+    expect(repoRow?.textContent).toContain('Preparing')
+    expect(repoRow?.textContent).toContain('Unavailable')
+    expect(worktreeRow?.getAttribute('aria-label')).toBe('feature/x, Creating, No sessions')
+    expect(worktreeRow?.textContent).toContain('No sessions')
   })
 })

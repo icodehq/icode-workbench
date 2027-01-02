@@ -54,8 +54,31 @@ export function buildWorkbenchTreeData(rows: HostRow[]): TreeNode[] {
   }))
 }
 
+/** Join accessible-label fragments with commas; skip blanks and repeats. */
+function joinAriaParts(parts: readonly (string | null | undefined)[]): string {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of parts) {
+    const value = part?.trim() ?? ''
+    if (value === '' || seen.has(value)) continue
+    seen.add(value)
+    out.push(value)
+  }
+  return out.join(', ')
+}
+
 function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
   const secondary = repoSecondaryLabel(repoRow.repo)
+  const stateBadges: { status: 'processing' | 'error' | 'warning'; label: string }[] = []
+  if (repoRow.repo.preparation?.state === 'preparing') {
+    stateBadges.push({ status: 'processing', label: tr('Preparing') })
+  }
+  if (repoRow.repo.preparation?.state === 'failed') {
+    stateBadges.push({ status: 'error', label: tr('Preparation failed') })
+  }
+  if (!repoRow.repo.available) {
+    stateBadges.push({ status: 'warning', label: tr('Unavailable') })
+  }
   return {
     key: repoRow.key,
     kind: 'repo',
@@ -63,7 +86,7 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
     icon: <RepoIcon />,
     menu: true,
     menuLabel: repoRow.primary,
-    ariaLabel: repoRow.primary,
+    ariaLabel: joinAriaParts([repoRow.primary, secondary, ...stateBadges.map((badge) => badge.label)]),
     title: (
       <span className="tree-node-main" title={repoRow.repo.path}>
         <span className="tree-node-line">
@@ -71,15 +94,14 @@ function buildRepoNode(hostRow: HostRow, repoRow: RepoRow): TreeNode {
           {secondary !== '' ? (
             <span className="tree-repo-branch" title={secondary}>{secondary}</span>
           ) : null}
-          {repoRow.repo.preparation?.state === 'preparing'
-            ? <Badge className="tree-state-badge shrink-0" status="processing" text={tr('Preparing')} />
-            : null}
-          {repoRow.repo.preparation?.state === 'failed'
-            ? <Badge className="tree-state-badge shrink-0" status="error" text={tr('Preparation failed')} />
-            : null}
-          {!repoRow.repo.available
-            ? <Badge className="tree-state-badge shrink-0" status="warning" text={tr('Unavailable')} />
-            : null}
+          {stateBadges.map((badge) => (
+            <Badge
+              key={badge.label}
+              className="tree-state-badge shrink-0"
+              status={badge.status}
+              text={badge.label}
+            />
+          ))}
         </span>
       </span>
     ),
@@ -124,6 +146,10 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
     && (sessions.length > 0 || row.truncatedSessions)
   const emptySessions = summary === null && row.emptySessions
   const multiline = visibleSummary || quietCountOnly || emptySessions
+  const stateLabel = row.worktree.state !== 'ready' ? row.stateLabel : null
+  const summaryLabel = summary !== null
+    ? summary.label
+    : row.emptySessions ? tr('No sessions') : null
   return {
     key: row.key,
     kind: 'worktree',
@@ -132,7 +158,7 @@ function buildWorktreeNode(hostRow: HostRow, repoRow: RepoRow, row: WorktreeRow)
     menu: true,
     menuLabel: row.label,
     multiline,
-    ariaLabel: summary === null ? row.label : `${row.label}, ${summary.label}`,
+    ariaLabel: joinAriaParts([row.label, stateLabel, summaryLabel]),
     title: (
       <span className="tree-node-main" title={row.worktree.path}>
         <span className="tree-node-line">

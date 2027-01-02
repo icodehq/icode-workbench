@@ -69,13 +69,17 @@ const stoppedSession: Session = {
 
 const worktreeKeyValue = worktreeKey(host.id, repo.id, worktree.id)
 
-function worktreeTree(sessions: Session[]): { row: WorktreeRow; node: TreeNode } {
+function worktreeTree(
+  sessions: Session[],
+  worktreeValue: Worktree = worktree,
+): { row: WorktreeRow; node: TreeNode } {
+  const sessionsKey = worktreeKey(host.id, repo.id, worktreeValue.id)
   const hostRow = buildHostRows({
     hosts: [host],
     reposByHost: { [host.id]: [repo] },
-    worktreesByRepo: { [repoKey(host.id, repo.id)]: [worktree] },
+    worktreesByRepo: { [repoKey(host.id, repo.id)]: [worktreeValue] },
     truncatedByRepo: {},
-    sessionsByWorktree: { [worktreeKeyValue]: sessions },
+    sessionsByWorktree: { [sessionsKey]: sessions },
     truncatedByWorktree: {},
   })[0]
   const row = hostRow?.repos?.[0]?.worktrees?.[0]
@@ -83,6 +87,20 @@ function worktreeTree(sessions: Session[]): { row: WorktreeRow; node: TreeNode }
     ?.children?.[0]?.children?.[0]
   if (row === undefined || node === undefined) throw new Error('missing worktree tree')
   return { row, node }
+}
+
+function repoNodeFor(repoValue: Repo): TreeNode {
+  const hostRow = buildHostRows({
+    hosts: [host],
+    reposByHost: { [host.id]: [repoValue] },
+    worktreesByRepo: {},
+    truncatedByRepo: {},
+    sessionsByWorktree: {},
+    truncatedByWorktree: {},
+  })[0]
+  const node = buildWorkbenchTreeData(hostRow === undefined ? [] : [hostRow])[0]?.children?.[0]
+  if (node === undefined) throw new Error('missing repo node')
+  return node
 }
 
 function renderTitle(node: TreeNode): string {
@@ -133,12 +151,27 @@ describe('workbench tree view', () => {
     expect(stoppedHtml).toContain('data-quiet-status')
     expect(stoppedHtml).not.toContain('data-session-status="line"')
     expect(visibleText(stoppedHtml)).not.toContain('Stopped')
-    expect(stoppedNode?.ariaLabel).toContain('Stopped')
+    expect(stoppedNode?.ariaLabel).toBe('Review auth flow, Stopped')
 
     expect(finishedHtml).toContain('data-quiet-status')
     expect(finishedHtml).not.toContain('data-session-status="line"')
     expect(visibleText(finishedHtml)).not.toContain('Finished')
-    expect(finishedNode?.ariaLabel).toContain('Finished')
+    expect(finishedNode?.ariaLabel).toBe('Fix sidebar overflow, Finished')
+  })
+
+  it('keeps the quiet dot directly after a long session name and keeps the full name title', () => {
+    const longTitle = 'A very long session title that must truncate inside the sidebar row'
+    const longStopped = { ...stoppedSession, id: 'ses_long', title: longTitle }
+    const { node } = worktreeTree([longStopped])
+    const sessionNode = node.children?.[0]
+    const html = renderTitle(sessionNode ?? node)
+    expect(sessionNode?.ariaLabel).toBe(`${longTitle}, Stopped`)
+    expect(html).toContain(`title="${longTitle}"`)
+    expect(html).toContain(`>${longTitle}</span>`)
+    // The dot is the next element right after the name, so flex layout keeps
+    // it 6px from the name instead of pushing it to the row edge.
+    expect(html).toContain(`>${longTitle}</span><span class="tree-quiet-dot"`)
+    expect(html).not.toContain('data-session-status="line"')
   })
 
   it('drops the status line for a quiet stopped worktree and keeps a quiet dot', () => {
@@ -161,18 +194,10 @@ describe('workbench tree view', () => {
   })
 
   it('renders the primary chip as light metadata and anchors the repo row', () => {
-    const hostRow = buildHostRows({
-      hosts: [host],
-      reposByHost: { [host.id]: [repo] },
-      worktreesByRepo: { [repoKey(host.id, repo.id)]: [worktree] },
-      truncatedByRepo: {},
-      sessionsByWorktree: { [worktreeKeyValue]: [] },
-      truncatedByWorktree: {},
-    })[0]
-    const repoNode = buildWorkbenchTreeData(hostRow === undefined ? [] : [hostRow])[0]?.children?.[0]
-    if (repoNode === undefined) throw new Error('missing repo node')
+    const repoNode = repoNodeFor(repo)
     expect(repoNode.kind).toBe('repo')
     expect(repoNode.icon).toBeDefined()
+    expect(repoNode.ariaLabel).toBe('atlas-console, main')
     const repoHtml = renderTitle(repoNode)
     expect(repoHtml).toContain('atlas-console')
     expect(repoHtml).toContain('main')
@@ -181,6 +206,38 @@ describe('workbench tree view', () => {
     const html = renderTitle(node)
     expect(html).toContain('tree-primary-chip')
     expect(html).toContain('>Primary<')
+  })
+
+  it('keeps repo branch and status badges in the accessible name', () => {
+    const preparingUnavailable: Repo = {
+      ...repo,
+      id: 'repo_prep',
+      name: 'atlas-console',
+      defaultBranch: 'develop',
+      available: false,
+      preparation: { state: 'preparing', phase: 'clone', detail: '', attempts: 1 },
+    }
+    expect(repoNodeFor(preparingUnavailable).ariaLabel)
+      .toBe('atlas-console, develop, Preparing, Unavailable')
+
+    const failedPrep: Repo = {
+      ...repo,
+      id: 'repo_failed',
+      name: 'sandbox',
+      defaultBranch: 'sandbox',
+      available: true,
+      preparation: { state: 'failed', phase: 'clone', detail: '', attempts: 1 },
+    }
+    expect(repoNodeFor(failedPrep).ariaLabel).toBe('sandbox, Preparation failed')
+  })
+
+  it('keeps worktree state and empty-session info in the accessible name', () => {
+    const creatingWorktree: Worktree = { ...worktree, id: 'wt_creating', state: 'creating' }
+    const creating = worktreeTree([liveSession], creatingWorktree)
+    expect(creating.node.ariaLabel).toBe('main, Creating, Running')
+
+    const empty = worktreeTree([])
+    expect(empty.node.ariaLabel).toBe('main, No sessions')
   })
 
   it('shows background monitoring instead of Finished while Claude tasks run', () => {
