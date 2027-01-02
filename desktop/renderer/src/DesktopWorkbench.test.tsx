@@ -418,6 +418,33 @@ async function resolveRestore(restore: Deferred<HotExitSnapshot | null>): Promis
   })
 }
 
+describe('DesktopWorkbench sidebar shell', () => {
+  it('renders the unified sidebar shell with independent Bots and Projects scrolls', async () => {
+    hotExitMocks.loadHotExit.mockResolvedValue(null)
+    await renderWorkbench()
+    const sidebar = container?.querySelector('aside.ic-sidebar')
+    expect(sidebar).not.toBeNull()
+    expect(container?.querySelector('[data-sidebar-bots-section]')).not.toBeNull()
+    expect(container?.querySelector('[data-sidebar-bots-scroll]')).not.toBeNull()
+    expect(container?.querySelector('[data-sidebar-projects-scroll]')).not.toBeNull()
+    expect(container?.querySelector('[data-sidebar-bots-resize-handle]')).not.toBeNull()
+  })
+
+  it('widens the default rail on a 2K display while keeping stored widths clamped', async () => {
+    hotExitMocks.loadHotExit.mockResolvedValue(null)
+    const original = Object.getOwnPropertyDescriptor(window, 'innerWidth')
+    Object.defineProperty(window, 'innerWidth', { value: 2560, configurable: true })
+    try {
+      await renderWorkbench()
+      const rail = container?.querySelector<HTMLElement>('aside.ic-sidebar')?.parentElement
+      expect(rail?.style.width).toBe('320px')
+    } finally {
+      if (original !== undefined) Object.defineProperty(window, 'innerWidth', original)
+      else delete (window as unknown as { innerWidth?: number }).innerWidth
+    }
+  })
+})
+
 describe('DesktopWorkbench inspector context', () => {
   it('shows host and repository selections in the inspector context', async () => {
     hotExitMocks.loadHotExit.mockResolvedValue(null)

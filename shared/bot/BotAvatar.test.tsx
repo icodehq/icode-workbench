@@ -169,7 +169,7 @@ describe('BotGroupFaces', () => {
     [2, 2, null],
     [3, 3, null],
     [5, 3, '+2'],
-  ])('renders %i members as %i faces with %s', async (count, faces, more) => {
+  ])('renders %i members as %i overlapping faces with %s', async (count, faces, more) => {
     await act(async () => { root?.unmount() })
     root = null
     container?.remove()
@@ -177,10 +177,18 @@ describe('BotGroupFaces', () => {
     const members = Array.from({ length: count }, (_, index) => member(index))
     const host = await render(createElement(BotGroupFaces, { members }))
     const facesHost = host.querySelector('.group-faces')
-    expect(facesHost?.querySelectorAll('.group-faces-brace').length).toBe(2)
+    expect(facesHost?.getAttribute('role')).toBe('img')
+    expect(facesHost?.querySelectorAll('.group-faces-brace').length).toBe(0)
     expect(facesHost?.querySelectorAll('.group-faces-avatar').length).toBe(faces)
     expect(facesHost?.querySelector('.group-faces-more')?.textContent ?? null).toBe(more)
     expect(facesHost?.classList.contains('is-empty')).toBe(count === 0)
+    const label = facesHost?.getAttribute('aria-label') ?? ''
+    if (count === 0) {
+      expect(label).toBe('Group chat')
+    } else {
+      expect(label).toContain(members[0]!.name)
+      if (more !== null) expect(label).toContain(more)
+    }
   })
 
   it('renders compact member sprites resolved from legacy fields and supports the large header size', async () => {
@@ -190,8 +198,21 @@ describe('BotGroupFaces', () => {
     }))
     const facesHost = host.querySelector('.group-faces')
     expect(facesHost?.classList.contains('group-faces-lg')).toBe(true)
+    expect(facesHost?.getAttribute('aria-label')).toBe('yancy, scout, nova')
     const avatars = [...(facesHost?.querySelectorAll<HTMLElement>('.group-faces-avatar') ?? [])]
     expect(avatars.map((el) => el.dataset.variant)).toEqual(['compact', 'compact', 'compact'])
     expect(avatars.map((el) => el.dataset.sprite)).toEqual(['chevron', 'query', 'glob'])
+    // Overlapping cluster: every face is absolutely placed inside the shared slot.
+    expect(avatars.every((el) => el.style.position === '' && el.style.left !== '')).toBe(true)
+  })
+
+  it('uses the shared 24px-slot small variant for dense lists', async () => {
+    const host = await render(createElement(BotGroupFaces, {
+      members: [member(0), member(1), member(2), member(3)],
+      className: 'group-faces-sm',
+    }))
+    const facesHost = host.querySelector('.group-faces')
+    expect(facesHost?.classList.contains('group-faces-sm')).toBe(true)
+    expect(facesHost?.querySelector('.group-faces-more')?.textContent).toBe('+1')
   })
 })

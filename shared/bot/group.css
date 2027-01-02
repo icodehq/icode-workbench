@@ -1,40 +1,74 @@
 /* Group room chrome shared by the sidebar, header, transcript, and dock. */
 
-/* Prompt Sprite group mark: `{` + compact member sprites + `}` + mono +N. */
+/* Group avatar cluster: overlapping 24px member circles in one slot, a 2px
+   cutout ring between faces, and a small circular +N badge for the rest. */
 .group-faces {
-  display: inline-flex;
+  position: relative;
+  display: inline-block;
   flex: none;
-  align-items: center;
+  width: var(--sidebar-avatar-slot, 36px);
+  height: var(--sidebar-avatar-slot, 36px);
   color: var(--ic-text);
 }
-.bot-row.group .group-faces { width: auto; min-width: 28px; justify-content: flex-start; }
-.group-faces-brace { flex: none; width: 6px; height: 20px; color: var(--ic-muted); }
+.group-faces-lg { width: 40px; height: 40px; }
+.group-faces-sm { width: 24px; height: 24px; }
+.bot-row .group-faces { width: var(--sidebar-avatar-slot, 36px); height: var(--sidebar-avatar-slot, 36px); }
 .group-faces-avatar.bot-avatar {
-  width: 19px;
-  height: 19px;
-  padding: 1px;
+  position: absolute;
+  width: 66.667%;
+  height: 66.667%;
+  padding: 1.5px;
   border-radius: 999px;
-  background: var(--ic-bg);
+  background: var(--sidebar-avatar-bg, var(--ic-raised));
+  box-shadow: 0 0 0 2px var(--sidebar-avatar-ring, var(--ic-canvas));
+  overflow: hidden;
   flex: none;
+  box-sizing: border-box;
 }
-.group-faces .group-faces-avatar.bot-avatar + .group-faces-avatar.bot-avatar { margin-left: -6px; }
-.group-faces .group-faces-brace + .group-faces-avatar.bot-avatar { margin-left: 1px; }
-.group-faces .group-faces-avatar.bot-avatar + .group-faces-brace { margin-left: 1px; }
-.group-faces .group-faces-brace + .group-faces-brace { margin-left: 1px; }
+.group-faces-avatar.bot-avatar svg { border-radius: 999px; }
 .group-faces-more {
-  margin-left: 3px;
-  font-family: var(--ic-font-mono);
-  font-size: 9.5px;
-  font-weight: 500;
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--ic-surface-alt, var(--ic-raised));
   color: var(--ic-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--sidebar-avatar-ring, var(--ic-canvas));
   white-space: nowrap;
+  box-sizing: border-box;
 }
-.group-faces-lg { min-width: 28px; }
-.group-faces-lg .group-faces-brace { width: 8px; height: 22px; }
-.group-faces-lg .group-faces-avatar.bot-avatar { width: 24px; height: 24px; }
-.group-faces-lg .group-faces-avatar.bot-avatar + .group-faces-avatar.bot-avatar { margin-left: -7px; }
-.group-faces-lg .group-faces-brace + .group-faces-avatar.bot-avatar { margin-left: 2px; }
-.group-faces-lg .group-faces-more { font-size: 10px; }
+.group-faces-empty {
+  position: absolute;
+  left: 16.667%;
+  top: 16.667%;
+  display: grid;
+  place-items: center;
+  width: 66.667%;
+  height: 66.667%;
+  border-radius: 999px;
+  background: var(--sidebar-avatar-bg, var(--ic-raised));
+  box-shadow: inset 0 0 0 1px var(--sidebar-avatar-border, var(--ic-border));
+  color: var(--ic-muted);
+}
+.group-faces-empty svg { width: 55%; height: 55%; }
+.group-faces-sm .group-faces-more {
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  font-size: 8px;
+  box-shadow: 0 0 0 1.5px var(--sidebar-avatar-ring, var(--ic-canvas));
+}
 
 .group-replies {
   display: flex;

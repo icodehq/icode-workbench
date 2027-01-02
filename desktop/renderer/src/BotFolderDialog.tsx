@@ -119,7 +119,7 @@ function ItemChecklist({
                 className="h-5 w-5 shrink-0"
               />
             ) : item.group !== undefined ? (
-              <BotGroupFaces members={item.group.members} />
+              <BotGroupFaces members={item.group.members} className="group-faces-sm" />
             ) : null}
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[12px] font-medium text-ink">{item.name}</span>

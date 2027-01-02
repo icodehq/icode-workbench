@@ -94,7 +94,7 @@ export function BotFolderRow({ folder, aggregate, drag, onToggle, onOpenMenu }: 
 
   return (
     <div
-      className={`bot-row bot-folder-row ${dragging ? 'opacity-50' : ''}`}
+      className={`bot-folder-row ${dragging ? 'opacity-50' : ''}`}
       data-folder-row={folder.id}
       data-row-key={folderSlot(folder.id)}
       data-drop-hint={dropHint.hint ?? undefined}
@@ -117,16 +117,13 @@ export function BotFolderRow({ folder, aggregate, drag, onToggle, onOpenMenu }: 
         onClick={onToggle}
         onKeyDown={handleToggleKeyDown}
       >
-        <span className="grid h-4 w-4 shrink-0 place-items-center text-muted" aria-hidden="true">
+        <span className="bot-folder-chevron" aria-hidden="true">
           {folder.folded
             ? <ChevronRight className="h-3.5 w-3.5" />
             : <ChevronDown className="h-3.5 w-3.5" />}
         </span>
-        <span
-          className="grid h-7 w-7 shrink-0 place-items-center rounded bg-panel-raised text-ink"
-          aria-hidden="true"
-        >
-          <FolderIconGlyph icon={folder.icon} />
+        <span className="bot-folder-icon" aria-hidden="true">
+          <FolderIconGlyph icon={folder.icon} className="h-3.5 w-3.5" />
         </span>
         <span className="bot-row-name">{folder.name}</span>
         {folder.folded && aggregate !== null ? (
@@ -143,7 +140,7 @@ export function BotFolderRow({ folder, aggregate, drag, onToggle, onOpenMenu }: 
       </button>
       <button
         type="button"
-        className="grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors hover:bg-panel-raised hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        className="bot-row-menu-button"
         aria-label={t('{name} folder actions', { name: folder.name })}
         title={t('{name} folder actions', { name: folder.name })}
         onClick={(event) => openMenuFrom(event.currentTarget)}

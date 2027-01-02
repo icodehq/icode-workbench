@@ -1,4 +1,5 @@
 import type { BotGroupMemberPresence } from '@shared/client/types/group'
+import { useT } from '@shared/i18n'
 import { BotAvatar } from './BotAvatar'
 import './group.css'
 
@@ -17,54 +18,90 @@ export interface BotGroupFaceMember {
 
 export interface BotGroupFacesProps {
   members: readonly BotGroupFaceMember[]
-  /** Larger faces for the room header (22px art). */
+  /** Larger cluster for the room header (44px slot). */
   large?: boolean
-  /** Maximum faces shown between the braces before the +N counter. */
+  /** Maximum faces shown before the +N counter. */
   max?: number
   className?: string
 }
 
-function GroupBrace({ open }: { open: boolean }) {
-  const path = open
-    ? 'M6.3 1.2H5.2C3.4 1.2 2.8 2.5 2.8 4.2V9.4C2.8 11.4 2.1 12 0.6 12C2.1 12 2.8 12.6 2.8 14.6V19.8C2.8 21.5 3.4 22.8 5.2 22.8H6.3'
-    : 'M1.7 1.2H2.8C4.6 1.2 5.2 2.5 5.2 4.2V9.4C5.2 11.4 5.9 12 7.4 12C5.9 12 5.2 12.6 5.2 14.6V19.8C5.2 21.5 4.6 22.8 2.8 22.8H1.7'
-  return (
-    <svg className="group-faces-brace" viewBox="0 0 8 24" aria-hidden="true" focusable="false">
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+interface FaceSpot {
+  left: number
+  top: number
+  z: number
+}
+
+/** Normalized positions inside the 36px slot. */
+const SPOTS: Record<1 | 2 | 3, readonly FaceSpot[]> = {
+  1: [{ left: 16.667, top: 16.667, z: 1 }],
+  2: [
+    { left: 5.556, top: 27.778, z: 2 },
+    { left: 33.333, top: 5.556, z: 1 },
+  ],
+  3: [
+    { left: 0, top: 16.667, z: 1 },
+    { left: 33.333, top: 5.556, z: 2 },
+    { left: 16.667, top: 33.333, z: 3 },
+  ],
 }
 
 /**
- * Prompt Sprite group mark: `{` + up to `max` compact member sprites + `}` +
- * a mono `+N` counter for the rest. Works for 0, 1, 2, 3 and 5+ members; the
- * braces keep the row from collapsing when a room has no members yet.
+ * A room's overlapping member circles: up to `max` round 24px faces inside one
+ * avatar slot, separated by a 2px cutout ring, with a small circular `+N`
+ * badge for the rest. No braces and no tiny 19px sprites.
  */
 export function BotGroupFaces({ members, large = false, max = 3, className = '' }: BotGroupFacesProps) {
-  const shown = members.slice(0, Math.max(0, max))
+  const t = useT()
+  const limit = Math.max(0, max)
+  const shown = members.slice(0, limit)
   const hidden = Math.max(0, members.length - shown.length)
+  const spots = shown.length === 0 ? [] : SPOTS[shown.length as 1 | 2 | 3] ?? SPOTS[3]
+  const names = shown.map((member) => member.name.trim()).filter((name) => name !== '')
+  const accessibleLabel = names.length === 0
+    ? t('Group chat')
+    : hidden > 0
+      ? `${names.join(', ')} +${hidden}`
+      : names.join(', ')
   return (
     <span
+      role="img"
+      aria-label={accessibleLabel}
       className={`group-faces ${large ? 'group-faces-lg' : ''} ${shown.length === 0 ? 'is-empty' : ''} ${className}`.trim()}
-      aria-hidden="true"
     >
-      <GroupBrace open />
-      {shown.map((member) => (
-        <BotAvatar
-          key={member.id}
-          sprite={member.avatarSprite}
-          accent={member.avatarAccent}
-          shape={member.avatarShape}
-          color={member.avatarColor}
-          name={member.name}
-          role={member.role}
-          seed={member.botId}
-          variant="compact"
-          className="group-faces-avatar"
-        />
-      ))}
-      <GroupBrace open={false} />
-      {hidden > 0 ? <span className="group-faces-more">+{hidden}</span> : null}
+      {shown.length === 0 ? (
+        <span className="group-faces-empty" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="9" cy="8" r="3" />
+            <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+            <path d="M16 5.5a3 3 0 0 1 0 5.8M17.5 14.2A5.5 5.5 0 0 1 20.5 19" />
+          </svg>
+        </span>
+      ) : null}
+      {shown.map((member, index) => {
+        const spot = spots[index] ?? SPOTS[3][0]!
+        return (
+          <BotAvatar
+            key={member.id}
+            sprite={member.avatarSprite}
+            accent={member.avatarAccent}
+            shape={member.avatarShape}
+            color={member.avatarColor}
+            name={member.name}
+            role={member.role}
+            seed={member.botId}
+            variant="compact"
+            className="group-faces-avatar"
+            style={{
+              left: `${String(spot.left)}%`,
+              top: `${String(spot.top)}%`,
+              zIndex: spot.z,
+            }}
+          />
+        )
+      })}
+      {hidden > 0 ? (
+        <span className="group-faces-more" aria-hidden="true">+{hidden}</span>
+      ) : null}
     </span>
   )
 }

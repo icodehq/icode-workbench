@@ -1,0 +1,400 @@
+/*
+ * Left sidebar design system shared by Bots and Projects.
+ *
+ * One token set drives row heights, type scale, hairlines, radii and the
+ * soft hover/selected surfaces used by both sections. Metrics step up on
+ * large displays (the sidebar rail also defaults wider there) so the list
+ * does not read small and cramped at 2560×1440.
+ */
+
+.ic-sidebar {
+  --sidebar-gutter: 8px;
+  --sidebar-header-h: 32px;
+  --sidebar-radius: 8px;
+  --sidebar-row-gap: 2px;
+  --sidebar-row-two-h: 44px;
+  --sidebar-row-one-h: 34px;
+  --sidebar-control: 26px;
+  --sidebar-avatar-size: 28px;
+  --sidebar-avatar-slot: 36px;
+  --sidebar-avatar-radius: 7px;
+  --sidebar-section-title-size: 12px;
+  --sidebar-name-size: 13px;
+  --sidebar-secondary-size: 11.5px;
+  --sidebar-meta-size: 11px;
+  --sidebar-folder-name-size: 12.5px;
+  --sidebar-repo-name-size: 13px;
+  --sidebar-worktree-name-size: 12.5px;
+  --sidebar-session-name-size: 13px;
+  --sidebar-tree-base: 6px;
+  --sidebar-tree-indent: 10px;
+  --sidebar-tree-one-h: 34px;
+  --sidebar-tree-two-h: 44px;
+  --sidebar-icon-slot: 18px;
+  --sidebar-repo-icon-slot: 20px;
+
+  /* Light surfaces: a white selected card over the stone canvas; hover is a
+     quiet wash. Both themes share the same soft-surface language. */
+  --sidebar-hover-bg: #f2f2f2;
+  --sidebar-selected-bg: #ffffff;
+  --sidebar-selected-border: #e4e4e4;
+  --sidebar-avatar-bg: #f3f3f3;
+  --sidebar-avatar-border: #e7e7e7;
+  --sidebar-icon-tile-bg: #f3f3f3;
+  --sidebar-icon-tile-border: #e9e9e9;
+  --sidebar-guide: #ebebeb;
+  --sidebar-hairline: #ebebeb;
+  --sidebar-avatar-ring: var(--ic-canvas);
+  --sidebar-focus-ring: var(--ic-ring);
+  --sidebar-badge-orange-bg: var(--ic-orange-soft);
+  --sidebar-badge-orange-fg: var(--ic-orange);
+}
+
+:root[data-theme='dark'] .ic-sidebar {
+  --sidebar-hover-bg: #121212;
+  --sidebar-selected-bg: #181818;
+  --sidebar-selected-border: #2f2f2f;
+  --sidebar-avatar-bg: #1a1a1a;
+  --sidebar-avatar-border: #2f2f2f;
+  --sidebar-icon-tile-bg: #161616;
+  --sidebar-icon-tile-border: #2b2b2b;
+  --sidebar-guide: #222222;
+  --sidebar-hairline: #242424;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .ic-sidebar {
+    --sidebar-hover-bg: #121212;
+    --sidebar-selected-bg: #181818;
+    --sidebar-selected-border: #2f2f2f;
+    --sidebar-avatar-bg: #1a1a1a;
+    --sidebar-avatar-border: #2f2f2f;
+    --sidebar-icon-tile-bg: #161616;
+    --sidebar-icon-tile-border: #2b2b2b;
+    --sidebar-guide: #222222;
+    --sidebar-hairline: #242424;
+  }
+}
+
+@media (min-width: 1800px) {
+  .ic-sidebar {
+    --sidebar-header-h: 34px;
+    --sidebar-row-two-h: 46px;
+    --sidebar-row-one-h: 36px;
+    --sidebar-control: 28px;
+    --sidebar-avatar-size: 30px;
+    --sidebar-avatar-slot: 38px;
+    --sidebar-section-title-size: 12.5px;
+    --sidebar-name-size: 14px;
+    --sidebar-secondary-size: 12px;
+    --sidebar-meta-size: 11.5px;
+    --sidebar-folder-name-size: 13.5px;
+    --sidebar-repo-name-size: 14px;
+    --sidebar-worktree-name-size: 13px;
+    --sidebar-session-name-size: 13.5px;
+    --sidebar-tree-base: 8px;
+    --sidebar-tree-indent: 12px;
+    --sidebar-tree-one-h: 36px;
+    --sidebar-tree-two-h: 46px;
+    --sidebar-icon-slot: 20px;
+    --sidebar-repo-icon-slot: 22px;
+  }
+}
+
+/* ------------------------------------------------------------- headers --- */
+
+.ic-sidebar .ic-sidebar-section-header {
+  height: var(--sidebar-header-h);
+  background: var(--ic-canvas);
+  border-bottom: 1px solid var(--sidebar-hairline);
+}
+
+.ic-sidebar .ic-sidebar-title {
+  color: var(--ic-muted);
+  font-family: var(--ic-font-ui, var(--font-sans));
+  font-size: var(--sidebar-section-title-size);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-transform: none;
+}
+
+.ic-sidebar .ic-sidebar-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sidebar-control);
+  height: var(--sidebar-control);
+  border-radius: 6px;
+  color: var(--ic-muted);
+  transition: background-color 140ms var(--ic-ease), color 140ms var(--ic-ease);
+}
+
+.ic-sidebar .ic-sidebar-icon-button:hover {
+  background: var(--sidebar-hover-bg);
+  color: var(--ic-text);
+}
+
+.ic-sidebar .ic-sidebar-icon-button:focus-visible {
+  outline: 1px solid var(--sidebar-focus-ring);
+  outline-offset: -1px;
+}
+
+html[data-motion='reduced'] .ic-sidebar .ic-sidebar-icon-button {
+  transition: none;
+}
+
+.ic-sidebar [data-sidebar-bots-scroll],
+.ic-sidebar [data-sidebar-projects-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ic-border-strong) transparent;
+}
+
+/* ---------------------------------------------------------- project tree --- */
+
+.ic-sidebar .desktop-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ic-sidebar .desktop-tree .tree-row {
+  position: relative;
+  min-height: var(--sidebar-tree-one-h);
+  gap: 6px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-right: 4px;
+  border-radius: var(--sidebar-radius);
+  color: var(--ic-text);
+  font-size: var(--sidebar-session-name-size);
+  transition: background-color 140ms var(--ic-ease), box-shadow 140ms var(--ic-ease);
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-multiline='true'] {
+  min-height: var(--sidebar-tree-two-h);
+}
+
+.ic-sidebar .desktop-tree .tree-row:hover:not([data-selected='true']) {
+  background: var(--sidebar-hover-bg);
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-selected='true'] {
+  background: var(--sidebar-selected-bg);
+  box-shadow: inset 0 0 0 1px var(--sidebar-selected-border);
+  color: var(--ic-text);
+}
+
+.ic-sidebar .desktop-tree .tree-row:focus-visible {
+  outline: 1px solid var(--sidebar-focus-ring);
+  outline-offset: -1px;
+}
+
+.ic-sidebar .desktop-tree .tree-row:active {
+  background: var(--sidebar-selected-bg);
+}
+
+html[data-motion='reduced'] .ic-sidebar .desktop-tree .tree-row {
+  transition: none;
+}
+
+.ic-sidebar .desktop-tree .tree-row-guide {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  background: var(--sidebar-guide);
+  pointer-events: none;
+}
+
+.ic-sidebar .desktop-tree .tree-node-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--sidebar-icon-slot);
+  height: var(--sidebar-icon-slot);
+  color: var(--ic-muted);
+}
+
+.ic-sidebar .desktop-tree .tree-node-icon > svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='host'] .tree-node-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='repo'] .tree-node-icon {
+  width: var(--sidebar-repo-icon-slot);
+  height: var(--sidebar-repo-icon-slot);
+  border-radius: 6px;
+  background: var(--sidebar-icon-tile-bg);
+  box-shadow: inset 0 0 0 1px var(--sidebar-icon-tile-border);
+  color: var(--ic-grey);
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='repo'] .tree-node-icon > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='session'] .tree-node-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.ic-sidebar .desktop-tree .tree-node-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ic-sidebar .desktop-tree .tree-node-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.ic-sidebar .desktop-tree .tree-node-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ic-text);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='repo'] .tree-node-name {
+  font-size: var(--sidebar-repo-name-size);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='worktree'] .tree-node-name {
+  font-size: var(--sidebar-worktree-name-size);
+  font-weight: 500;
+}
+
+.ic-sidebar .desktop-tree .tree-row[data-node-kind='session'] .tree-node-name {
+  flex: 1;
+  font-size: var(--sidebar-session-name-size);
+  font-weight: 500;
+}
+
+.ic-sidebar .desktop-tree .tree-node-name.is-unread {
+  font-weight: 600;
+}
+
+.ic-sidebar .desktop-tree .tree-repo-branch {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ic-muted);
+  font-size: var(--sidebar-secondary-size);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ic-sidebar .desktop-tree .tree-node-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  color: var(--ic-muted);
+  font-size: var(--sidebar-secondary-size);
+  line-height: 1.35;
+}
+
+.ic-sidebar .desktop-tree .tree-node-meta[data-tone='warning'],
+.ic-sidebar .desktop-tree .tree-node-meta[data-tone='error'] {
+  color: var(--ic-text);
+  font-weight: 500;
+}
+
+.ic-sidebar .desktop-tree .tree-meta-dot,
+.ic-sidebar .desktop-tree .tree-quiet-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ic-faint);
+}
+
+.ic-sidebar .desktop-tree .tree-meta-dot[data-tone='success'],
+.ic-sidebar .desktop-tree .tree-quiet-dot[data-tone='success'] {
+  background: var(--ic-green);
+}
+
+.ic-sidebar .desktop-tree .tree-quiet-dot[data-tone='success'] {
+  opacity: 0.65;
+}
+
+.ic-sidebar .desktop-tree .tree-meta-dot[data-tone='processing'],
+.ic-sidebar .desktop-tree .tree-quiet-dot[data-tone='processing'] {
+  background: var(--ic-blue);
+}
+
+.ic-sidebar .desktop-tree .tree-meta-dot[data-tone='processing'] {
+  animation: sidebar-dot-pulse 1.6s var(--ic-ease) infinite;
+}
+
+.ic-sidebar .desktop-tree .tree-meta-dot[data-tone='warning'] {
+  background: var(--ic-orange);
+}
+
+.ic-sidebar .desktop-tree .tree-meta-dot[data-tone='error'] {
+  background: var(--ic-red);
+}
+
+@keyframes sidebar-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+html[data-motion='reduced'] .ic-sidebar .desktop-tree .tree-meta-dot[data-tone='processing'] {
+  animation: none;
+}
+
+.ic-sidebar .desktop-tree .tree-primary-chip {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--sidebar-icon-tile-bg);
+  color: var(--ic-muted);
+  font-family: var(--ic-font-ui, var(--font-sans));
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.4;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.ic-sidebar .desktop-tree .tree-state-badge {
+  min-width: 0;
+}
+
+.ic-sidebar .desktop-tree .tree-empty-note {
+  display: block;
+  color: var(--ic-muted);
+  font-size: var(--sidebar-secondary-size);
+  line-height: 1.35;
+}
+
+.ic-sidebar .desktop-tree .tree-row-menu {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ic-muted);
+}
+
+.ic-sidebar .desktop-tree .tree-row-menu:hover {
+  background: var(--sidebar-hover-bg);
+  color: var(--ic-text);
+}

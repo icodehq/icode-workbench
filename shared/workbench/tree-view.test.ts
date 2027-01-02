@@ -89,28 +89,98 @@ function renderTitle(node: TreeNode): string {
   return renderToStaticMarkup(createElement('div', null, node.title))
 }
 
+/** Visible text only: drop tags (and their attributes) from static markup. */
+function visibleText(html: string): string {
+  return html.replace(/<[^>]*>/gu, ' ')
+}
+
+function withActivity(
+  session: Session,
+  activity: NonNullable<Session['activity']>,
+): Session {
+  return { ...session, activity }
+}
+
 describe('workbench tree view', () => {
   it('renders a compact summary with session rows underneath', () => {
     const { node } = worktreeTree([stoppedSession, liveSession])
     const html = renderTitle(node)
     expect(html).toContain('2 sessions · 1 running')
+    expect(node.kind).toBe('worktree')
     expect(node.isLeaf).toBe(false)
     expect(node.children).toHaveLength(2)
 
     const [first, second] = node.children ?? []
+    expect(first?.kind).toBe('session')
     expect(first?.selectable).not.toBe(false)
     expect(first?.isLeaf).toBe(true)
     expect(first?.menu).toBe(true)
+    expect(first?.icon).toBeDefined()
     expect(first === undefined ? '' : renderTitle(first)).toContain('Review auth flow')
     expect(second === undefined ? '' : renderTitle(second)).toContain('Fix sidebar overflow')
   })
 
-  it('shows one state line for a single session', () => {
+  it('keeps stopped and finished text quiet, leaving a weak dot and accessible name', () => {
+    const finishedSession = withActivity(liveSession, {
+      state: 'idle', toolName: null, unread: false, outcome: 'completed', since: 1,
+      source: 'hook', prompt: null, message: null, attentionKind: null, subagents: [],
+    })
+    const { node } = worktreeTree([stoppedSession, finishedSession])
+    const [stoppedNode, finishedNode] = node.children ?? []
+    const stoppedHtml = renderTitle(stoppedNode ?? node)
+    const finishedHtml = renderTitle(finishedNode ?? node)
+
+    expect(stoppedHtml).toContain('data-quiet-status')
+    expect(stoppedHtml).not.toContain('data-session-status="line"')
+    expect(visibleText(stoppedHtml)).not.toContain('Stopped')
+    expect(stoppedNode?.ariaLabel).toContain('Stopped')
+
+    expect(finishedHtml).toContain('data-quiet-status')
+    expect(finishedHtml).not.toContain('data-session-status="line"')
+    expect(visibleText(finishedHtml)).not.toContain('Finished')
+    expect(finishedNode?.ariaLabel).toContain('Finished')
+  })
+
+  it('drops the status line for a quiet stopped worktree and keeps a quiet dot', () => {
+    const { node } = worktreeTree([stoppedSession])
+    const html = renderTitle(node)
+    expect(node.multiline).toBe(false)
+    expect(html).toContain('data-quiet-status')
+    expect(visibleText(html)).not.toContain('Stopped')
+    expect(node.ariaLabel).toContain('Stopped')
+  })
+
+  it('shows one state line for a single running session', () => {
     const { node } = worktreeTree([liveSession])
     const html = renderTitle(node)
     expect(html).toContain('Running')
     expect(html).not.toContain('1 sessions')
     expect(node.children).toHaveLength(1)
+    expect(node.kind).toBe('worktree')
+    expect(node.icon).toBeDefined()
+  })
+
+  it('renders the primary chip as light metadata and anchors the repo row', () => {
+    const hostRow = buildHostRows({
+      hosts: [host],
+      reposByHost: { [host.id]: [repo] },
+      worktreesByRepo: { [repoKey(host.id, repo.id)]: [worktree] },
+      truncatedByRepo: {},
+      sessionsByWorktree: { [worktreeKeyValue]: [] },
+      truncatedByWorktree: {},
+    })[0]
+    const repoNode = buildWorkbenchTreeData(hostRow === undefined ? [] : [hostRow])[0]?.children?.[0]
+    if (repoNode === undefined) throw new Error('missing repo node')
+    expect(repoNode.kind).toBe('repo')
+    expect(repoNode.icon).toBeDefined()
+    const repoHtml = renderTitle(repoNode)
+    expect(repoHtml).toContain('atlas-console')
+    expect(repoHtml).toContain('main')
+
+    const { node } = worktreeTree([liveSession])
+    const html = renderTitle(node)
+    expect(html).toContain('tree-primary-chip')
+    expect(html).toContain('>Primary<')
   })
 
   it('shows background monitoring instead of Finished while Claude tasks run', () => {

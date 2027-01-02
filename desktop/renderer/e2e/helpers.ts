@@ -41,6 +41,12 @@ export async function gotoChat(
   await expect(page.locator('.chat-pane')).not.toContainText('Loading chat…')
 }
 
+/** Open the Bots section's single `+` menu (new bot / group chat / folder). */
+export async function openNewMenu(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'New bot, group chat or folder' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+}
+
 export async function emit(
   request: APIRequestContext,
   type: string,

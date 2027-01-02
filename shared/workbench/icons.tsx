@@ -1,30 +1,41 @@
-export function ServerIcon() {
+export function ServerIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
-    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="4" y="4" width="16" height="6" rx="1.5" />
-      <rect x="4" y="14" width="16" height="6" rx="1.5" />
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="6" rx="1.6" />
+      <rect x="4" y="14" width="16" height="6" rx="1.6" />
       <path d="M8 7h.01M8 17h.01" />
     </svg>
   )
 }
 
-export function BranchIcon() {
+/** Repository mark: the project anchor above its branches. */
+export function RepoIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
-    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="6" cy="5" r="2" />
-      <circle cx="6" cy="19" r="2" />
-      <circle cx="18" cy="7" r="2" />
-      <path d="M6 7v10M8 7h5a5 5 0 0 1 5 5" />
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 4.5A2.5 2.5 0 0 1 8.5 2H19v16H8.5A2.5 2.5 0 0 0 6 20.5z" />
+      <path d="M6 20.5A2.5 2.5 0 0 0 8.5 23H19v-5" />
+      <path d="M10 7h5" />
     </svg>
   )
 }
 
-export function WorktreeIcon() {
+export function BranchIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
-    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 5h7v6H4z" />
-      <path d="M11 8h4a3 3 0 0 1 3 3v2" />
-      <path d="M15 17h6v6h-6z" />
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="6" cy="5" r="2.1" />
+      <circle cx="6" cy="19" r="2.1" />
+      <circle cx="18" cy="7" r="2.1" />
+      <path d="M6 7.1v9.8M8.1 7h4.6A5.3 5.3 0 0 1 18 12.3V14" />
+    </svg>
+  )
+}
+
+export function WorktreeIcon({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3.5" y="4.5" width="7" height="6" rx="1.2" />
+      <rect x="13.5" y="13.5" width="7" height="6" rx="1.2" />
+      <path d="M10.5 7.5h4A3 3 0 0 1 17.5 10.5v3" />
     </svg>
   )
 }

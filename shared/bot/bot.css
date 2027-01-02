@@ -1,7 +1,8 @@
 /* Bot identities and chat workspace chrome. Prompt Sprites (direction A):
    each Bot shows a full or compact sprite with two capsule eyes and one matte
-   accent. Runtime state lives in the row's dot + label, never on the sprite:
-   no eye reshaping, no opacity fade. Eyes only blink gently. */
+   accent. Runtime state lives on the avatar's corner badge and in the row's
+   accessible label, never on the sprite: no eye reshaping, no opacity fade.
+   Eyes only blink gently. */
 
 .bot-avatar {
   display: inline-flex;
@@ -43,38 +44,122 @@ html[data-motion='reduced'] .bot-sprite-eye {
 }
 
 .bot-row {
+  --sidebar-avatar-ring: var(--ic-canvas);
   width: 100%;
-  min-height: 38px;
+  min-height: var(--sidebar-row-two-h, 44px);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 8px;
+  padding: 5px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sidebar-radius, 8px);
   background: transparent;
   color: var(--ic-text);
-  font-size: 13px;
+  font-size: var(--sidebar-name-size, 13px);
   text-align: left;
-  transition: background-color var(--ic-t-fast) var(--ic-ease);
+  transition:
+    background-color 140ms var(--ic-ease),
+    box-shadow 140ms var(--ic-ease);
 }
 
-.bot-row:hover {
-  background: color-mix(in srgb, var(--ic-raised) 70%, transparent);
+.bot-row:hover:not([data-selected='true']) {
+  --sidebar-avatar-ring: var(--sidebar-hover-bg, #f2f2f2);
+  background: var(--sidebar-hover-bg, #f2f2f2);
 }
 
 .bot-row[data-selected='true'] {
-  background: color-mix(in srgb, var(--ic-accent) 13%, transparent);
-  box-shadow: inset 2px 0 0 var(--ic-accent);
+  --sidebar-avatar-ring: var(--sidebar-selected-bg, #ffffff);
+  background: var(--sidebar-selected-bg, #ffffff);
+  box-shadow: inset 0 0 0 1px var(--sidebar-selected-border, #e4e4e4);
 }
 
 .bot-row:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 1px var(--ic-ring);
+  outline: 1px solid var(--ic-ring);
+  outline-offset: -1px;
 }
 
-.bot-row-avatar {
-  width: 28px;
-  height: 28px;
+html[data-motion='reduced'] .bot-row {
+  transition: none;
+}
+
+.bot-row-avatar-slot {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--sidebar-avatar-slot, 36px);
+  height: var(--sidebar-avatar-slot, 36px);
+}
+
+.bot-row .bot-row-avatar {
+  width: var(--sidebar-avatar-size, 28px);
+  height: var(--sidebar-avatar-size, 28px);
+  padding: 2px;
+  border-radius: var(--sidebar-avatar-radius, 7px);
+  background: var(--sidebar-avatar-bg, var(--ic-raised));
+  box-shadow: inset 0 0 0 1px var(--sidebar-avatar-border, var(--ic-border));
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.bot-avatar-status {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ic-muted);
+  box-shadow: 0 0 0 2px var(--sidebar-avatar-ring, var(--ic-canvas));
+  pointer-events: none;
+}
+
+.bot-avatar-status[data-activity='needs'] {
+  background: var(--ic-orange);
+}
+
+.bot-avatar-status[data-activity='working'] {
+  background: var(--ic-blue);
+  animation: bot-status-pulse 2.2s var(--ic-ease) infinite;
+}
+
+.bot-avatar-status[data-activity='offline'] {
+  background: var(--ic-faint);
+}
+
+/* The group cluster's +N badge owns the bottom-right corner; the room's
+   status badge sits on the top-right face instead. */
+.bot-row.group .bot-avatar-status {
+  top: 1px;
+  right: 1px;
+  bottom: auto;
+  z-index: 11;
+}
+
+@keyframes bot-status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+html[data-motion='reduced'] .bot-avatar-status[data-activity='working'] {
+  animation: none;
+}
+
+.bot-row-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bot-row-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
 }
 
 .bot-row-name {
@@ -83,16 +168,136 @@ html[data-motion='reduced'] .bot-sprite-eye {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ic-text);
+  font-size: var(--sidebar-name-size, 13px);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.bot-row-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ic-muted);
+  font-size: var(--sidebar-secondary-size, 11.5px);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-needs-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--sidebar-badge-orange-bg, var(--ic-orange-soft));
+  color: var(--sidebar-badge-orange-fg, var(--ic-orange));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Folder rows are a quieter single-line grouping label inside the same list. */
+.bot-folder-row {
+  --sidebar-avatar-ring: var(--ic-canvas);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: var(--sidebar-row-one-h, 34px);
+  padding: 3px 6px;
+  border-radius: var(--sidebar-radius, 8px);
+  color: var(--ic-grey);
+  transition:
+    background-color 140ms var(--ic-ease),
+    box-shadow 140ms var(--ic-ease);
+}
+
+.bot-folder-row:hover {
+  background: var(--sidebar-hover-bg, #f2f2f2);
+}
+
+html[data-motion='reduced'] .bot-folder-row {
+  transition: none;
+}
+
+.bot-folder-row .bot-folder-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--sidebar-icon-tile-bg, var(--ic-raised));
+  box-shadow: inset 0 0 0 1px var(--sidebar-icon-tile-border, var(--ic-border));
+  color: var(--ic-grey);
+}
+
+.bot-folder-row .bot-row-name {
+  flex: 1;
+  color: var(--ic-grey);
+  font-size: var(--sidebar-folder-name-size, 12.5px);
   font-weight: 500;
 }
 
+.bot-folder-chevron {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ic-muted);
+}
+
+.bot-folder-members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 1px solid var(--sidebar-guide, var(--ic-border));
+}
+
+.bot-folder-empty {
+  padding: 6px 8px;
+  color: var(--ic-muted);
+  font-size: var(--sidebar-secondary-size, 11.5px);
+}
+
+.bot-row-menu-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ic-muted);
+  transition: background-color 140ms var(--ic-ease), color 140ms var(--ic-ease);
+}
+
+.bot-row-menu-button:hover {
+  background: var(--sidebar-hover-bg, #f2f2f2);
+  color: var(--ic-text);
+}
+
+.bot-row-menu-button:focus-visible {
+  outline: 1px solid var(--ic-ring);
+  outline-offset: -1px;
+}
+
+/* Folded folder aggregate: one dot + count, never a status word. */
 .bot-state-row {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--ic-muted);
-  font-size: 10.5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -102,10 +307,6 @@ html[data-motion='reduced'] .bot-sprite-eye {
 
 .bot-state-row[data-activity='working'] {
   color: var(--ic-blue);
-}
-
-.bot-state-row[data-activity='stopped'] {
-  color: var(--ic-faint);
 }
 
 .bot-dot {
@@ -303,11 +504,11 @@ html[data-motion='reduced'] .bot-sprite-eye {
 
 .bot-sidebar-empty {
   margin: 4px 4px 8px;
-  padding: 12px;
+  padding: 14px 12px;
   border: 1px dashed var(--ic-border);
-  border-radius: 6px;
+  border-radius: var(--sidebar-radius, 8px);
   color: var(--ic-muted);
-  font-size: 10.5px;
+  font-size: var(--sidebar-secondary-size, 11.5px);
   line-height: 1.45;
   text-align: center;
 }
