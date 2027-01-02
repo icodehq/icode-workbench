@@ -55,6 +55,7 @@ vi.mock('./bot/BotFilesPanel', async () => {
 vi.mock('@shared/workbench/actions/RemoveWorktreeDialog', () => ({ RemoveWorktreeDialog: () => null }))
 
 import { BotWorkspace } from './BotWorkspace'
+import { BOT_WORKSPACE_STATE_STORAGE_KEY } from './bot-workspace-state'
 import { setLocale } from './i18n'
 
 let root: Root | null = null
@@ -161,6 +162,7 @@ function dialog(): HTMLElement | null {
 }
 
 beforeEach(() => {
+  window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
   setLocale('en')
   api.ensureBotHomeChat.mockReset()
   api.startFreshBotChat.mockReset()
@@ -291,6 +293,7 @@ describe('BotWorkspace Bot Chat status badge', () => {
       root = null
       container?.remove()
       container = null
+      window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
     }
   })
 })

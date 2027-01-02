@@ -86,6 +86,7 @@ import { disposeChatSessionStore } from '@shared/chat/registry'
 import { resetChatPacedText } from '@shared/session/chat/use-chat-paced-text'
 import { resetChatDisclosures } from '@shared/session/chat/chat-disclosure-store'
 import { BotGroupWorkspace } from './BotGroupWorkspace'
+import { BOT_WORKSPACE_STATE_STORAGE_KEY } from '../bot-workspace-state'
 
 const GROUP_ID = 'grp_refresh'
 const STAMP = '2026-12-01T10:00:00.000Z'
@@ -209,6 +210,7 @@ function turnCard(host: HTMLElement, turnId: string): HTMLElement | null {
 }
 
 beforeEach(() => {
+  window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
   for (const fn of Object.values(groupsApi)) fn.mockReset()
   for (const fn of Object.values(workersApi)) fn.mockReset()
   for (const fn of Object.values(sessionApi)) fn.mockReset()
@@ -656,12 +658,13 @@ describe('BotGroupWorkspace refresh', () => {
     const tabs = host.querySelector('[role="tablist"][aria-label="Group workspace tabs"]')
     expect(tabs?.textContent).toContain('Nova · remote.md')
 
-    // Fresh mount with an unavailable index falls back to the shared room
-    // workspace instead of losing the click.
+    // Fresh mount (without local workspace-state history) with an unavailable
+    // index falls back to the shared room workspace instead of losing the click.
     await act(async () => { root?.unmount() })
     root = null
     container?.remove()
     container = null
+    window.localStorage.removeItem(BOT_WORKSPACE_STATE_STORAGE_KEY)
     groupsApi.getBotGroupFileIndex.mockReset()
     groupsApi.getBotGroupFileIndex
       .mockRejectedValueOnce(new Error('index unavailable'))
