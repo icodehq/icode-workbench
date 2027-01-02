@@ -16,6 +16,8 @@ export interface BranchRefPickerProps {
   defaultBranch: string
   loading: boolean
   disabled?: boolean
+  /** Accessible label for the picker trigger and list (defaults to "Base ref"). */
+  ariaLabel?: string
   onChange: (branch: BranchInfo) => void
 }
 
@@ -25,9 +27,11 @@ export function BranchRefPicker({
   defaultBranch,
   loading,
   disabled = false,
+  ariaLabel,
   onChange,
 }: BranchRefPickerProps) {
   const t = useT()
+  const label = ariaLabel ?? t('Base ref')
   const listId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -141,7 +145,7 @@ export function BranchRefPicker({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-controls={open ? listId : undefined}
-        aria-label={t('Base ref')}
+        aria-label={label}
         disabled={buttonDisabled}
         className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-canvas px-2.5 text-left text-[12px] text-ink outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:ring-2 focus:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-55 ${
           open ? 'border-accent ring-2 ring-accent/25' : 'border-line'
@@ -213,7 +217,7 @@ export function BranchRefPicker({
             ref={listRef}
             id={listId}
             role="listbox"
-            aria-label={t('Base ref')}
+            aria-label={label}
             className="mt-1.5 max-h-[240px] overflow-y-auto"
           >
             {options.length === 0 ? (

@@ -88,6 +88,7 @@ func (s *Server) handleHostRequest(ctx context.Context, hc *HostConn, host Host,
 			hello.HostVersion, string(capabilities), negotiated, now); err != nil {
 			return nil, err
 		}
+		hc.setCapabilities(capabilities)
 		first := hc.markHello()
 		if old := s.hosts.MarkOnline(host.ID, hc); old != nil && old != hc {
 			old.closeWith(websocket.StatusCode(4001), "superseded by a new connection")

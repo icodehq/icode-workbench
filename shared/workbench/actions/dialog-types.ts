@@ -13,6 +13,7 @@ export type WorkbenchDialog =
   | { kind: 'new-session'; host: Host; repo: Repo; worktree: Worktree }
   | { kind: 'rename-host'; host: Host }
   | { kind: 'rename-repo'; host: Host; repo: Repo }
+  | { kind: 'repository-settings'; host: Host; repo: Repo }
   | {
       kind: 'rename-session'
       host: Host
@@ -34,6 +35,7 @@ export interface WorkbenchDialogCallbacks {
   ) => void
   onHostRenamed: (host: Host) => void
   onRepoRenamed: (host: Host, repo: Repo) => void
+  onRepoUpdated?: (host: Host, repo: Repo) => void
   onSessionRenamed: (selection: SessionSelection) => void
   onRepositoryRemoved: (host: Host, repo: Repo) => void
   onWorktreeRemoved: (

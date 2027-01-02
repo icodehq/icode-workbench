@@ -113,6 +113,7 @@ type fakeBackend struct {
 	subagent             session.ChatSubagentHistoryPage
 	stoppedTaskIDs       []string
 	stopErr              error
+	updateRepoFn         func(context.Context, string, workspace.UpdateRepositoryRequest) (workspace.Repository, error)
 }
 
 func (b *fakeBackend) Repositories(context.Context) ([]workspace.Repository, error) {
@@ -157,7 +158,10 @@ func (b *fakeBackend) SSHTrust(context.Context, string, string, string, int, []s
 func (b *fakeBackend) AddRepository(context.Context, workspace.AddRepositoryRequest) (workspace.Repository, error) {
 	return workspace.Repository{}, workspace.ErrInvalidRequest
 }
-func (b *fakeBackend) UpdateRepository(context.Context, string, string) (workspace.Repository, error) {
+func (b *fakeBackend) UpdateRepository(ctx context.Context, id string, req workspace.UpdateRepositoryRequest) (workspace.Repository, error) {
+	if b.updateRepoFn != nil {
+		return b.updateRepoFn(ctx, id, req)
+	}
 	return workspace.Repository{}, workspace.ErrRepoNotFound
 }
 func (b *fakeBackend) RemoveRepository(context.Context, string) error {

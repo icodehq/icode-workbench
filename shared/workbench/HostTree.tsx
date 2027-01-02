@@ -1117,6 +1117,13 @@ export function HostTree({
           repo: action.selection.repo,
         })
         return
+      case 'repository-settings':
+        setDialog({
+          kind: 'repository-settings',
+          host: action.selection.host,
+          repo: action.selection.repo,
+        })
+        return
       case 'rename-repo':
         setDialog({
           kind: 'rename-repo',
@@ -1679,6 +1686,7 @@ export function HostTree({
           onSessionCreated: handleSessionCreated,
           onHostRenamed: handleHostRenamed,
           onRepoRenamed: handleRepoRenamed,
+          onRepoUpdated: handleRepoRenamed,
           onSessionRenamed: handleSessionRenamed,
           onWorktreeRemoved: handleWorktreeRemoved,
           onHostRevoked: handleHostRevoked,

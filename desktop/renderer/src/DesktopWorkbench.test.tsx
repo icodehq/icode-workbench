@@ -9,6 +9,7 @@ import type { Session } from '@shared/client/types/session'
 import type { Worktree } from '@shared/client/types/worktree'
 import type { WorkbenchSelection } from '@shared/workbench/tree-model'
 import { sessionKey, worktreeKey } from '@shared/workbench/tree-model'
+import type { InspectorMode } from '@shared/workbench/InspectorPane'
 import type { WorkspaceTabsState } from '@shared/workbench/workspace-tabs'
 import { fileTabKey } from '@shared/workbench/workspace-tabs'
 import { bufferKey, fileBuffers, type FileBuffer } from '@shared/workbench/files/file-buffers'
@@ -24,8 +25,10 @@ const captured = vi.hoisted(() => ({
   hostTree: null as null | {
     selectedKey: string | null
     onSelect: (selection: WorkbenchSelection | null) => void
+    onSelectionChange?: (selection: WorkbenchSelection | null) => void
   },
   workspace: null as null | WorkspaceTabsState,
+  inspector: null as null | { mode: InspectorMode; selection: WorkbenchSelection | null },
   botSidebar: null as null | {
     entries: BotEntry[]
     onSelectBot: (entry: BotEntry) => void
@@ -59,6 +62,7 @@ vi.mock('@shared/workbench/HostTree', () => ({
   HostTree: (props: {
     selectedKey: string | null
     onSelect: (selection: WorkbenchSelection | null) => void
+    onSelectionChange?: (selection: WorkbenchSelection | null) => void
   }) => {
     captured.hostTree = props
     return null
@@ -75,7 +79,12 @@ vi.mock('@shared/workbench/WorkspaceSurface', async () => {
   }
 })
 
-vi.mock('@shared/workbench/InspectorPane', () => ({ InspectorPane: () => null }))
+vi.mock('@shared/workbench/InspectorPane', () => ({
+  InspectorPane: (props: { mode: InspectorMode; selection: WorkbenchSelection | null }) => {
+    captured.inspector = props
+    return null
+  },
+}))
 vi.mock('@shared/workbench/AttentionDrawer', () => ({ AttentionDrawer: () => null }))
 vi.mock('@shared/workbench/files/QuickOpenDialog', () => ({ QuickOpenDialog: () => null }))
 vi.mock('@shared/workbench/files/file-import-controller', () => ({
@@ -359,6 +368,7 @@ beforeEach(() => {
   fileBuffers.resetForTests()
   captured.hostTree = null
   captured.workspace = null
+  captured.inspector = null
   captured.botSidebar = null
   botDirectory.current = botDirectoryFor(botEntry())
   hotExitMocks.loadHotExit.mockReset()
@@ -407,6 +417,38 @@ async function resolveRestore(restore: Deferred<HotExitSnapshot | null>): Promis
     await Promise.resolve()
   })
 }
+
+describe('DesktopWorkbench inspector context', () => {
+  it('shows host and repository selections in the inspector context', async () => {
+    hotExitMocks.loadHotExit.mockResolvedValue(null)
+    await renderWorkbench()
+    const expand = container?.querySelector<HTMLButtonElement>('button[aria-label="Expand inspector"]')
+    if (expand !== null && expand !== undefined) {
+      await act(async () => { expand.click() })
+    }
+
+    await act(async () => {
+      captured.hostTree?.onSelect({ kind: 'repo', host, repo: skyRepo })
+      captured.hostTree?.onSelectionChange?.({ kind: 'repo', host, repo: skyRepo })
+      await Promise.resolve()
+    })
+    expect(captured.inspector?.mode).toBe('context')
+    expect(captured.inspector?.selection).toEqual({ kind: 'repo', host, repo: skyRepo })
+
+    await act(async () => {
+      const selection: WorkbenchSelection = {
+        kind: 'worktree',
+        host,
+        repo: skyRepo,
+        worktree: skyWorktree,
+      }
+      captured.hostTree?.onSelect(selection)
+      captured.hostTree?.onSelectionChange?.(selection)
+      await Promise.resolve()
+    })
+    expect(captured.inspector?.mode).toBe('changes')
+  })
+})
 
 describe('DesktopWorkbench hot-exit restore', () => {
   it('keeps a session click made while the Bot view is open', async () => {

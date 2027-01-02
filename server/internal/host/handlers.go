@@ -179,7 +179,12 @@ func (a *Agent) dispatch(ctx context.Context, method string, params json.RawMess
 		if err := protocol.Decode(params, &request); err != nil || request.RepoID == "" {
 			return nil, protocol.InvalidParamsError("invalid repository request")
 		}
-		repo, err := a.backend.UpdateRepository(ctx, request.RepoID, request.Name)
+		if request.Name == nil && request.DefaultBranch == nil {
+			return nil, protocol.Errorf(protocol.ErrInvalidRequest, "repository name or default branch is required")
+		}
+		repo, err := a.backend.UpdateRepository(ctx, request.RepoID, workspace.UpdateRepositoryRequest{
+			Name: request.Name, DefaultBranch: request.DefaultBranch,
+		})
 		if err != nil {
 			return nil, hostRPCError(err)
 		}

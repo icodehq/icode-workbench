@@ -10,6 +10,7 @@ import {
   RemoveIcon,
   RestartIcon,
   ResumeIcon,
+  SettingsIcon,
   StopIcon,
 } from '@shared/workbench/icons'
 import {
@@ -36,6 +37,7 @@ export type NodeMenuAction =
   | { kind: 'clone-repository'; selection: HostSelection }
   | { kind: 'rename-host'; selection: HostSelection }
   | { kind: 'revoke-host'; selection: HostSelection }
+  | { kind: 'repository-settings'; selection: RepoSelection }
   | { kind: 'new-worktree'; selection: RepoSelection }
   | { kind: 'rename-repo'; selection: RepoSelection }
   | { kind: 'retry-preparation'; selection: RepoSelection }
@@ -137,6 +139,13 @@ export function menuItemsForSelection(
 
   if (selection.kind === 'repo') {
     const items = [
+      item(
+        'repository-settings',
+        tr('Repository settings…'),
+        { kind: 'repository-settings', selection },
+        options,
+        { icon: createElement(SettingsIcon) },
+      ),
       item('refresh', tr('Refresh'), { kind: 'refresh-repo', selection }, options, {
         icon: createElement(RefreshIcon),
       }),

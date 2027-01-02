@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -260,13 +261,14 @@ type HostConn struct {
 	hostID string
 	now    func() time.Time
 
-	mu       sync.Mutex
-	grants   map[string]time.Time
-	resolves []time.Time
-	streams  map[string]*Stream
-	closed   bool
-	hello    bool
-	lastSeen time.Time
+	mu           sync.Mutex
+	grants       map[string]time.Time
+	resolves     []time.Time
+	streams      map[string]*Stream
+	closed       bool
+	hello        bool
+	lastSeen     time.Time
+	capabilities map[string]bool
 }
 
 func newHostConn(hostID string, now func() time.Time) *HostConn {
@@ -277,6 +279,24 @@ func newHostConn(hostID string, now func() time.Time) *HostConn {
 }
 
 func (c *HostConn) HostID() string { return c.hostID }
+
+// setCapabilities records the boolean capability map sent in host.hello.
+func (c *HostConn) setCapabilities(raw json.RawMessage) {
+	parsed := map[string]bool{}
+	_ = json.Unmarshal(raw, &parsed)
+	c.mu.Lock()
+	c.capabilities = parsed
+	c.mu.Unlock()
+}
+
+// Capability reports the advertised value of one host capability and whether
+// the host included that key in its hello capability map.
+func (c *HostConn) Capability(name string) (supported, present bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	value, ok := c.capabilities[name]
+	return value, ok
+}
 
 func (c *HostConn) setConn(conn *protocol.Conn) {
 	c.mu.Lock()
