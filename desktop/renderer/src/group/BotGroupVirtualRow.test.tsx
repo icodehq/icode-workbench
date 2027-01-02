@@ -84,7 +84,7 @@ function installScrollMocks(rowHeight = 317.375) {
 }
 
 describe('BotGroupVirtualRow positioning', () => {
-  it('positions virtual rows with integer top pixels and no transform', async () => {
+  it('positions virtual rows with integer rounded translateY and no will-change', async () => {
     const restore = installScrollMocks(317.375)
     const scroll = document.createElement('div')
     scroll.className = 'chat-scroll'
@@ -128,23 +128,28 @@ describe('BotGroupVirtualRow positioning', () => {
       expect(timeline?.style.height).toMatch(/^\d+(\.\d+)?px$/)
       const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-index]'))
       expect(rows.length).toBeGreaterThan(4)
-      const tops: number[] = []
+      const offsets: number[] = []
       for (const row of rows) {
         expect(row.classList.contains('group-virtual-row')).toBe(true)
         expect(row.getAttribute('data-virtual-row')).not.toBeNull()
         expect(row.style.position).toBe('absolute')
+        expect(row.style.top).toBe('0px')
         expect(row.style.left).toBe('0px')
         expect(row.style.width).toBe('100%')
-        // Integer CSS pixels only: no fractional top and no transform layer.
-        expect(row.style.top).toMatch(/^\d+(\.\d+)?px$/)
-        expect(Number.isInteger(Number.parseFloat(row.style.top))).toBe(true)
-        expect(row.style.transform).toBe('')
-        tops.push(Number.parseFloat(row.style.top))
+        // Integer CSS pixels only: rounded translateY, never fractional, and
+        // no CSS will-change/transform layer promotion.
+        expect(row.style.transform).toMatch(/^translateY\(\d+px\)$/)
+        const offset = Number.parseFloat(row.style.transform.replace(/^translateY\(|px\)$/g, ''))
+        expect(Number.isInteger(offset)).toBe(true)
+        offsets.push(offset)
       }
-      expect(tops.some((top) => top > 0)).toBe(true)
-      expect(tops).toEqual([...tops].sort((a, b) => a - b))
+      expect(offsets.some((offset) => offset > 0)).toBe(true)
+      expect(offsets).toEqual([...offsets].sort((a, b) => a - b))
       // 317.375px rows round at paint time: row 1 -> 317px, row 2 -> 635px.
-      const byIndex = new Map(rows.map((row) => [Number(row.dataset.index), Number.parseFloat(row.style.top)]))
+      const byIndex = new Map(rows.map((row) => [
+        Number(row.dataset.index),
+        Number.parseFloat(row.style.transform.replace(/^translateY\(|px\)$/g, '')),
+      ]))
       if (byIndex.has(0) && byIndex.has(1)) expect(byIndex.get(1)).toBe(317)
       if (byIndex.has(0) && byIndex.has(2)) expect(byIndex.get(2)).toBe(635)
     } finally {
