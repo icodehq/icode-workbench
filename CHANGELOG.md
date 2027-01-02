@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.108.0] - 2027-01-03
+
+### Added
+
+- **Local voice input.** Worktree Chat, Bot Chat, and Group Chat composers now
+  include a microphone button that transcribes speech on the machine and inserts
+  it at the current caret without sending the message. The Whisper Base
+  multilingual ONNX model is downloaded on first use with progress, cancel,
+  retry, and integrity verification, is not bundled in the installer, and runs
+  offline after download; recognition prefers WebGPU fp16 and falls back to
+  single-thread WASM q8, with automatic language detection and silence gating.
+  Sending is blocked while recording or transcribing, Esc cancels, and closing
+  or hiding the chat surface, switching views, or disabling voice input cancels
+  the session and releases the microphone. Settings → Voice input manages the
+  enabled state, input device selection with live level testing, language, model
+  download/removal, and a local transcription test.
+- **Bots sidebar layout sync and `icodectl layout`.** The Bots sidebar layout
+  (folders, ordering, names, icons, and membership) is now stored once per owner
+  in icode-api with a revision, atomic batch operations, `opId` idempotency so
+  retries do not duplicate work, 409 conflict reporting, audit entries, and
+  layout change events. The desktop app updates optimistically, persists pending
+  operations across offline periods and reloads, keeps multiple windows from
+  overwriting each other, retries or rolls back on conflict, keeps `folded` state
+  local, and refreshes when the server revision advances on focus or polling.
+  Supervisors with the **Can manage bots** capability can use `icodectl layout
+  show`, `icodectl layout move`, and `icodectl layout folder
+  create|rename|icon|move|delete`, resolving bots, groups, and folders by name
+  with built-in guidance. Folder dialogs and sync errors are translated, with
+  inline Retry.
+- **Group and Bot workspace tabs persist.** Each room and Bot Chat remembers
+  its open file tabs, active file, and right side panel across view switches,
+  Settings round trips, and reloads. Member tabs refresh when member details
+  change, removed members' tabs are dropped with fallback to the adjacent tab,
+  and state is cleared after a group or Bot is deleted. Storage is bounded to
+  24 file tabs per space and 50 spaces with least-recently-used eviction, and
+  damaged stored data degrades safely instead of breaking the workspace.
+
+### Changed
+
+- **Processed group approvals and answers now appear in their reply cards.**
+  The approval dock stays pending-only, and completed approvals and answers are
+  shown with the member reply that requested them (falling back to the owning
+  post when the turn is not present). Multiple receipts for one turn collapse
+  into a summary with expandable details, and denied approvals keep an error
+  tone.
+
 ## [0.107.7] - 2027-01-02
 
 ### Fixed
