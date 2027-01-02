@@ -19,6 +19,7 @@ const (
 	// Underlying rows stay intact; these only bound derived previews.
 	groupQueueSummaryMaxBytes         = 200
 	groupShellActiveStreamingMaxBytes = 4 << 10
+	groupItemsRecentReplyPreviewBytes = 2 << 10
 	groupItemsWorkerLimit             = 100
 	groupWorkerReportPreviewBytes     = 600
 )

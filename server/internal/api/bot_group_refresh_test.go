@@ -343,3 +343,45 @@ func TestGroupDeliveryBusyFallbackMarksGroupChanged(t *testing.T) {
 		t.Fatal("busy fallback did not emit group.changed")
 	}
 }
+
+func TestGroupItemsRecentReplyPreviewCap(t *testing.T) {
+	env := newGroupTestEnv(t)
+	host := env.enrollHost(t, "reply-cap-host", testGroupBot("bot_nova", "Nova", "Coordinator"))
+	snap := env.createRoom(t, host.hostID, "Recent reply cap room",
+		map[string]string{"hostId": host.hostID, "botId": "bot_nova"})
+	member := findMember(snap, "bot_nova")
+	longReply := strings.Repeat("字", 5000)
+	postID := insertGroupPostFixture(t, env, snap.ID, 1, "@Nova long reply")
+	insertGroupTurnFixture(t, env, BotGroupTurn{
+		ID: "gturn_long_reply", PostID: postID, GroupID: snap.ID, MemberID: member.ID,
+		QueueSeq: 1, Status: groupTurnCompleted, Outcome: "completed",
+		ReplyText: longReply,
+	})
+	status, body := groupHTTP(t, env, http.MethodGet, "/v1/groups/"+snap.ID+"/items", nil)
+	if status != http.StatusOK {
+		t.Fatalf("items: %d %s", status, body)
+	}
+	var items BotGroupItemsSnapshot
+	if err := json.Unmarshal(body, &items); err != nil {
+		t.Fatalf("decode items: %v", err)
+	}
+	if len(items.Recent) != 1 {
+		t.Fatalf("items recent = %+v", items.Recent)
+	}
+	preview := items.Recent[0].Turn.ReplyText
+	if len(preview) > groupItemsRecentReplyPreviewBytes+len("…") || !strings.HasSuffix(preview, "…") {
+		t.Fatalf("recent reply preview = %d bytes, want <= %d with ellipsis", len(preview), groupItemsRecentReplyPreviewBytes+len("…"))
+	}
+	if !strings.HasPrefix(preview, "字字字") {
+		t.Fatalf("recent reply preview corrupted: %q", preview[:min(len(preview), 20)])
+	}
+	// The transcript page and stored turn keep the complete reply.
+	room := env.getGroup(t, snap.ID)
+	if len(room.Posts) != 1 || room.Posts[0].Turns[0].ReplyText != longReply {
+		t.Fatalf("room page reply text truncated: %d", len(room.Posts[0].Turns[0].ReplyText))
+	}
+	stored, err := env.app.store.getBotGroupTurn(context.Background(), "gturn_long_reply")
+	if err != nil || stored.ReplyText != longReply {
+		t.Fatalf("stored reply changed: %d err=%v", len(stored.ReplyText), err)
+	}
+}

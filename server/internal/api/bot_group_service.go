@@ -1365,10 +1365,15 @@ func (g *botGroupService) items(ctx context.Context, groupID, memberID string) (
 				continue
 			}
 			member := memberByID[turn.MemberID]
+			snapshot := g.turnSnapshotLocked(group, post, turn, member, "", nil, nil)
+			// The Items panel only renders title/status/duration. Keep recent
+			// payloads bounded without touching the stored reply or transcript
+			// pages, which still return the full reply text.
+			if len(snapshot.ReplyText) > groupItemsRecentReplyPreviewBytes {
+				snapshot.ReplyText = clipText(snapshot.ReplyText, groupItemsRecentReplyPreviewBytes)
+			}
 			recentOut = append(recentOut, BotGroupRecentTurnSnapshot{
-				Turn: g.turnSnapshotLocked(
-					group, post, turn, member, "", nil, nil,
-				),
+				Turn:        snapshot,
 				PostSummary: groupPostSummaryText(post, attachmentsByPost[post.ID]),
 			})
 		}
