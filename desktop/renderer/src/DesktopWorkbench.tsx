@@ -155,6 +155,16 @@ export function DesktopWorkbench() {
   const importControllerRef = useRef<FileImportController | null>(null)
   if (importControllerRef.current === null) importControllerRef.current = new FileImportController()
   const importController = importControllerRef.current
+  const activeSelectionKind = activeSelection?.kind ?? null
+  useEffect(() => {
+    // Host and repository rows have no worktree file scope; show their
+    // Inspector context instead of an empty worktree tab.
+    if (activeSelectionKind === 'host' || activeSelectionKind === 'repo') {
+      setInspectorMode('context')
+    } else if (activeSelectionKind === 'worktree' || activeSelectionKind === 'session') {
+      setInspectorMode((current) => (current === 'context' ? 'changes' : current))
+    }
+  }, [activeSelectionKind])
   useEffect(() => {
     let cancelled = false
     const load = () => {

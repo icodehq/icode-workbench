@@ -113,6 +113,22 @@ describe('InspectorPane', () => {
     expect(html).toContain('/src/atlas-feature')
   })
 
+  it('shows repository details with the current default branch', () => {
+    const html = renderToStaticMarkup(createElement(InspectorPane, {
+      selection: { kind: 'repo', host, repo: { ...repo, defaultBranch: 'feature' } },
+      providers,
+      mode: 'context',
+      onModeChange: noop,
+      onOpenFile: noop,
+      onClose: noop,
+    }))
+
+    expect(html).toContain('Repository')
+    expect(html).toContain('atlas')
+    expect(html).toContain('feature')
+    expect(html).toContain('/src/atlas')
+  })
+
   it('shows worktree details', () => {
     const html = renderToStaticMarkup(createElement(InspectorPane, {
       selection: { kind: 'worktree', host, repo, worktree },
